@@ -235,6 +235,23 @@ def header_before_phone_subtitles(plan):
     return header
 
 
+def test_the_original_binary_audit_knows_the_current_profile(monkeypatch):
+    """The audit itself needs the original client, so no other test notices when it is stale."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'tools'))
+    import audit_ios_mp4_static_gateways as audit
+    profile, plan = p.load_profile(), p.make_plan()
+    before = copy.deepcopy(profile)
+    assert audit.audit_profile(profile, plan) == [
+        *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
+    assert profile == before
+    for change in (lambda: profile['hook_names'].append('phone_later'),
+                   lambda: profile['aliases']['mp4_director_play'].update(rva=4)):
+        change()
+        with pytest.raises(AssertionError):
+            audit.audit_profile(profile, plan)
+        profile = copy.deepcopy(before)
+
+
 def test_two_new_gateways_preserve_every_previous_profile_byte_and_mapping():
     profile, plan = p.load_profile(), p.make_plan()
     appended=('mp4_native_time','mp4_brain_update','mp4_shader_set','mp4_shader_reset','mp4_actor_process','mp4_actor_burst',*SCENE_APPENDED)
