@@ -21,8 +21,9 @@ With only the stubs in place the server answers exactly as before.
   `card_projection.py`, `grants.py`, `tests/feature_kit.py`. Report a gap instead.
 - Never edit a file listed in `SOURCE_COMPONENTS` of `tools/latest_server_data_pin.py` or
   `COMPONENTS` of `tools/korean_server_data_pin.py`. Both `load_pin()` checks must pass.
-- `card_level_missions.py` must stay importable, whatever item 3 does with it: the pinned
-  `gameplay.py` imports `initialize_mission`, `mission_master` and `saved_mission` from it.
+- `card_level_missions.py` must stay importable: the pinned `gameplay.py` imports
+  `initialize_mission`, `mission_master` and `saved_mission` from it, and the media account, where
+  `missions.py` is off, still raises and lists its one achievement there.
 - `social.py` keeps its empty `Gift` lists. The media account still needs them, and
   `gifts.py` answers first for the ordinary account.
 - Only the integrator edits `README.md`, `docs/gameplay-status.md`,
@@ -308,8 +309,10 @@ directory) and `IDOLY_OFFICIAL_USER_GET_DIR` (decoded official `User.Get` files)
 ## Limits
 
 - The iOS app allows 128 modules and 2 MiB per source file; 118 modules are in use. A new module
-  must be added to `project_modules` in `ios-unified/runtime_inputs.json`, must be imported from the
-  server, and must not end in `_qa`, `_capture` or `_build`. Android packs every module by itself.
+  must be added to `project_modules` in `ios-unified/runtime_inputs.json` and to
+  `STARTUP_FAILURE_FILES` in `ios_host.py` and `ios-unified/probe/smoke_probe.py` (a test compares
+  them), must be imported from the server, and must not end in `_qa`, `_capture` or `_build`.
+  Android packs every module by itself.
 - The account ZIP has schema 3 and accepts schemas 1 and 2. An older app cannot list, export or
   restore accounts in a database that this version has opened. Say so in the release notes.
 - `State` lists the tables that never leave the device in `_LOCAL_TABLES`. Any other unknown
