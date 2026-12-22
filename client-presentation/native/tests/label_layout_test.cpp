@@ -164,6 +164,7 @@ int main() {
     Fit hidden = label(4, {0, .5f}); hidden.hangul = false; node("Hidden", hidden.label)->flags = 0x34; unchanged(hidden, 2);
     node("TMP UI SubObject", hidden.label)->flags = 0x34; std::swap(hidden.label->children[0], hidden.label->children[1]); unchanged(hidden, 2);
     Fit latin = label(4, {0, .5f}); latin.hangul = false; unchanged(latin, 0);
+    calls = 0; label_layout_hook(&latin, 0, garbage); assert(calls == 2); // GetChild(0) of a label without children throws.
 
     // Other languages, another thread and an unfinished start keep the original layout alone.
     for (int kind = 0; kind < 3; ++kind) {
