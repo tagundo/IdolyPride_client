@@ -102,8 +102,8 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Duty/ExchangeReward,api.DutyExchangeRewardRequest,api.DutyExchangeRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Duty/ReceiveTotalObtainReward,api.DutyReceiveTotalObtainRewardRequest,api.DutyReceiveTotalObtainRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Duty/Top,api.DutyTopRequest,api.DutyTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Exchange/Execute,api.ExchangeExecuteRequest,api.ExchangeExecuteResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Exchange/List,google.protobuf.Empty,api.ExchangeListResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Exchange/Execute,api.ExchangeExecuteRequest,api.ExchangeExecuteResponse,restricted_local_handler,shops,,"nine standing booths with third-party prices; item, accessory, coin, pose and card rarity EXP rewards; monthly limits start again on the first; atomic replay"
+/api.Exchange/List,google.protobuf.Empty,api.ExchangeListResponse,restricted_local_handler,shops,,"nine standing booths with third-party prices, as their original conditions hold; no photo or recipe rewards, ended event booths or the retouch ink booth"
 /api.Exchange/TryOn,api.ExchangeTryOnRequest,api.ExchangeTryOnResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Excursion/Finish,api.ExcursionFinishRequest,api.ExcursionFinishResponse,media_account_only,,excursion,"four real places with owned styles; gallery session of this device; no cost, progress or rewards"
 /api.Excursion/List,api.ExcursionListRequest,api.ExcursionListResponse,media_account_only,,excursion,"four real places with owned styles; gallery session of this device; no cost, progress or rewards"
@@ -223,9 +223,9 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Marathon/UnlockQuest,api.MarathonQuestUnlockRequest,api.MarathonQuestUnlockResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Marathon/UseQuestStaminaRecoveryItem,api.MarathonUseQuestStaminaRecoveryItemRequest,api.MarathonUseQuestStaminaRecoveryItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Marathon/UseRaidStaminaRecoveryItem,api.MarathonUseRaidStaminaRecoveryItemRequest,api.MarathonUseRaidStaminaRecoveryItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Market/ListItem,google.protobuf.Empty,api.MarketListItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Market/Purchase,api.MarketPurchaseRequest,api.MarketPurchaseResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Market/Reset,api.MarketResetRequest,api.MarketResetResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Market/ListItem,google.protobuf.Empty,api.MarketListItemResponse,restricted_local_handler,shops,,stock is official at manager levels 38 and 40 and interpolated elsewhere; local odds for discounts; new stock at 00:00 and 12:00 JST
+/api.Market/Purchase,api.MarketPurchaseRequest,api.MarketPurchaseResponse,restricted_local_handler,shops,,coins or free stones; an old screen gets client error 3013 instead of another item; atomic replay
+/api.Market/Reset,api.MarketResetRequest,api.MarketResetResponse,restricted_local_handler,shops,,"ten in half a day, the first free, then a flat 50 free stones each (local); changed counts get client error 3014; atomic replay"
 /api.Master/Get,google.protobuf.Empty,api.MasterGetResponse,restricted_local_handler,application,application,archived master tag and original packs from this server
 /api.Master/GetHelpCategory,api.MasterGetHelpCategoryRequest,api.MasterGetHelpCategoryResponse,fixture_only,application,application,archived public texts only
 /api.Master/GetInquiryTemplate,api.MasterGetInquiryTemplateRequest,api.MasterGetInquiryTemplateResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -361,9 +361,9 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Shop/CheckPurchaseStone,api.ShopCheckPurchaseStoneRequest,api.ShopCheckPurchaseStoneResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/GetConditionRewardPackageItem,api.ShopGetConditionRewardPackageItemRequest,api.ShopGetConditionRewardPackageItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/GetLoginBonusPackageItem,api.ShopGetLoginBonusPackageItemRequest,api.ShopGetLoginBonusPackageItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Shop/List,google.protobuf.Empty,api.ShopListResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Shop/ListItem,api.ShopListItemRequest,api.ShopListItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Shop/Purchase,api.ShopPurchaseRequest,api.ShopPurchaseResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Shop/List,google.protobuf.Empty,api.ShopListResponse,restricted_local_handler,shops,,two fixed tiles; the diamond shop stays closed
+/api.Shop/ListItem,api.ShopListItemRequest,api.ShopListItemResponse,restricted_local_handler,shops,,ordinary shop only: the daily ticket pieces and the monthly boost pack; no store products or paid stones
+/api.Shop/Purchase,api.ShopPurchaseRequest,api.ShopPurchaseResponse,restricted_local_handler,shops,,daily ticket pieces for free and the monthly boost pack for 500 free stones; atomic replay
 /api.Shop/PurchaseStone,api.ShopPurchaseStoneRequest,api.ShopPurchaseStoneResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/ReceiveConditionReward,api.ShopReceiveConditionRewardRequest,api.ShopReceiveConditionRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/RecoverPurchaseStone,api.ShopRecoverPurchaseStoneRequest,api.ShopRecoverPurchaseStoneResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
