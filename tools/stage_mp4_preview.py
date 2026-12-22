@@ -307,8 +307,11 @@ def ios_files(folder, source):
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")
         need(members[app + "LocalServer/bundledTranslations.zip"] == translation["sha256"], "ipa_translation_pin_differs")
+        # The binary may ship only with its AGPL notices and from this source.
+        module("mp4_preview_ios_delivery", ROOT / "ios-unified/delivery.py").verify_live_engine(archive, app, proof, folder)
     return [ipa, proof_path], {"same_process": True, "language_order": matrix["order"],
         "five_cold_processes_verified": True, "mp4_source_bound": True, "actual_game_mv_verified": False,
+        "live_engine_and_notices_source_bound": True, "live_engine_device_execution_verified": False,
         "korean_translation_revision": korean.REVISION, "server_data_sha256": korean.output_pin()["sha256"],
         "translation_sha256": translation["sha256"]}
 

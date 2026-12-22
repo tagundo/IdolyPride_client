@@ -119,6 +119,14 @@ def build_live_engine(target, work, output, go):
     return folder / "IdolyLive.framework"
 
 
+def require_live_engine(included, requested):
+    """The finished package, not the command line, decides what is reported."""
+    if included is not requested:
+        raise ValueError("Packaged live engine differs from the request: "
+                         + ("missing" if requested else "unexpected"))
+    return included
+
+
 def candidate_filename(source_commit):
     if not re.fullmatch("[0-9a-f]{40}", source_commit):
         raise ValueError("Exact candidate source commit required")
@@ -248,6 +256,8 @@ def main():
         "--base-ipa", inputs / "base.ipa", "--patched-unity", unity, "--source-commit", args.source_commit,
         "--stock-ipa", inputs / "stock.ipa", "--presentation-library", presentation_library,
         "--presentation-plan", presentation_plan, *engine)
+    engine_included = require_live_engine(
+        json.loads(ipa.with_suffix(".report.json").read_text())["live_engine"]["included"], bool(engine))
     (output / "Unity-load-patch.json").write_bytes(unity.with_suffix(".json").read_bytes())
 
     arch = {"aarch64": "arm64"}.get(platform.machine(), platform.machine())
@@ -262,6 +272,7 @@ def main():
     run(python, "-B", HERE / "package_unified.py", "--stage-only", "--target", "simulator",
         "--runtime-root", simruntime, "--native-framework", simframework, *common,
         "--base-ipa", inputs / "base.ipa", "--output", prepared, *simengine)
+    require_live_engine((prepared / "Frameworks/IdolyLive.framework/IdolyLive").is_file(), bool(simengine))
     run(python, "-B", HERE / "verify_client_languages.py", "--prepared-app", prepared,
         "--work", work / "client-language-check", "--report", output / "client-language-runtime-check.json")
     run(python, "-B", HERE / "build_probe.py", "--prepared-app", prepared, "--output", probe, "--arch", arch,
@@ -293,7 +304,7 @@ def main():
         "Shared resource reads use the verified server object store; device symlink and media playback validation is pending.\n"
         "The real iOS server framework compiled and a disposable Simulator core probe passed.\n"
         + ("The optional live calculation engine is included and off by default; its AGPL notices are in LocalServer/licenses.\n"
-           if engine else "This build has no live calculation engine; only starting a live is refused.\n") +
+           if engine_included else "This build has no live calculation engine; only starting a live is refused.\n") +
         "Physical iPhone/iPad game playback and PlayCover execution remain unverified.\n"
         "The Simulator probe is excluded from the device IPA.\n"
     )
