@@ -312,6 +312,8 @@ identity with a different body, restart, unknown protobuf fields and the other a
 Do not commit captures or client data. Real-data tests read these variables and skip without them:
 `IDOLY_LATEST_SERVER_DATA` (the pinned ServerData.zip), `IDOLY_TEST_MASTER_DIR` (a `master-json`
 directory) and `IDOLY_OFFICIAL_USER_GET_DIR` (decoded official `User.Get` files).
+The release workflow sets the first two, builds the live engine, runs every `tests/test_*.py` that
+names one of these inputs and fails when such a test is skipped for another reason than a private input.
 
 ## Limits
 
