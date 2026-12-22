@@ -45,7 +45,7 @@ REFUSALS = {
     "VENUS capture unavailable": "needs_private_capture",
 }
 # Refused at the end of every request, also with all data in place.
-NEVER_SUCCEEDS = frozenset({"/api.Photo/CreateShootings"})
+NEVER_SUCCEEDS = frozenset()
 # What a handler tells the media account when a route is closed to it.
 MEDIA_CLOSED = "The media account has no"
 
@@ -114,6 +114,8 @@ def applications(schema, master_dir, directory):
     from idoly_local.catalog import FixtureStore
     from idoly_local.gameplay import seed_starter_profile
     from idoly_local.media_runtime import prepare_media_profile
+    from idoly_local.photo_store import PictureFiles
+    from idoly_local.runtime_facts import RuntimeFacts
     from idoly_local.state import State
 
     served = schema.response_type("/api.Master/Get")()
@@ -125,6 +127,10 @@ def applications(schema, master_dir, directory):
             options["photo_scene_access"] = prepare_media_profile(state, schema, "probe", master_dir)
         else:
             seed_starter_profile(state, schema, "probe", master_dir)
+        # As in the apps, whose game client can save photos.
+        pictures = PictureFiles(directory, state, schema, "probe", options.get("media_mode", False))
+        pictures.ask()
+        options["runtime"] = RuntimeFacts(photo_pictures=pictures)
         return name, Application(schema, state, FixtureStore(directory / "fixtures", schema), "probe",
                                  served.SerializeToString(), master_dir, **options)
 
@@ -172,12 +178,13 @@ def notes(directory=SCOPES) -> dict[str, str]:
 
 
 def with_counts(text, rows) -> str:
-    """The baseline page with the current number of routes in each status."""
-    for name, count in Counter(row["default_status"] for row in rows).items():
-        text, found = re.subn(rf"^(\| `{name}` \| )\d+( \|)", rf"\g<1>{count}\g<2>", text, flags=re.M)
-        if found != 1:
+    """The baseline page with the current number of routes in each status, also when none is left."""
+    counts, row = Counter(row["default_status"] for row in rows), re.compile(r"^(\| `([a-z_]+)` \| )\d+( \|)", re.M)
+    listed = Counter(match[2] for match in row.finditer(text))
+    for name in counts:
+        if listed[name] != 1:
             raise ValueError("The baseline page needs one row for " + name)
-    return text
+    return row.sub(lambda match: f"{match[1]}{counts[match[2]]}{match[3]}", text)
 
 
 def rebuild(schema, answers, saved) -> list[dict[str, str]]:

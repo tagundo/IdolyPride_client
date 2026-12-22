@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import Kit
+from photo_kit import photo_kit
 from tools import rpc_coverage as tool
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +32,7 @@ def test_the_baseline_document_repeats_the_counts_of_the_table():
     assert tool.with_counts(text, ROWS.values()) == text
     changed = tool.with_counts(text, [{"default_status": "unsupported_by_default"}])
     assert "| `unsupported_by_default` | 1 |" in changed and changed.count("\n") == text.count("\n")
+    assert "| `fixture_only` | 0 |" in changed, "A status without routes must not keep its old number"
     with pytest.raises(ValueError, match="one row for"):
         tool.with_counts(text, [{"default_status": "new_status"}])
 
@@ -52,7 +53,7 @@ def test_the_ordinary_account_answers_as_the_table_says(tmp_path):
     mission = {"id": "ms", "categoryType": 3, "missionType": 48, "targetIds": [], "viewConditionId": "",
                "eventMissionId": "", "companyEnjoyCharacterId": "", "companyEnjoyCharacterMissionCategoryType": 0,
                "companyTrustMissionCategoryType": 0, "progresses": [{"threshold": "5", "rewardSetId": ""}]}
-    kit = Kit(tmp_path, tables={"Mission": [mission], "EventMission": []})
+    kit = photo_kit(tmp_path, tables={"Mission": [mission], "EventMission": []})
     served = kit.schema.response_type("/api.Master/Get")()
     served.masterTag.version = "served"
     options = {"master_response": served.SerializeToString()}
