@@ -128,7 +128,7 @@ class MessageArrivals(Feature):
         played = {tutorial for feature in self.context.features for tutorial in feature.tutorials}
         free = [arrival for arrival in self._arrivals if arrival.group not in busy and (
             not arrival.identity.startswith(_NOTICE) or NOTICES.get(arrival.identity) in played)]
-        new = self._open(tx, (arrival for arrival in free if arrival.identity not in backlog))
+        new = self._unlocked(tx, (arrival for arrival in free if arrival.identity not in backlog))
         for arrival in self._one_for_each_group(new, rows):
             planned = self._plan(tx, arrival.identity, rows, planned)
         if not busy and not new:
@@ -142,7 +142,7 @@ class MessageArrivals(Feature):
         document = tx.load(DOCUMENT)
         if document is None:
             document = {"version": 1, "lines": {},
-                        "backlog": [arrival.identity for arrival in self._open(tx, self._arrivals)]}
+                        "backlog": [arrival.identity for arrival in self._unlocked(tx, self._arrivals)]}
             tx.store(DOCUMENT, document)
         return document
 
@@ -165,7 +165,7 @@ class MessageArrivals(Feature):
             planned = self._plan(tx, identity, rows, planned)
         return planned
 
-    def _open(self, tx, arrivals):
+    def _unlocked(self, tx, arrivals):
         """The conversations among these whose condition holds and that have not been sent yet."""
         sent = {row.messageId for row in tx.snapshot.messages if row.messageStatusType >= SCHEDULED}
         read = {row.storyId for row in tx.snapshot.stories if row.statusType == 2}
