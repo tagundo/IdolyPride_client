@@ -25,6 +25,13 @@ def _mission_payloads(value, skip=frozenset()):
     return tuple(row.SerializeToString(deterministic=True) for row in value.missions if row.missionId not in skip)
 
 
+def _other_notifications(value):
+    """All but the gift badge: the first saved action posts the starter gift."""
+    if "notifications" not in value.DESCRIPTOR.fields_by_name:
+        return ()
+    return tuple(row.SerializeToString(deterministic=True) for row in value.notifications if row.notificationType != 3)
+
+
 def _counted_missions(master_dir):
     """Missions that missions.py may also move here: login days, mission clears,
     card level-ups, lifetime gold and manager level."""
@@ -221,15 +228,16 @@ def run_tutorial_continuation(schema, invoke, master_dir, *, label="native"):
              "continuation changed local display/identity")
     _require(_mission_payloads(final) == _mission_payloads(enhanced),
              "post-enhancement continuation changed mission state")
+    _require(_other_notifications(final) == _other_notifications(before),
+             "continuation changed a notification other than the gift badge")
     # Compare every unrelated top-level container, including its unknown fields.
     allowed = {"user", "totalCount", "tutorials", "items", "points", "cards", "decks", "deckPositions", "messages", "messageSchedules"}
     unchanged_before = type(before).FromString(before.SerializeToString())
     unchanged_after = type(final).FromString(final.SerializeToString())
     # The complete ordered mission collection was compared above against the
-    # independently projected enhancement delta, including unknown row fields.
-    if "missions" in unchanged_before.DESCRIPTOR.fields_by_name:
-        unchanged_before.ClearField("missions")
-        unchanged_after.ClearField("missions")
+    # independently projected enhancement delta, including unknown row fields,
+    # and the notifications except for the gift badge. The minimal schema has neither.
+    allowed |= {"missions", "notifications"} & set(before.DESCRIPTOR.fields_by_name)
     for field in allowed:
         unchanged_before.ClearField(field)
         unchanged_after.ClearField(field)

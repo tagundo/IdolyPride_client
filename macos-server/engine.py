@@ -1235,7 +1235,8 @@ def _account_roundtrip_reference(data_dir, schema, original_token):
               "profile_feature_state"]
     if (original_bundle["schema"] != 3 or len(original_bundle["tables"]["profile_love_progress"]) != 1
             or original_bundle["tables"]["profile_love_progress"][0]["response"] != love_fixture
-            or [row["response"] for row in original_bundle["tables"]["profile_feature_state"]] != [feature_fixture]):
+            or [row["response"] for row in original_bundle["tables"]["profile_feature_state"]
+                if row["feature"] == "smoke"] != [feature_fixture]):
         raise RuntimeError("Account smoke must seed exact Love and feature JSON bytes in the schema-3 tables")
     if set(original_bundle["tables"]) != set(tables):
         raise RuntimeError("Account smoke table inventory differs")

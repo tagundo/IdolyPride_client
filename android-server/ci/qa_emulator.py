@@ -718,6 +718,10 @@ def stage_legacy_starter(qa, schema, expected_user, *, master_dir, legacy_roster
             legacy = _without_initial_inventory(user)
             if legacy_roster:
                 legacy = _legacy_projection(legacy)
+                # The QA Home.Login also lights the login-bonus and gift badges.
+                if any(row.notificationType not in (2, 3) for row in legacy.notifications):
+                    raise RuntimeError("Unmarked legacy fixture requires only the login badges")
+                del legacy.notifications[:]
                 # Missions did not exist in the otherwise unmarked historical
                 # five-idol fixture. Do not erase unrelated imported rows.
                 if thresholds is not None:
