@@ -212,7 +212,8 @@ def test_malformed_wire_request_and_ordinary_mode_do_not_touch_any_profile(talks
     with pytest.raises(RpcFailure) as error: game.provider.handle(READ, b"\x0a\x80")
     assert error.value.code == RpcCode.INVALID_ARGUMENT
     ordinary = HomeTalks(game.schema, game.state, "ordinary", game.master, media_mode=False)
-    assert ordinary.handle(READ, b"\x0a\x80") is None
+    with pytest.raises(RpcFailure) as error: ordinary.handle(READ, b"\x0a\x80")
+    assert error.value.code == RpcCode.INVALID_ARGUMENT and ordinary.handle("/api.Home/Unrelated", b"") is None
     assert game.provider.handle("/api.Home/Unrelated", b"") is None
     assert dump(game) == before
 

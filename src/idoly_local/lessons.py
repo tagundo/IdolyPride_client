@@ -20,6 +20,7 @@ from .conditions import jst_day
 from .feature_context import Feature, FeatureContext
 from .gameplay import Gameplay
 from .grants import GOLD, ITEM, MANAGER_EXP, STONE, Resource
+from .home_talk import draw_talks
 from .rpc import RpcCode, RpcFailure
 from .tutorial_progression import _number
 
@@ -136,6 +137,10 @@ class LessonClock(Feature):
     """Follows main-area changes in the transaction that commits them."""
 
     documents = MappingProxyType({"lessons": check_lessons})
+
+    def on_login(self, tx, login):
+        # HomeTalks is no feature object, so its login step runs here.
+        draw_talks(tx)
 
     def settle(self, tx):
         raw = tx.lesson
