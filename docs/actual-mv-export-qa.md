@@ -108,8 +108,10 @@ strict native links remain separate from a functional runtime pass.
 `verify-actual-mv-export-redroid.yml` builds the same current input on x86 and
 runs the game on a GitHub `ubuntu-24.04-arm` runner inside a disposable
 [redroid](https://github.com/remote-android/redroid-doc) container
-(`redroid/redroid:15.0.0_64only-250627`, pinned by digest; `14.0.0_64only-240527`
-is a dispatch fallback). The game's arm64 code runs natively, so no ARM
+(`redroid/redroid:11.0.0-latest`, pinned by digest). Android 11 is the default because
+redroid's graphics allocator has no YUV formats, so the Codec2 AVC encoder of the
+newer images (`15.0.0_64only-250627`, `14.0.0_64only-240527`, dispatch only) cannot
+start and an export there always ends in `platform_encoder_failure`. The game's arm64 code runs natively, so no ARM
 translation library is present. The runner has no KVM or render node, so the
 guest uses redroid's software GPU (ANGLE on SwiftShader). The container gets a
 fresh `/data`, adb is published only on `127.0.0.1:15555`, and the job loads

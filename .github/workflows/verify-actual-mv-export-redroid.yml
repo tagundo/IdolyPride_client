@@ -31,11 +31,11 @@ on:
         type: choice
         options: [direct-30, square-60, queue-30, all]
       image:
-        description: Pinned redroid image tag (each tag is pinned by digest below)
+        description: Pinned redroid image tag (pinned by digest below); only Android 11 has a working AVC encoder
         required: true
-        default: 15.0.0_64only-250627
+        default: 11.0.0-latest
         type: choice
-        options: [15.0.0_64only-250627, 14.0.0_64only-240527, 11.0.0-latest]
+        options: [11.0.0-latest, 15.0.0_64only-250627, 14.0.0_64only-240527]
       display:
         description: Portrait guest display (pixel_4 aspect; density 220 or 440)
         required: true
@@ -210,7 +210,7 @@ jobs:
         include: ${{ fromJSON(needs.current-input.outputs.cases) }}
     env:
       SONG_LABEL: ${{ inputs.song_label || 'Bittersweet Echo' }}
-      REDROID_TAG: ${{ inputs.image || '15.0.0_64only-250627' }}
+      REDROID_TAG: ${{ inputs.image || '11.0.0-latest' }}
       GUEST_DISPLAY: ${{ inputs.display || '540x1140' }}
       # The game's Firebase start needs genuine Google Play services: GmsCore, GSF and the
       # Play Store (its availability check rejects a guest without the Play Store).
