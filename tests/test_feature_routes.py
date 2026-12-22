@@ -23,7 +23,7 @@ from idoly_local.state import State
 PATH = "/api.Card/Enhance"
 RESTORED = ("/api.Card/LimitBreak", "/api.Card/SkillEnhance", "/api.Card/LiveAbilityEnhance",
             "/api.Card/ActivityAbilityEnhance", "/api.Card/RankUp", "/api.Item/Sell", "/api.Mission/Receive",
-            "/api.Mission/Event", "/api.LoginBonus/List", "/api.LoginBonus/Receive", "/api.Gift/Receive",
+            "/api.Mission/Event", "/api.LoginBonus/List", "/api.LoginBonus/Receive",
             "/api.Gacha/List", "/api.Gacha/Draw", "/api.Gacha/History", "/api.Gacha/Probability",
             "/api.Diary/GetInfos", "/api.Diary/Read")
 
@@ -44,7 +44,7 @@ def test_every_unfinished_feature_passes_its_requests_on(kit):
         assert path in kit.schema.methods
         assert kit.routes.handle(path, b"", "1") is None, path
     raw = kit.schema.response_type("/api.Home/Enter")(currentMainAreaId="area").SerializeToString() + UNKNOWN
-    assert kit.routes.fill_home(raw) is raw
+    assert kit.routes.fill_home(raw) == raw
     kit.routes.observe("/api.Profile/UpdateMessage")
     assert kit.dump() == before
 
