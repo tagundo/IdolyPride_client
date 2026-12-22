@@ -73,7 +73,7 @@ def report_metadata(report, commit, apk_sha, apk_bytes, source_blobs):
     native = report.get("native_addon_build")
     need(type(native) is dict and native.get("source_commit") == commit
          and native.get("abi") == "arm64-v8a" and native.get("source_unchanged_during_build") is True
-         and type(native.get("source_sha256")) is dict and 2 <= len(native["source_sha256"]) <= 64,
+         and type(native.get("source_sha256")) is dict and 2 <= len(native["source_sha256"]) <= unified.MAX_NATIVE_INPUTS,
          "current_qa_native_receipt_differs")
     return native
 

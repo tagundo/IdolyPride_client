@@ -66,9 +66,12 @@ MAX_APK = 768 * MIB
 MAX_EXPANDED = 1536 * MIB
 NATIVE_BRIDGE_SOURCE = "client-presentation/native/bridge.cpp"
 # This single translation unit includes the generated, source-pinned binding
-# tables. Its source grew past 2 MiB; compiled addon and input-count limits stay
-# at 8 MiB and 64. Other native source files retain their separate 2 MiB bound.
-MAX_BRIDGE_SOURCE = 4 * MIB
+# tables and compiles into the whole addon. Both have grown to about 4 and 8 MB.
+# Other native sources keep their 2 MiB bound.
+MAX_BRIDGE_SOURCE = 8 * MIB
+MAX_NATIVE_BRIDGE = 16 * MIB
+# Same count as the iOS packager; every listed input is still checked by hash.
+MAX_NATIVE_INPUTS = 128
 JAVA_FLAGS = ("-Xmx512m", "-XX:MaxMetaspaceSize=256m", "-XX:ReservedCodeCacheSize=64m",
               "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1")
 ET.register_namespace("android", ANDROID[1:-1])
@@ -387,7 +390,7 @@ def build_config(asset_info):
 
 def validate_native_bridge(library, receipt_path, root, commit):
     """Only the independently owned addon may change; never Unity/IL2CPP/SDKs."""
-    library, receipt_path = regular(library, 8 * MIB), regular(receipt_path, MIB)
+    library, receipt_path = regular(library, MAX_NATIVE_BRIDGE), regular(receipt_path, MIB)
     receipt = json.loads(receipt_path.read_bytes())
     if (receipt.get("schema") != 1 or receipt.get("source_commit") != commit
             or receipt.get("abi") != "arm64-v8a" or receipt.get("bytes") != library.stat().st_size
@@ -395,7 +398,7 @@ def validate_native_bridge(library, receipt_path, root, commit):
             or receipt.get("source_unchanged_during_build") is not True):
         raise ValueError("Native addon build receipt identity differs")
     sources = receipt.get("source_sha256")
-    if (not isinstance(sources, dict) or not 2 <= len(sources) <= 64
+    if (not isinstance(sources, dict) or not 2 <= len(sources) <= MAX_NATIVE_INPUTS
             or "client-presentation/native/bridge.cpp" not in sources
             or "client-presentation/native/profile.json" not in sources):
         raise ValueError("Native addon source receipt is incomplete")

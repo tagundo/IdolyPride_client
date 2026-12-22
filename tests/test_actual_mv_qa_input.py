@@ -46,6 +46,17 @@ def test_rejects_old_dirty_unbound_or_release_eligible_input(field, value):
         qa.report_metadata(data, COMMIT, APK, 100, BLOBS)
 
 
+@pytest.mark.parametrize("count,accepted", [(1, False), (2, True), (128, True), (129, False)])
+def test_native_receipt_input_count_matches_the_package_verifier(count, accepted):
+    value = receipt()
+    value["native_addon_build"]["source_sha256"] = {str(index): "d" * 64 for index in range(count)}
+    if accepted:
+        qa.report_metadata(value, COMMIT, APK, 100, BLOBS)
+    else:
+        with pytest.raises(ValueError, match="native_receipt_differs"):
+            qa.report_metadata(value, COMMIT, APK, 100, BLOBS)
+
+
 def test_source_receipt_must_include_exact_complete_current_source_bytes():
     for mutation in (lambda r: r["source_files"].pop(),
                      lambda r: r["source_files"][0].update(bytes=True),

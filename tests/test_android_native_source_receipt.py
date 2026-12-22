@@ -32,10 +32,11 @@ def native_receipt(tmp_path):
         sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         return path
 
-    def validate():
+    def validate(padding=0):
+        library.write_bytes(bytes(image) + bytes(padding))
         receipt_path.write_text(json.dumps({
             "schema": 1, "source_commit": "a" * 40, "abi": "arm64-v8a",
-            "bytes": len(image), "sha256": hashlib.sha256(image).hexdigest(),
+            "bytes": library.stat().st_size, "sha256": hashlib.sha256(library.read_bytes()).hexdigest(),
             "source_unchanged_during_build": True, "source_sha256": sources,
         }))
         return package.validate_native_bridge(library, receipt_path, root, "a" * 40)
@@ -52,7 +53,7 @@ def test_generated_bridge_source_over_two_mib_is_bound_to_its_receipt(native_rec
 
 
 @pytest.mark.parametrize("name,size", [
-    (package.NATIVE_BRIDGE_SOURCE, 4 * package.MIB + 1),
+    (package.NATIVE_BRIDGE_SOURCE, 8 * package.MIB + 1),
     ("client-presentation/native/another.hpp", 2 * package.MIB + 1),
 ])
 def test_larger_bridge_allowance_does_not_admit_unbounded_or_other_sources(native_receipt, name, size):
@@ -60,6 +61,14 @@ def test_larger_bridge_allowance_does_not_admit_unbounded_or_other_sources(nativ
     source(name, size)
     with pytest.raises(ValueError, match="source is not regular or exceeds its byte bound"):
         validate()
+
+
+def test_compiled_addon_is_bounded_at_sixteen_mib(native_receipt):
+    _, validate, _ = native_receipt
+    size = len(validate()[0])
+    assert len(validate(16 * package.MIB - size)[0]) == 16 * package.MIB
+    with pytest.raises(ValueError):
+        validate(16 * package.MIB - size + 1)
 
 
 def test_larger_translation_unit_still_requires_exact_compiled_bytes(native_receipt):
@@ -71,9 +80,9 @@ def test_larger_translation_unit_still_requires_exact_compiled_bytes(native_rece
         validate()
 
 
-def test_native_receipt_input_count_remains_capped_at_sixty_four(native_receipt):
+def test_native_receipt_input_count_is_capped_at_one_hundred_twenty_eight(native_receipt):
     source, validate, _ = native_receipt
-    for index in range(62):
+    for index in range(126):
         source("client-presentation/native/receipt_" + str(index) + ".hpp")
     validate()
     source("client-presentation/native/one_too_many.hpp")
@@ -83,10 +92,13 @@ def test_native_receipt_input_count_remains_capped_at_sixty_four(native_receipt)
 
 def test_private_delivery_accepts_the_same_exact_larger_bridge(native_receipt, monkeypatch):
     source, _, values = native_receipt
-    bridge = source(package.NATIVE_BRIDGE_SOURCE, 2 * package.MIB + 1)
+    bridge = source(package.NATIVE_BRIDGE_SOURCE, package.MAX_BRIDGE_SOURCE)
     root = bridge.parents[2]
     monkeypatch.setattr(delivery, "ROOT", root)
     delivery.source_pins(values, root, set(values))
+    source(package.NATIVE_BRIDGE_SOURCE, package.MAX_BRIDGE_SOURCE + 1)
+    with pytest.raises(ValueError, match="regular_file_bound"):
+        delivery.source_pins(values, root, set(values))
 
 
 def test_private_delivery_does_not_extend_other_source_namespaces(tmp_path, monkeypatch):
