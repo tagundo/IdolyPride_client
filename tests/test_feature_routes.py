@@ -407,4 +407,5 @@ def test_features_name_known_events_and_tutorials_and_share_no_document(kit):
         for name in kind.documents:
             assert owners.setdefault(name, kind) is kind
         assert kind.emits <= EVENTS.keys(), kind.__name__
-        assert isinstance(kind.tutorials, property) or kind.tutorials <= known, kind.__name__
+        for named in (kind.tutorials, kind.announces):
+            assert isinstance(named, property) or named <= known, kind.__name__

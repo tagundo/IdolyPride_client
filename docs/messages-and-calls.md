@@ -74,8 +74,9 @@ The delay, the order and the pace are not in the masters. These rules are this s
 - **Order.** Who has been silent longest writes first. Within a group the order of the master table decides, and
   function notices follow their areas.
 - **Function notices.** The VENUS office announces each new function, for example the union. Its notice comes only
-  if a feature of this server names the tutorial of that function in `tutorials`, so nobody is sent to a screen that
-  cannot work. The notice about player groups never comes.
+  if a feature of this server names the tutorial of that function in `tutorials`, or in `announces` when the function
+  works without it, as the daily lives do. So nobody is sent to a screen that cannot work. The notice about player
+  groups never comes.
 - **A clock that was set back.** A plan more than a day ahead gets a new time.
 - **Reliability** is paid at `Finish`, as the masters state it for the lines that were read. Where the line is one of
   the player, the idol who wrote first gets it.

@@ -85,6 +85,7 @@ class Gifts(Feature):
     documents = {"gifts": check_gifts}  # feature documents it owns, with their checks
     emits = frozenset()                 # later events that it really sends, see below
     tutorials = frozenset()             # TutorialType numbers that it can play to the end
+    announces = frozenset()             # those of functions that work while their tutorial stays finished
 
     def handle(self, path, plain, request_id): ...   # reply bytes, or None to pass on
     def fill_home(self, home, snapshot): ...         # add Home.Enter fields; read only
@@ -139,11 +140,12 @@ tutorials of areas 2 to 13 and of manager level 100 as finished, because an unfi
 the player. A feature that restores a function names the tutorial in `tutorials`; nobody edits the
 table. Accounts that already have the finished row do not see it again. The name also lets the notice of the
 VENUS office about that function arrive as a conversation (`message_arrivals.py`), so one feature alone names it.
+Where only the tutorial is missing, `announces` lets the notice come without it.
 
 | Tutorial | Opens after | Named by |
 | --- | --- | --- |
 | 2, 46, 48 photo, expression and 360 shooting | area 2 | `PhotoCreation`, only once the running game client can upload |
-| 8 daily lives | area 5 | nobody: the lives work, but the start of the tutorial has not been read completely |
+| 8 daily lives | area 5 | nobody, because the start of the tutorial has not been read completely; `DailyLives` announces it |
 | 12 VENUS rank | area 5 | `VenusRank` |
 | 16 accessory fusion | area 6 | `Accessories` |
 | 10 level assist, 19 card reset | area 8 | `CardSupport` |

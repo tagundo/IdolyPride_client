@@ -120,6 +120,8 @@ def test_one_account_uses_lives_films_photos_messages_and_growth_together(paths,
     features = server.context.features
     tutorials = Counter(kind for feature in features for kind in feature.tutorials)
     assert tutorials == dict.fromkeys((2, 46, 48, 10, 19, 12, 16), 1)
+    # Nobody can play the tutorial of the daily lives to its end, but its conversation explains what works.
+    assert [kind for feature in features for kind in feature.announces] == [8]
     documents = Counter(name for feature in features for name in feature.documents)
     assert max(documents.values()) == 1
     server.edit(progressed)

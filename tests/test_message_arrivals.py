@@ -345,7 +345,8 @@ def test_a_closed_period_an_event_and_the_opening_talk_never_arrive(tmp_path, mo
     assert game.states() == {"talk-d-1": 2} and game.document()["backlog"] == []
 
 
-def test_function_notices_need_a_function_that_can_be_played(tmp_path, monkeypatch):
+@pytest.mark.parametrize("named", ["tutorials", "announces"])
+def test_function_notices_need_a_function_that_can_be_played(tmp_path, monkeypatch, named):
     game = Game(tmp_path, monkeypatch)
     game.send(LOGIN)
     game.gain("a", 0)
@@ -356,7 +357,7 @@ def test_function_notices_need_a_function_that_can_be_played(tmp_path, monkeypat
 
     game.app.features.context.mutate(LOGIN, b"", clear)
     assert game.states() == {}
-    monkeypatch.setattr(PhotoCreation, "tutorials", frozenset({2, 46, 48}))  # As while the game can save photos.
+    monkeypatch.setattr(PhotoCreation, named, frozenset({2, 46, 48}))  # As while the game can save photos.
     game.send(LOGIN)
     assert game.states() == {arrivals._NOTICE + "photo-shooting": 2}
 

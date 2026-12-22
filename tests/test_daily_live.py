@@ -316,6 +316,9 @@ def test_daily_lives_need_the_switch_and_stay_out_of_the_media_account(daily):
     off, before = daily.kit.application(), account(daily)
     reply = daily.kit.send(off, "/api.Quest/Top")
     assert not reply.isDailyPlayable and not any(row.isPlayable for row in listed(reply).values())
+    announced = [{kind for feature in app.features.context.features for kind in feature.announces}
+                 for app in (off, daily.app)]
+    assert announced == [set(), {8}], "The conversation about daily lives comes only while they can be played"
     assert daily.kit.send(off, "/api.Home/Enter").isDailyQuestPlayable is False
     restart(daily)
     assert daily.kit.routes.handle(BULK, b"", "1") is None

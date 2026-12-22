@@ -24,6 +24,7 @@ from .main_live_rules import _HIGHLIGHT_SKIP, Live, _allowed, _number, check_pro
 from .rpc import RpcCode
 
 _AREA_TYPE = 3
+_TUTORIAL = 8
 _BULK = "/api.Quest/StartBulkDaily"
 _D, _C, _B, _A, _S, _S_PLUS = range(1, 7)  # ResultRankType. The bulk screen shows D as a loss (0x56fb01c).
 _RANKS = ((_S, 13, "rankSRewardId"), (_A, 12, "rankARewardId"), (_B, 11, "rankBRewardId"), (_C, 10, "rankCRewardId"))
@@ -240,6 +241,11 @@ def _dress(trial, unit):
 
 class DailyLives(Feature):
     """Bulk play, the free plays of a new day and the badge. The ordinary start belongs to main_live.py."""
+
+    @property
+    def announces(self):
+        """The conversation about the free plays and the passes. The tutorial itself stays finished."""
+        return frozenset((_TUTORIAL,)) if enabled(self.context) else frozenset()
 
     def handle(self, path, plain, request_id):
         if path != _BULK or not enabled(self.context):

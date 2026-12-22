@@ -18,7 +18,7 @@ Local policies, because the delay and the order are not in the masters:
 * What the account had opened before conversations could arrive is its backlog.
   It comes one by one, and only while no conversation is waiting or unread.
 * A notice about a new function comes only where a feature can play the tutorial
-  of that function.
+  of that function, or says that the function works without it.
 
 The game keeps its own list of planned conversations on the device (0x46262e4)
 and drops one whose time has passed before it was told. ``settle`` therefore
@@ -125,7 +125,8 @@ class MessageArrivals(Feature):
         talks = self._source.talks
         busy = {talks[row.messageId].group for row in rows.values()
                 if row.messageStatusType in (SCHEDULED, RECEIVED) and row.messageId in talks}
-        played = {tutorial for feature in self.context.features for tutorial in feature.tutorials}
+        played = frozenset().union(*(kinds for feature in self.context.features
+                                     for kinds in (feature.tutorials, feature.announces)))
         free = [arrival for arrival in self._arrivals if arrival.group not in busy and (
             not arrival.identity.startswith(_NOTICE) or NOTICES.get(arrival.identity) in played)]
         new = self._unlocked(tx, (arrival for arrival in free if arrival.identity not in backlog))

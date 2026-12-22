@@ -74,7 +74,8 @@ class Feature:
     ``emits`` names the later events of EVENTS that this feature really sends.
     ``tutorials`` names the TutorialType numbers that this feature can play to
     the end; tutorial_gates finishes the others. It is read for every action, so
-    it may be a property.
+    it may be a property. ``announces`` names in the same way a function that
+    works although its tutorial stays finished, so that its notice still comes.
     """
 
     media = False
@@ -82,6 +83,7 @@ class Feature:
     observes: frozenset[str] = frozenset()
     emits: frozenset[str] = frozenset()
     tutorials: frozenset[int] = frozenset()
+    announces: frozenset[int] = frozenset()
     documents: Mapping[str, Callable[[dict], None]] = MappingProxyType({})
 
     def __init__(self, context: FeatureContext):
