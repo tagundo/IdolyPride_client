@@ -3,22 +3,36 @@
 How to add a restored gameplay feature to the ordinary account. The foundation
 gives every feature one transaction, one retry rule, one stat formula, one
 reward helper and one dispatch list, so features can be written side by side.
-With only the stubs in place the server answers exactly as before.
+With only the stubs in place the server answers as before, with two additions: tutorials that open
+after area 6 are stored as finished too, and titles whose condition has become known arrive as gifts.
 
 ## Who edits which file
 
-| Work | New files | Existing files |
-| --- | --- | --- |
-| 1 Card growth, item sale | `card_growth.py` | `tutorial_progression.py` |
-| 2 Main lives | `live_prepare.py`, `main_live_rules.py` | `main_live.py`, `quest.py`, `main_live_qa.py`, `native-live-engine/` |
-| 3 Missions, login bonus | `missions.py`, `login_bonus.py` | `card_level_missions.py` |
-| 4 Lessons, stories, talks | none | `lessons.py`, `story_reads.py`, `home_talk.py` |
-| 5 Gifts, titles, gachas | `gifts.py`, `gacha.py` | none |
-| 6 Diary, media collection | `diary.py`, `media_collection.py` | `media_profile.py`, `media_runtime.py`, `media_panorama.py`, `social.py` |
+The second round is split by topic. Every module and route below already exists as an empty stub,
+is listed for iOS, and has its place in `FEATURES`. An engineer fills only the files of one row,
+their own tests, and one page in `docs/`.
 
-- Do not edit the foundation files for one feature: `application.py`, `state.py`,
-  `feature_context.py`, `feature_routes.py`, `restored_masters.py`, `conditions.py`,
-  `card_projection.py`, `grants.py`, `tests/feature_kit.py`. Report a gap instead.
+| Topic | Files | Also |
+| --- | --- | --- |
+| `engine` Live engine, photos and live bonuses in units | `native-live-engine/`, `live_prepare.py`, `live_engine.py` | the ruleset name, `tools/release_platform_builds.py`, `macos-server/tests/test_engine.py`, the three ruleset files in `android-server/ci/` |
+| `lives` Main lives 7 to 125, battles, fans, replays, then daily lives and bulk play | `main_live.py`, `main_live_rules.py`, `quest.py`, `live_opponents.py`, `live_replays.py`, `daily_live.py` | `main_live_qa.py` |
+| `shops` Shop, coin market, booths | `shops.py`, `shop_catalog.py` | `NOTICE` entry for the booth list |
+| `gacha` Stone and ticket banners | `gacha.py`, `client_master_patch.py` | |
+| `messages` New conversations | `message_arrivals.py`, `messages.py`, `tutorial_messages.py` | `lesson_qa.py`, `tutorial_qa.py`, `android-server/ci/qa_emulator.py` |
+| `growth` Level assist, card reset, accessories | `card_support.py`, `accessories.py`, `card_growth.py` | |
+| `company` Salary, VENUS rank; birthday and fish game if time allows | `salary.py`, `venus_rank.py`, `birthday.py`, `fish_heaven.py` | |
+| `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py` |
+| `client` Photo upload and Korean labels in the game | `client-presentation/`, `ios_presentation.py` | the pin and gateway tools in `tools/`, `ios-unified/presentation_candidate.py` |
+
+- `lives` and daily lives share their code, so one owner does them in that order. Both changes of the
+  game client add rows to the same pinned profile, so `client` has one owner as well.
+  `tests/main_live_kit.py` belongs to `lives`; `engine` reads it.
+- Do not edit the foundation files for one feature: `application.py`, `feature_context.py`,
+  `feature_routes.py`, `restored_masters.py`, `restored_master_data.py`, `conditions.py`, `periods.py`,
+  `card_projection.py`, `grants.py`, `client_errors.py`, `tutorial_gates.py`, `missions.py`, `gifts.py`,
+  `h2_server.py`, `ios_host.py`, `tests/feature_kit.py`, `tests/test_feature_routes.py`. Report a gap instead.
+- Three topics add one line each to `app_runtime.py`, in different places: `gacha` after
+  `select_sorted_master_tag`, `photos` beside `phone_subtitles`, `lives` the log text about areas 1 to 6.
 - Never edit a file listed in `SOURCE_COMPONENTS` of `tools/latest_server_data_pin.py` or
   `COMPONENTS` of `tools/korean_server_data_pin.py`. Both `load_pin()` checks must pass.
 - `card_level_missions.py` must stay importable: the pinned `gameplay.py` imports
@@ -26,18 +40,31 @@ With only the stubs in place the server answers exactly as before.
   `missions.py` is off, still raises and lists its one achievement there.
 - `social.py` keeps its empty `Gift` lists. The media account still needs them, and
   `gifts.py` answers first for the ordinary account.
-- Only the integrator edits `README.md`, `docs/gameplay-status.md`,
-  `docs/original-client-baseline.md` and the RPC coverage CSV. When an RPC is answered for the
-  first time or by another module, run `tools/rpc_coverage.py`, write its `scope_limit` and correct
-  the counts in `docs/original-client-baseline.md`; `tests/test_rpc_coverage.py` fails until then.
+- Only the integrator edits `README.md`, `docs/gameplay-status.md`, the text of
+  `docs/original-client-baseline.md`, this page and the owner guides `docs/restoration-round-*.md`.
+
+### Merging without the problems of round 1
+
+| What collided | Rule now |
+| --- | --- |
+| The RPC table and its counts, changed by everybody | They are generated. Write the scope notes of your RPCs in `docs/rpc-scopes/<topic>.json` and run `tools/rpc_coverage.py --master-dir ...`. After a merge conflict take either side of `docs/rpc-coverage-6.1.1.csv` and of the counts, and run it again. |
+| `FEATURES`, the iOS module list and the two startup lists | Complete from the start. A further module is a gap to report. |
+| One list of unanswered RPCs in `tests/test_feature_routes.py` | Gone. That file tests the foundation only. |
+| Exact reply tests that broke when another feature added rows | Compare the rows of your own collections, and use `assert_reply_covers_changes` for the rest. |
+| Tests that failed because another feature woke up in the kit | `settle`, `on_login` and `fill_home` must do nothing without their masters (`catalog.available(...)`). Pass your tables through `Kit(tables=...)`; `feature_kit.py` stays small. An embedded table is available everywhere, so ask for a shipped one as well. |
+| Device checks that compare whole accounts | `main_live_qa.py` accepts missions, notices, messages and schedules of other features. Say in your report which rows you add to other replies. |
+| Rules that only the finished round shows | Keep the order of `FEATURES`: it is the order of `on_login` and `settle`. |
+
+Commit generated files last and in their own commit. Merge order: `engine`, `lives`, `growth`, `shops`,
+`gacha`, `company`, `messages`, `photos`, `client`. `messages` comes late because it judges what the
+others change. `client` works with any server, and without `photos` it shows the game's own save error.
 
 ## A feature
 
 A feature is a subclass of `Feature` (`feature_context.py`) in the ordered list
-`FEATURES` of `feature_routes.py`. All features of this round are already listed;
-items 1, 3, 5 and 6 answer their RPCs there. Item 2 has `MainLiveRules` for its login
-repair, and keeps its RPCs in `main_live.py` and `quest.py`. Item 4 has `LessonClock` in
-`lessons.py` for area changes, and keeps its RPCs in its three files.
+`FEATURES` of `feature_routes.py`. All features of both rounds are already listed; a stub answers
+None and stays honestly unsupported. Main lives keep `Quest.Start` in `main_live.py` and the lists in
+`quest.py`, because they need the live switch; `LessonClock` in `lessons.py` follows area changes.
 
 ```python
 class Gifts(Feature):
@@ -45,6 +72,8 @@ class Gifts(Feature):
     home_snapshot = True                # False when fill_home does not use the snapshot
     observes = frozenset()              # RPCs of older handlers to follow
     documents = {"gifts": check_gifts}  # feature documents it owns, with their checks
+    emits = frozenset()                 # later events that it really sends, see below
+    tutorials = frozenset()             # TutorialType numbers that it can play to the end
 
     def handle(self, path, plain, request_id): ...   # reply bytes, or None to pass on
     def fill_home(self, home, snapshot): ...         # add Home.Enter fields; read only
@@ -53,9 +82,9 @@ class Gifts(Feature):
     def observe(self, path): ...                     # after an RPC in `observes` was saved
 ```
 
-`self.context` is the shared `FeatureContext`. The handlers of items 2 and 4
-receive the same object as `self.features`; `lessons`, `story_reads` and
-`home_talks` also get `request_id` in `handle`.
+`self.context` is the shared `FeatureContext`. The older handlers `main_lives`, `quest`, `lessons`,
+`story_reads` and `home_talks` receive the same object as `self.features`; the last three also get
+`request_id` in `handle`.
 
 Reading the account for `fill_home` takes a noticeable part of Home.Enter on a phone. The media
 account skips it, because its only Home feature, the diary, sets `home_snapshot = False`; there
@@ -75,7 +104,8 @@ could carry the changed rows.
 
 An older handler that calls `State.mutate_snapshot` settles nothing, for example `messages.py`. That
 is only right while no mission, title or condition depends on what it saves; see
-[its rules](messages-and-calls.md#with-the-other-features).
+[its rules](messages-and-calls.md#with-the-other-features). A newly finished conversation raises
+reliability, so `message_arrivals.py` must finish it through `mutate`.
 
 A typical action:
 
@@ -91,9 +121,29 @@ def _sell(self, tx):
     self.context.grants.grant(tx, [Resource(grants.GOLD, "", price * tx.request.amount)])
 ```
 
+### Tutorials of functions that open
+
+Home and the live menu start a tutorial as soon as its function opens. `tutorial_gates.py` stores the
+tutorials of areas 2 to 13 and of manager level 100 as finished, because an unfinished one would trap
+the player. A feature that restores a function names the tutorial in `tutorials`; nobody edits the
+table. Accounts that already have the finished row do not see it again.
+
+| Tutorial | Opens after | Topic |
+| --- | --- | --- |
+| 2, 46, 48 photo, expression and 360 shooting | area 2 | `photos`, only once the running game client can upload |
+| 8 daily lives | area 5 | `lives` |
+| 12 VENUS rank | area 5 | `company` |
+| 16 accessory fusion | area 6 | `growth` |
+| 10 level assist, 19 card reset | area 8 | `growth` |
+
+The attribute is read for every action and may be a property. These tutorials are plain information
+pages except the three photo ones; `Tutorial.Progress` accepts them all. For 10 and 19 the first page is
+enough to open the function (`GetLockStatus` `0x46a59cc`); the second one waits on the screen itself. Leave a
+tutorial finished while its screen has not been read completely in the client.
+
 ### Area changes and the lesson clock
 
-A live clears an area inside item 2's `Quest.Start` transaction. The only place where item 4
+A live clears an area inside the `Quest.Start` transaction. The only place where the lesson clock
 sees that in the same transaction is `LessonClock.settle(tx)`, which runs after every action:
 
 1. Parse `tx.lesson`; None means that the clock has not started, so do nothing.
@@ -117,6 +167,7 @@ action repairs an account that is already past an area, because `settle` runs th
 | `request(path, plain)` | Parsed request, or INVALID_ARGUMENT. |
 | `catalog`, `conditions`, `cards`, `grants` | The shared services below. |
 | `now_ms()` | Unix milliseconds. Inside a transaction use `tx.now_ms`. |
+| `live_engine` | The engine while the live switch is on, otherwise None. |
 | `schema`, `state`, `profile`, `master_dir`, `media_mode`, `features` | Plain attributes. |
 
 `mutate` turns a malformed request into INVALID_ARGUMENT and any `ValueError`
@@ -128,7 +179,7 @@ exact retry gets the stored reply and does not run `change` again; a reused
 identity with another body is refused. The newest 256 replies are kept per
 account. `ruleset="live-v5"` marks a live: it always has a receipt, `change` must
 set `tx.seed`, and the newest 32 replies are kept, compressed. A stored live reply
-survives a ruleset rename, but not another master version.
+survives a ruleset rename, but not another master version. The current name is `live_prepare.RULESET`.
 
 ### The transaction `tx`
 
@@ -151,9 +202,10 @@ Validate before the first edit when the caller may catch the error and go on.
 
 Feature documents are JSON objects of at most 1 MiB, saved in
 `profile_feature_state`. They are part of the account ZIP and are cleared by a
-snapshot import. Reserved names: `missions`, `login_bonus`, `gifts`, `gacha`,
-`diary`, `lessons`. Put a `version` number in each and declare it in `documents` of the
-owning class, together with a function that checks every field:
+snapshot import. Names in use: `missions`, `login_bonus`, `gifts`, `gacha`, `diary`, `lessons`; reserved for
+this round: `live_records`, `shops`, `market`, `exchange`, `messages`, `salary`, `birthday`, `fish_heaven`,
+`photos`. Put a `version` number in each and declare it in `documents` of the owning class, together with a
+function that checks every field:
 
 ```python
 def check_gifts(document):              # pure: no snapshot, clock or masters
@@ -177,8 +229,8 @@ document can still be exported and replaced.
 | --- | --- |
 | Card level-ups | `card_level_up(card_id, levels)`, from `grow_card` |
 | Star-ups, by pieces or by duplicates | `card_rarity_up(card_id, levels)`, from `grow_card` |
-| Skill level-ups | `skill_level_up(card_id, levels)`, from item 1 |
-| Live clears | `live_clear(quest_id, count)`, from item 2 |
+| Skill level-ups | `skill_level_up(card_id, levels)`, from `card_growth.py` |
+| Live clears | `live_clear(quest_id, count)`, from the lives |
 | Profile setting | `profileSet` in the `missions` document, noted by `Missions.observe` after the profile RPCs |
 | Login days | `on_login`; `totalCount.loginCount` |
 | Manager level, card level reached | `user.managerLevel`, `cards[].level` |
@@ -187,6 +239,13 @@ document can still be exported and replaced.
 | Accessory rarity | `accessories[]` with the `Accessory` master |
 | Reliability | `characters[].reliability` |
 | Mission-clear parents | Inside `missions.py` |
+| Accessory fusion | `accessory_fusion(count)`, from `growth` |
+| Photos taken | `photo_shoot(count)`, from `photos`, which also raises `totalCount.photoShootCount` |
+| Best photo quality, all photos taken | `photos[].level`, `totalCount.photoShootCount` |
+
+The rows of the last three lines stay hidden until a feature names the event in `emits`, because
+nothing could move them. A daily play sends `live_clear` with its number of plays. The market needs no
+event: its missions (types 31 and 32), like 7, 50, 51 and 64, occur only in event missions, which stay hidden.
 
 Only actions that the snapshot cannot show later are events. `emit` rejects an
 unknown name, a missing field and a count below one.
@@ -201,12 +260,21 @@ call `rows("Reward")`: the parsed table would stay in memory with over 60 MB, be
 
 These original tables are not in the installed payload and are embedded in
 `restored_master_data.py` instead:
-ActivityAbility, CardDuplicateExp, CardDuplicateReward, CardEvolution,
-CardEvolutionLevel, CardEvolutionLevelRelease, CardRank, FunctionLock, LiveAbility,
-LoginBonus, LoginBonusText, MusicMasteryLevel, MusicMasteryReward,
-MusicMasteryRewardSet, PhotoAllInOne, StaffLevel, Telephone, and only the three ticket banners
-of Gacha and GachaButton. A shipped table always wins. An older payload fails
-closed; `catalog.available("LoginBonus")` lets a feature stay off there.
+
+- cards: ActivityAbility, CardDuplicateExp, CardDuplicateReward, CardEvolution, CardEvolutionLevel,
+  CardEvolutionLevelRelease, CardRank, CardSupportRelease, AccessoryEnhancement
+- lives: LiveAbility, LiveBonus, LiveBonusGroup, MusicMasteryLevel, MusicMasteryReward,
+  MusicMasteryRewardSet, StaffLevel, FunctionLock
+- photos: PhotoAbility, PhotoAbilityTarget, PhotoAllInOne, PhotoExpressionStagePosition, PhotoFacial,
+  PhotoRarityLevel, and PhotoAbilitySet without the 2,131 sets that only a photo recipe names
+- company and login: Salary, CompanySalarySetting, HierarchyReward, HierarchyDivisionReward, LoginBonus,
+  LoginBonusText, Telephone
+- Gacha and GachaButton with ten banners: the three ticket banners, the beginner banner
+  `gacha-beginner-21-1126` and the six memorial banners of 2026-10-30
+
+A shipped table always wins. An older payload fails closed; `catalog.available("LoginBonus")` lets a
+feature stay off there. Rows that no master holds, such as booths, shops and NPC units, belong to the
+module of their feature, with their source.
 
 `tools/build_restored_masters.py --server-data ServerData.zip` regenerates the module and
 [its provenance](restored-master-data.json) from the pinned archive; `--check`
@@ -221,15 +289,44 @@ weekly mission bands.
 
 Supported kinds: `term`, `managerLevel`, `gameStartTerm`, `accumulationLoginDays`,
 `clearArea`, `clearQuest`, `clearMission`, `itemAmount`, `obtainCharacter`, `obtainCard`,
-`readStory`, `finishedMessage`, `fanAmount`, `reliability`, `activityLevel`, `satisfyCondition(s)`,
-`notSatisfyCondition(s)`. Any other kind, an empty setting or a missing identity has no known
-answer and never satisfies a condition, even when negated;
+`readStory`, `finishedMessage`, `fanAmount`, `reliability`, `activityLevel`, `startHours`, `tutorialStep`,
+`obtainCostume`, `obtainEmblem`, `cardRarity`, `hierarchyDetailGradeId`, `highestSalary`,
+`photoShootTotalCount`, `satisfyCondition(s)`, `notSatisfyCondition(s)`. Any other kind, an empty setting
+or a missing identity has no known answer and never satisfies a condition, even when negated;
 `conditions.unsupported(condition_id)` lists the reasons. This reproduces the official
 mission lists of two captures: 55 of 55 rows, and 55 of 56 where the last row needs an idol
 obtained later in that session.
 
+Two differences from the client need care. The client takes an empty identity, an empty list and an
+empty setting as true; here only the empty identity is. And an empty `unlockConditionId` of a
+conversation means that another system starts it: 868 of 1,854 conversations have none, so deliver only
+those with a condition.
+
+The kinds above cover every condition of main areas, daily lives, function locks, VENUS rewards, the ten
+banners and all conversations. Titles for the highest salary and for 30 photos arrive by themselves once
+`user.highestSalary` and `totalCount.photoShootCount` are kept.
+
 `jst_day(ms)`, `jst_week(ms)` (Monday 00:00) and `jst_day_end(ms, days)` are the only
-calendar functions. Compare day numbers, never 24-hour spans.
+calendar functions of this module. Compare day numbers, never 24-hour spans.
+
+## Periods and limits
+
+`periods.py` has the periods of shops, market, salary and daily counters: `Period.HALF_DAY`, `DAY`, `WEEK`
+(from Sunday, as shops count it; missions count from Monday with `jst_week`), `MONTH` and `NEVER`. Apart
+from `HALF_DAY` they have the numbers of the client's `ResetTimingType`.
+
+```python
+counters = document["counters"]                                  # in a feature document
+if used(counters, item, Period.DAY, tx.now_ms) >= limit: ...
+use(counters, item, Period.DAY, tx.now_ms)
+nextResetTime = next_start(Period.DAY, tx.now_ms)                # 0 for NEVER: the client hides the timer
+check_counters(document["counters"])                             # in the check of the document
+jst_date(tx.now_ms); jst_time(2027, 1, 31, 12)                   # year, month, day; payday at noon
+```
+
+A counter remembers its period, so a clock that is moved back never returns a used chance. Rows of the
+account that the client counts by itself, such as `areas[].dailyClearCount`, must be reset and sent at the
+first login of a day: `on_login` with `login.first_today`.
 
 ## Cards
 
@@ -251,7 +348,7 @@ The assist level is `snapshot.user.cardSupportLevel`. The six trained levels (`s
 `skillLevel4`, `liveAbilityLevel`, `activityAbilityLevel`) are stored facts. A card trained with
 assistance keeps them without it, so a live must use the levels in effect from `project`.
 
-`grow_card(tx, card, total_exp=, rarity_total_exp=, rank_total_exp=) -> Growth(levels, rarities)`
+`grow_card(tx, card, total_exp=, rarity_total_exp=, rank_total_exp=, evolution_total_exp=) -> Growth(levels, rarities)`
 is the only way to raise card EXP. It reprojects the card, opens card stories (also one that
 `isInvalid` had locked again), raises the assist level, reprojects assisted cards, touches the
 rows and emits the events. Check cost and cap first. It refuses a card that `verify` refuses,
@@ -268,6 +365,7 @@ paid = grants.consume(tx, grants.cost(consumption_id, times))
 write_costs(paid, tx.response.consumptionResults)                  # ConsumptionResult rows
 grants.missing(tx, resources)                                      # True when it cannot pay
 grants.check(tx, resources)                                        # raises when grant would
+grants.roll("rd-qt-daily-003-01", times=3)                         # three plays; draws candidates
 ```
 
 `grant` checks every reference and limit before the first change, so a refused reward leaves the
@@ -277,23 +375,73 @@ rewards into one result, as the official server does. For an action that must no
 balance is full, `grant(tx, resources, truncate=True)` pays up to each limit and marks the result.
 `gifts.post(tx, resources, days)` sends rewards to the gift box of an ordinary account instead.
 
-- Reward kinds: item, card, accessory, character, costume, hair, story, gold, stone, PvP and
-  guild medals, manager EXP, emblem, decoration, anime, game and group story points, and
-  hierarchy fixed points. Everything else raises UNIMPLEMENTED.
-- Cost kinds: item, gold and free stone.
+- Reward kinds: item, card, card rarity EXP, accessory, character, costume, hair, photo pose, story, gold,
+  stone, PvP and guild medals, manager EXP, emblem, decoration, anime, game and group story points, and
+  hierarchy fixed points. Everything else raises UNIMPLEMENTED: photos, photo recipes, goods, paid stones.
+- Cost kinds: item, free stone, gold, both medals and the story points.
+- `roll` pays a reward for several plays. Where every entry has the amount 0, as in the 17 film rewards of
+  the daily lives, each play brings one piece of one entry. Mixed lists stay refused.
 - Items with a stated lifetime expire after 7 or 180 days at 23:59:59.999 JST.
 - A new card brings its idol, default outfits, card outfit and first story. A copy adds
   `CardDuplicateExp` and pays medals by the rarity before that copy.
 - A card cannot hold more rarity EXP than its last star needs. The rest of a copy becomes
   `item-card_limit_break`, one piece for one EXP, and is reported next to the medals.
-- A copy of a card with evolution levels (the nine `link` cards) raises UNIMPLEMENTED. It would
-  also open a skill and pay outfits. No reward or gacha of this round contains one.
+- A copy of a card with evolution levels (the nine `link` cards) also adds `duplicateObtainExp`, up to the last
+  level. A new level opens its skill, pays the outfit of `CardEvolution`, which belongs to the partner idol, and
+  is reported in `increasedAfterEvolutionLevel`.
+- Rarity EXP needs the owned card. What its last star cannot hold becomes Bloom Pieces, as for a copy.
 
 Local policies, because no source settles them: items that expire first are spent first; only
 free stones are spent; pieces for surplus rarity EXP go straight to the inventory, one for one
-(the original gacha text states the conversion for gifts, but no rate); a new idol starts at
+(the original gacha text states the conversion for gifts, but no rate); candidates without a weight are
+equally likely; the masters alone give the evolution by copies, no capture shows such a draw; a new idol starts at
 activity level 1 with the default outfits of the master, although one capture shows a higher
 level and one more outfit.
+
+## Refusals that a screen understands
+
+An `RpcFailure` shows the general error dialog. `ClientRefusal` (`client_errors.py`) also carries the client's
+own error number, and optionally a dialog action and a text:
+
+```python
+raise ClientRefusal(RpcCode.FAILED_PRECONDITION, "the stock was replaced", ClientError.MARKET_ITEM_EXPIRED)
+```
+
+Use it only where the calling screen reacts to that number: 3013 and 3014 for the market, 3019 for a missing
+replay, 3011 for a stone shortage in the gacha. Read the reaction in the client first; the general handler
+(`0x47727ac`) treats 3010 and numbers up to 1005 in its own way. `kit.error_metadata` shows in a test what
+the game would receive.
+
+## Agreements between topics
+
+**Battle.** `live_prepare.prepare(..., opponent=Opponent(user, cards))` adds the other side: an
+`api.LiveUserInfo` with index 2 and lanes 6 to 10, whose cards need display idol and costume, and one row of
+scoring facts for each lane. `lives` builds it from `live_opponents.py`; `engine` keeps the signature.
+`prepare` reads only `id`, `quest` and `reference_chart_id` of the live, so a daily live can be passed as well.
+The engine result keeps its shape; `lives` fills `detailLogId` and `isDisplayDetailAvailable`.
+
+**Photo pictures.** The game client and the server meet at `http://127.0.0.1:8080/client/photo-images`, from
+this device only.
+
+| Request | Answer |
+| --- | --- |
+| `GET /client/photo-images` | 200 and a small JSON object. The library asks once after both of its hooks are installed. Only then may `PhotoCreation.tutorials` name the photo tutorials. |
+| `POST /client/photo-images/<id>` and `<id>_t` | JPEG with `Content-Type: image/jpeg` and `Content-Length`; at most 8 MiB, the thumbnail 1 MiB. `<id>` must be one of the account's `user.nextPhotoImageIds`. The same bytes again: 200. Other bytes: replaced until the photo exists, then 409. Never an empty body. |
+| `GET /client/photo-images/<name>` | the bytes, or 404 |
+
+`<name>` matches `[A-Za-z0-9_.~-]{1,128}`. The URL of a picture is this address and never changes its content,
+because the game caches by URL. `Photo.GetImageURL` returns it for every owned photo of type 2 and 3 and never
+fails a batch. The five RPCs that create a photo check that both files of every shot exist before the first
+change. Pictures are files, not table rows: a new account table would stop account management in older apps.
+The account ZIP holds at most 64 MiB, so `photos` gives pictures their own size rule and a clear refusal.
+`PhotoCreation` is asked before `photo_shooting.py`, so it can open scenes for the ordinary account by itself;
+the media account reaches the scenes today and needs `media = True` to save there.
+
+**Banners.** The server may list a banner whose period is over only while the patched Condition pack is served.
+`client_master_patch.py` holds the one list of reopened conditions for both sides.
+
+**Home.** Each topic fills its own fields: `shops` the shop and booth identities and the free-item badge,
+`gacha` `gachaInfos`, `company` `payslip`, the VENUS notice and `eventInfo.generalEventInfos`.
 
 ## Tests
 
@@ -321,11 +469,13 @@ names one of these inputs and fails when such a test is skipped for another reas
 
 ## Limits
 
-- The iOS app allows 128 modules and 2 MiB per source file; 120 modules are in use. A new module
-  must be added to `project_modules` in `ios-unified/runtime_inputs.json` and to
-  `STARTUP_FAILURE_FILES` in `ios_host.py` and `ios-unified/probe/smoke_probe.py` (a test compares
-  them), must be imported from the server, and must not end in `_qa`, `_capture` or `_build`.
-  Android packs every module by itself.
+- The iOS app allows 160 modules (`MAX_PROJECT_MODULES` in `ios-unified/prepare_runtime.py`), 10 MiB of
+  source and 2 MiB per file; 138 modules are in use. A new module must be added to `project_modules` in
+  `ios-unified/runtime_inputs.json` and to `STARTUP_FAILURE_FILES` in `ios_host.py` and
+  `ios-unified/probe/smoke_probe.py` (a test compares them), must be imported from the server, and must
+  not end in `_qa`, `_capture` or `_build`. Android packs every module by itself.
+- `feature_routes.py` imports the parts that nothing uses yet. Drop a name there when its feature imports it;
+  the integrator does this once at the end.
 - The account ZIP has schema 3 and accepts schemas 1 and 2. An older app cannot list, export or
   restore accounts in a database that this version has opened, and opens Home only for accounts
   that have not cleared area 1. Say so in the release notes.
