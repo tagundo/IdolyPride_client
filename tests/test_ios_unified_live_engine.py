@@ -47,8 +47,9 @@ def engine(tmp_path, target="ios", *, report=None, **image):
     (framework / "_CodeSignature/CodeResources").write_bytes(b"signature")
     (framework / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "IdolyLive",
         "CFBundlePackageType": "FMWK", "CFBundleSupportedPlatforms": [builder.IOS_TARGETS[target]["supported_platform"]]}))
-    value = {"target": target, "go_version": "go version go1.27.3 darwin/arm64", "abi_version": 1, "ruleset": "live-v5",
-             "upstream_commit": builder.verify_sources()["upstream_commit"], "no_db_or_server_dependencies": True,
+    source = builder.verify_sources()
+    value = {"target": target, "go_version": "go version go1.27.3 darwin/arm64", "abi_version": 1,
+             "ruleset": source["ruleset"], "upstream_commit": source["upstream_commit"], "no_db_or_server_dependencies": True,
              "library_bytes": len(raw), "library_sha256": hashlib.sha256(raw).hexdigest(),
              "process_guard_sha256": hashlib.sha256((ROOT / "native-live-engine/ios/process_guard.c").read_bytes()).hexdigest()}
     try:

@@ -14,6 +14,12 @@ from idoly_local.live_engine import NativeLiveEngine
 from idoly_local.rpc import RpcCode, RpcFailure
 
 
+def test_the_server_and_the_engine_source_name_the_same_ruleset():
+    engine = Path(__file__).resolve().parents[1] / "native-live-engine"
+    assert json.loads((engine / "source-manifest.json").read_text())["ruleset"] == live_engine.RULESET
+    assert f'const RulesetVersion = "{live_engine.RULESET}"' in (engine / "internal/makino/live/input.go").read_text()
+
+
 class Function:
     """A fake exported C function with configurable ctypes declarations."""
 

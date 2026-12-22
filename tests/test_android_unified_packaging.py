@@ -155,6 +155,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def engine(tmp_path):
     """A build result of this checkout around a minimal ELF; no real library is needed."""
     builder = unified.live_engine_builder(ROOT)
+    source = json.loads((ROOT / "native-live-engine/source-manifest.json").read_text())
     image = bytearray(120)
     image[:6] = b"\x7fELF\x02\x01"
     struct.pack_into("<HHI", image, 16, 3, 183, 1)
@@ -167,8 +168,8 @@ def engine(tmp_path):
     def write(library=bytes(image) + b"".join(name.encode() + b"\0" for name in builder.C_ABI), **values):
         (folder / "libidoly_live.so").write_bytes(library)
         (folder / "build-report.json").write_text(json.dumps({
-            "target": "android", "android_abi": "arm64-v8a", "abi_version": 1, "ruleset": "live-v5",
-            "upstream_commit": json.loads((ROOT / "native-live-engine/source-manifest.json").read_text())["upstream_commit"],
+            "target": "android", "android_abi": "arm64-v8a", "abi_version": 1,
+            "ruleset": source["ruleset"], "upstream_commit": source["upstream_commit"],
             "library_bytes": len(library), "library_sha256": hashlib.sha256(library).hexdigest(),
             "build_inputs": builder.build_inputs(), "dependencies": ["fmt"], **values}))
         return folder, library
