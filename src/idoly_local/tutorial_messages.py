@@ -4,6 +4,7 @@ The 6.1.1 client needs ListGroup's populated latestTimelineInfo, then Timeline,
 Save, Tutorial.Progress(140), and Finish. Only Setting.tutorialMessageId's
 two-detail conversation is supported. All account rows and timestamps come
 from the local snapshot; public captures are never loaded by this service.
+Once more conversations are finished, ``messages`` answers first.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import time
 from google.protobuf.message import DecodeError
 
 from .gameplay import _Catalog
+from .messages import Messages
 from .rpc import RpcCode, RpcFailure
 
 
@@ -47,7 +49,8 @@ def _plan(catalog):
     message_id = settings[0].get("tutorialMessageId")
     if not isinstance(message_id, str) or not message_id:
         _bad("missing tutorial message setting")
-    row = catalog.ids("Message", required=True).get(message_id)
+    # One conversation is needed. The shared catalog would keep all of them, over 40 MB, for good.
+    row = _Catalog(catalog.directory).ids("Message", required=True).get(message_id)
     if row is None or row.get("type") != 1:
         _bad("unknown opening conversation")
     group_id, character_id = row.get("messageGroupId"), row.get("characterId")
@@ -90,6 +93,7 @@ class TutorialMessages:
     def __init__(self, schema, state, profile, master_dir=None):
         self.schema, self.state, self.profile = schema, state, profile
         self.catalog = _Catalog(master_dir)
+        self.messages = Messages(schema, state, profile, self.catalog)
         self._loaded = None
 
     def _master(self):
@@ -172,14 +176,17 @@ class TutorialMessages:
         target.arrivedTime = message.arrivedTime
         target.selectMessageDetailIds.extend(message.selectMessageDetailIds)
         target.finished = message.messageStatusType == _FINISHED
-        if message.selectMessageDetailIds:
-            target.lastMessageDetailId = message.selectMessageDetailIds[-1]
+        if target.finished or message.selectMessageDetailIds:
+            # An official row can be finished without a stored reply. An empty ID
+            # would show it as unread and stop at its first line.
+            target.lastMessageDetailId = plan.reply_id
         # UserMessage has no durable read timestamp. Leave this optional time
         # unspecified rather than reusing an unrelated timestamp or account ID.
 
     def handle(self, path, plain):
-        if path not in _ROUTES or self.catalog.directory is None:
-            return None
+        response = self.messages.handle(path, plain)
+        if response is not None or path not in _ROUTES or self.catalog.directory is None:
+            return response
         try:
             request = self.schema.request_type(path).FromString(plain)
         except DecodeError:
@@ -189,7 +196,8 @@ class TutorialMessages:
         selected = ()
         if action in ("Timeline", "Save", "Finish"):
             if request.messageGroupId != plan.group_id:
-                raise RpcFailure(RpcCode.UNIMPLEMENTED, "Only the opening tutorial message group is available locally")
+                raise RpcFailure(RpcCode.UNIMPLEMENTED,
+                                 "Only finished conversations and the opening tutorial are available locally")
             if request.timelineId < 0 or action != "Timeline" and request.timelineId == 0:
                 raise RpcFailure(RpcCode.INVALID_ARGUMENT, "A valid local message timeline is required")
         if action in ("Save", "Finish"):
@@ -199,7 +207,8 @@ class TutorialMessages:
                     or selected != expected):
                 raise RpcFailure(RpcCode.INVALID_ARGUMENT, "Tutorial message choices do not follow the master path")
         if action == "Receive" and list(request.messageIds) != [plan.message_id]:
-            raise RpcFailure(RpcCode.UNIMPLEMENTED, "Only the opening tutorial message can be received locally")
+            raise RpcFailure(RpcCode.UNIMPLEMENTED,
+                             "Only finished messages and the opening tutorial can be received locally")
         result = self.schema.response_type(path)()
         result.commonResponse.SetInParent()
 

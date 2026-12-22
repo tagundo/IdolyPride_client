@@ -38,7 +38,7 @@ TABLES = (
     "ActivityAbility", "CardDuplicateExp", "CardDuplicateReward", "CardEvolution", "CardEvolutionLevel",
     "CardEvolutionLevelRelease", "CardRank", "FunctionLock", "Gacha", "GachaButton", "LiveAbility",
     "LoginBonus", "LoginBonusText", "MusicMasteryLevel", "MusicMasteryReward", "MusicMasteryRewardSet",
-    "PhotoAllInOne", "StaffLevel",
+    "PhotoAllInOne", "StaffLevel", "Telephone",
 )
 TICKET_GACHAS = ("gacha-item-21-0624-03-ticket-piece", "gacha-item-21-0624-04-ticket-r5-piece",
                  "gacha-ticket-21-0816-01-r5")

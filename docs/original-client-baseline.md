@@ -42,14 +42,14 @@ TLS 패킷을 수집해도 RPC 경로와 본문은 그대로 보이지 않습니
 
 ## 현재 서버 구현 범위
 
-이 절은 **개발 소스** 기준입니다. 공개판 2026.11.17.2에는 카드 성장·미션·선물함·가챠·일기 등 [1차 복원](restoration-round-1.md)이 아직 들어 있지 않습니다. 정규화 스키마 지문은 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`입니다.
+이 절은 **개발 소스** 기준입니다. 공개판 2026.11.17.2에는 카드 성장·미션·선물함·가챠·일기 등 [1차 복원](restoration-round-1.md)과 [전화·메시지 다시 보기](restoration-round-1.md#전화와-메시지)가 아직 들어 있지 않습니다. 정규화 스키마 지문은 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`입니다.
 
 428개 경로(unary 427개, streaming 1개)를 [RPC 분류 CSV](rpc-coverage-6.1.1.csv)에 나눕니다. `default_status`는 설정과 개인 자료가 없는 일반 계정의 상태이고, `module`은 일반 계정, `media_module`은 감상 계정에서 응답하는 모듈입니다. `scope_limit`에는 지원하는 범위와 빠진 것을 적습니다.
 
 | `default_status` | 경로 수 | 의미 |
 | --- | ---: | --- |
-| `unsupported_by_default` | 299 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
-| `restricted_local_handler` | 88 | 제한된 범위를 로컬에서 처리 |
+| `unsupported_by_default` | 295 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
+| `restricted_local_handler` | 92 | 제한된 범위를 로컬에서 처리 |
 | `needs_enabled_event` | 17 | 모시코이. 서버 설정에서 이벤트를 하나 이상 켜야 응답 |
 | `media_account_only` | 10 | 감상 계정에서만 응답. 사무소 교류, 외출, 360 LIVE |
 | `needs_private_capture` | 9 | 본인 계정에서 보존한 자료가 있어야 응답. 이미지 트레이닝 3개, VENUS 3개, 촬영 확인 3개. 촬영 확인은 감상 계정에서 바로 동작 |
@@ -81,7 +81,7 @@ uv run python tools/rpc_coverage.py --master-dir /path/to/master-json --check  #
 | 육성 | `Accessory.Enhance`, `Card.Reset`, `Card.SetSupport` | 액세서리 합성, 계약 갱신, 레벨 어시스트 설정 |
 | 가챠 | `Gacha.Draw` | 티켓 가챠 세 개 이외의 배너, 공식 확률 |
 | 상점·교환소 | `Shop.List`, `Exchange.List` | 구매, 메달·재료 교환 |
-| 메시지·전화 | `Message.Receive`, `Telephone.*` | 튜토리얼의 사쿠라 메시지 이후 새로 도착하는 메시지와 전화 |
+| 메시지·전화 | `Message.Receive`, `Telephone.Receive` | 튜토리얼의 사쿠라 메시지 이후 새로 도착하는 메시지와 전화. 완료한 대화와 그 전화는 [다시 볼 수 있음](messages-and-calls.md) |
 
 이 목록을 빈 성공 응답으로 채우지 않습니다. 원본의 요청·응답과 전후 상태, 마스터 참조·오류 조건을 확인한 뒤 저장·재시도·보상 중복 방지를 구현합니다.
 

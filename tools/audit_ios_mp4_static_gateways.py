@@ -20,6 +20,15 @@ from idoly_local.native_bootstrap import patch_native
 from audit_mp4_ios_game import Original
 
 OLD_PROFILE_SHA256 = '09c3106f3aef9f04ca6464b224455cb5a5ffa27ab8ded24d182a65c891242cdc'
+PHONE_HOOKS = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
+# Every later addition, newest first: its trailing gateways, then the hook count
+# and the whole SHA-256 of the profile before it.
+PREDECESSORS = (
+    (PHONE_HOOKS, 175, '720032331d9300b003993d98d0fc1678ef309772072f0c33a9c8b4f493779dc7'),
+    (('mp4_director_play',), 174, '0c84cd84045395d2585c390e45a62a84adf668e46fbe393870030be41d45cda4'),
+    (('mp4_reset_actor_model',), 173, 'd2583d6758cfe6d22d75d16908fdb4380f8b125d805befc1120686e8ec15fda5'),
+    (('mp4_timeline_play',), 172, '9ca80b8802e138e30047cace2d0ce44ef5e452c2a1a23ffebfc768eeaf96186d'),
+    (('mp4_video_behaviour_play',), 171, '53df619e3bdba53f3e2c9149504d3b21180698667f5cbe50b2cca2a10e050d74'))
 
 
 def digest(raw):
@@ -45,82 +54,61 @@ def preserved_ranges(before, after, entries):
     return compared + len(before) - cursor
 
 
+def profile_digest(profile):
+    return digest((json.dumps(profile, indent=2) + '\n').encode())
+
+
+def without_hooks(profile, names):
+    """Copy a profile without these gateways, their slots and their aliases."""
+    older = json.loads(json.dumps(profile))
+    for name in names:
+        del older['aliases'][name]
+        older['hook_names'].remove(name)
+    older['gateway_region']['bytes'] -= len(names) * 32
+    older['slot_region']['bytes'] -= len(names) * 8
+    return older
+
+
+def audit_profile(profile, plan):
+    """Pin the complete predecessor chain and return its added gateways.
+
+    This part needs no original client. Each addition is trailing gateways, so
+    every earlier gateway keeps its place, not only those of the 56-hook base.
+    """
+    previous, added = profile, []
+    for names, hooks, expected in PREDECESSORS:
+        assert tuple(previous['hook_names'][-len(names):]) == names
+        previous = without_hooks(previous, names)
+        if names == PHONE_HOOKS:  # This step also added calls without a gateway.
+            previous['aliases'] = {name: row for name, row in previous['aliases'].items()
+                                   if not name.startswith('phone_')}
+            del previous['phone_subtitles']
+        assert profile_digest(previous) == expected
+        assert len(previous['hook_names']) == hooks
+        for index, name in enumerate(previous['hook_names']):
+            entry = plan['entries'][name]
+            assert entry['gateway'] == previous['gateway_region']['rva'] + 32 * index
+            assert entry['slot'] == previous['slot_region']['rva'] + 8 * index
+            assert entry['original16'] == previous['aliases'][name]['prefix16']
+        added += names
+    from audit_mp4_scene_aliases import SELECTIONS, DERIVED_ALIASES, NATIVE_IOS_ALIASES
+    appended = ('mp4_native_time', 'mp4_brain_update', 'mp4_shader_set', 'mp4_shader_reset', 'mp4_actor_process',
+                'mp4_actor_burst', 'mp4_fixed_loop_condition', *SELECTIONS, *DERIVED_ALIASES, *NATIVE_IOS_ALIASES)
+    assert len(appended) == len(set(appended)), 'duplicate_appended_gateway_role'
+    old = without_hooks(previous, [name for name in appended if name not in added])
+    del old['native_relay_region']
+    del old['native_extra_relay_regions']
+    assert profile_digest(old) == OLD_PROFILE_SHA256
+    return added
+
+
 def audit(native_path, metadata_path):
     native, metadata = Path(native_path).read_bytes(), Path(metadata_path).read_bytes()
     original = Original(metadata, native)  # Whole SHA + metadata version + registrations.
     profile, plan = p.load_profile(), p.make_plan()
-    old = json.loads(json.dumps(profile))
-    from audit_mp4_scene_aliases import SELECTIONS,DERIVED_ALIASES,NATIVE_IOS_ALIASES
-    appended=('mp4_native_time','mp4_brain_update','mp4_shader_set','mp4_shader_reset','mp4_actor_process','mp4_actor_burst','mp4_fixed_loop_condition',*SELECTIONS,*DERIVED_ALIASES,*NATIVE_IOS_ALIASES)
-    assert len(appended)==len(set(appended)), 'duplicate_appended_gateway_role'
-    for name in appended:
-        del old['aliases'][name]
-        old['hook_names'].remove(name)
-    old['gateway_region']['bytes'] -= len(appended)*32
-    old['slot_region']['bytes'] -= len(appended)*8
-    del old['native_relay_region']
-    del old['native_extra_relay_regions']
-    assert digest((json.dumps(old, indent=2) + '\n').encode()) == OLD_PROFILE_SHA256
-    # Each addition is one trailing gateway. Pin the complete predecessor chain,
-    # not only the older 56-hook base.
-    previous = json.loads(json.dumps(profile))
-    added = 'mp4_director_play'
-    del previous['aliases'][added]
-    assert previous['hook_names'].pop() == added
-    previous['gateway_region']['bytes'] -= 32
-    previous['slot_region']['bytes'] -= 8
-    assert digest((json.dumps(previous, indent=2) + '\n').encode()) == '0c84cd84045395d2585c390e45a62a84adf668e46fbe393870030be41d45cda4'
-    assert len(previous['hook_names']) == 174
-    for index, name in enumerate(previous['hook_names']):
-        entry = plan['entries'][name]
-        assert entry['gateway'] == previous['gateway_region']['rva'] + 32 * index
-        assert entry['slot'] == previous['slot_region']['rva'] + 8 * index
-        assert entry['original16'] == previous['aliases'][name]['prefix16']
-    cave_offset = original.offset(plan['entries'][added]['gateway'])
-    assert native[cave_offset:cave_offset + 32] == bytes(32)
-    added = 'mp4_reset_actor_model'
-    del previous['aliases'][added]
-    assert previous['hook_names'].pop() == added
-    previous['gateway_region']['bytes'] -= 32
-    previous['slot_region']['bytes'] -= 8
-    assert digest((json.dumps(previous, indent=2) + '\n').encode()) == 'd2583d6758cfe6d22d75d16908fdb4380f8b125d805befc1120686e8ec15fda5'
-    assert len(previous['hook_names']) == 173
-    for index, name in enumerate(previous['hook_names']):
-        entry = plan['entries'][name]
-        assert entry['gateway'] == previous['gateway_region']['rva'] + 32 * index
-        assert entry['slot'] == previous['slot_region']['rva'] + 8 * index
-        assert entry['original16'] == previous['aliases'][name]['prefix16']
-    cave_offset = original.offset(plan['entries'][added]['gateway'])
-    assert native[cave_offset:cave_offset + 32] == bytes(32)
-    added = 'mp4_timeline_play'
-    del previous['aliases'][added]
-    assert previous['hook_names'].pop() == added
-    previous['gateway_region']['bytes'] -= 32
-    previous['slot_region']['bytes'] -= 8
-    assert digest((json.dumps(previous, indent=2) + '\n').encode()) == '9ca80b8802e138e30047cace2d0ce44ef5e452c2a1a23ffebfc768eeaf96186d'
-    assert len(previous['hook_names']) == 172
-    for index, name in enumerate(previous['hook_names']):
-        entry = plan['entries'][name]
-        assert entry['gateway'] == previous['gateway_region']['rva'] + 32 * index
-        assert entry['slot'] == previous['slot_region']['rva'] + 8 * index
-        assert entry['original16'] == previous['aliases'][name]['prefix16']
-    new_gateway = plan['entries'][added]['gateway']
-    cave_offset = original.offset(new_gateway)
-    assert native[cave_offset:cave_offset + 32] == bytes(32)
-    del previous['aliases']['mp4_video_behaviour_play']
-    assert previous['hook_names'].pop() == 'mp4_video_behaviour_play'
-    previous['gateway_region']['bytes'] -= 32
-    previous['slot_region']['bytes'] -= 8
-    assert digest((json.dumps(previous, indent=2) + '\n').encode()) == '53df619e3bdba53f3e2c9149504d3b21180698667f5cbe50b2cca2a10e050d74'
-    assert len(previous['hook_names']) == 171
-    for index, name in enumerate(previous['hook_names']):
-        entry = plan['entries'][name]
-        assert entry['gateway'] == previous['gateway_region']['rva'] + 32 * index
-        assert entry['slot'] == previous['slot_region']['rva'] + 8 * index
-        assert entry['original16'] == previous['aliases'][name]['prefix16']
-    new_gateway = plan['entries']['mp4_video_behaviour_play']['gateway']
-    cave_offset = original.offset(new_gateway)
-    assert native[cave_offset:cave_offset + 32] == bytes(32)
+    for name in audit_profile(profile, plan):
+        cave_offset = original.offset(plan['entries'][name]['gateway'])
+        assert native[cave_offset:cave_offset + 32] == bytes(32)
     clock = json.loads((ROOT / 'client-presentation/native/mp4_engine_clock_profile.json').read_text())['platforms']['ios']
     update = clock['bindings']['update']
     address, body = int(update['rva'], 16), bytes.fromhex(update['body'])
@@ -141,7 +129,7 @@ def audit(native_path, metadata_path):
         'method_flags': method[7], 'return_type': brain['return'],
         'registration_pointer_slot_rva': int(brain['registration_pointer_slot'], 16),
         'prefix16': brain['prefix']}
-    from audit_mp4_scene_aliases import derive,SELECTIONS
+    from audit_mp4_scene_aliases import derive,SELECTIONS,DERIVED_ALIASES
     for alias in (*SELECTIONS,*DERIVED_ALIASES):assert profile['aliases'][alias]==derive(original,'ios',alias)
     from audit_mp4_world import build as world_profile
     world=world_profile(Path(native_path).parent,'ios')
@@ -184,10 +172,12 @@ def audit(native_path, metadata_path):
         'all_previous_172_gateway_mappings_unchanged': True,
         'all_previous_173_gateway_mappings_unchanged': True,
         'all_previous_174_gateway_mappings_unchanged': True,
+        'all_previous_175_gateway_mappings_unchanged': True,
         'new_video_behaviour_gateway_original_32_bytes_zero': True,
         'new_timeline_play_gateway_original_32_bytes_zero': True,
         'new_reset_actor_model_gateway_original_32_bytes_zero': True,
         'new_director_play_gateway_original_32_bytes_zero': True,
+        'new_phone_gateways_original_96_bytes_zero': True,
         'patched_executables_published': False, 'runtime_device_verified': False}
 
 

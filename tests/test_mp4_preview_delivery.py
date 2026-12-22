@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 import pytest
 
+from tools import package_android_unified as package
 from tools import stage_mp4_preview as delivery
 
 SOURCE = "a" * 40
@@ -104,7 +105,7 @@ def test_actual_android_native_builder_emits_all_new_compiled_and_profile_source
     emitted = {path.relative_to(delivery.ROOT).as_posix() for path in builder.sources()}
     assert PHOTOGRAPHY_HEADERS | delivery.MP4_ANDROID_PROFILES <= emitted
     assert delivery.MP4_NATIVE <= emitted
-    assert len(emitted) + 1 <= 64  # The package validator also counts its pinned dependency builder.
+    assert len(emitted) + 1 <= package.MAX_NATIVE_INPUTS  # It also counts its pinned dependency builder.
 
 
 def test_complete_session_jni_contract_includes_invalidation_and_v2_apis():
@@ -438,6 +439,9 @@ def test_stage_reads_back_six_assets_and_keeps_tag_source_in_final_draft_patch(t
     assert len(state["patches"]) == 1 and len([item for item in state["writes"] if item.startswith("upload:")]) == 6
     assert state["patches"][0]["tag_name"] == delivery.tag(SOURCE)
     assert state["patches"][0]["target_commitish"] == SOURCE
+    # An owner reads this before installing over real accounts.
+    assert state["patches"][0]["body"].startswith("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.**")
+    assert SOURCE + "/" + delivery.GUIDE in state["patches"][0]["body"] and (delivery.ROOT / delivery.GUIDE).is_file()
 
 
 def test_valid_untagged_url_is_captured_after_last_patch_without_repair(tmp_path, monkeypatch):

@@ -78,6 +78,8 @@ def probe(app) -> dict[str, tuple[str, str]]:
 
         component.handle = watched
 
+    # Asked by the tutorial messages first; whoever answers inside is the owner.
+    watch(app.tutorial_messages.messages)
     for component in vars(app).values():
         if hasattr(component, "handle") and component is not app.features:
             watch(component)

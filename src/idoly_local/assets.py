@@ -17,6 +17,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from google.protobuf.json_format import ParseDict, ParseError
 
+from . import phone_subtitles
 
 _LOG = logging.getLogger(__name__)
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)\Z")
@@ -135,6 +136,7 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
     its downloads never enter the master-file transfer callback. A caller may
     bind port zero, set ``server.octo_gateway`` using the bound port, and then
     start serving. Replacing the gateway after serving starts is not supported.
+    ``server.phone_subtitles`` is set the same way and serves call subtitles.
     ``runtime_status_callback`` optionally exposes a safe snapshot over the
     loopback-only GET endpoint ``/diagnostics/runtime``. It receives no input;
     its JSON response is limited to 1 MiB and never cached.
@@ -241,6 +243,15 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                 else:
                     self._json(200, media_settings.settings())
                 return
+            if unquote(urlsplit(self.path).path).startswith(phone_subtitles.ROUTE):
+                subtitles = self.server.phone_subtitles
+                if subtitles is None or not subtitles.accepts(self.path):
+                    self._json(404, {"error": "not_found"})
+                elif not self._loopback():
+                    self._json(403, {"error": "loopback_required"})
+                else:
+                    self._body(200, subtitles.reply(self.path), "text/plain; charset=utf-8")
+                return
             if _render_probe_route(self.path):
                 if self.path != "/client/render-probe" or render_probe is None:
                     self._json(404, {"error": "not_found"})
@@ -288,7 +299,7 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
 
         def do_HEAD(self):
             from . import resource_routes
-            if resource_routes.handles(self.path) or unquote(urlsplit(self.path).path).startswith(("/client/media", "/client/wardrobe")):
+            if resource_routes.handles(self.path) or unquote(urlsplit(self.path).path).startswith(("/client/media", "/client/wardrobe", phone_subtitles.ROUTE)):
                 self._json(404, {"error": "not_found"})
                 return
             if _render_probe_route(self.path):
@@ -320,8 +331,11 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
             self._json_body(status, body)
 
         def _json_body(self, status, body):
+            self._body(status, body, "application/json; charset=utf-8")
+
+        def _body(self, status, body, content_type):
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -468,4 +482,5 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
     server = ThreadingHTTPServer((host, port), Handler)
     server.octo_gateway = octo
     server.resource_library = resource_library
+    server.phone_subtitles = None
     return server

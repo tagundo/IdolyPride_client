@@ -1,6 +1,7 @@
 """Publication trust-boundary checks; no build, network or release operations."""
 from copy import deepcopy
 import importlib.util
+import json
 from pathlib import Path
 import stat
 from zipfile import ZipInfo, ZIP_STORED, ZIP_LZMA
@@ -423,8 +424,12 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     assert "일반 계정과 감상 계정을 각각 내보냅니다" in body and "게임을 시작하기 전에 새 버전에서 바로 ZIP" in body
     assert "/blob/" + SOURCE + "/docs/restoration-round-1.md)" in body
     assert (publisher.ROOT / "docs/restoration-round-1.md").is_file()
-    for name in ("카드 성장", "메인 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠", "실험 기능이며 기본값은 꺼짐"):
+    for name in ("카드 성장", "메인 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠", "실험 기능이며 기본값은 꺼짐",
+                 "전화와 메시지", "전화 404통", "이번 Android 서버 APK에는 자막 자료가 없습니다"):
         assert name in body
+    # That server packs the bundle from before the Korean refresh, which has no texts for calls.
+    korean = json.loads((publisher.ROOT / "data/latest-korean-translations-pin.json").read_bytes())
+    assert publisher.TRANSLATION_PINS["android"] == korean["platforms"]["android"]["base"]
     assert "아직 확인하지 않았습니다" in body and "공식 계정 가져오기는 현재 작동하지 않습니다" in body
     assert "별도 Mac 서버와 동시에 실행하지 마세요" in body
     assert "통합 IPA는 게임 시작 전 한국어·일본어·영어" in body

@@ -173,7 +173,7 @@ def test_first_read_creates_only_local_received_message_and_matching_schedule(ga
     assert result.infos[0].messageGroupId == info.messageGroupId == "group-guide"
     assert info.messageId == "message-opening" and info.arrivedTime == NOW
     assert 0 < info.timelineId < (1 << 63) and not info.finished
-    assert not info.selectMessageDetailIds and not info.lastMessageDetailTime
+    assert not info.selectMessageDetailIds and not info.lastMessageDetailId and not info.lastMessageDetailTime
     after = snapshot(game)
     message = next(row for row in after.messages if row.messageId == info.messageId)
     schedule = next(row for row in after.messageSchedules if row.messageId == info.messageId)
@@ -202,6 +202,11 @@ def test_repeated_reads_and_restart_keep_identity_and_do_not_rewrite_state(game,
         restarted.handle(PREFIX + "ListGroup", request.SerializeToString()))
     assert response.infos[0].latestTimelineInfo == initial
     assert database(game) == before
+
+
+def test_the_table_of_all_conversations_is_not_kept_for_one_of_them(game):
+    assert call(game, "ListGroup").infos and "Setting" in game[0].catalog.loaded
+    assert "Message" not in game[0].catalog.loaded
 
 
 def test_timeline_cursor_is_an_exclusive_upper_bound(game):
@@ -257,6 +262,16 @@ def test_finish_is_atomic_reward_free_and_retry_safe_after_restart(game):
     response = service.schema.response_type(PREFIX + "Finish").FromString(service.handle(PREFIX + "Finish", request.SerializeToString()))
     assert not response.commonResponse.SerializeToString() and not response.isReliabilityUp
     assert database(game) == whole and game[1].authenticated(game[4], "player")
+
+
+def test_an_imported_finished_row_without_replies_is_read_to_the_last_line(game):
+    """The official server stores no single reply but lists its line (capture 2026-09-13_a12/00074)."""
+    change(game, lambda user: user.messages.add(messageId="message-opening", messageStatusType=4, arrivedTime=NOW))
+    before = database(game)
+    info = latest(game)
+    assert info.finished and info.lastMessageDetailId == "reply" and not info.selectMessageDetailIds
+    assert call(game, "Timeline", messageGroupId="group-guide").infos[0] == info
+    assert database(game) == before
 
 
 def test_concurrent_initialization_and_finish_have_one_local_transition(game):

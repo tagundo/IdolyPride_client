@@ -47,7 +47,7 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 
 `Auth.Login`은 요청을 protobuf로 검증한 뒤 Firebase ID token을 사용하지 않고 `local-` 접두사의 임의 토큰을 발급합니다. SQLite에는 토큰의 SHA-256과 프로필·만료 시각만 저장하며 만료는 발급 후 30일입니다. 동일 프로필의 `serverUserId`·`publicUserId`는 재시작 후에도 유지됩니다.
 
-`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장, 미션, 선물함, 티켓 가챠, 레슨, 스토리 읽기와 기본 꺼짐인 메인 라이브 영역 1~6을 처리합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
+`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장, 미션, 선물함, 티켓 가챠, 레슨, 스토리 읽기, 끝낸 메시지와 전화 다시 보기, 기본 꺼짐인 메인 라이브 영역 1~6을 처리합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
 
 보호된 RPC는 metadata의 `x-auth-token`을 요구합니다. 서버 프로세스는 `--profile`로 지정한 단일 프로필을 처리하고 다른 프로필의 세션을 거부합니다. 기본 응답과 오류는 다음과 같습니다.
 
@@ -69,6 +69,7 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 | `Gift.List/Receive/ListHistory`, `Gacha.List/Draw/History/Probability` | fixture 우선; 없으면 일반 계정의 선물함과 티켓 가챠 세 개. 감상 계정은 빈 선물함만 |
 | `Activity.ReceiveLessonReward/PromoteLesson` | fixture 우선; 없으면 모든 메인 지역의 레슨 보상과 2시간 단축. 감상 계정은 거절 |
 | `Story.Read/ReadEvent/ReadExtra/ReleaseEpisode`, `Home.ReadTalk`, `Diary.GetInfos/Read` | fixture 우선; 없으면 [스토리](story-read-support.md)·[홈 대화](home-talk-support.md)·[일기](diary-support.md)의 지원 범위 |
+| `Message.*`, `Telephone.*` | fixture 우선; 없으면 튜토리얼의 사쿠라 메시지, 끝낸 대화와 그 전화. 도착하지 않은 전화는 `FAILED_PRECONDITION`, 모르는 전화는 `INVALID_ARGUMENT`, 끝내지 않은 다른 대화는 `UNIMPLEMENTED`. [규칙](messages-and-calls.md) |
 | `Quest.Start` | 메인 라이브 실험 기능을 켠 경우에만 계산·정산; 꺼져 있으면 `UNIMPLEMENTED` |
 | 그 밖의 알려진 RPC | fixture 또는 구현이 없으면 `UNIMPLEMENTED` |
 | 알 수 없는 RPC 경로 | `UNIMPLEMENTED` |
@@ -84,6 +85,10 @@ fixture 저장은 protobuf 문법 검증을 거치지만 게임 규칙·아이�
 ### 재시도와 `x-app-request-id`
 
 요청 내용만으로 재전송을 구분할 수 없는 동작은 클라이언트가 보내는 `x-app-request-id`가 꼭 하나 있어야 합니다. 미션·선물·로그인 보너스 수령, 가챠 추첨, 레슨 단축, 스킬·옐 강화, 아이템 판매, `Photo.SwitchLock`, `Quest.Start`가 여기에 속합니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다.
+
+### 전화 자막 전달
+
+자막은 게임 RPC에 들어가지 않습니다. 클라이언트의 네이티브 기능이 `GET /client/phone-subtitles[?revision=<16진수 16자리>]`를 로컬 리소스 서버에서 직접 읽습니다. 같은 기기의 요청만 받고, 응답은 음성 이름별 시각과 문장을 담은 텍스트입니다. 이미 가진 revision이면 첫 줄만 돌려줍니다. 이 경로가 없는 이전 서버에는 요청 간격을 최대 256초까지 늘립니다. 형식은 `src/idoly_local/phone_subtitles.py`에 있습니다.
 
 ## 기존 공식 세션 수집
 

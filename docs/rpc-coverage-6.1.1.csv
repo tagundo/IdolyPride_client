@@ -231,12 +231,12 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Master/GetInquiryTemplate,api.MasterGetInquiryTemplateRequest,api.MasterGetInquiryTemplateResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Master/GetVersion,api.MasterGetVersionRequest,api.MasterGetVersionResponse,restricted_local_handler,application,application,master version that the client was given
 /api.Master/Rule,api.MasterRuleRequest,api.MasterRuleResponse,fixture_only,application,application,archived public texts only
-/api.Message/Finish,api.MessageFinishRequest,api.MessageFinishResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message only
-/api.Message/ListGroup,google.protobuf.Empty,api.MessageListGroupResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message only
-/api.Message/Receive,api.MessageReceiveRequest,api.MessageReceiveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message only
-/api.Message/Save,api.MessageSaveRequest,api.MessageSaveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message only
-/api.Message/SaveHistory,api.MessageSaveHistoryRequest,api.MessageSaveHistoryResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Message/Timeline,api.MessageTimelineRequest,api.MessageTimelineResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message only
+/api.Message/Finish,api.MessageFinishRequest,api.MessageFinishResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message; confirms a finished conversation unchanged; no reliability
+/api.Message/ListGroup,google.protobuf.Empty,api.MessageListGroupResponse,restricted_local_handler,tutorial_messages,messages,"newest finished conversation of each group, or the opening Sakura message; no new conversation arrives; adds the calls that finished conversations bring"
+/api.Message/Receive,api.MessageReceiveRequest,api.MessageReceiveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message; confirms finished conversations unchanged
+/api.Message/Save,api.MessageSaveRequest,api.MessageSaveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message; refused for a finished conversation
+/api.Message/SaveHistory,api.MessageSaveHistoryRequest,api.MessageSaveHistoryResponse,restricted_local_handler,messages,messages,"replies picked while a finished conversation is replayed; adds and never removes one, a local policy"
+/api.Message/Timeline,api.MessageTimelineRequest,api.MessageTimelineResponse,restricted_local_handler,tutorial_messages,tutorial_messages,"all finished conversations of a group in one reply, or the opening Sakura message; conversations in progress are not listed"
 /api.Migration/Execute,api.MigrationExecuteRequest,api.MigrationExecuteResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Migration/LinkApple,api.MigrationLinkAppleRequest,api.MigrationLinkResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Migration/LinkGoogle,api.MigrationLinkGoogleRequest,api.MigrationLinkResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -400,9 +400,9 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.System/Check,api.SystemCheckRequest,api.SystemCheckResponse,restricted_local_handler,application,application,no maintenance or review
 /api.System/CheckApp,google.protobuf.Empty,google.protobuf.Empty,restricted_local_handler,application,application,empty reply
 /api.System/GetMetadata,google.protobuf.Empty,google.protobuf.Empty,restricted_local_handler,application,application,empty reply
-/api.Telephone/CallHistory,api.TelephoneCallHistoryRequest,api.TelephoneCallHistoryResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Telephone/Finishes,api.TelephoneFinishesRequest,api.TelephoneFinishesResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Telephone/Receive,api.TelephoneReceiveRequest,api.TelephoneReceiveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Telephone/CallHistory,api.TelephoneCallHistoryRequest,api.TelephoneCallHistoryResponse,restricted_local_handler,messages,messages,"calls whose conversation is finished, 548 of 549 in the ordinary account and all in the media account; marks an unheard call as heard"
+/api.Telephone/Finishes,api.TelephoneFinishesRequest,api.TelephoneFinishesResponse,restricted_local_handler,messages,messages,calls that have arrived; no reliability
+/api.Telephone/Receive,api.TelephoneReceiveRequest,api.TelephoneReceiveResponse,restricted_local_handler,messages,messages,"calls that have arrived, imported schedules only from their time on; no new call is scheduled"
 /api.Tour/AreaActivity,api.TourAreaActivityRequest,api.TourAreaActivityResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Tour/AreaClear,api.TourAreaClearRequest,api.TourAreaClearResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Tour/AreaLive,api.TourAreaLiveRequest,api.TourAreaLiveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed

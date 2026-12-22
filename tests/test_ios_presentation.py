@@ -170,9 +170,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "58532ccb2a282e49fe16fef236ddb6c501f0c99007a189d907f9ad4ca6f5b2b8"
+    assert hashlib.sha256(header).hexdigest() == "9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 250 and len(plan["entries"]) == 175
+    assert len(profile["aliases"]) == 267 and len(plan["entries"]) == 178
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -211,12 +211,53 @@ def test_scene_origin_and_source_factory_observers_arm_before_font_startup():
     assert "!mp4_scene_shader_origin_install()" in publication
 
 
+PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
+
+
+def before_phone_subtitles(profile):
+    """The exact profile before the phone rows; every earlier gateway keeps its place."""
+    import json
+    old = copy.deepcopy(profile)
+    assert tuple(old['hook_names'][-3:]) == PHONE_APPENDED
+    del old['hook_names'][-3:]
+    old['gateway_region']['bytes'] -= 3 * 32
+    old['slot_region']['bytes'] -= 3 * 8
+    old['aliases'] = {name: row for name, row in old['aliases'].items() if not name.startswith('phone_')}
+    del old['phone_subtitles']
+    assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == '720032331d9300b003993d98d0fc1678ef309772072f0c33a9c8b4f493779dc7'
+    return old
+
+
+def header_before_phone_subtitles(plan):
+    header = re.sub(r'^(inline constexpr Entry phone_\w+\{[^\n]+\};|    phone_\w+,)\n', '',
+                    p.render_header(plan).decode(), flags=re.M)
+    assert hashlib.sha256(header.encode()).hexdigest() == '58532ccb2a282e49fe16fef236ddb6c501f0c99007a189d907f9ad4ca6f5b2b8'
+    return header
+
+
+def test_the_original_binary_audit_knows_the_current_profile(monkeypatch):
+    """The audit itself needs the original client, so no other test notices when it is stale."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'tools'))
+    import audit_ios_mp4_static_gateways as audit
+    profile, plan = p.load_profile(), p.make_plan()
+    before = copy.deepcopy(profile)
+    assert audit.audit_profile(profile, plan) == [
+        *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
+    assert profile == before
+    for change in (lambda: profile['hook_names'].append('phone_later'),
+                   lambda: profile['aliases']['mp4_director_play'].update(rva=4)):
+        change()
+        with pytest.raises(AssertionError):
+            audit.audit_profile(profile, plan)
+        profile = copy.deepcopy(before)
+
+
 def test_two_new_gateways_preserve_every_previous_profile_byte_and_mapping():
     profile, plan = p.load_profile(), p.make_plan()
     appended=('mp4_native_time','mp4_brain_update','mp4_shader_set','mp4_shader_reset','mp4_actor_process','mp4_actor_burst',*SCENE_APPENDED)
     assert (set(appended) - SCENE_SOURCE_ONLY).issubset(profile['hook_names'])
     assert SCENE_SOURCE_ONLY.isdisjoint(profile['hook_names'])
-    old = copy.deepcopy(profile)
+    old = before_phone_subtitles(profile)
     for name in appended:
         del old['aliases'][name]
         if name not in SCENE_SOURCE_ONLY:old['hook_names'].remove(name)
@@ -448,8 +489,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 175 * 32
-    assert profile["slot_region"]["bytes"] == 175 * 8
+    assert profile["gateway_region"]["bytes"] == 178 * 32
+    assert profile["slot_region"]["bytes"] == 178 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -495,8 +536,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 175 * 32
-    assert original["slot_region"]["bytes"] == 175 * 8
+    assert original["gateway_region"]["bytes"] == 178 * 32
+    assert original["slot_region"]["bytes"] == 178 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -572,7 +613,7 @@ def test_in_place_requires_explicit_boolean_and_owned_bytearray_before_validatio
 
 
 def test_new_stage_and_fixed_aliases_preserve_previous_sixty_two_mappings():
-    profile,plan=p.load_profile(),p.make_plan();old=copy.deepcopy(profile)
+    profile,plan=p.load_profile(),p.make_plan();old=before_phone_subtitles(profile)
     for name in SCENE_APPENDED:
         del old['aliases'][name]
         if name not in SCENE_SOURCE_ONLY:old['hook_names'].remove(name)
@@ -655,7 +696,7 @@ def test_required_child_native_roles_extend_only_ios_and_keep_exact_relay_order(
     import json
     profile = p.load_profile()
     android = json.loads((p.PROFILE.parent.parent / 'native/profile.json').read_text())
-    assert len(android['aliases']) == 257
+    assert len(android['aliases']) == 274
     relays = p._profile_native_relays(profile)
     assert len(relays) == 15
     assert relays[0]['rva'] == 0x8610a44 and relays[-1]['rva'] + 8 == 0x8610abc
@@ -763,7 +804,7 @@ def test_video_behaviour_play_appends_one_exact_original_gateway():
         assert [arg.get('type', arg.get('type_name')) for arg in row['parameters']] == [
             'UnityEngine.Playables.Playable', 'UnityEngine.Playables.FrameData']
         assert row['native_abi'] == 'void(void*,Playable16,FrameData64,const MethodInfo*)'
-    old = copy.deepcopy(ios)
+    old = before_phone_subtitles(ios)
     del old['aliases']['mp4_director_play']
     assert old['hook_names'].pop() == 'mp4_director_play'
     old['gateway_region']['bytes'] -= 32
@@ -787,7 +828,7 @@ def test_video_behaviour_play_appends_one_exact_original_gateway():
         assert row['gateway'] == old['gateway_region']['rva'] + 32 * index
         assert row['slot'] == old['slot_region']['rva'] + 8 * index
         assert row['original16'] == old['aliases'][name]['prefix16']
-    header = p.render_header(plan).decode()
+    header = header_before_phone_subtitles(plan)
     header = re.sub(r'^inline constexpr Entry mp4_director_play\{[^\n]+\};\n', '', header, flags=re.M)
     header = header.replace('    mp4_director_play,\n', '')
     header = re.sub(r'^inline constexpr Entry mp4_reset_actor_model\{[^\n]+\};\n', '', header, flags=re.M)
@@ -814,7 +855,7 @@ def test_timeline_play_appends_one_exact_void_gateway_preserving_previous_172():
         assert row['token_row'] == 899 and row['parameter_count'] == 0 and row['parameters'] == []
         assert row['method_flags'] & 0x10 == 0 and row['return_type'] == 'System.Void'
         assert row['prefix16'] == prefix and row['native_abi'] == 'void(void*,const MethodInfo*)'
-    old = copy.deepcopy(ios)
+    old = before_phone_subtitles(ios)
     del old['aliases']['mp4_director_play']
     assert old['hook_names'].pop() == 'mp4_director_play'
     old['gateway_region']['bytes'] -= 32
@@ -834,7 +875,7 @@ def test_timeline_play_appends_one_exact_void_gateway_preserving_previous_172():
         assert row['gateway'] == old['gateway_region']['rva'] + 32 * index
         assert row['slot'] == old['slot_region']['rva'] + 8 * index
         assert row['original16'] == old['aliases'][name]['prefix16']
-    header = p.render_header(plan).decode()
+    header = header_before_phone_subtitles(plan)
     header = re.sub(r'^inline constexpr Entry mp4_director_play\{[^\n]+\};\n', '', header, flags=re.M)
     header = header.replace('    mp4_director_play,\n', '')
     header = re.sub(r'^inline constexpr Entry mp4_reset_actor_model\{[^\n]+\};\n', '', header, flags=re.M)
@@ -859,7 +900,7 @@ def test_reset_actor_model_appends_exact_void_gateway_preserving_previous_173():
         assert row['token_row'] == token and row['parameter_count'] == 0 and row['parameters'] == []
         assert row['method_flags'] & 0x10 == 0 and row['return_type'] == 'System.Void'
         assert row['prefix16'] == prefix and row['native_abi'] == 'void(void*,const MethodInfo*)'
-    old = copy.deepcopy(ios)
+    old = before_phone_subtitles(ios)
     del old['aliases']['mp4_director_play']
     assert old['hook_names'].pop() == 'mp4_director_play'
     old['gateway_region']['bytes'] -= 32
@@ -875,7 +916,7 @@ def test_reset_actor_model_appends_exact_void_gateway_preserving_previous_173():
         assert row['gateway'] == old['gateway_region']['rva'] + 32 * index
         assert row['slot'] == old['slot_region']['rva'] + 8 * index
         assert row['original16'] == old['aliases'][name]['prefix16']
-    header = p.render_header(plan).decode()
+    header = header_before_phone_subtitles(plan)
     header = re.sub(r'^inline constexpr Entry mp4_director_play\{[^\n]+\};\n', '', header, flags=re.M)
     header = header.replace('    mp4_director_play,\n', '')
     header = re.sub(r'^inline constexpr Entry '+alias+r'\{[^\n]+\};\n', '', header, flags=re.M)
@@ -898,7 +939,7 @@ def test_director_play_appends_exact_zero_argument_gateway_preserving_previous_1
         assert row['token_row'] == 23 and row['parameter_count'] == 0 and row['parameters'] == []
         assert row['method_flags'] & 0x10 == 0 and row['return_type'] == 'System.Void'
         assert row['prefix16'] == prefix and row['native_abi'] == 'void(void*,const MethodInfo*)'
-    old = copy.deepcopy(ios)
+    old = before_phone_subtitles(ios)
     del old['aliases'][alias]
     assert old['hook_names'].pop() == alias
     old['gateway_region']['bytes'] -= 32
@@ -910,7 +951,7 @@ def test_director_play_appends_exact_zero_argument_gateway_preserving_previous_1
         assert row['gateway'] == old['gateway_region']['rva'] + 32 * index
         assert row['slot'] == old['slot_region']['rva'] + 8 * index
         assert row['original16'] == old['aliases'][name]['prefix16']
-    header = p.render_header(plan).decode()
+    header = header_before_phone_subtitles(plan)
     header = re.sub(r'^inline constexpr Entry '+alias+r'\{[^\n]+\};\n', '', header, flags=re.M)
     header = header.replace('    '+alias+',\n', '')
     assert hashlib.sha256(header.encode()).hexdigest() == 'a99c02b5560cc5f3423579271b8976434500fc9f26a28ba6628aeeebd75b0c89'

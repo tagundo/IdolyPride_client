@@ -61,26 +61,57 @@ resource revision. An authenticated request for an older revision receives a
 complete updated snapshot. Reopening the same prepared language reuses its
 revision. This avoids retaining a previous language through the SDK cache.
 
-The current platform archive contains 3,492 ADV records. Korean changes 3,091
-scripts and leaves 401 missing scripts in Japanese. English changes 3,093;
-398 source scripts are byte-identical to the original and one is absent.
+The prepared archive contains 3,492 ADV records. Korean changes 3,091 scripts
+and leaves 401 missing scripts in Japanese. English changes 3,093; 398 source
+scripts are byte-identical to the original and one is absent. The [refreshed
+Korean bundle](korean-translation-refresh.md) of the unified apps contains 3,515
+records and changes 3,114 of them; the same 401 stay in Japanese.
 Source coverage does not imply that every line within every supplied script
 has been translated. The manifest records the exact source revision and output
 hashes.
 
 ## Sources and limits
 
-Korean data comes from the CyleAR-linked translation repository at
+The Korean stories and `text.json`, with the call subtitles, come from the
+CyleAR-linked translation repository at `11ecceb451833b81c614f666a3667be0d08e0281`,
+which [the refresh page](korean-translation-refresh.md) describes. The Korean
+text and images built into the client still come from its older revision
 `f6e5689bcd6878d962996edfd390c1442b926c0f`. English comes from
 `Project-Hoshimi/ipr-translation-data-en` at
 `aa0993d34843bd8fad503a84ee75392ec6058246`. Repository identity, immutable
 revision, input/output hashes and `NOASSERTION` data terms are retained. The
 runtime module license is not used to invent a license for all translation data.
 
-The separate phone subtitle feed is preserved as source/provenance. It requires
-an additional display feature because the original telephone voice has no
-corresponding built-in subtitle asset. Prepared phone data is not reported as
-connected subtitles. ADV story text uses the game's existing story display.
+ADV story text uses the game's existing story display. The original phone voice
+has no subtitle asset, so calls use the display described below.
+
+## Phone call subtitles
+
+The phone subtitle feed becomes the `phone` group of `text.json`: audio clip
+name to timed lines. Revision `11ecceb` lists 539 clips, but 131 of them have no
+text. 408 clips with 5,008 lines remain. 404 of the 549 calls in the original
+`Telephone` master have Korean subtitles; the other 145 keep the original
+screen. There is no Japanese or English data.
+
+17 of these clips also contain 19 lines without text. They mark a pause, for
+example while the player answers, and end the line before them. The build keeps
+them and stops with an error, naming the clip, when the client would refuse a
+line or a clip name.
+
+At start the server takes the group of the selected game language and serves it
+to the client on `GET /client/phone-subtitles?revision=<16 hex digits>`
+(loopback only). A client that already has the revision only gets the header
+line again. `src/idoly_local/phone_subtitles.py` describes the format and
+refuses a catalog that the client would reject. A refused catalog is logged and
+replaced by an empty one; the server still starts.
+
+The native bridge shows the line while the call plays. See "Phone call
+subtitles" in [its README](../client-presentation/native/README.md). There is
+no separate on/off setting: Japanese and English show no subtitles.
+
+Only the unified Android app and the iOS app contain this catalog, because their
+builds refresh the Korean bundle. The separate Android server still packs the
+earlier bundle without `text.json`: calls work there, but show no subtitles.
 
 Host tests verify CSV semantics, manifest consistency, offline cache import,
 corrupt-data rejection and language revision changes. They do not establish

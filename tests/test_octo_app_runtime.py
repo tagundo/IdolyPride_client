@@ -18,6 +18,7 @@ from Crypto.Util.Padding import unpad
 import pytest
 
 from idoly_local import app_runtime, assets
+import idoly_local.love  # noqa: F401 - loaded before a fixture replaces gameplay
 from idoly_local.octo_manifest import Database
 from idoly_local.profiles import new_profile
 from idoly_local.state import State
@@ -125,6 +126,24 @@ def test_legacy_bundle_remains_available_without_resource_catalog_or_fetch(runti
     assert request(runtime.status()['asset_url'], '/octo/202050/resources/unknown/1')[0] == 404
     fetch.assert_not_called()
     assert not (root / 'octo-cache').exists()
+
+
+@pytest.mark.parametrize('phone, lines', [
+    ({}, 0), ({'sud_vo_phone_tel-a': [{'milliseconds': 0, 'text': '여보세요'}]}, 1),
+    ({'sud_vo_phone_tel-a': [{'milliseconds': 0, 'text': '\t'}]}, 0)])
+def test_selected_language_pack_reaches_the_call_subtitle_route(runtime_data, monkeypatch, phone, lines):
+    root, start = runtime_data
+    asked = []
+    def load_text_pack(cache_root, **selected):
+        asked.append((cache_root, selected))
+        return {'generic': {}, 'phone': phone}
+    monkeypatch.setattr('idoly_local.love.load_text_pack', load_text_pack)
+    logs = []
+    runtime = start(download_missing_resources=False, log_callback=logs.append)
+    status, _, body = request(runtime.status()['asset_url'], '/client/phone-subtitles')
+    assert status == 200 and body.decode().split('\n')[0].split(' ')[3:] == [str(lines)] * 2
+    assert asked == [(root, {'language': 'ja', 'platform': 'android'})]
+    assert any('Phone subtitles unavailable' in line for line in logs) is (bool(phone) and not lines)
 
 
 def test_resource_download_setting_keeps_catalog_but_does_not_fetch_missing_object(runtime_data):
