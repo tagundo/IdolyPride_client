@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
     CHECK(getcwd(directory, sizeof directory) != NULL && strcmp(directory, "/") == 0);
     CHECK(getrlimit(RLIMIT_NOFILE, &observed_limit) == 0 && observed_limit.rlim_cur == limit.rlim_cur);
 
-    const char *invalid[] = {"{}", "{", "\xff", "[]", "{\"input_version\":2}",
+    const char *invalid[] = {"{}", "{", "\xff", "[]", "{\"input_version\":9}",
         "{\"input_version\":1,\"unknown_field\":true}", "{\"input_version\":1}{}"};
     for (size_t index = 0; index < sizeof invalid / sizeof *invalid; ++index)
         refuse(invalid[index], strlen(invalid[index]));

@@ -159,6 +159,27 @@ def test_restore_point_identifier_is_separate_from_native_request_id(harness,mon
     assert seen[0][2]=={"id":"b"*32,"mode":"normal","profile":"other","expected_revision":"c"*64}
 
 
+def test_the_host_moves_an_account_zip_up_to_the_shared_limit(harness,monkeypatch):
+    h=harness;start(h)
+    status={"schema":1,"accounts":[],"restore_points":[],"selected":{"normal":"sandbox","media":"sandbox"},"selection_revision":"a"*64}
+    size=129*1024*1024  # An older app stopped at 128 MiB; an account with photos may have more.
+    def core(root,action,payload):
+        if action=="accounts_preview":
+            return {"schema":1,"ok":True,"action":action,"status":status}
+        folder=root/"account-management/exports";folder.mkdir(parents=True,exist_ok=True)
+        path=folder/("IdolyPride-Account-"+"b"*32+".zip")
+        with path.open("wb") as stream:stream.truncate(size)
+        return {"schema":1,"ok":True,"action":action,"status":status,"path":str(path),"filename":path.name,
+            "bytes":size,"sha256":hashlib.sha256(bytes(size)).hexdigest()}
+    monkeypatch.setattr(account_manager,"account_command",core)
+    exported=command(h,"accounts_export",mode="normal",profile="sandbox",expected_revision="c"*64)
+    assert exported["ok"] and Path(exported["result"]["output_path"]).stat().st_size==size
+    picked=h.data/"imports/picked.zip"
+    for size,accepted in ((account_manager.MAX_ARCHIVE,True),(account_manager.MAX_ARCHIVE+1,False)):
+        with picked.open("wb") as stream:stream.truncate(size)
+        assert command(h,"accounts_preview",path=str(picked))["ok"] is accepted
+
+
 def test_account_web_bridge_never_accepts_paths_or_unbound_overwrite_commands():
     run_js(r"""
 const env=environment();const bridge=api.createBridge(env.scope,env.timers);
@@ -217,7 +238,7 @@ def test_native_account_picker_has_separate_progress_name_and_bounded_copy():
     source=(Path(__file__).resolve().parents[1]/"ios-unified/native/IdolySettings.m").read_text()
     assert '@"accounts_preview"' in source and '@"accounts_export"' in source
     assert '@"account_import_progress"' in source and '@"resource_import_progress"' in source
-    assert "128ULL * 1024ULL * 1024ULL" in source
+    assert "1024ULL * 1024ULL * 1024ULL" in source
     assert "(uint64_t)size > byteLimit - copied" in source
     assert '[result removeObjectForKey:@"path"]' in source and '[result removeObjectForKey:@"output_path"]' in source
     assert 'initWithDocumentTypes:@[@"public.zip-archive"] inMode:UIDocumentPickerModeImport' in source

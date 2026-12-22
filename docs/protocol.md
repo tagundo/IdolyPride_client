@@ -47,7 +47,7 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 
 `Auth.Login`은 요청을 protobuf로 검증한 뒤 Firebase ID token을 사용하지 않고 `local-` 접두사의 임의 토큰을 발급합니다. SQLite에는 토큰의 SHA-256과 프로필·만료 시각만 저장하며 만료는 발급 후 30일입니다. 동일 프로필의 `serverUserId`·`publicUserId`는 재시작 후에도 유지됩니다.
 
-`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장, 미션, 선물함, 티켓 가챠, 레슨, 스토리 읽기, 끝낸 메시지와 전화 다시 보기, 기본 꺼짐인 메인 라이브 영역 1~6을 처리합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
+`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장과 액세서리, 미션, 선물함, 가챠, 상점·마켓·교환소, 급여와 VENUS 랭크, 레슨, 스토리 읽기, 메시지와 전화, 사진 저장, 기본 꺼짐인 메인·데일리 라이브를 처리합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
 
 보호된 RPC는 metadata의 `x-auth-token`을 요구합니다. 서버 프로세스는 `--profile`로 지정한 단일 프로필을 처리하고 다른 프로필의 세션을 거부합니다. 기본 응답과 오류는 다음과 같습니다.
 
@@ -59,21 +59,24 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 | `Master.Rule`, `Master.GetHelpCategory` | 로그인 전에도 준비한 fixture 제공; 없으면 `UNIMPLEMENTED` |
 | `Master.Get` | 준비한 MasterTag 응답, 또는 fixture; 둘 다 없으면 `UNIMPLEMENTED` |
 | `User.Get` | 가져온 계정과 모시코이 진행이 있는 계정은 SQLite snapshot만; 그 밖에는 요청 해시별 fixture → 일반 fixture → snapshot; 모두 없으면 `UNIMPLEMENTED` |
-| `Home.*`, `Tutorial.Init/Progress/Skip/StartQuest`, `Deck.Save/Delete`, `Quest.Top/ListMain/ListAsset` | fixture 우선, 없으면 구현한 로컬 상태·목록 처리 |
+| `Home.*`, `Tutorial.Init/Progress/Skip/StartQuest`, `Deck.Save/Delete`, `Quest.Top/ListMain/ListDaily/ListAsset` | fixture 우선, 없으면 구현한 로컬 상태·목록 처리 |
 | `Profile.Top` | fixture 우선; 없으면 저장된 계층 포인트와 홈의 마스터 규칙으로 계급 조회, 순위 0·빈 로컬 친구 목록, 상태 변경 없음 |
 | `Profile.UpdateName` | fixture 우선; 없으면 이름만 원자적으로 저장하고 `commonResponse.updatedData.user` 반환; UTF-16 1–10단위·로컬 한 줄 입력 정책, 공식 금칙어 제외 |
 | `Profile.UpdateMessage` | fixture 우선; 없으면 기존 `profile.message`만 원자적으로 저장하고 `commonResponse.updatedData.profile` 반환; UTF-16 1–60단위·공백만인 입력과 탭 거부, 공식 금칙어·보상 제외 |
 | `Profile.UpdateFavoriteCharacters` | fixture 우선; 없으면 기존 프로필의 보유·마스터 유효 캐릭터를 순서대로 저장; 빈 선택은 해제, 전체 profile delta 반환; 소유·중복 검증은 로컬 정책, 보상 없음 |
 | `Mission.List/Receive/Event`, `LoginBonus.List/Receive` | fixture 우선; 없으면 일반 계정의 미션 목록·수령, 비기너 미션, 로그인 보너스 세 개. 감상 계정은 저장된 미션 행의 읽기 전용 목록만 |
-| `Card.Enhance` 등 성장 요청 여섯 개, `Item.Sell` | fixture 우선; 없으면 카드·재료·스토리·미션을 한 트랜잭션에 저장. 감상 계정은 `Card.Enhance`만 |
-| `Gift.List/Receive/ListHistory`, `Gacha.List/Draw/History/Probability` | fixture 우선; 없으면 일반 계정의 선물함과 티켓 가챠 세 개. 감상 계정은 빈 선물함만 |
+| `Card.Enhance` 등 성장 요청 열 개, `Accessory.*`, `Item.Sell` | fixture 우선; 없으면 카드·액세서리·재료·스토리·미션을 한 트랜잭션에 저장. 감상 계정은 `Card.Enhance`만 |
+| `Gift.List/Receive/ListHistory`, `Gacha.List/Draw/History/Probability` | fixture 우선; 없으면 일반 계정의 선물함과 [가챠 열 개](gift-and-ticket-gacha.md#가챠). 감상 계정은 빈 선물함만 |
+| `Shop.List/ListItem/Purchase`, `Market.*`, `Exchange.List/Execute`, `Salary.*`, `Hierarchy.*` | fixture 우선; 없으면 일반 계정의 [상점·마켓·교환소](shops.md)와 [급여·VENUS 랭크](salary-and-venus-rank.md). 유료 스톤은 쓰지 않음. 감상 계정은 `UNIMPLEMENTED` |
+| `Photo.*Shooting(s)`, `PhotoPanorama.*`, `Tutorial.CreateShooting` | fixture 우선; 없으면 [사진 저장](photo-saving.md). 두 그림이 먼저 [사진 경로](#사진-파일-전달)로 올라와 있어야 함 |
 | `Activity.ReceiveLessonReward/PromoteLesson` | fixture 우선; 없으면 모든 메인 지역의 레슨 보상과 2시간 단축. 감상 계정은 거절 |
 | `Story.Read/ReadEvent/ReadExtra/ReleaseEpisode`, `Home.ReadTalk`, `Diary.GetInfos/Read` | fixture 우선; 없으면 [스토리](story-read-support.md)·[홈 대화](home-talk-support.md)·[일기](diary-support.md)의 지원 범위 |
-| `Message.*`, `Telephone.*` | fixture 우선; 없으면 튜토리얼의 사쿠라 메시지, 끝낸 대화와 그 전화. 도착하지 않은 전화는 `FAILED_PRECONDITION`, 모르는 전화는 `INVALID_ARGUMENT`, 끝내지 않은 다른 대화는 `UNIMPLEMENTED`. [규칙](messages-and-calls.md) |
-| `Quest.Start` | 메인 라이브 실험 기능을 켠 경우에만 계산·정산; 꺼져 있으면 `UNIMPLEMENTED` |
+| `Message.*`, `Telephone.*` | fixture 우선; 없으면 튜토리얼의 사쿠라 메시지, 도착한 새 대화, 끝낸 대화와 그 전화. 도착하지 않은 대화와 전화는 `FAILED_PRECONDITION`, 모르는 전화와 대화에 맞지 않는 답은 `INVALID_ARGUMENT`. [규칙](messages-and-calls.md) |
+| `Quest.Start`, `Quest.StartBulkDaily` | 메인 라이브 실험 기능을 켠 경우에만 계산·정산; 꺼져 있으면 `UNIMPLEMENTED` |
+| `Quest.ListLatestClear/GetLatestClearLiveResult` | 저장한 내 최근 결과; 없으면 빈 목록과 클라이언트 오류 3019 |
 | 그 밖의 알려진 RPC | fixture 또는 구현이 없으면 `UNIMPLEMENTED` |
 | 알 수 없는 RPC 경로 | `UNIMPLEMENTED` |
-| `x-app-request-id`가 없는 수령·추첨·판매·스킬·옐 강화·레슨 단축·포토 잠금·라이브 시작 요청 | `INVALID_ARGUMENT` |
+| `x-app-request-id`가 꼭 필요한 요청([아래](#재시도와-x-app-request-id))에 없음 | `INVALID_ARGUMENT` |
 | 보호된 RPC의 세션 누락·불일치·만료 | `UNAUTHENTICATED` |
 | 잘못된 envelope·protobuf | `INVALID_ARGUMENT` |
 | 현재 스키마와 다른 지문의 프로필 snapshot | `FAILED_PRECONDITION` |
@@ -84,11 +87,33 @@ fixture 저장은 protobuf 문법 검증을 거치지만 게임 규칙·아이�
 
 ### 재시도와 `x-app-request-id`
 
-요청 내용만으로 재전송을 구분할 수 없는 동작은 클라이언트가 보내는 `x-app-request-id`가 꼭 하나 있어야 합니다. 미션·선물·로그인 보너스 수령, 가챠 추첨, 레슨 단축, 스킬·옐 강화, 아이템 판매, `Photo.SwitchLock`, `Quest.Start`가 여기에 속합니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다.
+요청 내용만으로 재전송을 구분할 수 없는 동작은 클라이언트가 보내는 `x-app-request-id`가 꼭 하나 있어야 합니다. 다음 28개가 여기에 속합니다.
+
+| 서비스 | 요청 |
+| --- | --- |
+| 라이브 | `Quest.Start`, `Quest.StartBulkDaily` |
+| 수령·추첨 | `Mission.Receive`, `LoginBonus.Receive`, `Gift.Receive`, `Hierarchy.ReceiveRewards`, `Hierarchy.ReceiveDivisionRewards`, `Gacha.Draw` |
+| 구매·판매 | `Shop.Purchase`, `Market.Purchase`, `Market.Reset`, `Exchange.Execute`, `Item.Sell`, `Accessory.Sell` |
+| 육성 | `Card.SkillEnhance`, `Card.LiveAbilityEnhance`, `Card.ActivityAbilityEnhance`, `Card.ReleaseSupport`, `Card.RemoveSupport`, `Card.Reset`, `Accessory.Enhance`, `Accessory.LimitBreak` |
+| 그 밖 | `Activity.PromoteLesson`, `Photo.SwitchLock`, `Photo.CreateShootings`, `Photo.CreateExpressionShootings`, `PhotoPanorama.CreateShootings`, `Tutorial.CreateShooting` |
+
+감상 계정에서만 응답하는 `Photo.CreateExcursionShootings`도 같습니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화·어시스트 설정·급여 지급처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다. `Message.Finish`는 ID가 있으면 처음 응답을 그대로 돌려주고, 없으면 이미 끝낸 대화를 바꾸지 않고 확인해 줍니다. `Home.Login`도 ID가 있으면 처음 응답을 그대로 돌려줍니다. 하루 첫 로그인만 0으로 돌아간 데일리 횟수를 알려 주고, 클라이언트는 그 횟수를 스스로 세기 때문입니다.
 
 ### 전화 자막 전달
 
 자막은 게임 RPC에 들어가지 않습니다. 클라이언트의 네이티브 기능이 `GET /client/phone-subtitles[?revision=<16진수 16자리>]`를 로컬 리소스 서버에서 직접 읽습니다. 같은 기기의 요청만 받고, 응답은 음성 이름별 시각과 문장을 담은 텍스트입니다. 이미 가진 revision이면 첫 줄만 돌려줍니다. 이 경로가 없는 이전 서버에는 요청 간격을 최대 256초까지 늘립니다. 형식은 `src/idoly_local/phone_subtitles.py`에 있습니다.
+
+### 사진 파일 전달
+
+공식 게임은 찍은 사진을 Firebase에 올립니다. 새 게임 클라이언트는 대신 로컬 리소스 서버의 `http://127.0.0.1:8080/client/photo-images`를 씁니다. 같은 기기의 요청만 받습니다.
+
+| 요청 | 응답 |
+| --- | --- |
+| `GET /client/photo-images` | 200과 작은 JSON. 클라이언트가 저장 기능을 준비한 뒤 서버마다 한 번 보냄. 이 요청이 온 적이 없으면 일반 계정의 촬영을 열지 않음 |
+| `POST /client/photo-images/<ID>`, `<ID>_t` | 원본과 섬네일. `image/jpeg`와 `Content-Length`가 필요하고 각각 8MiB, 1MiB까지 |
+| `GET /client/photo-images/<이름>` | 저장한 그림, 없으면 404 |
+
+올리기의 답은 ID에 따라 다릅니다. 계정이 예약한 ID(`user.nextPhotoImageIds`)는 200, 이미 포토가 된 ID는 같은 그림이면 200이고 다르면 409, 모르는 ID는 404입니다. 형식이 잘못되면 400, 길이가 없으면 411, 너무 크면 413, JPEG이 아닌 형식이면 415입니다. 계정을 읽지 못하면 503, 저장 공간이 부족하면 507입니다. 클라이언트는 200이 아니면 모두 저장 실패로 처리합니다. 그림을 포토로 만드는 것은 이어지는 `Photo.Create…` 요청이며, 규칙은 [사진 저장 안내](photo-saving.md)에 있습니다.
 
 ## 기존 공식 세션 수집
 
@@ -118,7 +143,7 @@ PlayChain을 이미 사용하는 경우의 [실제 DB 경로](https://github.com
 
 `Master.Get`용 준비 과정은 원본 MasterTag의 버전·cryptoKey·fileName·fileSize를 유지하고 `downloadUrl`만 로컬 origin으로 바꿉니다. 암호화된 MasterDB 팩을 `--asset-root/master/`에서 그대로 제공할 수 있습니다.
 
-v0.3.0 앱 payload는 원본 암호화 팩 202개를 모두 보존하고 서버가 직접 읽는 JSON 40개를 준비합니다. 추가한 `Mission`은 원본 7,087행이며 카드 레벨 미션의 유형·빈 조건·17개 임계값과 inline 보상 참조를 검증합니다. `rd_auto;stone;;50`은 원본 native resolver가 해석하는 참조이므로 `Reward` 테이블 행이 없어도 클라이언트에 표시할 수 있습니다. 현재 고정한 서버 자료에는 `Condition`과 `EventMission`도 있어 미션 자격과 보상을 서버가 직접 처리합니다. 자료에 없는 성장·로그인 보너스·가챠 표는 [복원 마스터 표](restored-master-data.json)로 앱에 넣으며, 마스터 버전이 같을 때만 사용합니다.
+v0.3.0 앱 payload는 원본 암호화 팩 202개를 모두 보존하고 서버가 직접 읽는 JSON 40개를 준비합니다. 추가한 `Mission`은 원본 7,087행이며 카드 레벨 미션의 유형·빈 조건·17개 임계값과 inline 보상 참조를 검증합니다. `rd_auto;stone;;50`은 원본 native resolver가 해석하는 참조이므로 `Reward` 테이블 행이 없어도 클라이언트에 표시할 수 있습니다. 현재 고정한 서버 자료에는 `Condition`과 `EventMission`도 있어 미션 자격과 보상을 서버가 직접 처리합니다. 일반 계정에는 메모리얼 가챠 조건 여섯 행만 바꾼 `Condition` 팩의 사본을 새 이름으로 제공하며, 원본 팩은 그대로 둡니다([방법](gift-and-ticket-gacha.md#기간이-끝난-배너를-다시-여는-방법)). 자료에 없는 성장·로그인 보너스·가챠 표는 [복원 마스터 표](restored-master-data.json)로 앱에 넣으며, 마스터 버전이 같을 때만 사용합니다.
 
 원본 팩이 없는 경우 `tools/build_master_packs.py`가 정확한 descriptor의 `master.table`·`master.pk` annotation을 사용해 JSON 행을 protobuf로 검증하고 로컬 SQLCipher 4 팩으로 재구성합니다. 현재 master-diff의 202개 테이블·238,940개 행을 78,475,264바이트로 생성하고 전체 202개 테이블의 복호화·역직렬화 round trip을 확인했습니다. 생성 팩의 키·버전은 로컬 재구성용이며 원본 팩과 구분합니다. 클라이언트가 생성 팩을 소비하는지는 아직 기기에서 검증하지 않았습니다.
 

@@ -1,3 +1,6 @@
+// Modified for IdolyPride_client on 2026-12-22: value and stamina cost of Beat Boost.
+// source-manifest.json pins the upstream version of this file.
+
 package live
 
 import (
@@ -22,8 +25,12 @@ type statusTotals struct{ sum, cap, limit int32 }
 var limitStatuses = relatedStatuses("limit_break_")
 var superStatuses = relatedStatuses("add_effect_value_")
 
-// Temporary user-selected balance rule pending an official BeatBoost capture.
-const beatBoostPermilPerStage int64 = 50
+// Three public official lives show stage 9 of BeatBoost as 1350 permil with a cost
+// of 18 stamina for a beat. Other stages follow in proportion, by inference.
+const (
+	beatBoostPermilPerStage  int64 = 150
+	beatBoostStaminaPerStage int64 = 2
+)
 
 func relatedStatuses(prefix string) map[penum.StatusEffectType]penum.StatusEffectType {
 	out := make(map[penum.StatusEffectType]penum.StatusEffectType)
@@ -211,6 +218,9 @@ func (e *simulation) statusSnapshots(a *actor) []*papi.LiveCardStatusEffect {
 		if typ == penum.StatusEffectType_StatusEffectType_TensionUp {
 			value2 = int64(g) * 15
 		}
+		if typ == penum.StatusEffectType_StatusEffectType_BeatBoost {
+			value2 = int64(g) * beatBoostStaminaPerStage
+		}
 		row := a.effectRows[typ]
 		same := row != nil && row.Grade == g && row.Value == value && row.Value2 == value2 && row.SkillEfficacyType == efficacy && row.MaxGrade == maxGrade && row.LimitBreakMaxGrade == limitGrade && row.RemainEffectedChartCount == remaining && len(row.StatusReasons) == len(reasons)
 		if same {
@@ -323,7 +333,7 @@ func (e *simulation) tick() {
 		if !a.synthetic {
 			recover := e.effectValue(a, penum.StatusEffectType_StatusEffectType_StaminaContinuousRecovery) * e.recoveryWeight() / 1000
 			drain := e.effectValue(a, penum.StatusEffectType_StatusEffectType_StaminaContinuousConsumption)
-			// BeatBoost has no stamina drain under the user's temporary rule.
+			// BeatBoost is paid by each beat, see payBeatBoost.
 			if recover != 0 {
 				e.changeStamina(a, recover)
 			}

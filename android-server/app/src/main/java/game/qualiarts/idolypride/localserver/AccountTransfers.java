@@ -12,11 +12,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.UUID;
 
 /** Only native document-picker URIs cross this boundary; never WebView paths. */
 final class AccountTransfers {
-    static final long MAX_ARCHIVE_BYTES = 128L * 1024 * 1024;
+    static final long MAX_ARCHIVE_BYTES = 1024L * 1024 * 1024;
     private static final int CHUNK = 64 * 1024;
     interface Progress { void copied(String phase, long bytes, long total); }
     static final class Failure extends IOException {
@@ -34,9 +35,19 @@ final class AccountTransfers {
         return directory.getCanonicalFile();
     }
 
+    /** Copies that Android left here when it ended the app. One account task runs at a time, so none is in use. */
+    private static void clearInbox(File inbox) {
+        File[] copies = inbox.listFiles();
+        if (copies == null) return;
+        for (File copy : copies)
+            if (copy.getName().matches("account-import-[0-9a-f]{32}\\.zip")
+                    && Files.isRegularFile(copy.toPath(), LinkOption.NOFOLLOW_LINKS)) copy.delete();
+    }
+
     static File stage(Context context, Uri source, Progress progress) throws IOException {
         if (source == null || !"content".equals(source.getScheme())) throw new Failure("account_document_unavailable");
         File inbox = directory(context, "inbox");
+        clearInbox(inbox);
         File target = new File(inbox, "account-import-" + UUID.randomUUID().toString().replace("-", "") + ".zip");
         if (!target.createNewFile()) throw new Failure("account_document_unavailable");
         boolean complete = false;

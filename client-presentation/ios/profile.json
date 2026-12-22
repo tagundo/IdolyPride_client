@@ -5296,6 +5296,161 @@
       "native_ABI": "void*(const void*,const char*,const char*)",
       "prefix16": "cc890114533eb617c1800114f8800114",
       "mode": "CALL"
+    },
+    "label_layout": {
+      "name": "Qua.UI.FitToChild.SetLayout",
+      "module": "quaunity-ui.Runtime.dll",
+      "type_definition_index": 27798,
+      "metadata_method_index": 191333,
+      "token_row": 809,
+      "rva": 116466328,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "axis",
+          "metadata_type_index": 61162,
+          "type_name": "System.Int32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 175283536,
+      "prefix16": "ed33b96deb2b016de923026df85f03a9",
+      "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "label_child_count": {
+      "name": "UnityEngine.Transform.get_childCount",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 24116,
+      "metadata_method_index": 165853,
+      "token_row": 3941,
+      "rva": 126237252,
+      "return_type_index": 61162,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 2182,
+      "return_type": "System.Int32",
+      "registration_pointer_slot_rva": 175678888,
+      "prefix16": "f44fbea9fd7b01a9fd430091d38501b0",
+      "native_abi": "int32_t(void*,const MethodInfo*)"
+    },
+    "label_child_at": {
+      "name": "UnityEngine.Transform.GetChild",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 24116,
+      "metadata_method_index": 165871,
+      "token_row": 3959,
+      "rva": 126239276,
+      "return_type_index": 75929,
+      "parameters": [
+        {
+          "name": "index",
+          "metadata_type_index": 61162,
+          "type_name": "System.Int32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 134,
+      "return_type": "UnityEngine.Transform",
+      "registration_pointer_slot_rva": 175679032,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void*(void*,int32_t,const MethodInfo*)"
+    },
+    "photo_upload": {
+      "name": "Solis.Common.Photo.PhotoImageFirebase.UploadTextureAsync",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 13052,
+      "metadata_method_index": 63104,
+      "token_row": 63105,
+      "rva": 31787792,
+      "return_type_index": 42597,
+      "parameters": [
+        {
+          "name": "firebaseType",
+          "metadata_type_index": 73102,
+          "type_name": "Solis.Common.Utility.SolisFirebaseType"
+        },
+        {
+          "name": "fileName",
+          "metadata_type_index": 74127,
+          "type_name": "System.String"
+        },
+        {
+          "name": "data",
+          "metadata_type_index": 45744,
+          "type_name": "System.Byte[]"
+        },
+        {
+          "name": "ct",
+          "metadata_type_index": 50712,
+          "type_name": "System.Threading.CancellationToken"
+        }
+      ],
+      "parameter_count": 4,
+      "method_flags": 150,
+      "return_type": "Cysharp.Threading.Tasks.UniTask`1<System.Boolean>",
+      "registration_pointer_slot_rva": 170462544,
+      "prefix16": "ffc303d1fa670aa9f85f0ba9f6570ca9",
+      "native_abi": "UniTask<bool>(int32_t,void*,void*,void*,const MethodInfo*)"
+    },
+    "photo_download_url": {
+      "name": "Solis.Common.Photo.PhotoImageFirebase.GetDownloadUrlAsync",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 13052,
+      "metadata_method_index": 63105,
+      "token_row": 63106,
+      "rva": 31788032,
+      "return_type_index": 42725,
+      "parameters": [
+        {
+          "name": "firebaseType",
+          "metadata_type_index": 73102,
+          "type_name": "Solis.Common.Utility.SolisFirebaseType"
+        },
+        {
+          "name": "fileName",
+          "metadata_type_index": 74127,
+          "type_name": "System.String"
+        },
+        {
+          "name": "userId",
+          "metadata_type_index": 74127,
+          "type_name": "System.String"
+        }
+      ],
+      "parameter_count": 3,
+      "method_flags": 150,
+      "return_type": "Cysharp.Threading.Tasks.UniTask`1<System.String>",
+      "registration_pointer_slot_rva": 170462552,
+      "prefix16": "ff8302d1fa6705a9f85f06a9f65707a9",
+      "native_abi": "UniTask<String>(int32_t,void*,void*,const MethodInfo*)"
+    },
+    "resource_can_reach": {
+      "name": "Octo.Network.BaseDownloadRequest`1.CanReach",
+      "module": "Octo.dll",
+      "type_definition_index": 28914,
+      "metadata_method_index": 197512,
+      "token_row": 557,
+      "rva": 105204620,
+      "return_type_index": 50275,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 132,
+      "return_type": "System.Boolean",
+      "registration_pointer_slot_rva": 162381672,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "bool(void*,const MethodInfo*)",
+      "generic_source": {
+        "metadata_registration": "0x9c1deb8",
+        "method_spec_index": 89100,
+        "generic_arguments": [
+          "System.Object"
+        ],
+        "method_pointer_index": 86472,
+        "pointer_table": "0x9a33128",
+        "pointer_slot": "0x9adbf68"
+      }
     }
   },
   "hook_names": [
@@ -5476,7 +5631,11 @@
     "mp4_director_play",
     "phone_talk_step",
     "phone_view_frame",
-    "phone_view_finish"
+    "phone_view_finish",
+    "label_layout",
+    "photo_upload",
+    "photo_download_url",
+    "resource_can_reach"
   ],
   "segments": {
     "__TEXT": {
@@ -5518,12 +5677,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 5696,
+    "bytes": 5824,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1424,
+    "bytes": 1456,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {
@@ -5866,5 +6025,51 @@
       "user_name": 24
     },
     "runtime_verified": false
+  },
+  "korean_labels": {
+    "schema": 1,
+    "scope": "Text labels that Qua.UI.FitToChild sizes, only while the Korean fallback font is active",
+    "defect": "The original layout moves the first child, which is the hidden TMP mesh of the fallback glyphs",
+    "layout_child_offset": 40,
+    "hidden_object_flags": 52,
+    "hidden_object_name": "TMP UI SubObject [",
+    "original_layout_forwarded_once": true,
+    "runtime_verified": false
+  },
+  "photo_pictures": {
+    "schema": 1,
+    "scope": "Pictures of photos that the player takes, on the local server only",
+    "origin": "http://127.0.0.1:8080/client/photo-images/",
+    "string_length_offset": 16,
+    "string_utf16_offset": 20,
+    "array_length_offset": 24,
+    "array_data_offset": 32,
+    "finished_bool_task": {
+      "source": 0,
+      "result": 8,
+      "token": 10,
+      "size": 16
+    },
+    "finished_string_task": {
+      "source": 0,
+      "result": 8,
+      "token": 16,
+      "size": 24
+    },
+    "original_firebase_calls_forwarded": false,
+    "runtime_verified": false
+  },
+  "local_resource_reachability": {
+    "schema": 1,
+    "platform": "iOS",
+    "scope": "Object and picture URLs of the fixed local origin only",
+    "origin": "http://127.0.0.1:8080/",
+    "request_url_field": "Octo.Network.BaseDownloadRequest`1._url",
+    "request_url_offset": 16,
+    "string_length_offset": 16,
+    "string_utf16_offset": 20,
+    "maximum_url_units": 199,
+    "original_nonlocal_can_reach_preserved": true,
+    "device_offline_play_verified": false
   }
 }

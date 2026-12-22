@@ -45,6 +45,7 @@ jobs:
     outputs:
       release_id: ${{ steps.draft.outputs.release_id }}
       payload_sha256: ${{ steps.payload.outputs.payload_sha256 }}
+      live_ruleset: ${{ steps.ruleset.outputs.live_ruleset }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -52,6 +53,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Read the name of the live rules for every later check
+        id: ruleset
+        run: echo "live_ruleset=$(jq -er .ruleset native-live-engine/source-manifest.json)" >> "$GITHUB_OUTPUT"
       - name: Keep the fixed-data patch path Actions-only
         env:
           IDOLY_ARTIFACT_ONLY: ${{ inputs.artifact_only }}
@@ -288,6 +292,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       IDOLY_RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
       IDOLY_PAYLOAD_SHA: ${{ needs.prepare.outputs.payload_sha256 }}
+      IDOLY_LIVE_RULESET: ${{ needs.prepare.outputs.live_ruleset }}
       IDOLY_ARTIFACT_ONLY: ${{ inputs.artifact_only }}
       DISPLAY: ':99'
       LIBGL_ALWAYS_SOFTWARE: '1'
@@ -471,7 +476,7 @@ jobs:
           for suffix, target, abi in targets:
               apk = Path('data/dist/IdolyPride-Local-Server-Android' + suffix + '.apk')
               build = json.loads(Path('data/native-live', target, 'build-report.json').read_text())
-              assert build['abi_version'] == 1 and build['ruleset'] == 'live-v5'
+              assert build['abi_version'] == 1 and build['ruleset'] == os.environ['IDOLY_LIVE_RULESET']
               assert build['android_abi'] == abi and build['elf_16k_load_alignment_verified'] is True
               assert build['official_score_equivalence'] is False and build['no_db_or_server_dependencies'] is True
               with ZipFile(apk) as archive:
@@ -591,6 +596,7 @@ jobs:
           set -euo pipefail
           uv run --locked python - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           result = json.loads(Path('data/android-server-qa/result.json').read_text())
@@ -609,7 +615,7 @@ jobs:
                    'main_live_settings_preserved', 'main_live_cached_no_grant'))
               live = native['main_live']
               assert live['platform'] == 'Android native' and live['quest_id'] == 'qt-main-1-001-01'
-              assert live['ruleset'] == 'live-v5' and live['deck_number'] == 1
+              assert live['ruleset'] == os.environ['IDOLY_LIVE_RULESET'] and live['deck_number'] == 1
               assert live['request_ids'] == ['9000000000000000301', '9000000000000000302']
               assert live['chart_count'] == 183 and live['beat_count'] == 855
               assert all(live.get(key) is True for key in
@@ -768,6 +774,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       IDOLY_RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      IDOLY_LIVE_RULESET: ${{ needs.prepare.outputs.live_ruleset }}
       IDOLY_ARTIFACT_ONLY: ${{ inputs.artifact_only }}
     steps:
       - uses: actions/checkout@v4
@@ -857,6 +864,7 @@ jobs:
           set -euo pipefail
           .venv/bin/python - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           evidence = Path('data/macos-evidence')
@@ -880,7 +888,7 @@ jobs:
                'main_live_settings_preserved', 'main_live_cached_no_grant'))
           live = engine['main_live']
           assert live['platform'] == 'macOS frozen' and live['quest_id'] == 'qt-main-1-001-01'
-          assert live['ruleset'] == 'live-v5' and live['deck_number'] == 1
+          assert live['ruleset'] == os.environ['IDOLY_LIVE_RULESET'] and live['deck_number'] == 1
           assert live['request_ids'] == ['9000000000000000301', '9000000000000000302']
           assert live['chart_count'] == 183 and live['beat_count'] == 855
           assert all(live.get(key) is True for key in
@@ -1019,6 +1027,7 @@ jobs:
       IDOLY_PAYLOAD_SHA: ${{ needs.prepare.outputs.payload_sha256 }}
       IDOLY_APK_SHA: ${{ needs.android.outputs.apk_sha256 }}
       IDOLY_APP_SHA: ${{ needs.macos.outputs.app_sha256 }}
+      IDOLY_LIVE_RULESET: ${{ needs.prepare.outputs.live_ruleset }}
     steps:
       - name: Require all three primary draft assets and verified GitHub digests
         shell: bash
@@ -1118,7 +1127,7 @@ jobs:
               'experimental_main_live': {
                   'included': True, 'default_enabled': False, 'opt_in_verified': True,
                   'supported_method': 'Quest.Start', 'quest_id': 'qt-main-1-001-01',
-                  'ruleset': 'live-v5', 'native_c_abi': 1, 'master_table_count': 40,
+                  'ruleset': os.environ['IDOLY_LIVE_RULESET'], 'native_c_abi': 1, 'master_table_count': 40,
                   'official_score_equivalence': False,
                   'execution_verified': ['Linux_x86_64_source', 'Android_x86_64_Chaquopy', 'macOS_arm64_frozen'],
                   'android_physical_arm64_tested': False,

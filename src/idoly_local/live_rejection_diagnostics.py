@@ -14,16 +14,17 @@ from .rpc import RpcCode
 
 
 _PATH = "/api.Quest/Start"
-_MAIN_QUEST = re.compile(r"qt-main-1-00[1-6]-0[1-4]")
+_MAIN_QUEST = re.compile(r"qt-main-1-[0-9]{3}-[0-9]{2}")
 _MAX_REQUEST = 16 * 1024 * 1024
 _REQUEST_MODE = "request_mode_unsupported"
 _REASONS = {
     "No local handler or response fixture for /api.Quest/Start": "no_handler_or_disabled",
     "Experimental main live: only one ordinary play with a saved deck is supported": _REQUEST_MODE,
     "Experimental main live: borrowed deck names are not supported": "deck_name_unsupported",
-    "Experimental main live: only main areas 1 to 6 are supported": "quest_unsupported",
+    "Experimental main live: only quests of the main areas are supported": "quest_unsupported",
     "Experimental main live: this quest uses a rule that is not restored": "quest_rule_unsupported",
-    "Local live input: photos in a live unit are not supported": "photo_unsupported",
+    "Local live input: a photo ability in the unit is not supported": "photo_unsupported",
+    "Local live input: the live bonus of this quest is not supported": "quest_rule_unsupported",
     "Local live input: an owned live ability is not supported": "live_ability_unsupported",
     "Borrowed live decks are not available locally": "buddy_unsupported",
 }
@@ -38,9 +39,9 @@ _LABELS = {
     "no_handler_or_disabled": "실험 라이브 처리기 없음 또는 꺼짐",
     _REQUEST_MODE: "저장 덱 일반 1회 외의 모드 미지원",
     "deck_name_unsupported": "저장 덱 이름과 요청 이름 불일치",
-    "quest_unsupported": "메인 영역 1~6 밖의 퀘스트",
+    "quest_unsupported": "메인 영역 밖의 퀘스트",
     "quest_rule_unsupported": "복구하지 않은 퀘스트 규칙",
-    "photo_unsupported": "포토를 장착한 유닛 미지원",
+    "photo_unsupported": "유닛 포토의 어빌리티 종류 미지원",
     "live_ability_unsupported": "보유 카드의 라이브 어빌리티 종류 미지원",
     "buddy_unsupported": "대여 버디 미지원",
     "native_unsupported": "네이티브 계산기가 미지원 입력을 거절함",
@@ -106,7 +107,7 @@ def format_quest_start_rejection(path, code, details, facts=None):
                   facts.daily_ticket, facts.buddy_positions)
         if any(type(value) is not bool for value in values):
             return result + " facts=unavailable"
-        return (result + " quest=" + ("main_1_to_6" if facts.main_quest else "other")
+        return (result + " quest=" + ("main" if facts.main_quest else "other")
             + " play=" + ("one" if facts.play_once else "other")
             + " auto=" + str(int(facts.is_auto)) + " skip=" + str(int(facts.is_skip))
             + " daily_ticket=" + str(int(facts.daily_ticket))

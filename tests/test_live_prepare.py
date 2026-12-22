@@ -1,4 +1,6 @@
 """Engine input of a grown and equipped unit, against values worked out by hand."""
+from types import SimpleNamespace
+
 import pytest
 
 from idoly_local import live_prepare, main_live_rules
@@ -55,6 +57,27 @@ def test_a_plain_unit_keeps_input_version_one_and_the_stored_values(game):
     assert unit.shown == tuple("char-" + name for name in "abcde")
     chart = lambda name: {decode(game.schema, "master.MusicChartPattern", raw).id for raw in prepared["proto"][name]}
     assert chart("Chart") == {"chart-1-002"} and chart("ReferenceChart") == {"chart-1-001"}
+
+
+def test_an_opponent_joins_with_its_own_lanes_facts_and_skills(game):
+    alone = prepare(game).prepared
+    unit = performer(game.schema, alone)
+    rival = type(unit)(index=2, name="Rival", isNpc=True)
+    for lane, card in enumerate(unit.userDeck.cards, 6):
+        rival.userDeck.cards.add().CopyFrom(card)
+        rival.userDeck.cards[-1].index = lane
+    extra = next(row["id"] for row in game.kit.context.catalog.rows("Skill")
+                 if row["id"] not in {skill.skillId for card in unit.userDeck.cards for skill in card.skills})
+    rival.userDeck.cards[0].skills[0].skillId = extra
+    facts = tuple({**row, "index": row["index"] + 5} for row in alone["cards"])
+    context = game.kit.context
+    battle = live_prepare.prepare(context, current(game), main_live_rules.resolve(context, QUEST), 1, 7,
+                                  live_prepare.Opponent(rival, facts))
+    assert [row["index"] for row in battle.prepared["cards"]] == list(range(1, 11))
+    users = [decode(game.schema, "api.LiveUserInfo", raw) for raw in battle.prepared["proto"]["UserInfo"]]
+    assert users == [unit, rival] and len(battle.cards) == 5
+    skills = {decode(game.schema, "master.Skill", raw).id for raw in battle.prepared["proto"]["Skill"]}
+    assert extra in skills and len(skills) == len(alone["proto"]["Skill"]) + 1
 
 
 def test_each_card_type_reaches_the_engine_as_the_attribute_that_skills_aim_at(game):
@@ -150,7 +173,7 @@ def test_assisted_and_historical_cards_perform_with_their_displayed_level(game):
 
 
 @pytest.mark.parametrize("edit,code,detail", (
-    (lambda s: s.deckPositions[0].photoIds.append("photo"), RpcCode.UNIMPLEMENTED, "photos in a live unit"),
+    (lambda s: s.deckPositions[0].photoIds.append("photo"), RpcCode.FAILED_PRECONDITION, "photo references must be owned"),
     (lambda s: setattr(s.cards[2], "vocal", 9999), RpcCode.FAILED_PRECONDITION, "do not match its growth"),
     (lambda s: setattr(s.cards[2], "level", 5), RpcCode.FAILED_PRECONDITION, "do not match its growth"),
     (lambda s: s.staffs.add(parameterType=1, level=99), RpcCode.FAILED_PRECONDITION, "staff level"),
@@ -163,6 +186,158 @@ def test_assisted_and_historical_cards_perform_with_their_displayed_level(game):
      RpcCode.FAILED_PRECONDITION, "exceed owned quantities")))
 def test_units_that_cannot_be_prepared_are_refused_and_not_approximated(game, edit, code, detail):
     refused(game, code, detail, edit)
+
+
+# One photo ability of every kind; the three cards of the first lanes have types 2, 1 and 3 in the photo tests.
+ABILITIES = {
+    "flat": {"abilityType": 3}, "permil": {"abilityType": 4}, "score": {"abilityType": 18}, "critical": {"abilityType": 23},
+    "cut": {"abilityType": 31}, "skill": {"abilityType": 13, "skillId": "skill-3"},
+    "received": {"abilityType": 27, "statusEffectType": 2}, "given": {"abilityType": 30, "statusEffectType": 13},
+    "center": {"abilityType": 23, "abilityTargetId": "center"}, "neighbor": {"abilityType": 4, "abilityTargetId": "neighbor"},
+    "all": {"abilityType": 4, "abilityTargetId": "all"}, "scorer": {"abilityType": 3, "conditionCardType": 1},
+    "supporter": {"abilityType": 3, "conditionCardType": 3}, "solo": {"abilityType": 3, "conditionLiveType": 1},
+    "battle": {"abilityType": 3, "conditionLiveType": 2}, "gold": {"abilityType": 15}, "fans": {"abilityType": 24},
+    "mood": {"abilityType": 3, "moodType": 2}, "any status": {"abilityType": 28}, "no skill": {"abilityType": 13}}
+
+
+@pytest.fixture
+def album(game):
+    """Put photos into the deck: ``album({lane: [{ability: value}, ...]})`` returns an edit of the snapshot."""
+    game.rows["PhotoAbility"] = [{"id": "ability-" + name, **row} for name, row in ABILITIES.items()]
+    game.rows["PhotoAbilityTarget"] = [{"id": name, "type": kind} for name, kind in (("all", 2), ("center", 3), ("neighbor", 4))]
+    for table in ("PhotoAbility", "PhotoAbilityTarget"):
+        rewrite(game, table)
+    for name, kind in (("b", 1), ("c", 3)):
+        next(row for row in game.rows["Card"] if row["id"] == f"card-{name}-3")["type"] = kind
+    rewrite(game, "Card")
+    def place(lanes, **values):
+        def edit(snapshot):
+            for lane, photos in lanes.items():
+                for number, abilities in enumerate(photos):
+                    photo = snapshot.photos.add(photoId=f"photo-{lane}-{number}")
+                    for name, value in abilities.items():
+                        photo.abilities.add(**{"photoAbilityId": "ability-" + name, "effectValue": value, "isAvailable": True, **values})
+                    snapshot.deckPositions[lane - 1].photoIds.append(photo.photoId)
+        return edit
+    return place
+
+
+def test_photos_add_their_stored_values_to_the_card_that_wears_them(game, album):
+    # 100 vocal times 1.1 for three stars is 110; the permil of both photos count once, together.
+    result = stats(game, album({3: [{"flat": 40, "permil": 100}, {"permil": 25, "flat": 2}]}))
+    assert result.pop(2)[0] == 110 * 1125 // 1000 + 42 and result == [(110, 88, 77, 1101, 100, 100)] * 4
+    assert stats(game, album({1: [{"flat": 40, "permil": 100}]}, isAvailable=False)) == [(110, 88, 77, 1101, 100, 100)] * 5
+
+
+def test_photos_reach_the_centre_and_the_idols_that_stand_next_to_the_card(game, album):
+    # The lanes stand as 4 2 1 3 5 on stage.
+    for lane, neighbors in {1: {2, 3}, 2: {1, 4}, 3: {1, 5}, 4: {2}, 5: {3}}.items():
+        raised = {index for index, row in enumerate(stats(game, album({lane: [{"neighbor": 500}]})), 1) if row[0] == 165}
+        assert raised == neighbors
+        cards = prepare(game, album({lane: [{"center": 7, "score": 3}]})).prepared["cards"]
+        assert {row["index"]: row["bonuses"] for row in cards if "bonuses" in row} == {
+            **{lane: {"18": 3}}, 1: {"18": 3, "23": 7} if lane == 1 else {"23": 7}}
+
+
+def test_a_photo_counts_only_for_its_own_card_type_and_kind_of_live(game, album):
+    everything = {"scorer": 1, "supporter": 10, "solo": 100, "battle": 1000}
+    assert [row[0] - 110 for row in stats(game, album({lane: [everything] for lane in range(1, 6)}))] == [100, 101, 110, 100, 100]
+    context, snapshot = game.kit.context, current(game)
+    rival = type(performer(game.schema, prepare(game).prepared))(index=2)
+    album({1: [everything]})(snapshot)
+    battle = live_prepare.prepare(context, snapshot, main_live_rules.resolve(context, QUEST), 1, 7, live_prepare.Opponent(rival, ()))
+    assert performer(game.schema, battle.prepared).userDeck.cards[0].vocal == 110 + 1000
+
+
+def test_photo_skills_follow_the_skills_of_the_card_as_in_official_replies(game, album):
+    prepared = prepare(game, album({2: [{"skill": 2}, {"skill": 1, "score": 5}]})).prepared
+    skills = [[(row.index, row.skillId, row.skillLevel, row.possessionType) for row in card.skills]
+              for card in performer(game.schema, prepared).userDeck.cards]
+    assert skills == [[(1, "skill-1", 1, 1)], [(1, "skill-1", 1, 1), (1001, "skill-3", 2, 2), (1002, "skill-3", 1, 2)],
+                      *[[(1, "skill-1", 1, 1)]] * 3]
+    assert {"skill-3"} < {decode(game.schema, "master.Skill", raw).id for raw in prepared["proto"]["Skill"]}
+    refused(game, RpcCode.FAILED_PRECONDITION, "skill level has no effects", album({2: [{"skill": 9}]}))
+
+
+def test_photo_effects_choose_the_lowest_input_version_that_can_state_them(game, album):
+    def facts(*photos):
+        prepared = prepare(game, album({4: list(photos)})).prepared
+        return prepared["input_version"], {name: value for name, value in prepared["cards"][3].items() if name in ("bonuses", "modifiers")}
+    assert facts({"flat": 9}) == (1, {}) and facts({"score": 5}, {"score": 6}) == (2, {"bonuses": {"18": 11}})
+    assert facts({"cut": 5}) == (3, {"bonuses": {"31": 5}})
+    assert facts({"received": 2, "given": 5}, {"received": 1}) == (3, {"modifiers": [
+        {"type": 27, "status": 2, "amount": 3}, {"type": 30, "status": 13, "amount": 5}]})
+
+
+def test_photos_beyond_the_open_slots_of_a_card_stay_in_the_deck_but_do_not_count(game, album):
+    # A card opens two slots at once and the third at level 65.
+    photos = {1: [{"flat": 1}, {"flat": 10}, {"flat": 100}]}
+    assert [row[0] for row in stats(game, album(photos))] == [121, 110, 110, 110, 110]
+    grow(game, 65)
+    full = stats(game, album(photos))
+    assert full[0][0] - full[1][0] == 111
+    request = game.schema.request_type("/api.Quest/ListAsset")(questId=QUEST, deckNumber=1)
+    grow(game, 1)
+    snapshot = current(game)
+    album(photos)(snapshot)
+    shown = live_prepare.deck_assets(game.schema, snapshot, request, game.kit.context.catalog)
+    assert len(shown.characterAssets) == 5 and len(snapshot.deckPositions[0].photoIds) == 3
+
+
+@pytest.mark.parametrize("name", ("all", "gold", "fans", "mood", "any status", "no skill"))
+def test_a_photo_ability_without_a_known_effect_is_refused_unless_it_is_locked(game, album, name):
+    refused(game, RpcCode.UNIMPLEMENTED, "photo ability in the unit is not supported", album({1: [{name: 5}]}))
+    assert prepare(game, album({1: [{name: 5}]}, isAvailable=False)).prepared["input_version"] == 1
+
+
+def test_a_photo_ability_that_the_master_does_not_hold_is_refused(game, album):
+    edit = album({1: [{"flat": 5}]}, photoAbilityId="missing")
+    refused(game, RpcCode.FAILED_PRECONDITION, "photo ability in the unit is unknown", edit)
+    refused(game, RpcCode.FAILED_PRECONDITION, "unknown or invalid", album({1: [{"flat": -5}]}))
+
+
+@pytest.fixture
+def bonus(game):
+    """Give the quest a live bonus with one passive skill of the stage."""
+    game.rows["LiveBonusGroup"] = [{"groupId": "group", "liveBonusIds": ["bonus"]}]
+    game.rows["LiveBonus"] = [{"id": "bonus", "liveAbilityId": "stage-ability", "liveAbilityLevel": 2}]
+    game.rows["LiveAbility"].append({"id": "stage-ability", "levels": [
+        {"level": level, "requiredCardLevel": 0, "type": 13, "value": value, "skillId": "skill-3"} for level, value in ((1, 2), (2, 1))]})
+    next(row for row in game.rows["Quest"] if row["id"] == QUEST)["liveBonusGroupId"] = "group"
+    for table in ("LiveBonusGroup", "LiveBonus", "LiveAbility", "Quest"):
+        rewrite(game, table)
+    def units(opponent=None):
+        context = game.kit.context
+        live = SimpleNamespace(id=QUEST, quest=context.catalog.ids("Quest")[QUEST], reference_chart_id="chart-1-001")
+        prepared = live_prepare.prepare(context, current(game), live, 1, 7, opponent).prepared
+        return prepared, [decode(game.schema, "api.LiveUserInfo", raw) for raw in prepared["proto"]["UserInfo"]]
+    return units
+
+
+def test_a_live_bonus_gives_the_stage_skill_to_both_sides(game, bonus):
+    prepared, (own,) = bonus()
+    row, = own.userDeck.bonusSkills
+    assert (row.index, row.skillId, row.skillLevel, row.possessionType, row.liveAbilityId, row.liveAbilityLevel) == (
+        3001, "skill-3", 1, 4, "stage-ability", 2)
+    assert "skill-3" in {decode(game.schema, "master.Skill", raw).id for raw in prepared["proto"]["Skill"]}
+    rival = type(own)(index=2, name="Rival")
+    _prepared, users = bonus(live_prepare.Opponent(rival, ()))
+    assert [len(user.userDeck.bonusSkills) for user in users] == [1, 1] and not rival.userDeck.bonusSkills
+
+
+@pytest.mark.parametrize("table,change,code", (
+    ("LiveBonusGroup", lambda row: row.update(groupId="other"), RpcCode.FAILED_PRECONDITION),
+    ("LiveBonusGroup", lambda row: row.update(liveBonusIds=[]), RpcCode.FAILED_PRECONDITION),
+    ("LiveBonus", lambda row: row.update(id="other"), RpcCode.UNIMPLEMENTED),
+    ("LiveBonus", lambda row: row.update(liveAbilityLevel=3), RpcCode.UNIMPLEMENTED),
+    ("LiveAbility", lambda row: row["levels"][1].update(type=4), RpcCode.UNIMPLEMENTED),
+    ("LiveAbility", lambda row: row["levels"][1].update(moodType=1), RpcCode.UNIMPLEMENTED)))
+def test_a_live_bonus_that_cannot_be_read_refuses_the_live(game, bonus, table, change, code):
+    change(game.rows[table][-1])
+    rewrite(game, table)
+    with pytest.raises(RpcFailure, match="live bonus of this quest") as failure:
+        bonus()
+    assert failure.value.code == code
 
 
 @pytest.mark.parametrize("kind,mood", ((13, 0), (14, 0), (26, 0), (4, 3)))

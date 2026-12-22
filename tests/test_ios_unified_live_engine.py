@@ -47,8 +47,9 @@ def engine(tmp_path, target="ios", *, report=None, **image):
     (framework / "_CodeSignature/CodeResources").write_bytes(b"signature")
     (framework / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "IdolyLive",
         "CFBundlePackageType": "FMWK", "CFBundleSupportedPlatforms": [builder.IOS_TARGETS[target]["supported_platform"]]}))
-    value = {"target": target, "go_version": "go version go1.27.3 darwin/arm64", "abi_version": 1, "ruleset": "live-v5",
-             "upstream_commit": builder.verify_sources()["upstream_commit"], "no_db_or_server_dependencies": True,
+    source = builder.verify_sources()
+    value = {"target": target, "go_version": "go version go1.27.3 darwin/arm64", "abi_version": 1,
+             "ruleset": source["ruleset"], "upstream_commit": source["upstream_commit"], "no_db_or_server_dependencies": True,
              "library_bytes": len(raw), "library_sha256": hashlib.sha256(raw).hexdigest(),
              "process_guard_sha256": hashlib.sha256((ROOT / "native-live-engine/ios/process_guard.c").read_bytes()).hexdigest()}
     try:
@@ -206,7 +207,7 @@ def preview_artifact(tmp_path, monkeypatch, change):
     entries = {app + name: path.read_bytes() for name, path in files.items()}
     fixed = {"Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer": b"server", "Frameworks/IdolyPresentation.dylib": b"bridge",
              "LocalServer/ServerData.zip": b"data", "LocalServer/bundledTranslations.zip": b"text",
-             "Info.plist": plistlib.dumps({"CFBundleVersion": "2026.1222.1"})}
+             "Info.plist": plistlib.dumps({"CFBundleVersion": "2026.1222.2"})}
     entries.update({app + name: raw for name, raw in fixed.items()})
     digest = lambda raw: hashlib.sha256(raw).hexdigest()
     build = json.loads((framework.parent / "build-report.json").read_text())
@@ -334,7 +335,7 @@ def unified_build(tmp_path, monkeypatch, *options, packager=lambda command: "--l
         compose=lambda _stock, _plan, unity: unity.with_suffix(".json").write_text("{}")))
     monkeypatch.setattr(ci, "sys", SimpleNamespace(platform="darwin", executable=sys.executable))
     monkeypatch.setattr(ci, "platform", SimpleNamespace(machine=lambda: "arm64"))
-    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.22.1")
+    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.22.2")
     monkeypatch.setattr(sys, "argv", ["ci_build.py", "--inputs", str(inputs), "--work", str(work), "--output", str(output),
                                       "--source-commit", SOURCE, *options])
     ci.main()

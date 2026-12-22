@@ -6,7 +6,7 @@ v0.3.6의 별도 감상 계정에서 `PhotoPanorama.List`와 `PhotoPanorama.Chec
 
 목록은 실제 `Music`·`Stage`와 대조한 16곡을 순서대로 해금 상태로 제공합니다. 곡·자산·스테이지·카메라는 실제 마스터를 사용합니다. v0.3.8은 `music-hsm-017`의 단일 지정 스테이지 `stage-live-dome-03-00`, 공개 시각·5인 편성·카메라를 원본 마스터에서 직접 확인했습니다. 실제 SDK에도 `hsm-017-360` timeline·layout·5인 모션이 있습니다. 표시 조건은 비우고 해금 상태를 제공합니다. v0.3.9는 원본 목록 UI가 무조건 읽는 해금 조건 설명 ID를 유효하게 유지해 `PanoramaMusicListCellView.SetView` 예외를 수정합니다. `Music.displayCharacterAmount`에 따른 3~6명 편성, 캐릭터·의상·헤어 보유와 착용 호환성을 확인합니다. 곡 ID는 원본 확인 요청의 `photoMusicId`에 전달합니다.
 
-목록·확인은 DB·필름·포토·예약 ID·보상을 변경하지 않습니다. `PhotoPanorama.CreateShootings`, 이미지 업로드와 실제 포토 생성은 별도 미지원 범위입니다. 기존 45개 JSON 데이터 묶음으로 동작하며 일반 계정의 획득 조건을 해석하는 기능은 추가하지 않습니다.
+이 모듈의 목록·확인은 DB·필름·포토·보상을 변경하지 않습니다. 기존 45개 JSON 데이터 묶음으로 동작합니다. 사진 저장을 준비한 게임 클라이언트에서는 [photo_create.py](../src/idoly_local/photo_create.py)가 먼저 응답합니다. 일반 계정에는 원본 조건대로 곡을 열고, `PhotoPanorama.CreateShootings`로 포토를 저장합니다([사진 저장](photo-saving.md)).
 
 기존 14개 곡·스테이지·순서·조건의 사실 자료는 [solis-server의 고정 공개 카탈로그](https://github.com/vertesan/solis-server/blob/9b67c06939403d7035e1795745f791340a775868/internal/server/rpc/servers/photo_panorama/catalogdata/photo_panorama.yaml)에서 확인했습니다. 파일 SHA-256은 `3cbd0d5d2b332aaae31370425b995e4c4ef165e32811ae7060a924e690cb68a1`입니다. 이는 공식 API 캡처가 아닌 공개 참고 자료입니다. 추가 MELODIES의 근거는 이 보조 카탈로그가 아닌 원본 `Music.selectableStageIds`입니다. 해당 프로젝트는 AGPL-3.0이며 처리 코드는 복사하지 않고 원본 클라이언트·복구한 protobuf와 마스터를 근거로 독립 구현했습니다.
 

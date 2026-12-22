@@ -17,7 +17,7 @@ def clone(message):
 def timeline(schema, snapshot, chart_rows, score):
     """Construct an original simple all-beat score transcript, not server code."""
     result = schema.response_type(START)().result
-    result.cleared = True
+    result.cleared, result.detailLogId, result.isDisplayDetailAvailable = True, QUEST, True
     player = result.userInfos.add(index=1, userId=snapshot.userPublic.publicUserId, name=snapshot.user.name)
     positions = sorted(snapshot.deckPositions, key=lambda row: row.position)
     totals = [0] * 5
@@ -44,7 +44,7 @@ def timeline(schema, snapshot, chart_rows, score):
             chart.cardStatuses.add(cardIndex=index)
     player.userResult.score = score
     for index, position in enumerate(positions, 1):
-        player.userDeck.cards.add(index=index, cardId=position.cardId)
+        player.userDeck.cards.add(index=index, cardId=position.cardId, audienceAmount=20)
         player.userResult.cardResults.add(cardId=position.cardId, totalScore=totals[index - 1])
     assert accumulated == score
     return result
@@ -55,7 +55,7 @@ def game(schema, tmp_path):
     tables = small_tables()
     tables.update({
         "Quest": [{"id": QUEST, "areaId": AREA, "clearScore": "3000", "rewardManagerExp": 50, "rewardCardExp": 40,
-                   "clearRewardId": "first-clear", "musicId": "music-1", "musicChartPatternId": "chart-fixture"}],
+                   "maxCapacity": 100, "clearRewardId": "first-clear", "musicId": "music-1", "musicChartPatternId": "chart-fixture"}],
         "Area": [{"id": AREA, "type": 1, "questIds": [QUEST, "quest-2", "quest-3"]}],
         "Reward": [{"id": "first-clear", "resources": [
             {"resourceType": 1, "resourceId": "item-card_enhance", "amount": 290},
@@ -82,6 +82,8 @@ def game(schema, tmp_path):
         for name, value in (("vocal", 132), ("dance", 105), ("visual", 92), ("stamina", 1102)):
             setattr(card, name, value)
             setattr(card, "base" + name.capitalize(), value)
+    for row in list(first_after.characters)[:5]:
+        row.lightFanAmount, row.audienceCandidateAmount = row.lightFanAmount + 6, 10
     first_after.items[0].amount = 390
     first_after.points[0].amount = 507
     first_after.totalCount.pointGoldAmount = 508
@@ -91,11 +93,15 @@ def game(schema, tmp_path):
         first_after.characterMusics.add(characterId="char-" + name, musicId="music-1", masteryPoint=1, masteryLevel=2)
     first_after.missions.add(missionId="mission", progress=1)
     first_after.notifications.add(notificationType=1, valid=True)
+    first_after.messages.add(messageId="new-talk", messageStatusType=2)  # Another feature's part of the same reply.
+    first_after.messageSchedules.add(messageId="new-talk", scheduledTime=NOW + 9)
     first_after.areas[0].clearQuestCount = first_after.areas[0].dailyClearCount = 1
     first_after.areas[0].lastClearedTime = NOW
     first_after.quests.add(questId=QUEST, dailyClearCount=1, lastClearedTime=NOW,
         highestScore=5000, highestScoreTime=NOW)
     second_after = clone(first_after)
+    for row in list(second_after.characters)[:5]:
+        row.lightFanAmount += 6
     for row in second_after.characterMusics:
         row.masteryPoint = 2
     second_after.missions[0].progress = 2
@@ -123,13 +129,16 @@ def game(schema, tmp_path):
                     (3, "ac-1-visual-02", 1, 0, 1), (8, "", 500, 7, 507), (15, "", 50, 100, 150)):
                 result.reward.clearRewards.add(resourceType=kind, resourceId=identity, amountI64=amount,
                     beforeAmount=previous, afterAmount=after, isNew=previous == 0)
-            for card in snapshot.cards:
-                result.reward.rewardCards.add(cardId=card.cardId, exp=40)
             for _idol in "abcd":  # Idol e has no reward row for this song.
                 result.reward.musicMasteryRewards.add(resourceType=15, amount=10)
+        for card in snapshot.cards:
+            result.reward.rewardCards.add(cardId=card.cardId, exp=40 if first else 0, funAmount=6)
+        updated.characters.extend(list(snapshot.characters)[:5])
         updated.characterMusics.extend(snapshot.characterMusics)
         updated.missions.extend(snapshot.missions)
         updated.notifications.extend(snapshot.notifications if first else [])
+        updated.messages.extend(snapshot.messages if first else [])
+        updated.messageSchedules.extend(snapshot.messageSchedules if first else [])
         updated.quests.extend(snapshot.quests)
         updated.areas.extend(snapshot.areas)
         return result
@@ -189,7 +198,7 @@ def game(schema, tmp_path):
             if self.fault == "wrong-card-xp": self.current.cards[0].totalExp += 1
             if self.fault == "extra-reward" and not first: result.reward.clearRewards.add(resourceType=15, amountI64=50)
             if self.fault == "missing-deleted": result.commonResponse.ClearField("deletedData")
-            if self.fault == "extra-common": result.commonResponse.updatedData.characters.add().CopyFrom(self.current.characters[0])
+            if self.fault == "extra-common": result.commonResponse.updatedData.decks.add().CopyFrom(self.current.decks[0])
             if self.fault == "trace-score": result.result.charts[0].beats[0].score += 1
             if self.fault == "unattributed-zero-skill":
                 result.result.charts[-1].activatedSkill.isComboBreak = False

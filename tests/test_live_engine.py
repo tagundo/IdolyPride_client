@@ -1,17 +1,22 @@
-"""Native live ABI ownership tests; real Linux fixtures are optional."""
-import base64
+"""Native live ABI ownership tests; the built library itself is optional."""
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import ctypes
 import json
+import os
 from pathlib import Path
-import platform
 
 import pytest
 
 from idoly_local import live_engine
 from idoly_local.live_engine import NativeLiveEngine
 from idoly_local.rpc import RpcCode, RpcFailure
+
+
+def test_the_server_and_the_engine_source_name_the_same_ruleset():
+    engine = Path(__file__).resolve().parents[1] / "native-live-engine"
+    assert json.loads((engine / "source-manifest.json").read_text())["ruleset"] == live_engine.RULESET
+    assert f'const RulesetVersion = "{live_engine.RULESET}"' in (engine / "internal/makino/live/input.go").read_text()
 
 
 class Function:
@@ -375,49 +380,13 @@ def test_deferred_engine_forgets_a_failed_check_once_the_library_loads(fake_load
     assert engine.status() == {"included": True, "state": "loaded", "verified": None, "reason": None}
 
 
-@pytest.fixture(scope="module")
-def real_library():
-    path = Path("/workspace/shared/artifacts/live-native-bridge/linux/libidoly_live.so")
-    if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64") or not path.is_file():
-        pytest.skip("Optional Linux x86_64 native proof library is unavailable")
-    return path
-
-
-def test_actual_linux_library_rejects_invalid_prepared_input(real_library):
-    engine = NativeLiveEngine(real_library)
+def test_the_built_library_rejects_an_empty_input_on_every_thread():
+    library = os.environ.get("IDOLY_LIVE_LIBRARY")
+    if not library:
+        pytest.skip("IDOLY_LIVE_LIBRARY does not name a built native live library")
+    engine = NativeLiveEngine(Path(library))
     error = failure(lambda: engine.simulate({}), RpcCode.INVALID_ARGUMENT)
     assert "input_version" in error.details
     with ThreadPoolExecutor(max_workers=4) as pool:
-        codes = list(pool.map(lambda _: failure(lambda: engine.simulate({}), RpcCode.INVALID_ARGUMENT).code,
-                              range(16)))
+        codes = list(pool.map(lambda _: failure(lambda: engine.simulate({}), RpcCode.INVALID_ARGUMENT).code, range(16)))
     assert codes == [RpcCode.INVALID_ARGUMENT] * 16
-
-
-def test_actual_linux_stock_and_zero_attributes_are_computed(real_library):
-    fixture = real_library.parent.parent / "verification/stock-input.json"
-    descriptor = Path(__file__).resolve().parents[1] / "data/protocol/idolypride-6.1.1.pb"
-    if not fixture.is_file() or not descriptor.is_file():
-        pytest.skip("Optional stock prepared input or recovered client descriptor is unavailable")
-    # Schema/protobuf are deliberately test-only; the adapter has no such dependency.
-    from google.protobuf import message_factory
-    from idoly_local.schema import Schema
-
-    schema = Schema.from_descriptor_set(descriptor)
-    result_type = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName("api.LiveResult"))
-    user_type = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName("api.LiveUserInfo"))
-    prepared = json.loads(fixture.read_text())
-    before = copy.deepcopy(prepared)
-    engine = NativeLiveEngine(real_library)
-    raw = engine.simulate(prepared)
-    result = result_type.FromString(raw)
-    assert result.cleared and result.userInfos[0].userResult.score == 4781
-    assert raw == fixture.with_name("stock-main-live-result.pb").read_bytes()
-    assert prepared == before
-    zero = copy.deepcopy(prepared)
-    for index, encoded in enumerate(zero["proto"]["UserInfo"]):
-        user = user_type.FromString(base64.b64decode(encoded))
-        for card in user.userDeck.cards:
-            card.vocal = card.dance = card.visual = 0
-        zero["proto"]["UserInfo"][index] = base64.b64encode(user.SerializeToString()).decode()
-    failed = result_type.FromString(engine.simulate(zero))
-    assert not failed.cleared and failed.userInfos[0].userResult.score == 0

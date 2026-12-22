@@ -17,7 +17,9 @@
 #include <ctime>
 #include <limits.h>
 #include <unistd.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -59,11 +61,13 @@
 #include "media_policy.hpp"
 #include "hangul_font.hpp"
 #include "phone_subtitles.hpp"
+#include "label_layout.hpp"
+#include "local_resource_policy.hpp"
+#include "photo_pictures.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
 #include "wardrobe_timing.hpp"
 #include "bulk_checked_filter.hpp"
-#include "local_resource_policy.hpp"
 #endif
 #ifdef IDOLY_DARWIN_BRIDGE
 #include "ios_profile.hpp"
@@ -298,13 +302,13 @@ template<class T> T function(const pin::Entry &entry) {
     return reinterpret_cast<T>(image_base + entry.rva);
 }
 
-#ifndef IDOLY_DARWIN_BRIDGE
 // BEGIN_LOCAL_RESOURCE_REACHABILITY_HOOK
-// Android's completed file request calls CanReach before its existing native
-// error and MD5 processing, even after HTTP200. External network availability
-// cannot decide whether the configured loopback object URL is usable. Only
-// that URL class continues past this gate; every result check remains in the
-// original executor. No Unity APIs, retained strings, allocation, or IO here.
+// The completed file request of both platforms calls CanReach before its
+// existing native error and MD5 processing, even after HTTP200. External
+// network availability cannot decide whether a loopback object or picture URL
+// is usable. Only those URLs continue past this gate; every result check
+// remains in the original executor. No Unity APIs, retained strings,
+// allocation, or IO here.
 bool (*resource_can_reach_original)(void *, Method *);
 bool resource_can_reach_hook(void *self, Method *method) {
     if (ready.load(std::memory_order_acquire) && self && method) {
@@ -314,7 +318,7 @@ bool resource_can_reach_hook(void *self, Method *method) {
         if (url) {
             const int32_t length = read<int32_t>(url, 0x10);
             if (length > 0 && static_cast<size_t>(length) <= local_resources::max_url_units
-                    && local_resources::object_url(reinterpret_cast<const uint16_t *>(
+                    && local_resources::local_url(reinterpret_cast<const uint16_t *>(
                         static_cast<const char *>(url) + 0x14), static_cast<size_t>(length)))
                 return true;
         }
@@ -322,7 +326,6 @@ bool resource_can_reach_hook(void *self, Method *method) {
     return resource_can_reach_original(self, method);
 }
 // END_LOCAL_RESOURCE_REACHABILITY_HOOK
-#endif
 
 uint32_t (*weak_new)(void *, bool);
 void *(*weak_get)(uint32_t);
@@ -811,6 +814,49 @@ void phone_view_finish_hook(void *self,Method *method) {
     if (phone_enabled()) phone_overlay.after_finish();
 }
 // END_PHONE_SUBTITLE_HOOKS
+
+// BEGIN_PHOTO_PICTURE_HOOKS
+namespace pictures = idoly::presentation::photo_pictures;
+pictures::Pictures picture_store;
+pictures::Flag (*photo_upload_original)(int32_t,void *,void *,void *,Method *);
+pictures::Text (*photo_download_url_original)(int32_t,void *,void *,Method *);
+std::atomic<bool> photo_hooks_installed{false};
+bool photo_post(const char *path,const void *data,size_t size) {
+    // One shot is two uploads in a row: at most four seconds without a frame,
+    // below the five after which Android calls an app frozen.
+    return post_bytes(path,"image/jpeg",data,size,2);
+}
+// The first argument names one of two official buckets. The local server knows
+// a picture by its name alone, and neither original is ever called.
+pictures::Flag photo_upload_hook(int32_t,void *name,void *bytes,void *,Method *) { return picture_store.upload(name,bytes); }
+pictures::Text photo_download_url_hook(int32_t,void *name,void *,Method *) { return picture_store.address(name); }
+// Tells the server that this client can save photos, once for each server that
+// starts. The thread of the call subtitles asks, and waits like them after a
+// refusal.
+void poll_photo_pictures() {
+    static phone::Pace pace;
+    static bool known=false;
+    static unsigned absences=0;
+    if (!photo_hooks_installed.load(std::memory_order_acquire)) return;
+    if (known && absences==loopback_absences) return;
+    if (!pace.due()) return;
+    char reply[257],response[4353];*response=0;
+    absences=loopback_absences;
+    known=exchange_http("GET","/client/photo-images",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1);
+    pace.done(!known && *response);
+}
+// END_PHOTO_PICTURE_HOOKS
+
+// BEGIN_LABEL_LAYOUT_HOOK
+label_layout::Repair label_repair;
+void (*label_layout_original)(void *,int32_t,Method *);
+// SetLayoutHorizontal and SetLayoutVertical jump here without a method argument,
+// so it is passed on and never read.
+void label_layout_hook(void *self,int32_t axis,Method *method) {
+    label_layout_original(self,axis,method);
+    if (ready.load(std::memory_order_acquire) && game_call(false) && korean_fallback.activated()) label_repair.after_layout(self);
+}
+// END_LABEL_LAYOUT_HOOK
 
 Weak quality_manager, main_controller;
 Weak controller_candidates[4];
@@ -55021,6 +55067,15 @@ void load_calls() {
     CALL(phone_calls.set_size_min,phone_text_size_min); CALL(phone_calls.set_size_max,phone_text_size_max);
     CALL(phone_calls.string,shared_string_new); CALL(phone_calls.replace,phone_string_replace);
     phone_overlay.configure(phone_calls);
+    pictures::Calls picture_calls;
+    picture_calls.string=phone_calls.string;picture_calls.post=photo_post;
+    picture_store.configure(picture_calls);
+    label_layout::Calls label_calls;
+    label_calls.alive=object_alive;label_calls.transform=panorama_api.component_transform;
+    label_calls.game_object=phone_calls.game_object;label_calls.hide_flags=font_hide_get;
+    label_calls.name=font_name_get;label_calls.set_position=local_position_set;
+    CALL(label_calls.child_count,label_child_count); CALL(label_calls.child_at,label_child_at);
+    label_repair.configure(label_calls);
     mp4_verify_original_calls();
     mp4_verify_photography_calls();
     mp4_verify_actor_calls();
@@ -55145,8 +55200,22 @@ void*mp4_capture_native_android_source_context(){
 }
 
 struct Hook { const pin::Entry *entry; void *replacement; void **original; void *stub = nullptr; const char*role=nullptr; };
-// The packaged Java poller predates call subtitles, so this library fetches them.
-void *phone_poll(void *) { for (;;) { poll_phone_subtitles();pause_ms(2000); } }
+// Hooks outside the graphics and the MV export. A set works completely or not at
+// all, and a missing one never touches the hooks of the others.
+bool install_optional(Hook *hooks,size_t count) {
+    bool installed=true;
+    for (size_t i=0;installed && i<count;++i) {
+        hooks[i].stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+hooks[i].entry->rva),hooks[i].replacement,hooks[i].original);
+        installed=hooks[i].stub!=nullptr;
+    }
+    for (size_t i=0;!installed && i<count;++i) if (hooks[i].stub) shadowhook_unhook(hooks[i].stub);
+    return installed;
+}
+// The packaged Java poller predates call subtitles and photo pictures, so this
+// library asks for both. The argument tells whether the subtitle hooks work.
+void *phone_poll(void *subtitles) {
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();pause_ms(2000); }
+}
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
 void mp4_bootstrap_hook_failure(const char*stage,const char*role){
@@ -55347,6 +55416,11 @@ void *install(void *) {
         HOOK(phone_view_frame,phone_view_frame_hook,phone_view_frame_original),
         HOOK(phone_view_finish,phone_view_finish_hook,phone_view_finish_original),
     };
+    Hook photo_hooks[]={
+        HOOK(photo_upload,photo_upload_hook,photo_upload_original),
+        HOOK(photo_download_url,photo_download_url_hook,photo_download_url_original),
+    };
+    Hook label_hooks[]={HOOK(label_layout,label_layout_hook,label_layout_original)};
 #undef HOOK
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; ++i) {
         const bool optional=mp4_optional_offline_hook(*hooks[i].entry,hooks[i].role);
@@ -55416,13 +55490,10 @@ void *install(void *) {
         offline_complete=false;mp4_bootstrap_hook_failure("fixed_root_install","fixed_root_condition");
     }
     if(mp4_fixed_loop_condition_stub)std::memcpy(mp4_fixed_patched_prefix,reinterpret_cast<void*>(mp4_native_base+mp4_world_profile.fixed_condition.rva),16);
-    // Optional: without all three hooks the original call screen stays as it is.
-    bool phone_installed=phone_overlay.ready();
-    for (Hook &hook:phone_hooks) if (phone_installed) {
-        hook.stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+hook.entry->rva),hook.replacement,hook.original);
-        phone_installed=hook.stub!=nullptr;
-    }
-    if (!phone_installed) for (Hook &hook:phone_hooks) if (hook.stub) shadowhook_unhook(hook.stub);
+    // Without its hooks the original call screen, photo storage or label layout stays as it is.
+    const bool phone_installed=phone_overlay.ready() && install_optional(phone_hooks,3);
+    photo_hooks_installed.store(picture_store.ready() && install_optional(photo_hooks,2),std::memory_order_release);
+    if (label_repair.ready()) install_optional(label_hooks,1);
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
     mp4_managed_hook_receipts_ready.store(true,std::memory_order_release);
@@ -55441,7 +55512,8 @@ void *install(void *) {
     if(!pthread_create(&actor_worker,nullptr,mp4_install_actor_burst,nullptr))pthread_detach(actor_worker);
     else mp4_actor_route_error.store("actor_burst_worker_failed",std::memory_order_release);
     pthread_t phone_worker;
-    if (phone_installed && !pthread_create(&phone_worker,nullptr,phone_poll,nullptr)) pthread_detach(phone_worker);
+    if ((phone_installed || photo_hooks_installed.load(std::memory_order_acquire))
+            && !pthread_create(&phone_worker,nullptr,phone_poll,phone_installed?&phone_overlay:nullptr)) pthread_detach(phone_worker);
     return nullptr;
 }
 #else

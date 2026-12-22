@@ -124,7 +124,7 @@ def test_movie_classifier_uses_master_asset_not_music_id_prefix_or_3d_flag(movie
 
 def test_movie_check_does_not_implement_photo_upload_creation_or_film_consumption(movie):
     before = dump(movie[1])
-    with pytest.raises(RpcFailure, match="finalized image upload") as denied:
+    with pytest.raises(RpcFailure, match="has not shown that it can save") as denied:
         call(movie, CREATE, **(values() | {"createShootingParams": [{"photoImageId": "already-reserved",
              "itemId": "item-photo_shooting-01", "mainCharacterId": "char-a"}], "manualCount": 1}))
     assert denied.value.code == RpcCode.FAILED_PRECONDITION

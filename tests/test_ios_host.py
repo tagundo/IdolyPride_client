@@ -404,6 +404,19 @@ def test_archive_import_aliases_cannot_escape_owned_parent_or_follow_links(harne
     assert h.subject._archive_worker is None
 
 
+def test_the_first_start_drops_copies_of_an_import_that_ios_ended(harness, tmp_path):
+    h = harness; imports = h.data / "imports"; imports.mkdir(parents=True)
+    copy = "0F1E2D3C-0000-4000-8000-00000000000A.zip"
+    outside = tmp_path / "outside.zip"; outside.write_bytes(b"outside")
+    linked = imports / "0F1E2D3C-0000-4000-8000-00000000000B.zip"; linked.symlink_to(outside)
+    (imports / copy).write_bytes(b"half a copy"); (imports / "notes.zip").write_bytes(b"not ours")
+    assert start(h)["running"]
+    assert sorted(path.name for path in imports.iterdir()) == [linked.name, "notes.zip"] and outside.is_file()
+    (imports / copy).write_bytes(b"an import that is going on")
+    h.subject._runtime, h.subject._state = None, "idle"  # As when an account is replaced.
+    assert start(h)["running"] and len(h.runtimes) == 2 and (imports / copy).is_file()
+
+
 def test_export_size_and_retained_temp_file_bounds(harness, monkeypatch):
     h = harness; start(h); monkeypatch.setattr(host, "MAX_ARCHIVE_BYTES", 3)
     assert command(h, "resources_export")["ok"]

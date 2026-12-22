@@ -1,3 +1,6 @@
+// Modified for IdolyPride_client on 2026-12-22: critical rate and Beat Boost fitted to public official lives.
+// source-manifest.json pins the upstream version of this file.
+
 package live
 
 import (
@@ -23,7 +26,7 @@ func (e *simulation) beatScore(a *actor, critical bool) int64 {
 		math.Floor(float64(e.attribute(a, penum.AttributeType_AttributeType_Dance))*float64(q.GetBeatDanceWeightPermil())/1000) +
 		math.Floor(float64(e.attribute(a, penum.AttributeType_AttributeType_Visual))*float64(q.GetBeatVisualWeightPermil())/1000)
 	base := weighted * float64(e.beatPermil) / 1000
-	bonus := 1 + float64(e.effectValue(a, penum.StatusEffectType_StatusEffectType_ScoreUp)+e.effectValue(a, penum.StatusEffectType_StatusEffectType_BeatScoreUp)+e.effectValue(a, penum.StatusEffectType_StatusEffectType_BeatBoost)+a.data.Bonuses[penum.PhotoAbilityType_PhotoAbilityType_BeatScoreMultiply])/1000
+	bonus := 1 + float64(e.effectValue(a, penum.StatusEffectType_StatusEffectType_ScoreUp)+e.effectValue(a, penum.StatusEffectType_StatusEffectType_BeatScoreUp)+e.beatBoostValue(a)+a.data.Bonuses[penum.PhotoAbilityType_PhotoAbilityType_BeatScoreMultiply])/1000
 	value := base*bonus*e.comboFactor(a)*e.fanFactor(a)*e.criticalFactor(a, critical)*characterScoreFactor(a)*e.jitter() + float64(a.data.Bonuses[penum.PhotoAbilityType_PhotoAbilityType_BeatScoreAdd])
 	return e.scoreValue(value)
 }
@@ -193,13 +196,45 @@ func (e *simulation) successRate(a *actor) float64 {
 	return max(0, base+float64(e.effectValue(a, penum.StatusEffectType_StatusEffectType_SkillSuccessRateUp))/1000-float64(e.effectValue(a, penum.StatusEffectType_StatusEffectType_TensionUp))*.3/1000)
 }
 
+// beatBoostCost is the stamina of one beat under BeatBoost. In three official
+// lives the 18 of stage 9 become 12 while consumption is reduced by 300 permil.
+// An increase works the same way by inference; no public live shows one.
+func (e *simulation) beatBoostCost(a *actor) int64 {
+	change := e.effectValue(a, penum.StatusEffectType_StatusEffectType_StaminaConsumptionIncrease) - e.effectValue(a, penum.StatusEffectType_StatusEffectType_StaminaConsumptionReduction)
+	return int64(e.grade(a, penum.StatusEffectType_StatusEffectType_BeatBoost)) * beatBoostStaminaPerStage * max(0, 1000+change) / 1000
+}
+
+// beatBoostValue is zero for an idol that cannot pay the whole cost. 141 official
+// beats in that state took no stamina and scored like beats without the status.
+func (e *simulation) beatBoostValue(a *actor) int64 {
+	if a.stamina < e.beatBoostCost(a) {
+		return 0
+	}
+	return e.effectValue(a, penum.StatusEffectType_StatusEffectType_BeatBoost)
+}
+
+// payBeatBoost belongs to beats alone; skill charts leave the stamina as it is.
+func (e *simulation) payBeatBoost(a *actor) {
+	if cost := e.beatBoostCost(a); a.stamina >= cost {
+		e.changeStamina(a, -cost)
+	}
+}
+
+// Local critical rule. Fifteen cards in three official lives, all of difficulty 47
+// to 49, fit 3% of technique by difficulty up to one half. How the rate depends on
+// difficulty is not proven: two official tutorial lives show 11.4% at technique
+// 100, which the floor of 26 gives to every early quest.
+const (
+	criticalRateSlope       = 0.03
+	criticalRateCap         = 0.5
+	criticalDifficultyFloor = 26
+)
+
 func (e *simulation) criticalRate(a *actor) float64 {
 	if a.synthetic {
 		return 0
 	}
-	// Provisional player conjecture accepted by the user; do not invent a floor
-	// or carry the older workbook's unproven 50% base cap into this formula.
-	base := float64(a.card.Technique) / 1000 / float64(e.input.Quest.DifficultyLevel)
+	base := min(criticalRateCap, criticalRateSlope*float64(a.card.Technique)/float64(max(criticalDifficultyFloor, e.input.Quest.DifficultyLevel)))
 	if e.input.DisableBaseCriticalRate {
 		base = 0
 	}

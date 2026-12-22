@@ -21,7 +21,9 @@ from idoly_local.grants import GOLD, Resource
 from idoly_local.lessons import LessonClock, OrdinaryLessons
 from idoly_local.missions import Missions, check_missions
 from idoly_local.rpc import RpcCode
+from idoly_local.runtime_facts import RuntimeFacts
 from idoly_local.state import State
+from idoly_local.tutorial_gates import GATES
 
 PATH = "/api.Card/Enhance"
 
@@ -44,7 +46,9 @@ def test_home_stays_untouched_without_a_feature_that_fills_it(kit):
 
 def test_only_features_that_allow_it_run_for_the_media_account(tmp_path):
     kit = Kit(tmp_path, media_mode=True)
-    assert [type(feature).__name__ for feature in kit.context.features] == ["CardGrowth", "Diary"]
+    running = [type(feature) for feature in kit.context.features]
+    assert running == [kind for kind in feature_routes.FEATURES if kind.media]
+    assert {kind.__name__ for kind in running} >= {"CardGrowth", "Diary"} and Missions not in running
     assert kit.routes.handle("/api.Home/Login", b"", None) is None
 
 
@@ -367,10 +371,41 @@ def test_the_foundation_loads_without_the_mission_module_that_will_be_rewritten(
     assert result.returncode == 0, result.stderr
 
 
-def test_the_ios_runtime_lists_every_foundation_module():
+def test_the_ios_runtime_lists_every_feature_module():
     root = Path(__file__).resolve().parents[1]
     listed = set(json.loads((root / "ios-unified/runtime_inputs.json").read_text())["project_modules"])
-    names = {"card_growth", "card_projection", "conditions", "diary", "feature_context", "feature_routes", "gacha",
-             "gifts", "grants", "live_prepare", "login_bonus", "main_live_rules", "media_collection", "missions",
-             "restored_master_data", "restored_masters"}
-    assert {"idoly_local." + name for name in names} <= listed and len(listed) <= 128
+    names = {"card_projection", "client_errors", "client_master_patch", "conditions", "feature_context",
+             "feature_routes", "grants", "live_opponents", "live_prepare", "main_live_rules", "media_collection",
+             "periods", "photo_store", "restored_master_data", "restored_masters", "shop_catalog"}
+    assert {"idoly_local." + name for name in names} <= listed
+    assert {kind.__module__ for kind in feature_routes.FEATURES} <= listed
+
+
+def test_features_see_the_facts_of_the_running_server_and_none_without_one(tmp_path):
+    facts = RuntimeFacts(reopened_conditions=frozenset({"cd-banner"}))
+    kit = Kit(tmp_path, runtime=facts)
+    assert kit.context.runtime is facts and kit.application().features.context.runtime is facts
+    facts.photo_pictures = pictures = object()
+    assert all(feature.context.runtime.photo_pictures is pictures for feature in kit.context.features)
+    # The command line server and the tools pass nothing, and one account never sees the facts of another.
+    alone = [kit.application(runtime=None).features.context.runtime for _ in range(2)]
+    assert alone[0] == RuntimeFacts() == RuntimeFacts(frozenset(), None) and alone[0] is not alone[1]
+    with pytest.raises(AttributeError):
+        facts.reopened = frozenset()  # A new fact is declared in runtime_facts.py.
+
+
+def test_a_feature_sees_the_live_engine_only_while_the_switch_is_on(kit):
+    engine = object()
+    assert kit.application(live_engine=engine).features.context.live_engine is None
+    switched = kit.application(experimental_main_live=True, live_engine=engine)
+    assert switched.features.context.live_engine is engine is switched.main_lives.engine
+
+
+def test_features_name_known_events_and_tutorials_and_share_no_document(kit):
+    known, owners = {gate.tutorial for gate in GATES}, {}
+    for kind in feature_routes.FEATURES:
+        for name in kind.documents:
+            assert owners.setdefault(name, kind) is kind
+        assert kind.emits <= EVENTS.keys(), kind.__name__
+        for named in (kind.tutorials, kind.announces):
+            assert isinstance(named, property) or named <= known, kind.__name__

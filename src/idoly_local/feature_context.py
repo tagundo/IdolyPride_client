@@ -20,6 +20,7 @@ from .conditions import Conditions, jst_day, jst_week
 from .grants import Grants
 from .restored_masters import MasterCatalog
 from .rpc import RpcCode, RpcFailure
+from .runtime_facts import RuntimeFacts
 from .state import AttemptConflict, FeatureChange, LiveReceipt, Receipt, State, decode_feature, encode_feature
 
 _USER = "/api.User/Get"
@@ -33,6 +34,9 @@ EVENTS = MappingProxyType({
     "card_rarity_up": ("card_id", "levels"),
     "skill_level_up": ("card_id", "levels"),
     "live_clear": ("quest_id", "count"),
+    # Missions show the rows that count these only while a feature names them in ``emits``.
+    "accessory_fusion": ("count",),
+    "photo_shoot": ("count",),
 })
 
 
@@ -67,11 +71,19 @@ class Feature:
     raises ValueError for a document this version cannot read. It runs whenever
     the document is loaded, stored or imported with an account archive.
     ``home_snapshot`` is False when ``fill_home`` does not use the snapshot.
+    ``emits`` names the later events of EVENTS that this feature really sends.
+    ``tutorials`` names the TutorialType numbers that this feature can play to
+    the end; tutorial_gates finishes the others. It is read for every action, so
+    it may be a property. ``announces`` names in the same way a function that
+    works although its tutorial stays finished, so that its notice still comes.
     """
 
     media = False
     home_snapshot = True
     observes: frozenset[str] = frozenset()
+    emits: frozenset[str] = frozenset()
+    tutorials: frozenset[int] = frozenset()
+    announces: frozenset[int] = frozenset()
     documents: Mapping[str, Callable[[dict], None]] = MappingProxyType({})
 
     def __init__(self, context: FeatureContext):
@@ -203,11 +215,16 @@ def _append(target, rows):
 
 
 class FeatureContext:
-    """One account's schema, state, masters, rules and restored features."""
+    """One account's schema, state, masters, rules and restored features.
 
-    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, clock=None):
+    ``live_engine`` is None while the experimental live switch is off.
+    """
+
+    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None,
+                 runtime: RuntimeFacts | None = None):
         self.schema, self.state, self.profile = schema, state, profile
-        self.master_dir, self.media_mode = master_dir, media_mode
+        self.master_dir, self.media_mode, self.live_engine = master_dir, media_mode, live_engine
+        self.runtime = runtime if runtime is not None else RuntimeFacts()
         self.now_ms = clock if clock is not None else lambda: time.time_ns() // 1_000_000
         self.catalog = MasterCatalog(master_dir)
         self.conditions = Conditions(self.catalog)

@@ -11,6 +11,7 @@ SPEC=importlib.util.spec_from_file_location("release_platform_builds",Path(__fil
 builds=importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(builds)
 SOURCE="a"*40
+RULESET=json.loads((Path(__file__).resolve().parents[1]/"native-live-engine/source-manifest.json").read_text())["ruleset"]
 
 
 class Guard:
@@ -22,7 +23,7 @@ def passed_qa():
     interface=json.loads((Path(__file__).resolve().parent/"fixtures/android-interface-configuration.json").read_text())
     return {**interface,"ok":True,"target":"Android emulator","device_game_client_tested":False,
             **{key:True for key in builds.QA_FLAGS},
-             "main_live":{"platform":"Android native","quest_id":"qt-main-1-001-01","ruleset":"live-v5","chart_count":183,"beat_count":855},
+             "main_live":{"platform":"Android native","quest_id":"qt-main-1-001-01","ruleset":RULESET,"chart_count":183,"beat_count":855},
             "account_management":{"scope":"Android emulator native UI and real document provider",
                 "archive_filename_observed":"IdolyPride-Account-"+"a"*32+".zip",
                 "owned_tables":["profiles","snapshots","profile_settings","starter_profiles","profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress","profile_feature_state"],
@@ -363,6 +364,16 @@ def test_legacy_native_callers_pass_latest_proof_and_scope_lfs_credentials():
     assert '--server-data-upgrade-proof "$RUNNER_TEMP/latest-macos-payload/server-data-preparation.json"' in mac
     ios = workflow.split("- name: Compile real iOS frameworks, compose IPA and run fresh Simulator core probe",1)[1].split("- name:",1)[0]
     assert "GH_TOKEN:" in ios and "ios-unified/ci_build.py" in ios
+
+
+def test_the_server_workflow_takes_the_ruleset_name_from_the_engine_source():
+    workflow = (builds.ROOT/".github/workflows/build-server-apps.yml").read_text()
+    assert "live_ruleset=$(jq -er .ruleset native-live-engine/source-manifest.json)" in workflow and "live-v" not in workflow
+    jobs = workflow.split("\njobs:\n",1)[1]
+    for name in ("android","macos","verify"):
+        job = jobs.split("\n  "+name+":\n",1)[1].split("\n    steps:\n")
+        assert "IDOLY_LIVE_RULESET: ${{ needs.prepare.outputs.live_ruleset }}" in job[0]
+        assert "['ruleset'] == os.environ['IDOLY_LIVE_RULESET']" in job[1] or "'ruleset': os.environ['IDOLY_LIVE_RULESET']" in job[1]
 
 
 def test_native_metadata_requires_all_resource_runtime_guards():

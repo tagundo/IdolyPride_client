@@ -1,4 +1,5 @@
 """Rewards and costs are checked completely before the first change."""
+import random
 from types import SimpleNamespace
 
 from google.protobuf import descriptor_pb2, descriptor_pool
@@ -106,13 +107,12 @@ def test_items_follow_their_stated_lifetime(kit):
     assert [row.amount for row in saved.items if row.itemId == "item-gacha_ticket-r5"] == [1, 4]
 
 
-@pytest.mark.parametrize("identity", ["emb-1", "deco-1"])
-def test_titles_and_decorations_are_owned_once(kit, identity):
-    kind = 17 if identity.startswith("emb") else 26
+@pytest.mark.parametrize("kind,identity", [(17, "emb-1"), (26, "deco-1"), (34, "photo-pose-1")])
+def test_titles_decorations_and_poses_are_owned_once(kit, kind, identity):
     assert shown(give(kit, Resource(kind, identity, 1))[0].rewardResults) == [(kind, identity, 0, 1, 1, True)]
     reply, saved = give(kit, Resource(kind, identity, 1))
     assert shown(reply.rewardResults) == [(kind, identity, 1, 1, 1, False)]
-    assert len(saved.emblems) + len(saved.decorations) == 1 and not reply.commonResponse.HasField("updatedData")
+    assert len(saved.emblems) + len(saved.decorations) + len(saved.photoPoses) == 1 and not reply.commonResponse.HasField("updatedData")
 
 
 def test_a_new_card_brings_its_idol_outfits_and_first_story_in_the_official_order(kit):
@@ -191,13 +191,68 @@ def test_experience_above_the_last_rarity_becomes_bloom_pieces(kit):
     assert reply.rewardResults[0].duplicateRewardResults[1].amountI64 == 3 and saved.cards[0].rarityTotalExp == 210
 
 
-def test_copies_of_an_evolving_card_are_refused_and_its_first_copy_is_not(tmp_path):
+def test_copies_of_an_evolving_card_raise_its_evolution_once_and_bring_the_partners_outfit(tmp_path):
     cards = masters()["Card"]
-    cards[-1].update(cardEvolutionLevelGroupId="bond", cardEvolutionLevelReleaseGroupId="bond-release")
-    kit = Kit(tmp_path, tables={"Card": cards})
-    kit.refused(RpcCode.UNIMPLEMENTED, give, kit, Resource(2, "card-new-5", 2))
-    give(kit, Resource(2, "card-new-5", 1))
-    kit.refused(RpcCode.UNIMPLEMENTED, give, kit, Resource(2, "card-new-5", 1))
+    cards[-1].update(cardEvolutionLevelGroupId="bond", cardEvolutionLevelReleaseGroupId="bond-release", skillId4="skill-1")
+    evolution = [{"cardId": "card-new-5", "evolutionLevel": 1, "rewardCostumeId": "cos-b-star", "rewardHairId": ""},
+                 {"cardId": "card-other", "evolutionLevel": 1, "rewardCostumeId": "cos-c-star", "rewardHairId": ""}]
+    kit = Kit(tmp_path, tables={"Card": cards, "CardEvolution": evolution})
+    reply, saved = give(kit, Resource(2, "card-new-5", 1))
+    assert not reply.rewardResults[0].increasedAfterEvolutionLevel and not saved.cards[-1].skillId4
+    reply, saved = give(kit, Resource(2, "card-new-5", 1))
+    first = reply.rewardResults[0]
+    assert first.increasedAfterEvolutionLevel == 1 and first.duplicateRewardResults[0].resourceId == "item-gacha_medal"
+    assert {(row.resourceType, row.resourceId) for row in reply.rewardResults if row.isNew} >= {
+        (5, "cos-b-star"), (28, "hair-b-star")}
+    card = saved.cards[-1]
+    assert (card.evolutionLevelTotalExp, card.evolutionLevel, card.skillId4, card.rarityTotalExp) == (100, 1, "skill-1", 210)
+    assert not kit.context.cards.differences(card, 0)
+    reply, saved = give(kit, Resource(2, "card-new-5", 1))
+    assert not reply.rewardResults[0].increasedAfterEvolutionLevel and saved.cards[-1].evolutionLevelTotalExp == 100
+    # The first draw of three copies does all of it in one reply.
+    other = Kit(tmp_path / "second", tables={"Card": cards, "CardEvolution": evolution})
+    reply, again = give(other, Resource(2, "card-new-5", 3))
+    assert reply.rewardResults[0].isNew and reply.rewardResults[0].increasedAfterEvolutionLevel == 1
+    assert again.cards[-1].evolutionLevelTotalExp == 100 and again.cards[-1].rarityTotalExp == 210 and "cos-c-star" not in {row.costumeId for row in again.costumes}
+    evolution[0]["rewardCostumeId"] = "cos-none"
+    broken = Kit(tmp_path / "third", tables={"Card": cards, "CardEvolution": evolution})
+    broken.refused(RpcCode.FAILED_PRECONDITION, give, broken, Resource(2, "card-new-5", 2))
+
+
+def test_rarity_experience_needs_the_card_and_opens_its_stars(kit):
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(24, "card-new-5", 10))
+    reply, saved = give(kit, Resource(24, "card-a-3", 30))
+    assert shown(reply.rewardResults) == [(24, "card-a-3", 35, 65, 30, False)]
+    assert saved.cards[0].rarity == 4 and give.events == [("card_rarity_up", {"card_id": "card-a-3", "levels": 1})]
+    # A copy in the same grant counts first; what the last star cannot hold becomes pieces.
+    reply, saved = give(kit, Resource(2, "card-a-3", 1), Resource(24, "card-a-3", 150))
+    assert saved.cards[0].rarityTotalExp == 210 and not kit.context.cards.differences(saved.cards[0], 0)
+    rows = {(row.resourceType, row.resourceId): row for row in reply.rewardResults}
+    assert (rows[24, "card-a-3"].beforeAmount, rows[24, "card-a-3"].afterAmount) == (70, 210)
+    assert next(row.amount for row in saved.items if row.itemId == "item-card_limit_break") == 10
+
+
+def test_candidates_without_an_amount_bring_one_piece_each_time(tmp_path):
+    def entry(identity, amount):
+        return {"resourceType": 1, "resourceId": identity, "amount": amount}
+    rewards = [{"id": "films", "resources": [entry("item-week", 0), entry("item-card_skill", "0")]},
+               {"id": "mixed", "resources": [entry("item-week", 0), entry("item-card_skill", 1)]},
+               {"id": "lonely", "resources": [entry("item-week", 0)]}, *masters()["Reward"]]
+    kit = Kit(tmp_path, tables={"Reward": rewards})
+    rules = kit.context.grants
+    rolled = rules.roll("films", 60, random.Random(4))
+    assert {row.id for row in rolled} == {"item-week", "item-card_skill"} and sum(row.amount for row in rolled) == 60
+    assert rolled == rules.roll("films", 60, random.Random(4)) and all(row.amount > 15 for row in rolled)
+    assert [row.amount for row in rules.roll("films")] == [1]
+    assert rules.roll("rd-set", 3) == (Resource(1, "item-card_enhance", 150), Resource(15, "", 30))
+    assert rules.roll("rd_auto;gold;;5", 2) == (Resource(8, "", 10),)
+    for identity, times, code in (("films", 0, RpcCode.FAILED_PRECONDITION), ("mixed", 1, RpcCode.UNIMPLEMENTED),
+                                  ("lonely", 1, RpcCode.UNIMPLEMENTED), ("none", 1, RpcCode.FAILED_PRECONDITION)):
+        with pytest.raises(RpcFailure) as failure:
+            rules.roll(identity, times)
+        assert failure.value.code == code
+    with pytest.raises(RpcFailure):
+        rules.resources("films")  # Only the feature that means it may pay a candidate.
 
 
 def test_a_truncated_grant_pays_up_to_each_limit_and_says_so(tmp_path):
@@ -298,6 +353,17 @@ def test_costs_use_expiring_items_first_and_keep_empty_rows(tmp_path):
             tx, [Resource(1, "item-gacha_ticket-r5", 1), Resource(kind, "", 1)]))
 
 
+def test_every_kind_of_point_can_be_a_cost(tmp_path):
+    kit = Kit(tmp_path, edit=lambda snapshot: snapshot.points.add(pointType=6, amount=50))
+    reply = kit.mutate(lambda tx: write_costs(tx.context.grants.consume(tx, [Resource(9, "", 30)]),
+                                              tx.response.consumptionResults), path=DRAW)
+    assert [(row.resourceType, row.beforeAmount, row.afterAmount) for row in reply.consumptionResults] == [(9, 50, 20)]
+    assert reply.commonResponse.updatedData.points[0].amount == kit.snapshot().points[0].amount == 20
+    for kind in (9, 11):
+        kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate,
+                    lambda tx, kind=kind: tx.context.grants.consume(tx, [Resource(kind, "", 21)]))
+
+
 def test_a_cost_with_alternatives_is_not_guessed(tmp_path):
     choice = {"resourceType": 1, "resourceIds": ["a", "b"], "amount": 1, "subResourceIds": []}
     kit = Kit(tmp_path, tables={"Consumption": [{"id": "con-choice", "resources": [choice]}]})
@@ -309,4 +375,4 @@ def test_a_cost_with_alternatives_is_not_guessed(tmp_path):
 def test_equal_resources_merge_in_first_seen_order():
     rows = [Resource(8, "", 1), Resource(1, "a", 2), Resource(8, "", 3), Resource(1, "b", 1)]
     assert merged(rows) == [Resource(8, "", 4), Resource(1, "a", 2), Resource(1, "b", 1)]
-    assert grants.KINDS.isdisjoint({0, 6, 7, 12, 13, 16, 21, 23, 24, 25, 27, 29, 30, 31, 32, 33, 34, 999})
+    assert grants.KINDS.isdisjoint({0, 6, 7, 12, 13, 16, 21, 23, 25, 27, 29, 30, 31, 32, 33, 999})

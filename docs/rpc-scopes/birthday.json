@@ -1,0 +1,8 @@
+{
+  "/api.Birthday/OutputWatchedLog": "checked against the opened scenes and not kept",
+  "/api.Birthday/ReceiveReward": "the birthday decoration of each watched idol, once; a local rule; needs x-app-request-id",
+  "/api.Birthday/SetWatched": "settles the three idols of the year with the first scene; the period is a local rule",
+  "/api.Birthday/SetWatchedRemindInfo": "the notice before the birthday, once a year; a local rule",
+  "/api.Birthday/Top": "three idols by favourites, then reliability, for seven days a year; local rules and neutral local lines",
+  "/api.Profile/UpdateBirthday": "first registration of a real date only; opens the local birthday event or its notice on the right day; counts for the profile mission of the ordinary account"
+}

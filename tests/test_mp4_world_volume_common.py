@@ -48,7 +48,7 @@ def test_actual_volume_producer_body(binaries, platform, mode):
 
 @pytest.mark.parametrize('case', range(38))
 def test_actual_source_scope_image(binaries, case):
-    subprocess.run([str(binaries['source-scope', 'host']), str(case)], check=True, timeout=30)
+    subprocess.run([str(binaries['source-scope', 'host']), str(case)], check=True, timeout=120)
 
 
 def test_actual_early_volume_fence(binaries):

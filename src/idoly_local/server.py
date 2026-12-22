@@ -36,6 +36,9 @@ class _Context:
     def invocation_metadata(self):
         return self.context.invocation_metadata()
 
+    def set_trailing_metadata(self, metadata):
+        self.context.set_trailing_metadata(metadata)
+
     def abort(self, code: RpcCode, details: str):
         self.context.abort(grpc.StatusCode[code.name], details)
 

@@ -1,4 +1,4 @@
-"""Host-native adapter for the attributed Solis live-v5 C ABI, version 1.
+"""Host-native adapter for the C ABI, version 1, of the live engine that began as Solis live-v5.
 
 The native engine receives prepared JSON and returns plain api.LiveResult
 protobuf bytes. Schema validation and account settlement belong to the caller.
@@ -14,6 +14,10 @@ import threading
 from .rpc import RpcCode, RpcFailure
 
 
+# The rules of the library that this version ships, stored with every new live.
+# live_input.py is frozen, so the name that it holds no longer counts. A reply
+# stored under an older name stays valid and is never calculated again.
+RULESET = "live-v6"
 _ABI_VERSION = 1
 _MAX_BYTES = 16 * 1024 * 1024
 _LOAD_LOCK = threading.Lock()

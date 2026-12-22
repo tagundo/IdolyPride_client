@@ -6,6 +6,7 @@ import pytest
 
 from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local.card_projection import grow_card
+from idoly_local.feature_context import Feature
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.grants import KINDS
 from idoly_local.missions import Missions, check_missions
@@ -36,7 +37,7 @@ def tables(*extra):
     rows = [
         mission("ms-d1-cards", DAILY, 12, [(1, "rd_auto;gold;;100")], view="cd-band-1"),
         mission("ms-d1-lives", DAILY, 11, [(1, "rd_auto;gold;;100")], view="cd-band-1"),
-        mission("ms-d1-photo", DAILY, 33, [(1, "rd_auto;gold;;100")], view="cd-band-1"),
+        mission("ms-d1-photo", DAILY, 25, [(1, "rd_auto;gold;;100")], view="cd-band-1"),
         mission("ms-d1-clears", DAILY, 3, [(3, "rd_auto;stone;;10")], view="cd-band-1",
                 targets=("ms-d1-cards", "ms-d1-lives", "ms-d1-photo")),
         mission("ms-d20-cards", DAILY, 12, [(1, "rd_auto;gold;;200")], view="cd-band-20"),
@@ -53,7 +54,7 @@ def tables(*extra):
         mission("ms-n-main-1", NORMAL, 5, [(2, "rd_auto;gold;;500")], targets=("q-1", "q-2")),
         mission("ms-n-main-2", NORMAL, 5, [(1, "rd_auto;gold;;500")], targets=("q-3",), view="cd-area-1"),
         mission("ms-n-manager", NORMAL, 48, [(2, "rd_auto;stone;;5"), (20, "rd_auto;stone;;5")]),
-        mission("ms-n-photo", NORMAL, 34, [(1, "rd_auto;stone;;5"), (3, "rd_auto;stone;;6")]),
+        mission("ms-n-photo", NORMAL, 54, [(1, "rd_auto;stone;;5"), (3, "rd_auto;stone;;6")]),
         mission("ms-n-profile", NORMAL, 40, [(1, "rd_auto;stone;;50")]),
         mission("ms-n-reliability-a", NORMAL, 49, [(10, "rd_auto;stone;;50")], targets=("char-a",)),
         mission("ms-n-reliability-new", NORMAL, 49, [(10, "rd_auto;stone;;50")], targets=("char-new",), view="cd-new"),
@@ -485,6 +486,33 @@ def test_missions_stay_off_without_their_masters(tmp_path, missing):
     assert kit.dump() == before
     act(kit, cards(1))
     assert kit.dump() == before
+
+
+def test_later_events_show_and_move_their_missions_only_when_a_feature_sends_them(tmp_path):
+    extra = [mission("ms-d1-shoot", DAILY, 33, [(2, "rd_auto;gold;;100")], view="cd-band-1"),
+             mission("ms-n-shoot", NORMAL, 34, [(3, "rd_auto;stone;;5"), (5, "rd_auto;stone;;5")]),
+             mission("ms-n-quality", NORMAL, 24, [(30, "rd_auto;stone;;5"), (50, "rd_auto;stone;;5")]),
+             mission("ms-d1-fusion", DAILY, 28, [(1, "rd_auto;gold;;100")], view="cd-band-1")]
+
+    def shown(kit):
+        return {row.missionId for row in kit.rpc(LIST).userMissions} & {row["id"] for row in extra}
+    kit = new_kit(tmp_path, extra=extra)
+    kit.context.features = tuple(kind(kit.context) for kind in (Missions,))
+    assert not shown(kit)
+
+    class Camera(Feature):
+        emits = frozenset({"photo_shoot"})
+    kit.context.features = tuple(kind(kit.context) for kind in (Missions, Camera))
+    assert shown(kit) == {"ms-d1-shoot", "ms-n-shoot", "ms-n-quality"}
+
+    def shoot(tx):
+        tx.snapshot.totalCount.photoShootCount += 3
+        tx.touch(tx.snapshot.totalCount, tx.snapshot.photos.add(photoId="p", level=40))
+        tx.emit("photo_shoot", count=3)
+    before = kit.snapshot()
+    assert_reply_covers_changes(before, kit.snapshot(), kit.mutate(shoot))
+    assert saved(kit, "ms-d1-shoot") == (2, 2, CLEAR) and saved(kit, "ms-n-shoot") == (3, 3, CLEAR)
+    assert saved(kit, "ms-n-quality") == (30, 40, CLEAR)
 
 
 def test_the_media_account_keeps_its_own_list(tmp_path):

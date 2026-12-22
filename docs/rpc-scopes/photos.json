@@ -1,0 +1,14 @@
+{
+  "/api.Photo/ListShooting": "ordinary account: activities, songs, stages and pose scenes by the original conditions, once the game client can save pictures, otherwise only with a preserved private scene list; media account: all real scenes",
+  "/api.Photo/CheckShooting": "live and job scenes with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures",
+  "/api.Photo/CheckExpressionShooting": "pose scenes with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures",
+  "/api.Photo/CheckExcursionShooting": "four real places with owned styles; sends the reserved picture ids once the game client can save pictures",
+  "/api.Photo/CreateShootings": "needs both uploaded pictures of every shot, one film each and x-app-request-id; stated films follow their text, other qualities and all rarity odds are local rules; photos over the album limit stay in the album",
+  "/api.Photo/CreateExpressionShootings": "as Photo.CreateShootings; pose, face and position are not part of a photo and are not checked",
+  "/api.Photo/CreateExcursionShootings": "media account only; as Photo.CreateShootings without using up films",
+  "/api.PhotoPanorama/List": "16 songs with the current masters; the ordinary account sees them by the original conditions, once the game client can save pictures",
+  "/api.PhotoPanorama/CheckShooting": "16 songs with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures",
+  "/api.PhotoPanorama/CreateShootings": "as Photo.CreateShootings; the camera types are not part of a photo and are not checked",
+  "/api.Photo/GetImageURL": "address of the local picture route for every owned photo that the player took or the server generated; other ids are left out; pictures of imported photos are not preserved and stay blank",
+  "/api.Tutorial/CreateShooting": "one photo of the shot tutorial; uses one Lv.1 film if there is one; finishes tutorial 2; needs x-app-request-id"
+}

@@ -12,14 +12,20 @@ from .feature_context import Feature
 from .grants import GOLD, ITEM, Resource
 from .rpc import RpcCode, RpcFailure
 
-_LESSON_PIECE, _BLOOM_PIECE, _POTENTIAL_PIECE = "item-card_enhance", "item-card_limit_break", "item-card_rank"
-_SKILL_POWDER, _YELL_POWDER = "item-card_skill", "item-card_ability"
+LESSON_PIECE, POTENTIAL_PIECE, _BLOOM_PIECE = "item-card_enhance", "item-card_rank", "item-card_limit_break"
+SKILL_POWDER, YELL_POWDER = "item-card_skill", "item-card_ability"
 _RANK_LOCK = 29  # FunctionLock type of the rank button.
 _FIRST_PICTURE, _SECOND_PICTURE_RARITY = 1, 5
 
 
 def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
     raise RpcFailure(code, "Card growth: " + reason)
+
+
+def function_open(tx, lock: int) -> bool:
+    """True when the original FunctionLock of this type is open for the account."""
+    rows = [row for row in tx.context.catalog.rows("FunctionLock", required=True) if row["type"] == lock]
+    return len(rows) == 1 and tx.context.conditions.satisfied(rows[0]["unlockConditionId"], tx.snapshot, tx.now_ms)
 
 
 class CardGrowth(Feature):
@@ -78,7 +84,7 @@ class CardGrowth(Feature):
     def _enhance(self, tx):
         cards, card, target = self.context.cards, self._card(tx), tx.request.level
         if target == card.baseLevel:
-            return self._reached(tx, card, _LESSON_PIECE)
+            return self._reached(tx, card, LESSON_PIECE)
         if target < card.baseLevel or target not in cards.levels:
             _fail("the requested level is not above the current one", RpcCode.INVALID_ARGUMENT)
         if card.supported:
@@ -86,7 +92,7 @@ class CardGrowth(Feature):
         cards.normalize_starter(card)
         if target > cards.level_cap(card, tx.snapshot.user.managerLevel):
             _fail("the requested level is above the current limit", RpcCode.INVALID_ARGUMENT)
-        self._pay(tx, _LESSON_PIECE, cards.levels[target] - card.totalExp)
+        self._pay(tx, LESSON_PIECE, cards.levels[target] - card.totalExp)
         card.lastEnhanceTime = max(card.lastEnhanceTime, tx.now_ms)
         grow_card(tx, card, total_exp=cards.levels[target])
         if self.context.media_mode:
@@ -109,16 +115,14 @@ class CardGrowth(Feature):
     def _rank_up(self, tx):
         cards, card, target = self.context.cards, self._card(tx), tx.request.rank
         if target > 0 and target == card.rank:
-            return self._reached(tx, card, _POTENTIAL_PIECE)
+            return self._reached(tx, card, POTENTIAL_PIECE)
         if target != card.rank + 1 or target not in cards.ranks:
             _fail("only the next rank can be opened", RpcCode.INVALID_ARGUMENT)
-        locks = [row for row in self.context.catalog.rows("FunctionLock", required=True) if row["type"] == _RANK_LOCK]
-        if len(locks) != 1 or not self.context.conditions.satisfied(
-                locks[0]["unlockConditionId"], tx.snapshot, tx.now_ms):
+        if not function_open(tx, _RANK_LOCK):
             _fail("potential ranks are still locked")
         if card.baseLevel != self._card_limit(card):
             _fail("the card is below its level limit")
-        self._pay(tx, _POTENTIAL_PIECE, cards.ranks[target] - card.rankTotalExp)
+        self._pay(tx, POTENTIAL_PIECE, cards.ranks[target] - card.rankTotalExp)
         grow_card(tx, card, rank_total_exp=cards.ranks[target])
 
     def _card_limit(self, card):
@@ -128,16 +132,16 @@ class CardGrowth(Feature):
         return rarity[card.rarity] + rank[card.rank]
 
     def _skill(self, tx):
-        card = self._train(tx, "Skill", tx.request.skillId, _SKILL_POWDER,
+        card = self._train(tx, "Skill", tx.request.skillId, SKILL_POWDER,
                            {"skillId" + slot: "skillLevel" + slot for slot in "1234"})
         # Missions count skills only; the client has another type for abilities.
         tx.emit("skill_level_up", card_id=card.cardId, levels=1)
 
     def _live_ability(self, tx):
-        self._train(tx, "LiveAbility", tx.request.abilityId, _YELL_POWDER, {"liveAbilityId": "liveAbilityLevel"})
+        self._train(tx, "LiveAbility", tx.request.abilityId, YELL_POWDER, {"liveAbilityId": "liveAbilityLevel"})
 
     def _activity_ability(self, tx):
-        self._train(tx, "ActivityAbility", tx.request.abilityId, _YELL_POWDER,
+        self._train(tx, "ActivityAbility", tx.request.abilityId, YELL_POWDER,
                     {"activityAbilityId": "activityAbilityLevel"})
 
     def _train(self, tx, table, identity, powder, slots):

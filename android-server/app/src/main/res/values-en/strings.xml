@@ -164,7 +164,7 @@
     <string name="latest_game_exception">Latest game exception: %1$s</string>
     <string name="master_transfer_failed">Master file transfer failed · %1$s / %2$s</string>
     <string name="experimental_main_live">Enable the main live experiment</string>
-    <string name="experimental_main_live_notice">Score lives of main areas 1 to 6 are supported. A unit with photos cannot start. Scores use local rules and may differ from the official server. Off by default.</string>
+    <string name="experimental_main_live_notice">Main lives of areas 1 to 125, including NPC battles, and the daily lives of normal accounts are supported. High-score lives and VENUS Tower are not supported yet. Scores use local rules and may differ from the official server. Off by default.</string>
     <string name="download_missing_resources">Download missing game resources</string>
     <string name="download_missing_resources_notice">Only files requested by the game are downloaded and kept on this device. When off, only stored files are served.</string>
     <string name="media_mode">Viewing mode · Unlock all</string>
@@ -375,7 +375,7 @@
     <string name="diagnostics_details_expanded">View status and recent logs ▴</string>
     <string name="diagnostics_export_notice">Saves game status, server status and recent logs in one JSON file.</string>
     <string name="accounts_title">Account management</string>
-    <string name="accounts_notice">Normal and viewing accounts are managed separately. Account ZIPs contain game saves and progress, separate from resource ZIPs. The selected account is used from the next server start.</string>
+    <string name="accounts_notice">Normal and viewing accounts are managed separately. Account ZIPs contain game saves, progress and your saved photos, separate from resource ZIPs. The selected account is used from the next server start.</string>
     <string name="accounts_waiting">Waiting for account status</string>
     <string name="accounts_ready">Account selection and backup are available.</string>
     <string name="accounts_complete">Account operation completed.</string>
@@ -446,7 +446,7 @@
     <string name="server_check_account">Selected account</string>
     <string name="server_check_unknown">Other checks</string>
     <string name="accounts_clone_notice">Cloning creates a separate local save slot for the same game account. The in-game ID and progress are copied unchanged.</string>
-    <string name="accounts_too_large">Account ZIPs up to 128 MiB can be imported. Import resource ZIPs from the game resources menu.</string>
+    <string name="accounts_too_large">Account ZIPs up to 1 GiB can be imported. Import resource ZIPs from the game resources menu.</string>
     <string name="accounts_empty_archive">The selected account ZIP is empty. Choose another file.</string>
     <string name="accounts_provider_permission">Cannot access the selected file. Check its location and permissions in the Files app, then select it again.</string>
     <string name="accounts_preparing">Preparing account management and checking saved data…</string>

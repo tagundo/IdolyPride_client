@@ -4,7 +4,7 @@ The 6.1.1 client needs ListGroup's populated latestTimelineInfo, then Timeline,
 Save, Tutorial.Progress(140), and Finish. Only Setting.tutorialMessageId's
 two-detail conversation is supported. All account rows and timestamps come
 from the local snapshot; public captures are never loaded by this service.
-Once more conversations are finished, ``messages`` answers first.
+Once another conversation has arrived, ``messages`` answers first.
 """
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ _RECEIVED, _FINISHED = 3, 4
 
 def _bad(detail):
     raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Invalid local tutorial message: " + detail)
+
+
+def _absent():
+    raise RpcFailure(RpcCode.FAILED_PRECONDITION, "This conversation has not arrived in this account")
 
 
 def _now_ms():
@@ -196,8 +200,7 @@ class TutorialMessages:
         selected = ()
         if action in ("Timeline", "Save", "Finish"):
             if request.messageGroupId != plan.group_id:
-                raise RpcFailure(RpcCode.UNIMPLEMENTED,
-                                 "Only finished conversations and the opening tutorial are available locally")
+                _absent()
             if request.timelineId < 0 or action != "Timeline" and request.timelineId == 0:
                 raise RpcFailure(RpcCode.INVALID_ARGUMENT, "A valid local message timeline is required")
         if action in ("Save", "Finish"):
@@ -207,8 +210,7 @@ class TutorialMessages:
                     or selected != expected):
                 raise RpcFailure(RpcCode.INVALID_ARGUMENT, "Tutorial message choices do not follow the master path")
         if action == "Receive" and list(request.messageIds) != [plan.message_id]:
-            raise RpcFailure(RpcCode.UNIMPLEMENTED,
-                             "Only finished messages and the opening tutorial can be received locally")
+            _absent()
         result = self.schema.response_type(path)()
         result.commonResponse.SetInParent()
 

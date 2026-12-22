@@ -1,0 +1,10 @@
+{
+  "/api.Exchange/Execute": "nine standing booths with third-party prices; item, accessory, coin, pose and card rarity EXP rewards; monthly limits start again on the first; atomic replay",
+  "/api.Exchange/List": "nine standing booths with third-party prices, as their original conditions hold; no photo or recipe rewards, ended event booths or the retouch ink booth",
+  "/api.Market/ListItem": "stock is official at manager levels 38 and 40 and interpolated elsewhere; local odds for discounts; new stock at 00:00 and 12:00 JST",
+  "/api.Market/Purchase": "coins or free stones; an old screen gets client error 3013 instead of another item; atomic replay",
+  "/api.Market/Reset": "ten in half a day, the first free, then a flat 50 free stones each (local); changed counts get client error 3014; atomic replay",
+  "/api.Shop/List": "two fixed tiles; the diamond shop stays closed",
+  "/api.Shop/ListItem": "ordinary shop only: the daily ticket pieces and the monthly boost pack; no store products or paid stones",
+  "/api.Shop/Purchase": "daily ticket pieces for free and the monthly boost pack for 500 free stones; atomic replay"
+}

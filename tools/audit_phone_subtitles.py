@@ -86,19 +86,14 @@ def _row(original, method, abi, platform, slot=None, source=None):
     return row
 
 
-def _user_getter(original, platform):
-    """The shared body behind UserDataManagerBase<UserDataManager>.User.
-
-    The bridge asks the runtime for the closed MethodInfo and requires that it
-    points to exactly this body before it calls it.
-    """
-    owner = "Solis.Common.User.UserDataManagerBase`1"
+def shared_method(original, platform, owner, name, abi):
+    """The one shared body of a parameterless method of a generic class."""
     tid = original.type_id(owner)
     definition = original.types[tid][1]
     rows = {index: struct.unpack_from("<7I4H", original.m, original.h[12] + index * 36)
             for index in range(definition[9], definition[9] + definition[16])}
-    found = [index for index, row in rows.items() if original.string(row[0]) == "get_User" and not row[10]]
-    need(len(found) == 1, "user_getter_ambiguous")
+    found = [index for index, row in rows.items() if original.string(row[0]) == name and not row[10]]
+    need(len(found) == 1, "generic_method_ambiguous")
     index, method = found[0], rows[found[0]]
     metadata, count, table = GENERIC[platform]
     registration = [original.qword(metadata + i * 8) for i in range(16)]
@@ -108,19 +103,19 @@ def _user_getter(original, platform):
         declared, context, _ = struct.unpack_from("<3i", original.b, original.offset(registration[9]) + spec * 12)
         if declared != index:
             continue
-        need(0 <= pointer < count and 0 <= context < registration[2], "user_getter_index_invalid")
+        need(0 <= pointer < count and 0 <= context < registration[2], "generic_method_index_invalid")
         arguments = original.qword(original.qword(registration[3] + context * 8) + 8)
         entries.append((spec, pointer, original.decode(original.qword(arguments))))
-    need(len(entries) == 1 and entries[0][2] == "System.Object", "user_getter_body_ambiguous")
+    need(len(entries) == 1 and entries[0][2] == "System.Object", "generic_method_body_ambiguous")
     spec, pointer, argument = entries[0]
     slot = table + pointer * 8
     address = original.qword(slot)
     offset = original.offset(address)
     module = next(name for name, first, last in original.images if first <= tid < last)
-    return _row(original, {"type": owner, "name": "get_User", "module": module, "metadata_method_index": index,
+    return _row(original, {"type": owner, "name": name, "module": module, "metadata_method_index": index,
         "token_row": method[6] & 0xFFFFFF, "rva": hex(address), "parameters": [],
         "return": original.type_name(method[2]), "prefix": original.b[offset:offset + 16].hex()},
-        "void*(const MethodInfo*)", platform, slot=hex(slot), source={
+        abi, platform, slot=hex(slot), source={
             "metadata_registration": hex(metadata), "method_spec_index": spec, "generic_arguments": [argument],
             "method_pointer_index": pointer, "pointer_table": hex(table), "pointer_slot": hex(slot)})
 
@@ -163,41 +158,51 @@ def _ios_exports(original):
             for alias, (name, abi) in EXPORTS.items()}
 
 
+def method_rows(original, platform, methods):
+    return {alias: _row(original, original.method(owner, name, len(types), types), abi, platform)
+            for alias, (owner, name, types, abi) in methods.items()}
+
+
 def derive(original, platform):
-    rows = {alias: _row(original, original.method(owner, name, len(types), types), abi, platform)
-            for alias, (owner, name, types, abi) in METHODS.items()}
-    rows["phone_user_get"] = _user_getter(original, platform)
+    rows = method_rows(original, platform, METHODS)
+    # Behind UserDataManagerBase<UserDataManager>.User. The bridge asks the runtime for the closed
+    # MethodInfo and requires that it points to exactly this body before it calls it.
+    rows["phone_user_get"] = shared_method(original, platform, "Solis.Common.User.UserDataManagerBase`1", "get_User",
+                                           "void*(const MethodInfo*)")
     rows.update(_android_exports(original) if platform == "android" else _ios_exports(original))
     offsets = {name: original.fields(owner)[field]["offset"] - boxed
                for name, (owner, field, boxed) in FIELDS.items()}
-    return rows, {"schema": 1, "scope": "Original phone call screen only; incoming calls and history replay share it",
-                  "position": "AudioSource.time of the voice that the call screen started",
-                  "label": "Copy of the original call timer under the same parent; hidden outside a call",
-                  "original_calls_forwarded_once": True, "field_offsets": offsets,
-                  "runtime_verified": False}
+    return rows, {SECTION: {
+        "schema": 1, "scope": "Original phone call screen only; incoming calls and history replay share it",
+        "position": "AudioSource.time of the voice that the call screen started",
+        "label": "Copy of the original call timer under the same parent; hidden outside a call",
+        "original_calls_forwarded_once": True, "field_offsets": offsets, "runtime_verified": False}}
 
 
-def _write(platform, rows, section):
+def _write(platform, rows, sections, hooks):
     path = ROOT / "client-presentation" / ("native" if platform == "android" else "ios") / "profile.json"
     profile = json.loads(path.read_text())
-    profile["aliases"] = {name: row for name, row in profile["aliases"].items() if name not in rows} | rows
-    profile[SECTION] = section
-    if platform == "ios":
-        names = [name for name in profile["hook_names"] if name not in HOOKS] + list(HOOKS)
-        profile["hook_names"] = names
+    profile["aliases"] |= rows
+    profile |= sections
+    if platform == "ios":  # A gateway keeps its address for ever, so new ones only follow.
+        names = profile["hook_names"]
+        names += [name for name in hooks if name not in names]
         profile["gateway_region"]["bytes"], profile["slot_region"]["bytes"] = 32 * len(names), 8 * len(names)
     path.write_text(json.dumps(profile, indent=2) + "\n")
     return profile
 
 
-def write(derived):
-    header = ROOT / "client-presentation/native/profile.hpp"
+def write(derived, hooks=HOOKS):
+    folder = ROOT / "client-presentation/native"
+    present = json.loads((folder / "profile.json").read_text())["aliases"]
+    header = folder / "profile.hpp"
     text = header.read_text()
     for alias, row in derived["android"][0].items():
-        text = generate_android_header(text, row, alias)
+        if present.get(alias) != row:
+            text = generate_android_header(text, row, alias)
     header.write_text(text)
-    _write("android", *derived["android"])
-    profile = _write("ios", *derived["ios"])
+    _write("android", *derived["android"], hooks)
+    profile = _write("ios", *derived["ios"], hooks)
     folder = ROOT / "client-presentation/ios"
     module_path = ROOT / "src/idoly_local/ios_presentation.py"
     source = module_path.read_text()
@@ -206,7 +211,7 @@ def write(derived):
                         ("PROFILE_HOOK_COUNT", len(profile["hook_names"]))):
         source = re.sub(rf"(?m)^{name} = .*$", f"{name} = {value}", source)
     module_path.write_text(source)
-    spec = importlib.util.spec_from_file_location("phone_ios_presentation", module_path)
+    spec = importlib.util.spec_from_file_location("rewritten_ios_presentation", module_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     plan = module.make_plan()
@@ -214,16 +219,17 @@ def write(derived):
     (folder / "ios_profile.hpp").write_bytes(module.render_header(plan))
 
 
-def check(derived):
-    for platform, (rows, section) in derived.items():
+def check(derived, prefixes=("phone_",)):
+    for platform, (rows, sections) in derived.items():
         path = ROOT / "client-presentation" / ("native" if platform == "android" else "ios") / "profile.json"
         profile = json.loads(path.read_text())
-        actual = {name: row for name, row in profile["aliases"].items() if name.startswith("phone_")}
-        need(actual == rows and profile.get(SECTION) == section, platform + "_phone_profile_differs")
+        actual = {name: row for name, row in profile["aliases"].items() if name.startswith(prefixes) or name in rows}
+        need(actual == rows and all(profile.get(name) == value for name, value in sections.items()),
+             platform + "_profile_differs")
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def run(description, derive, argv=None, *, hooks=HOOKS, prefixes=("phone_",)):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--android-metadata", type=Path, required=True)
     parser.add_argument("--android-native", type=Path, required=True)
     parser.add_argument("--ipa", type=Path, required=True)
@@ -235,8 +241,14 @@ def main(argv=None):
                                 archive.read(app + "Frameworks/UnityFramework.framework/UnityFramework"))
     android = OriginalAndroid(args.android_metadata.read_bytes(), args.android_native.read_bytes())
     derived = {"android": derive(android, "android"), "ios": derive(ios, "ios")}
-    (write if args.write else check)(derived)
-    print("Phone subtitle pins:", len(derived["android"][0]), "Android and", len(derived["ios"][0]), "iOS rows")
+    if args.write:
+        write(derived, hooks)
+    check(derived, prefixes)
+    print("Pins:", len(derived["android"][0]), "Android and", len(derived["ios"][0]), "iOS rows")
+
+
+def main(argv=None):
+    run(__doc__, derive, argv)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,9 @@ Every RPC of the client descriptor gets one empty request through the whole
 Application: as the ordinary account, with the main live switch on, with a Dream
 capture, and as the media account. Who answers, and why a request is refused, gives
 default_status, module and media_module. Only scope_limit is written by hand, and
-every route that some account can use must have one.
+every route that some account can use must have one. A note in docs/rpc-scopes/
+wins over the one in the table. So the table and the counts in the baseline page
+are generated files: after a merge, take either side and run this tool again.
 
 An answer here means that a handler owns the route. It does not mean that the
 original function is complete; scope_limit says what is missing.
@@ -19,7 +21,9 @@ import argparse
 from collections import Counter
 import csv
 import io
+import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -27,6 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 TABLE = ROOT / "docs/rpc-coverage-6.1.1.csv"
+BASELINE = ROOT / "docs/original-client-baseline.md"
+SCOPES = ROOT / "docs/rpc-scopes"
 DESCRIPTOR = ROOT / "data/protocol/idolypride-6.1.1.pb"
 COLUMNS = ("rpc_path", "request_type", "response_type", "default_status", "module", "media_module", "scope_limit")
 UNSUPPORTED = "no_imported_user_fixture_assumed"
@@ -39,7 +45,7 @@ REFUSALS = {
     "VENUS capture unavailable": "needs_private_capture",
 }
 # Refused at the end of every request, also with all data in place.
-NEVER_SUCCEEDS = frozenset({"/api.Photo/CreateShootings"})
+NEVER_SUCCEEDS = frozenset(("/api.FishHeaven/ClearMiniGameTutorial",))
 # What a handler tells the media account when a route is closed to it.
 MEDIA_CLOSED = "The media account has no"
 
@@ -52,6 +58,9 @@ class _Call:
 
     def invocation_metadata(self):
         return self._metadata
+
+    def set_trailing_metadata(self, metadata):
+        """What a refusal tells the game; the table does not record it."""
 
     def abort(self, code, details):
         from idoly_local.rpc import RpcCode, RpcFailure
@@ -105,6 +114,8 @@ def applications(schema, master_dir, directory):
     from idoly_local.catalog import FixtureStore
     from idoly_local.gameplay import seed_starter_profile
     from idoly_local.media_runtime import prepare_media_profile
+    from idoly_local.photo_store import PictureFiles
+    from idoly_local.runtime_facts import RuntimeFacts
     from idoly_local.state import State
 
     served = schema.response_type("/api.Master/Get")()
@@ -116,6 +127,10 @@ def applications(schema, master_dir, directory):
             options["photo_scene_access"] = prepare_media_profile(state, schema, "probe", master_dir)
         else:
             seed_starter_profile(state, schema, "probe", master_dir)
+        # As in the apps, whose game client can save photos.
+        pictures = PictureFiles(directory, state, schema, "probe", options.get("media_mode", False))
+        pictures.ask()
+        options["runtime"] = RuntimeFacts(photo_pictures=pictures)
         return name, Application(schema, state, FixtureStore(directory / "fixtures", schema), "probe",
                                  served.SerializeToString(), master_dir, **options)
 
@@ -151,15 +166,38 @@ def read(path=TABLE) -> dict[str, dict[str, str]]:
         return {row["rpc_path"]: row for row in csv.DictReader(stream)}
 
 
+def notes(directory=SCOPES) -> dict[str, str]:
+    """Every scope_limit of docs/rpc-scopes/*.json. Each file belongs to one feature."""
+    found = {}
+    for source in sorted(Path(directory).glob("*.json")):
+        for path, note in json.loads(source.read_text(encoding="utf-8")).items():
+            if path in found or type(note) is not str or not note.strip():
+                raise ValueError(f"{source.name}: {path} needs one note in one file")
+            found[path] = note
+    return found
+
+
+def with_counts(text, rows) -> str:
+    """The baseline page with the current number of routes in each status, also when none is left."""
+    counts, row = Counter(row["default_status"] for row in rows), re.compile(r"^(\| `([a-z_]+)` \| )\d+( \|)", re.M)
+    listed = Counter(match[2] for match in row.finditer(text))
+    for name in counts:
+        if listed[name] != 1:
+            raise ValueError("The baseline page needs one row for " + name)
+    return row.sub(lambda match: f"{match[1]}{counts[match[2]]}{match[3]}", text)
+
+
 def rebuild(schema, answers, saved) -> list[dict[str, str]]:
-    """Derive every column but scope_limit, which is kept from ``saved``."""
-    rows = []
+    """Derive every column but scope_limit, which comes from ``notes`` or ``saved``."""
+    rows, written = [], notes()
+    if written.keys() - schema.methods.keys():
+        raise ValueError("Unknown RPC in docs/rpc-scopes: " + ", ".join(sorted(written.keys() - schema.methods.keys())))
     for path, method in sorted(schema.methods.items()):
         state, module = status(path, method, answers)
         media, refusal = answers["media"].get(path, ("", ""))
         if MEDIA_CLOSED in refusal or path in NEVER_SUCCEEDS:
             media = ""
-        scope = (saved.get(path) or {}).get("scope_limit") or ""
+        scope = written.get(path) or (saved.get(path) or {}).get("scope_limit") or ""
         if state == "unsupported_by_default":
             scope = UNSUPPORTED
         elif scope == UNSUPPORTED:
@@ -195,10 +233,12 @@ def main(argv=None) -> int:
     missing = [row["rpc_path"] for row in rows if not row["scope_limit"]]
     if missing:
         print("Write scope_limit for: " + ", ".join(missing), file=sys.stderr)
-    text = render(rows)
-    changed = text != TABLE.read_text(encoding="utf-8")
-    if changed and not args.check:
-        TABLE.write_text(text, encoding="utf-8")
+    changed = False
+    for target, text in ((TABLE, render(rows)), (BASELINE, with_counts(BASELINE.read_text(encoding="utf-8"), rows))):
+        if text != target.read_text(encoding="utf-8"):
+            changed = True
+            if not args.check:
+                target.write_text(text, encoding="utf-8")
     for name, count in Counter(row["default_status"] for row in rows).most_common():
         print(f"{count:4} {name}")
     print("changed" if changed else "unchanged")

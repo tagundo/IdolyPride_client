@@ -43,12 +43,24 @@ def test_the_module_is_plain_data_within_the_mobile_source_limit():
     assert all(isinstance(node, ast.Assign) for node in ast.parse(raw).body)
 
 
-def test_only_the_three_ticket_gachas_and_their_buttons_ship():
+def test_only_the_named_gachas_and_their_buttons_ship_and_none_needs_paid_stones():
     gachas = {row["id"]: row for row in decode_table("Gacha")}
     buttons = {row["id"]: row for row in decode_table("GachaButton")}
-    assert set(gachas) == set(tool.TICKET_GACHAS)
+    assert set(gachas) == {*tool.TICKET_GACHAS, *tool.STONE_GACHAS} and len(gachas) == 10
+    assert not [row["id"] for row in buttons.values() if "paid" in row["consumptionId"]]
     assert {button for row in gachas.values() for button in row["buttonIds"]} == set(buttons)
     assert {row["gachaId"] for row in buttons.values()} == set(gachas)
+
+
+def test_photo_rows_share_equal_parts_and_leave_out_the_sets_of_recipes():
+    abilities, sets = decode_table("PhotoAbility"), decode_table("PhotoAbilitySet")
+    levels = [entry for row in abilities for entry in row["photoAbilityLevels"]]
+    assert len({id(entry) for entry in levels}) == len({(entry["level"], entry["value"]) for entry in levels})
+    assert len(levels) > 1.5 * len({id(entry) for entry in levels})
+    known = {row["id"] for row in abilities}
+    assert len(sets) == 1683 and not [row["id"] for row in sets if "recipe" in row["id"]]
+    assert all(identity in known for row in sets for identity in row["photoAbilityIds"])
+    assert {row["abilityTargetId"] for row in abilities} - {""} <= {row["id"] for row in decode_table("PhotoAbilityTarget")}
 
 
 def test_a_catalog_fills_absent_tables_only_for_the_same_master_version(tmp_path):
@@ -112,13 +124,15 @@ def test_a_damaged_reward_table_fails_closed(tmp_path, raw):
 
 def test_the_generator_is_deterministic_and_records_its_filter():
     tables = {table: [{"id": table, "text": "원본"}] for table in tool.TABLES}
-    tables["Gacha"] = [{"id": key} for key in (*tool.TICKET_GACHAS, "gacha-other")]
-    tables["GachaButton"] = [{"id": "button", "gachaId": key} for key in (*tool.TICKET_GACHAS, "gacha-other")]
+    tables["Gacha"] = [{"id": key} for key in (*tool.GACHAS, "gacha-other")]
+    tables["GachaButton"] = [{"id": "button", "gachaId": key} for key in (*tool.GACHAS, "gacha-other")]
+    tables["PhotoAbilitySet"] = [{"id": "pab-set-1-0001"}, {"id": "pab-set-recipe-3-0001"}]
     packs = {table: {"file_name": "pack", "bytes": 1, "sha256": "0" * 64} for table in tool.TABLES}
     first, second = (tool.build(tables, packs, {"bytes": 1, "sha256": "0" * 64}) for _ in range(2))
     assert first == second
     proof = json.loads(first[1])["tables"]
-    assert (proof["Gacha"]["source_rows"], proof["Gacha"]["rows"]) == (4, 3)
+    assert (proof["Gacha"]["source_rows"], proof["Gacha"]["rows"]) == (11, 10)
+    assert (proof["PhotoAbilitySet"]["source_rows"], proof["PhotoAbilitySet"]["rows"]) == (2, 1)
     tables["Gacha"] = tables["Gacha"][1:]
     with pytest.raises(ValueError, match="restored_filter_rows_missing"):
         tool.build(tables, packs, {})

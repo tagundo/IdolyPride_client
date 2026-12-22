@@ -1,7 +1,7 @@
 rpc_path,request_type,response_type,default_status,module,media_module,scope_limit
-/api.Accessory/Enhance,api.AccessoryEnhanceRequest,api.AccessoryEnhanceResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Accessory/LimitBreak,api.AccessoryLimitBreakRequest,api.AccessoryLimitBreakResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Accessory/Sell,api.AccessorySellRequest,api.AccessorySellResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Accessory/Enhance,api.AccessoryEnhanceRequest,api.AccessoryEnhanceResponse,restricted_local_handler,accessories,,"any rank of the six ordinary families, one per request, after area 6; missing ranks are made on the way at the original price; copies in a unit are used only with material types 2 and 3; needs x-app-request-id"
+/api.Accessory/LimitBreak,api.AccessoryLimitBreakRequest,api.AccessoryLimitBreakResponse,restricted_local_handler,accessories,,"next phase only, up to 20, after area 83, for Spirit Risers and coins; needs x-app-request-id"
+/api.Accessory/Sell,api.AccessorySellRequest,api.AccessorySellResponse,restricted_local_handler,accessories,,"copies outside the units, at the original price; accessories of one idol cannot be sold; needs x-app-request-id"
 /api.Activity/FetchFanEventSteps,api.ActivityFetchFanEventStepsRequest,api.ActivityFetchFanEventStepsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Activity/FetchPromotionSteps,api.ActivityFetchPromotionStepsRequest,api.ActivityFetchPromotionStepsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Activity/FinishFanEvent,google.protobuf.Empty,api.ActivityFinishFanEventResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -36,20 +36,20 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Backside/StageStart,api.BacksideStageStartRequest,api.BacksideStageStartResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Backside/StageSurpriseFinish,api.BacksideStageSurpriseFinishRequest,api.BacksideStageSurpriseFinishResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Backside/Top,api.BacksideTopRequest,api.BacksideTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/OutputWatchedLog,api.BirthdayOutputWatchedLogRequest,api.BirthdayOutputWatchedLogResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/ReceiveReward,google.protobuf.Empty,api.BirthdayReceiveRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/SetWatched,api.BirthdaySetWatchedRequest,api.BirthdaySetWatchedResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/SetWatchedRemindInfo,google.protobuf.Empty,api.BirthdaySetWatchedRemindInfoResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/Top,google.protobuf.Empty,api.BirthdayTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Birthday/OutputWatchedLog,api.BirthdayOutputWatchedLogRequest,api.BirthdayOutputWatchedLogResponse,restricted_local_handler,birthday,,checked against the opened scenes and not kept
+/api.Birthday/ReceiveReward,google.protobuf.Empty,api.BirthdayReceiveRewardResponse,restricted_local_handler,birthday,,"the birthday decoration of each watched idol, once; a local rule; needs x-app-request-id"
+/api.Birthday/SetWatched,api.BirthdaySetWatchedRequest,api.BirthdaySetWatchedResponse,restricted_local_handler,birthday,,settles the three idols of the year with the first scene; the period is a local rule
+/api.Birthday/SetWatchedRemindInfo,google.protobuf.Empty,api.BirthdaySetWatchedRemindInfoResponse,restricted_local_handler,birthday,,"the notice before the birthday, once a year; a local rule"
+/api.Birthday/Top,google.protobuf.Empty,api.BirthdayTopResponse,restricted_local_handler,birthday,,"three idols by favourites, then reliability, for seven days a year; local rules and neutral local lines"
 /api.Card/ActivityAbilityEnhance,api.CardActivityAbilityEnhanceRequest,api.CardActivityAbilityEnhanceResponse,restricted_local_handler,card_growth,,one level per request for a learned yell; level 6 needs an unreachable card level; no restored feature pays Yell Powder; needs x-app-request-id
 /api.Card/Enhance,api.CardEnhanceRequest,api.CardEnhanceResponse,restricted_local_handler,card_growth,card_growth,"any owned card up to the manager, star and rank limits; refused for an assisted card; a reached level is free; the media account can use only this growth request"
 /api.Card/LimitBreak,api.CardLimitBreakRequest,api.CardLimitBreakResponse,restricted_local_handler,card_growth,,"next star only, up to 10; no restored feature pays Bloom Pieces, except for copies of a ten-star card"
 /api.Card/LiveAbilityEnhance,api.CardLiveAbilityEnhanceRequest,api.CardLiveAbilityEnhanceResponse,restricted_local_handler,card_growth,,one level per request for a learned yell; level 6 needs an unreachable card level; no restored feature pays Yell Powder; needs x-app-request-id
 /api.Card/RankUp,api.CardRankUpRequest,api.CardRankUpResponse,restricted_local_handler,card_growth,,"next rank only, up to 15; needs manager level 100 and the card at its star and rank limit; no restored feature pays Potential Pieces"
-/api.Card/ReleaseSupport,api.CardReleaseSupportRequest,api.CardReleaseSupportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Card/RemoveSupport,api.CardRemoveSupportRequest,api.CardRemoveSupportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Card/Reset,api.CardResetRequest,api.CardResetResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Card/SetSupport,api.CardSetSupportRequest,api.CardSetSupportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Card/ReleaseSupport,api.CardReleaseSupportRequest,api.CardReleaseSupportResponse,restricted_local_handler,card_support,,"one assist slot per request after area 8, up to 250; assist points or free stones, never paid ones; needs x-app-request-id"
+/api.Card/RemoveSupport,api.CardRemoveSupportRequest,api.CardRemoveSupportResponse,restricted_local_handler,card_support,,twelve hours after the card was set; powder for skill levels that the own card level does not allow comes back; needs x-app-request-id
+/api.Card/Reset,api.CardResetRequest,api.CardResetResponse,restricted_local_handler,card_support,,"after area 8 for 50 free stones; returns lesson pieces, both powders and potential pieces, but no stars; an assisted card keeps its slot; needs x-app-request-id"
+/api.Card/SetSupport,api.CardSetSupportRequest,api.CardSetSupportResponse,restricted_local_handler,card_support,,after area 8; an owned card below the assist level that is not one of the five trainers; a repeated request does not start the twelve hours again
 /api.Card/SkillEnhance,api.CardSkillEnhanceRequest,api.CardSkillEnhanceResponse,restricted_local_handler,card_growth,,one level per request for a learned skill; needs x-app-request-id
 /api.Card/UpdateDisplayType,api.CardUpdateDisplayTypeRequest,api.CardUpdateDisplayTypeResponse,restricted_local_handler,profile_preferences,profile_preferences,owned card; explicit picture 1 to 3 that exists for its saved stars and evolution; no unlock or growth
 /api.Company/BulkReceiveEnjoy,api.CompanyBulkReceiveEnjoyRequest,api.CompanyBulkReceiveEnjoyResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -102,8 +102,8 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Duty/ExchangeReward,api.DutyExchangeRewardRequest,api.DutyExchangeRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Duty/ReceiveTotalObtainReward,api.DutyReceiveTotalObtainRewardRequest,api.DutyReceiveTotalObtainRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Duty/Top,api.DutyTopRequest,api.DutyTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Exchange/Execute,api.ExchangeExecuteRequest,api.ExchangeExecuteResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Exchange/List,google.protobuf.Empty,api.ExchangeListResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Exchange/Execute,api.ExchangeExecuteRequest,api.ExchangeExecuteResponse,restricted_local_handler,shops,,"nine standing booths with third-party prices; item, accessory, coin, pose and card rarity EXP rewards; monthly limits start again on the first; atomic replay"
+/api.Exchange/List,google.protobuf.Empty,api.ExchangeListResponse,restricted_local_handler,shops,,"nine standing booths with third-party prices, as their original conditions hold; no photo or recipe rewards, ended event booths or the retouch ink booth"
 /api.Exchange/TryOn,api.ExchangeTryOnRequest,api.ExchangeTryOnResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Excursion/Finish,api.ExcursionFinishRequest,api.ExcursionFinishResponse,media_account_only,,excursion,"four real places with owned styles; gallery session of this device; no cost, progress or rewards"
 /api.Excursion/List,api.ExcursionListRequest,api.ExcursionListResponse,media_account_only,,excursion,"four real places with owned styles; gallery session of this device; no cost, progress or rewards"
@@ -113,11 +113,11 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Exercise/SaveDeck,api.ExerciseSaveDeckRequest,api.ExerciseSaveDeckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Exercise/Start,api.ExerciseStartRequest,api.ExerciseStartResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Exercise/Top,google.protobuf.Empty,api.ExerciseTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/ClearMiniGameTutorial,google.protobuf.Empty,api.FishHeavenClearMiniGameTutorialResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/FinishMiniGame,api.FishHeavenFinishMiniGameRequest,api.FishHeavenFinishMiniGameResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/ListRanking,google.protobuf.Empty,api.FishHeavenListRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/StartMiniGame,google.protobuf.Empty,api.FishHeavenStartMiniGameResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/Top,google.protobuf.Empty,api.FishHeavenTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.FishHeaven/ClearMiniGameTutorial,google.protobuf.Empty,api.FishHeavenClearMiniGameTutorialResponse,recognized_but_unavailable,fish_heaven,,"refused; the client sends it only after a practice target, which this server never gives"
+/api.FishHeaven/FinishMiniGame,api.FishHeavenFinishMiniGameRequest,api.FishHeavenFinishMiniGameResponse,restricted_local_handler,fish_heaven,,keeps the best score and posts the two titles of the original score mission; needs x-app-request-id
+/api.FishHeaven/ListRanking,google.protobuf.Empty,api.FishHeavenListRankingResponse,restricted_local_handler,fish_heaven,,the player alone after the first score; no other managers
+/api.FishHeaven/StartMiniGame,google.protobuf.Empty,api.FishHeavenStartMiniGameResponse,restricted_local_handler,fish_heaven,,"invented difficulty rows, a local rule; no practice target and no tips"
+/api.FishHeaven/Top,google.protobuf.Empty,api.FishHeavenTopResponse,restricted_local_handler,fish_heaven,,"own best score; always open, without an end"
 /api.Forum/BlockUser,api.ForumBlockUserRequest,api.ForumBlockUserResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Forum/BookmarkThread,api.ForumBookmarkThreadRequest,api.ForumBookmarkThreadResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Forum/CreateThread,api.ForumCreateThreadRequest,api.ForumCreateThreadResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -137,11 +137,11 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Friend/ListApplying,google.protobuf.Empty,api.FriendListApplyingResponse,restricted_local_handler,social,social,always empty; there are no other managers
 /api.Friend/Reject,api.FriendRejectRequest,api.FriendRejectResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Friend/Search,google.protobuf.Empty,api.FriendSearchResponse,restricted_local_handler,social,social,always empty; there are no other managers
-/api.Gacha/Draw,api.GachaDrawRequest,api.GachaDrawResponse,restricted_local_handler,gacha,,"three ticket gachas, 1 to 10 draws; local odds; needs x-app-request-id"
+/api.Gacha/Draw,api.GachaDrawRequest,api.GachaDrawResponse,restricted_local_handler,gacha,,"three ticket gachas, the 72-hour beginner gacha and six memorial gachas; free stones or tickets, local odds and most pools; no paid stones, points or guarantee; needs x-app-request-id"
 /api.Gacha/Exchange,api.GachaExchangeRequest,api.GachaExchangeResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Gacha/History,api.GachaHistoryRequest,api.GachaHistoryResponse,restricted_local_handler,gacha,,"own draws of the last 30 days, up to 100 for each gacha type"
-/api.Gacha/List,google.protobuf.Empty,api.GachaListResponse,restricted_local_handler,gacha,,"three undated ticket gachas, each only while one of its tickets is owned"
-/api.Gacha/Probability,api.GachaProbabilityRequest,api.GachaProbabilityResponse,restricted_local_handler,gacha,,three ticket gachas; local odds from the same table as the draw
+/api.Gacha/List,google.protobuf.Empty,api.GachaListResponse,restricted_local_handler,gacha,,"ticket gachas while their ticket is owned, the beginner gacha for 72 hours, the memorial gachas while the patched Condition pack is served"
+/api.Gacha/Probability,api.GachaProbabilityRequest,api.GachaProbabilityResponse,restricted_local_handler,gacha,,the ten local gachas; local odds from the same table as the draw
 /api.Gacha/ReceiveFreePremiumGachaTicket,api.GachaReceiveFreePremiumGachaTicketRequest,api.GachaReceiveFreePremiumGachaTicketResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Gacha/SelectCard,api.GachaSelectCardRequest,api.GachaSelectCardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Gift/List,api.GiftListRequest,api.GiftListResponse,restricted_local_handler,gifts,social,pages of 100 with the original sorting and filters; the media account sees an empty box
@@ -159,10 +159,10 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Hair/CheckHair,api.HairCheckRequest,api.HairCheckResponse,restricted_local_handler,appearance,appearance,owned and compatible costume or hair of the same idol; selection and new-item marks only
 /api.Health/Check,api.HealthCheckRequest,api.HealthCheckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Health/Watch,api.HealthCheckRequest,api.HealthCheckResponse,unsupported_streaming,,,not registered
-/api.Hierarchy/ListRanking,google.protobuf.Empty,api.HierarchyRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Hierarchy/ReceiveDivisionRewards,api.HierarchyDivisionRewardsReceiveRequest,api.HierarchyDivisionRewardsReceiveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Hierarchy/ReceiveRewards,api.HierarchyRewardsReceiveRequest,api.HierarchyRewardsReceiveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Hierarchy/Top,google.protobuf.Empty,api.HierarchyTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Hierarchy/ListRanking,google.protobuf.Empty,api.HierarchyRankingResponse,restricted_local_handler,venus_rank,,the player alone with the first unit; no other managers
+/api.Hierarchy/ReceiveDivisionRewards,api.HierarchyDivisionRewardsReceiveRequest,api.HierarchyDivisionRewardsReceiveResponse,restricted_local_handler,venus_rank,,"up to the player's own best grade, a local rule; free stones, once; needs x-app-request-id"
+/api.Hierarchy/ReceiveRewards,api.HierarchyRewardsReceiveRequest,api.HierarchyRewardsReceiveResponse,restricted_local_handler,venus_rank,,"original conditions and amounts, once; needs x-app-request-id"
+/api.Hierarchy/Top,google.protobuf.Empty,api.HierarchyTopResponse,restricted_local_handler,venus_rank,,grade by points only; Platinum and above need a rank among real players and stay closed
 /api.Home/Enter,api.HomeEnterRequest,api.HomeEnterResponse,restricted_local_handler,gameplay,gameplay,"opens in every main area; the ordinary account gets lessons, gift badge, ticket gachas, beginner missions and diary badge, and the LIVE badge while main lives are enabled; no other events"
 /api.Home/Login,api.HomeLoginRequest,api.HomeLoginResponse,restricted_local_handler,login_bonus,gameplay,"day change once per JST day with login days, missions and login bonuses; a second login saves settings only; the media account saves settings and the login day"
 /api.Home/ReadTalk,api.HomeReadTalkRequest,api.HomeReadTalkResponse,restricted_local_handler,home_talk,home_talk,"ordinary account: owned idol and card, release date and original condition, reliability +5 once; media account: read mark only"
@@ -223,20 +223,20 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Marathon/UnlockQuest,api.MarathonQuestUnlockRequest,api.MarathonQuestUnlockResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Marathon/UseQuestStaminaRecoveryItem,api.MarathonUseQuestStaminaRecoveryItemRequest,api.MarathonUseQuestStaminaRecoveryItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Marathon/UseRaidStaminaRecoveryItem,api.MarathonUseRaidStaminaRecoveryItemRequest,api.MarathonUseRaidStaminaRecoveryItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Market/ListItem,google.protobuf.Empty,api.MarketListItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Market/Purchase,api.MarketPurchaseRequest,api.MarketPurchaseResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Market/Reset,api.MarketResetRequest,api.MarketResetResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Market/ListItem,google.protobuf.Empty,api.MarketListItemResponse,restricted_local_handler,shops,,stock is official at manager levels 38 and 40 and interpolated elsewhere; local odds for discounts; new stock at 00:00 and 12:00 JST
+/api.Market/Purchase,api.MarketPurchaseRequest,api.MarketPurchaseResponse,restricted_local_handler,shops,,coins or free stones; an old screen gets client error 3013 instead of another item; atomic replay
+/api.Market/Reset,api.MarketResetRequest,api.MarketResetResponse,restricted_local_handler,shops,,"ten in half a day, the first free, then a flat 50 free stones each (local); changed counts get client error 3014; atomic replay"
 /api.Master/Get,google.protobuf.Empty,api.MasterGetResponse,restricted_local_handler,application,application,archived master tag and original packs from this server
 /api.Master/GetHelpCategory,api.MasterGetHelpCategoryRequest,api.MasterGetHelpCategoryResponse,fixture_only,application,application,archived public texts only
 /api.Master/GetInquiryTemplate,api.MasterGetInquiryTemplateRequest,api.MasterGetInquiryTemplateResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Master/GetVersion,api.MasterGetVersionRequest,api.MasterGetVersionResponse,restricted_local_handler,application,application,master version that the client was given
 /api.Master/Rule,api.MasterRuleRequest,api.MasterRuleResponse,fixture_only,application,application,archived public texts only
-/api.Message/Finish,api.MessageFinishRequest,api.MessageFinishResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message; confirms a finished conversation unchanged; no reliability
-/api.Message/ListGroup,google.protobuf.Empty,api.MessageListGroupResponse,restricted_local_handler,tutorial_messages,messages,"newest finished conversation of each group, or the opening Sakura message; no new conversation arrives; adds the calls that finished conversations bring"
-/api.Message/Receive,api.MessageReceiveRequest,api.MessageReceiveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message; confirms finished conversations unchanged
-/api.Message/Save,api.MessageSaveRequest,api.MessageSaveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the opening Sakura message; refused for a finished conversation
+/api.Message/Finish,api.MessageFinishRequest,api.MessageFinishResponse,restricted_local_handler,tutorial_messages,tutorial_messages,"conversations that have arrived, with the original reliability, their calls and the next arrivals; the opening Sakura message; confirms a finished one unchanged"
+/api.Message/ListGroup,google.protobuf.Empty,api.MessageListGroupResponse,restricted_local_handler,tutorial_messages,messages,"newest conversation of each group, an unfinished one first, or the opening Sakura message; adds the calls that finished conversations bring"
+/api.Message/Receive,api.MessageReceiveRequest,api.MessageReceiveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,"985 conversations with an unlock condition at their planned time; delay, order and pace are local rules; the 868 without a condition never arrive"
+/api.Message/Save,api.MessageSaveRequest,api.MessageSaveResponse,restricted_local_handler,tutorial_messages,tutorial_messages,the last line and the chosen replies of a conversation in progress; the opening Sakura message; refused for a finished conversation
 /api.Message/SaveHistory,api.MessageSaveHistoryRequest,api.MessageSaveHistoryResponse,restricted_local_handler,messages,messages,"replies picked while a finished conversation is replayed; adds and never removes one, a local policy"
-/api.Message/Timeline,api.MessageTimelineRequest,api.MessageTimelineResponse,restricted_local_handler,tutorial_messages,tutorial_messages,"all finished conversations of a group in one reply, or the opening Sakura message; conversations in progress are not listed"
+/api.Message/Timeline,api.MessageTimelineRequest,api.MessageTimelineResponse,restricted_local_handler,tutorial_messages,tutorial_messages,"all finished conversations of a group and the one in progress in one reply, or the opening Sakura message"
 /api.Migration/Execute,api.MigrationExecuteRequest,api.MigrationExecuteResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Migration/LinkApple,api.MigrationLinkAppleRequest,api.MigrationLinkResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Migration/LinkGoogle,api.MigrationLinkGoogleRequest,api.MigrationLinkResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -261,23 +261,23 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Notice/List,google.protobuf.Empty,api.NoticeListResponse,restricted_local_handler,gameplay,gameplay,always empty
 /api.Photo/ActivateStoryEpisodeShooting,api.PhotoActivateStoryEpisodeShootingRequest,api.PhotoActivateStoryEpisodeShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CheckCardStoryShooting,api.PhotoCheckCardStoryShootingRequest,api.PhotoCheckCardStoryShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CheckExcursionShooting,api.PhotoCheckExcursionShootingRequest,api.PhotoCheckExcursionShootingResponse,media_account_only,,excursion,"four real places with owned styles; gallery session of this device; no cost, progress or rewards"
-/api.Photo/CheckExpressionShooting,api.PhotoCheckExpressionShootingRequest,api.PhotoCheckExpressionShootingResponse,needs_private_capture,photo_shooting,photo_shooting,media account: real scenes with owned styles; ordinary account: only with a preserved private scene list
-/api.Photo/CheckShooting,api.PhotoCheckShootingRequest,api.PhotoCheckShootingResponse,needs_private_capture,photo_shooting,photo_shooting,media account: real scenes with owned styles; ordinary account: only with a preserved private scene list
+/api.Photo/CheckExcursionShooting,api.PhotoCheckExcursionShootingRequest,api.PhotoCheckExcursionShootingResponse,media_account_only,,photo_create,four real places with owned styles; sends the reserved picture ids once the game client can save pictures
+/api.Photo/CheckExpressionShooting,api.PhotoCheckExpressionShootingRequest,api.PhotoCheckExpressionShootingResponse,restricted_local_handler,photo_create,photo_create,pose scenes with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures
+/api.Photo/CheckShooting,api.PhotoCheckShootingRequest,api.PhotoCheckShootingResponse,restricted_local_handler,photo_create,photo_create,live and job scenes with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures
 /api.Photo/CheckSpecialShooting,api.PhotoCheckSpecialShootingRequest,api.PhotoCheckSpecialShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CheckStoryEpisodeShooting,api.PhotoCheckStoryEpisodeShootingRequest,api.PhotoCheckStoryEpisodeShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CreateCardStoryShootings,api.PhotoCreateCardStoryShootingsRequest,api.PhotoCreateCardStoryShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CreateExcursionShootings,api.PhotoCreateExcursionShootingsRequest,api.PhotoCreateExcursionShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CreateExpressionShootings,api.PhotoCreateExpressionShootingsRequest,api.PhotoCreateExpressionShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CreateShootings,api.PhotoCreateShootingsRequest,api.PhotoCreateShootingsResponse,recognized_but_unavailable,photo_shooting,,always refused: no image upload or film rules
+/api.Photo/CreateExcursionShootings,api.PhotoCreateExcursionShootingsRequest,api.PhotoCreateExcursionShootingsResponse,media_account_only,,photo_create,media account only; as Photo.CreateShootings without using up films
+/api.Photo/CreateExpressionShootings,api.PhotoCreateExpressionShootingsRequest,api.PhotoCreateExpressionShootingsResponse,restricted_local_handler,photo_create,photo_create,"as Photo.CreateShootings; pose, face and position are not part of a photo and are not checked"
+/api.Photo/CreateShootings,api.PhotoCreateShootingsRequest,api.PhotoCreateShootingsResponse,restricted_local_handler,photo_create,photo_create,"needs both uploaded pictures of every shot, one film each and x-app-request-id; stated films follow their text, other qualities and all rarity odds are local rules; photos over the album limit stay in the album"
 /api.Photo/CreateSpecialShootings,api.PhotoCreateSpecialShootingsRequest,api.PhotoCreateSpecialShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CreateStoryEpisodeShootings,api.PhotoCreateStoryEpisodeShootingsRequest,api.PhotoCreateStoryEpisodeShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Delete,api.PhotoDeleteRequest,api.PhotoDeleteResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Enhance,api.PhotoEnhanceRequest,api.PhotoEnhanceResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/ExtendLimit,google.protobuf.Empty,api.PhotoExtendLimitResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/GetDreamBasePhotoEnhanceLevelInfos,api.GetDreamBasePhotoEnhanceLevelInfosRequest,api.GetDreamBasePhotoEnhanceLevelInfosResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/GetImageURL,api.PhotoGetImageUrlRequest,api.PhotoGetImageUrlResponse,restricted_local_handler,photo_shooting,photo_shooting,only image addresses that the operator supplies; the apps supply none
-/api.Photo/ListShooting,google.protobuf.Empty,api.PhotoListShootingResponse,needs_private_capture,photo_shooting,photo_shooting,media account: real scenes with owned styles; ordinary account: only with a preserved private scene list
+/api.Photo/GetImageURL,api.PhotoGetImageUrlRequest,api.PhotoGetImageUrlResponse,restricted_local_handler,photo_shooting,photo_shooting,address of the local picture route for every owned photo that the player took or the server generated; other ids are left out; pictures of imported photos are not preserved and stay blank
+/api.Photo/ListShooting,google.protobuf.Empty,api.PhotoListShootingResponse,restricted_local_handler,photo_create,photo_shooting,"ordinary account: activities, songs, stages and pose scenes by the original conditions, once the game client can save pictures, otherwise only with a preserved private scene list; media account: all real scenes"
 /api.Photo/ListSpecialShooting,api.PhotoListSpecialShootingRequest,api.PhotoListSpecialShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Report,google.protobuf.Empty,api.PhotoReportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Reroll,api.PhotoRerollRequest,api.PhotoRerollResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -292,14 +292,14 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.PhotoContest/ReceiveSectionRewards,api.PhotoContestReceiveSectionRewardsRequest,api.PhotoContestReceiveSectionRewardsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.PhotoContest/SubmitShooting,api.PhotoContestSubmitShootingRequest,api.PhotoContestSubmitShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.PhotoContest/Top,api.PhotoContestTopRequest,api.PhotoContestTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.PhotoPanorama/CheckShooting,api.PhotoPanoramaCheckShootingRequest,api.PhotoPanoramaCheckShootingResponse,media_account_only,,media_panorama,16 songs with the current masters; no photo creation or rewards
-/api.PhotoPanorama/CreateShootings,api.PhotoPanoramaCreateShootingsRequest,api.PhotoPanoramaCreateShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.PhotoPanorama/List,google.protobuf.Empty,api.PhotoPanoramaListResponse,media_account_only,,media_panorama,16 songs with the current masters; no photo creation or rewards
+/api.PhotoPanorama/CheckShooting,api.PhotoPanoramaCheckShootingRequest,api.PhotoPanoramaCheckShootingResponse,restricted_local_handler,photo_create,photo_create,16 songs with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures
+/api.PhotoPanorama/CreateShootings,api.PhotoPanoramaCreateShootingsRequest,api.PhotoPanoramaCreateShootingsResponse,restricted_local_handler,photo_create,photo_create,as Photo.CreateShootings; the camera types are not part of a photo and are not checked
+/api.PhotoPanorama/List,google.protobuf.Empty,api.PhotoPanoramaListResponse,restricted_local_handler,photo_create,media_panorama,"16 songs with the current masters; the ordinary account sees them by the original conditions, once the game client can save pictures"
 /api.Profile/ClearTwitterMission,google.protobuf.Empty,api.ProfileClearTwitterMissionResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Profile/FindUser,api.ProfileFindUserRequest,api.ProfileFindUserResponse,restricted_local_handler,profile_directory,profile_directory,the selected local account only
 /api.Profile/Top,google.protobuf.Empty,api.ProfileTopResponse,restricted_local_handler,profile_top,profile_top,saved grade by the Home rules; rank 0 and no friends
 /api.Profile/UpdateBackground,api.ProfileUpdateBackgroundRequest,api.ProfileUpdateBackgroundResponse,restricted_local_handler,profile_preferences,profile_preferences,"default, owned photo or owned card background; counts for the profile mission of the ordinary account"
-/api.Profile/UpdateBirthday,api.ProfileUpdateBirthdayRequest,api.ProfileUpdateBirthdayResponse,restricted_local_handler,profile_directory,profile_directory,first registration of a real date only; no birthday events; counts for the profile mission of the ordinary account
+/api.Profile/UpdateBirthday,api.ProfileUpdateBirthdayRequest,api.ProfileUpdateBirthdayResponse,restricted_local_handler,birthday,profile_directory,first registration of a real date only; opens the local birthday event or its notice on the right day; counts for the profile mission of the ordinary account
 /api.Profile/UpdateBuddyCard,api.ProfileUpdateBuddyCardRequest,api.ProfileUpdateBuddyCardResponse,restricted_local_handler,profile_preferences,profile_preferences,owned card; counts for the profile mission of the ordinary account
 /api.Profile/UpdateDecoration,api.ProfileUpdateDecorationRequest,api.ProfileUpdateDecorationResponse,restricted_local_handler,profile_preferences,profile_preferences,owned decoration; counts for the profile mission of the ordinary account
 /api.Profile/UpdateEmblem,api.ProfileUpdateEmblemRequest,api.ProfileUpdateEmblemResponse,restricted_local_handler,profile_emblems,profile_emblems,owned title; the media account owns all of them; counts for the profile mission of the ordinary account
@@ -312,20 +312,20 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Pvp/ListRanking,api.PvpListRankingRequest,api.PvpListRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Pvp/Start,api.PvpStartRequest,api.PvpStartResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Pvp/Top,google.protobuf.Empty,api.PvpTopResponse,needs_private_capture,pvp,pvp,a preserved private capture of the same account only; no battles or rewards
-/api.Quest/GetLatestClearLiveResult,api.QuestGetLatestClearLiveResultRequest,api.QuestGetLatestClearLiveResultResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Quest/GetLatestClearLiveResult,api.QuestGetLatestClearLiveResultRequest,api.QuestGetLatestClearLiveResultResponse,restricted_local_handler,live_replays,live_replays,the stored result of the player's own latest clear while it is among the newest 32 lives; error 3019 for everything else
 /api.Quest/GetRankingLiveResult,api.QuestGetRankingLiveResultRequest,api.QuestGetRankingLiveResultResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Quest/ListAsset,api.QuestListAssetRequest,api.QuestListAssetResponse,restricted_local_handler,quest,quest,styles of the saved five-idol deck; a second card of one idol shows another owned idol; no borrowed cards
 /api.Quest/ListContest,google.protobuf.Empty,api.QuestListContestResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
 /api.Quest/ListContestRanking,api.QuestListContestRankingRequest,api.QuestListContestRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/ListDaily,google.protobuf.Empty,api.QuestListDailyResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
-/api.Quest/ListLatestClear,api.QuestListLatestClearRequest,api.QuestListLatestClearResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/ListMain,google.protobuf.Empty,api.QuestListMainResponse,restricted_local_handler,quest,quest,saved progress and original conditions; only quests of main areas 1 to 6 are playable; the list does not know the live switch
+/api.Quest/ListDaily,google.protobuf.Empty,api.QuestListDailyResponse,restricted_local_handler,quest,quest,"with the live switch: the visible daily areas, free plays and units for bulk play; without it a locked list with saved results; no expired special areas"
+/api.Quest/ListLatestClear,api.QuestListLatestClearRequest,api.QuestListLatestClearResponse,restricted_local_handler,live_replays,live_replays,the player's own latest clear while its result is still kept; no other managers
+/api.Quest/ListMain,google.protobuf.Empty,api.QuestListMainResponse,restricted_local_handler,quest,quest,"saved progress and original conditions of all 125 areas, with the opponents of the 24 battles; the list does not know the live switch"
 /api.Quest/ListTower,google.protobuf.Empty,api.QuestListTowerResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
 /api.Quest/ListTowerRanking,api.QuestListTowerRankingRequest,api.QuestListTowerRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/OutputLiveResultDetailLog,api.OutputLiveResultDetailLogRequest,api.OutputLiveResultDetailLogResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/Start,api.QuestStartRequest,api.QuestStartResponse,default_off_experiment,main_live,main_live,"main live switch, off by default; the 21 score lives of main areas 1 to 6 with a saved unit without photos; local live-v5 scores; no tickets, auto play or borrowed idols; needs x-app-request-id"
-/api.Quest/StartBulkDaily,google.protobuf.Empty,api.QuestStartBulkDailyResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/Top,google.protobuf.Empty,api.QuestTopResponse,restricted_local_handler,quest,quest,"main areas as in Quest/ListMain; daily, high-score and tower parts are locked; no VENUS season"
+/api.Quest/OutputLiveResultDetailLog,api.OutputLiveResultDetailLogRequest,api.OutputLiveResultDetailLogResponse,restricted_local_handler,live_replays,live_replays,acknowledged for a known quest; the view log goes nowhere
+/api.Quest/Start,api.QuestStartRequest,api.QuestStartResponse,default_off_experiment,main_live,main_live,"main live switch, off by default; all main lives with 24 NPC battles, and the daily lives with free plays and passes; a saved unit; local live-v6 scores, opponent strength, fan gain and film draw; no high-score or tower lives, auto play or borrowed idols; needs x-app-request-id"
+/api.Quest/StartBulkDaily,google.protobuf.Empty,api.QuestStartBulkDailyResponse,default_off_experiment,daily_live,,"main live switch, off by default; every free play of today with the unit of the last ordinary clear, one calculation for each area; never uses passes; needs x-app-request-id"
+/api.Quest/Top,google.protobuf.Empty,api.QuestTopResponse,restricted_local_handler,quest,quest,main areas as in Quest/ListMain and daily areas as in Quest/ListDaily; high-score and tower parts are locked; no VENUS season
 /api.Quest/TowerTop,google.protobuf.Empty,api.QuestTowerTopResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
 /api.Race/EnhanceLiveBonus,api.RaceEnhanceLiveBonusRequest,api.RaceEnhanceLiveBonusResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Race/ListDeck,api.RaceListDeckRequest,api.RaceListDeckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -344,8 +344,8 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Roulette/Check,api.RouletteCheckRequest,api.RouletteCheckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Roulette/Draw,api.RouletteDrawRequest,api.RouletteDrawResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Roulette/Top,google.protobuf.Empty,api.RouletteTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Salary/GetPayslip,api.SalaryGetPayslipRequest,api.SalaryGetPayslipResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Salary/Pay,api.SalaryPayRequest,api.SalaryPayResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Salary/GetPayslip,api.SalaryGetPayslipRequest,api.SalaryGetPayslipResponse,restricted_local_handler,salary,,"months since the first login with this server; work hours, fan events and union lives stay 0"
+/api.Salary/Pay,api.SalaryPayRequest,api.SalaryPayResponse,restricted_local_handler,salary,,once a month from noon of its last day; free stones instead of the original paid ones
 /api.Satellite/InitCode,api.SatelliteInitCodeRequest,api.SatelliteInitCodeResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shelf/AlbumTop,api.ShelfAlbumTopRequest,api.ShelfAlbumTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shelf/CheckShooting,api.ShelfCheckShootingRequest,api.ShelfCheckShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -361,9 +361,9 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Shop/CheckPurchaseStone,api.ShopCheckPurchaseStoneRequest,api.ShopCheckPurchaseStoneResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/GetConditionRewardPackageItem,api.ShopGetConditionRewardPackageItemRequest,api.ShopGetConditionRewardPackageItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/GetLoginBonusPackageItem,api.ShopGetLoginBonusPackageItemRequest,api.ShopGetLoginBonusPackageItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Shop/List,google.protobuf.Empty,api.ShopListResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Shop/ListItem,api.ShopListItemRequest,api.ShopListItemResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Shop/Purchase,api.ShopPurchaseRequest,api.ShopPurchaseResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Shop/List,google.protobuf.Empty,api.ShopListResponse,restricted_local_handler,shops,,two fixed tiles; the diamond shop stays closed
+/api.Shop/ListItem,api.ShopListItemRequest,api.ShopListItemResponse,restricted_local_handler,shops,,ordinary shop only: the daily ticket pieces and the monthly boost pack; no store products or paid stones
+/api.Shop/Purchase,api.ShopPurchaseRequest,api.ShopPurchaseResponse,restricted_local_handler,shops,,daily ticket pieces for free and the monthly boost pack for 500 free stones; atomic replay
 /api.Shop/PurchaseStone,api.ShopPurchaseStoneRequest,api.ShopPurchaseStoneResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/ReceiveConditionReward,api.ShopReceiveConditionRewardRequest,api.ShopReceiveConditionRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shop/RecoverPurchaseStone,api.ShopRecoverPurchaseStoneRequest,api.ShopRecoverPurchaseStoneResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -416,7 +416,7 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Tour/DeckSave,api.TourDeckSaveRequest,api.TourDeckSaveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Tour/Ranking,api.TourRankingRequest,api.TourRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Tour/Top,api.TourTopRequest,api.TourTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Tutorial/CreateShooting,api.TutorialPhotoCreateShootingRequest,api.TutorialPhotoCreateShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Tutorial/CreateShooting,api.TutorialPhotoCreateShootingRequest,api.TutorialPhotoCreateShootingResponse,restricted_local_handler,photo_create,,one photo of the shot tutorial; uses one Lv.1 film if there is one; finishes tutorial 2; needs x-app-request-id
 /api.Tutorial/Init,api.TutorialInitRequest,api.TutorialInitResponse,restricted_local_handler,gameplay,gameplay,name and first tutorial step
 /api.Tutorial/Progress,api.TutorialProgressRequest,api.TutorialProgressResponse,restricted_local_handler,gameplay,gameplay,"known tutorials and checkpoints, forward only"
 /api.Tutorial/ReceiveLessonReward,google.protobuf.Empty,api.TutorialActivityReceiveLessonRewardResponse,restricted_local_handler,tutorial_progression,tutorial_progression,tutorial lesson reward once

@@ -62,7 +62,9 @@ class LoginBonuses(Feature):
 
     def handle(self, path, plain, request_id):
         if path == _LOGIN:
-            return self.context.mutate(path, plain, self._login)
+            # The first login of a day resets counters that the client keeps by itself, so a repeated one must
+            # bring the same rows. The client names every login (0x4726114); other callers may leave it out.
+            return self.context.mutate(path, plain, self._login, request_id=request_id, receipt=request_id is not None)
         if path == _LIST and self._masters:
             return self._list(path, plain)
         if path == _RECEIVE and self._masters:

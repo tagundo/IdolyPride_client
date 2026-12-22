@@ -16,6 +16,7 @@ from idoly_local.catalog import FixtureStore
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.restored_master_data import MASTER_VERSION
 from idoly_local.rpc import RpcCode, RpcFailure
+from idoly_local.runtime_facts import RuntimeFacts
 from idoly_local.schema import Schema
 from idoly_local.state import State
 
@@ -80,8 +81,8 @@ def masters() -> dict[str, list]:
             {"type": kind, "number": number} for kind, number in targets]} for level, targets in (
                 (1, ((1, 1), (4, 1), (7, 2))), (20, ((1, 2),)), (30, ((2, 1), (3, 1))), (35, ((4, 2),)),
                 (45, ((4, 3),)), (65, ((7, 1),)), (80, ((1, 3),)))],
-        "CardEvolution": [], "CardEvolutionLevel": [{"groupId": "bond", "level": 0, "exp": 0},
-                                                    {"groupId": "bond", "level": 1, "exp": 0}],
+        "CardEvolution": [], "CardEvolutionLevel": [
+            {"groupId": "bond", "level": level, "exp": level * 100, "duplicateObtainExp": 100} for level in (0, 1)],
         "CardEvolutionLevelRelease": [{"groupId": "bond-release", "level": 1, "targets": [{"type": 1, "number": 4}]}],
         "Skill": [_trainable("skill-1", (40, 60)), _trainable("skill-2", (50,)), _trainable("skill-3", (100,))],
         "LiveAbility": [_trainable("live-ability", (120,))], "ActivityAbility": [_trainable("activity", ())],
@@ -102,7 +103,7 @@ def masters() -> dict[str, list]:
         "Accessory": [{"id": "ac-1", "categoryType": 1, "rarity": 1}],
         "Emblem": [{"id": "emb-1", "autoProvideConditionId": ""},
                    {"id": "emb-fan", "autoProvideConditionId": "cd-fans"}],
-        "Decoration": [{"id": "deco-1", "autoProvideConditionId": ""}],
+        "Decoration": [{"id": "deco-1", "autoProvideConditionId": ""}], "PhotoPose": [{"id": "photo-pose-1"}],
         "Story": [{"id": f"st-card-{name}-{number}", "rewardId": "rd_auto;stone;;30"}
                   for name in ("a", "new") for number in (1, 2, 3)]
                  + [{"id": "st-main-1", "rewardId": "rd_auto;stone;;30"}],
@@ -125,10 +126,12 @@ def masters() -> dict[str, list]:
 class Kit:
     """One seeded account, its feature routes and a clock that tests can move."""
 
-    def __init__(self, tmp_path, *, tables=None, edit=None, starter_version=5, media_mode=False, now=NOON):
+    def __init__(self, tmp_path, *, tables=None, edit=None, starter_version=5, media_mode=False, now=NOON,
+                 runtime=None):
         self.schema, self.now = schema(), now
+        self.runtime = runtime if runtime is not None else RuntimeFacts()  # What app_runtime would fill in.
         self.master = tmp_path / "master-json"
-        self.master.mkdir()
+        self.master.mkdir(parents=True)
         (self.master / "!version.txt").write_text(MASTER_VERSION)
         for name, rows in {**masters(), **(tables or {})}.items():
             if rows is not None:
@@ -164,7 +167,7 @@ class Kit:
         """Rebuild every service from disk, as a server restart does."""
         self.state = State(self.state.path)
         self.routes = FeatureRoutes(self.schema, self.state, "player", self.master, media_mode=self.media_mode,
-                                    clock=lambda: self.now)
+                                    clock=lambda: self.now, runtime=self.runtime)
         self.context = self.routes.context
 
     def snapshot(self):
@@ -199,7 +202,7 @@ class Kit:
         """A full Application over the same database; call it with ``send``."""
         fixtures = FixtureStore(self.master.parent / "no-fixtures", self.schema)
         app = Application(self.schema, self.state, fixtures, "player", master_dir=self.master,
-                          media_mode=self.media_mode, **options)
+                          media_mode=self.media_mode, **{"runtime": self.runtime, **options})
         app.features.context.now_ms = lambda: self.now
         return app
 
@@ -208,15 +211,20 @@ class Kit:
         token, _profile = self.state.login("player")
         metadata = [("x-auth-token", token)] + ([("x-app-request-id", request_id)] if request_id else [])
         body = codec.encode(self.schema.request_type(path)(**fields).SerializeToString())
-        return self.schema.response_type(path).FromString(app.handle(path, body, _Context(metadata)))
+        self.error_metadata = ()
+        return self.schema.response_type(path).FromString(app.handle(path, body, _Context(self, metadata)))
 
 
 class _Context:
-    def __init__(self, metadata):
-        self._metadata = metadata
+    def __init__(self, kit, metadata):
+        self._kit, self._metadata = kit, metadata
 
     def invocation_metadata(self):
         return self._metadata
+
+    def set_trailing_metadata(self, metadata):
+        """Kept as ``kit.error_metadata``: what a ClientRefusal tells the game."""
+        self._kit.error_metadata = tuple(metadata)
 
     def abort(self, code, details):
         raise RpcFailure(RpcCode(code), details)

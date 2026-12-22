@@ -1,4 +1,4 @@
-"""Seven small main areas, one saved unit and a scripted engine for live tests.
+"""Seven small main areas with a battle at the end, three daily areas, one saved unit and a scripted engine.
 
 Not a test module. ``game`` runs the real rules, preparation and settlement on
 hand-written masters; only the scores come from ``Calculator``.
@@ -10,16 +10,19 @@ from types import SimpleNamespace
 from google.protobuf import message_factory
 import pytest
 
-from idoly_local import live_prepare
+from idoly_local import live_opponents, live_prepare
 from idoly_local.main_live import MainLives
 from idoly_local.state import State
-from feature_kit import UNKNOWN, Kit
+from feature_kit import DAY, UNKNOWN, Kit, masters
 from feature_kit import schema as real_schema
 
 USER = "/api.User/Get"
 START = "/api.Quest/Start"
 QUESTS = ("qt-main-1-001-01", "qt-main-1-001-02", "qt-main-1-001-03")
 QUEST = QUESTS[0]
+BATTLE = "qt-main-1-007-04"
+# In the form of live_opponents._UNITS: manager level 9 and card level 3.
+RIVAL = {"007-04": (9, 3, (30, 20, 10), (3, 3, 3, 3, 5), "b-3 c-3 d-3 e-3 a-5")}
 AREA = "area-main-001"
 NOW = 1794234000000
 IDOLS = "abcde"
@@ -38,6 +41,14 @@ def _condition(area):
     return {"id": f"cd-clear-area-main-{area:03}", "settings": [{"clearArea": {"areaId": f"area-main-{area:03}"}}]}
 
 
+def _daily(area, number, **values):
+    """A stage with clear score 1000 that pays gold: 100, and 50, 40 or 30 for the rank S, A or B, and 7 for each plus."""
+    return {**_quest(1, 1), "id": f"daily-{area}-{number}", "areaId": "daily-" + area, "clearScore": "1000", "order": number,
+            "rewardManagerExp": 20, "rewardCardExp": 0, "clearRewardId": "rd_auto;gold;;100", "ticketAmount": 1,
+            "rankSRewardId": "rd_auto;gold;;50", "rankARewardId": "rd_auto;gold;;40", "rankBRewardId": "rd_auto;gold;;30",
+            "rankAdditionalRewardId": "rd_auto;gold;;7", **values}
+
+
 def tables():
     """Master rows on top of ``feature_kit.masters``. Area 5 needs manager level 8."""
     pieces = {"resourceType": 1, "resourceId": "item-card_enhance"}
@@ -52,6 +63,9 @@ def tables():
         "id": f"area-main-{number:03}", "type": 1, "order": number, "areaGroupId": "main", "questIds": quests,
         "unlockConditionId": condition}
     return {
+        "Setting": [{**masters()["Setting"][0], "liveLightFanAmountWeightPermil": 50,
+                     "liveMiddleFanAmountWeightPermil": 200, "liveHeavyFanAmountWeightPermil": 500,
+                     "liveMinimumGuaranteedAudienceAmount": 10, "questDailyTicketLimitUseCount": 100}],
         "CardLevel": [{"level": index + 1, "requiredExp": str(value)} for index, value in enumerate(
             (0, 40, 100, 180, 290, 440, 640, 900, 1250, 1720, 2490, 3590))]
         + [{"level": level, "requiredExp": str((level - 12) * 1000 + 3590)} for level in range(13, 121)],
@@ -89,12 +103,32 @@ def tables():
              "param2Type": 0, "param2Value": 0, "param2Permil": 0, "characterId": "char-b", "characterGroupId": ""}],
         "AreaGroup": [{"id": "main", "order": 1, "areaIds": [f"area-main-{number:03}" for number in range(1, 8)]}],
         "Area": [area(1, list(QUESTS))]
-        + [area(number, [f"qt-main-1-{number:03}-01"], "cd-level-8" if number == 5 else "") for number in range(2, 8)]
-        + [{"id": "contest", "type": 2, "questIds": ["contest-1"]}],
+        + [area(number, [f"qt-main-1-{number:03}-01"], "cd-level-8" if number == 5 else "") for number in range(2, 7)]
+        + [area(7, ["qt-main-1-007-01", BATTLE])]
+        + [{"id": "contest", "type": 2, "questIds": ["contest-1"]}]
+        # The special area opens after area 1 until NOW + 2 days. The others open with area 1 and level 8.
+        + [{"id": "daily-" + name, "type": 3, "order": order, "questIds": [f"daily-{name}-{number}" for number in stages],
+            "dailyLimitCount": 5, "dailyTicketItemType": kind, "dailySpecialTicketItemId": special, "viewConditionId": shown,
+            "unlockConditionId": shown} for name, order, stages, kind, special, shown in (
+                ("gold", 2, (1, 2, 3), 2001, "", ""), ("film", 3, (1,), 2003, "", ""),
+                ("special", 1, (1, 2), 0, "pass-special", "cd-special"))],
         "Quest": [_quest(1, 1, clearScore="3000"), _quest(1, 2, clearScore="5400"), _quest(1, 3, clearScore="10000")]
         + [_quest(number, 1, unlockConditionId="cd-level-8" if number == 5 else "") for number in range(2, 8)]
-        + [{"id": "contest-1", "areaId": "contest"}],
-        "Condition": [{"id": "cd-level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
+        + [{**_quest(7, 1), "id": BATTLE, "clearScore": "0"}] + [{"id": "contest-1", "areaId": "contest"}]
+        + [_daily("gold", 1, unlockConditionId="cd-clear-area-main-001"),
+           _daily("gold", 2, viewConditionId="cd-gold-1", unlockConditionId="cd-level-8"),
+           _daily("gold", 3, viewConditionId="cd-gold-2", unlockConditionId="cd-level-8"),
+           _daily("film", 1, unlockConditionId="cd-level-8", clearRewardId="reward-films",
+                  rankCRewardId="rd_auto;gold;;5"), _daily("special", 1), _daily("special", 2)],
+        "Item": masters()["Item"] + [{"id": identity, "type": kind, "value": 1, "salePrice": 0, "description": ""}
+                                     for identity, kind in (("pass-gold", 2001), ("pass-film", 2003), ("pass-special", 2006),
+                                                            ("pass-older", 2006), ("film-1", 10), ("film-2", 10))],
+        "Condition": [
+            {"id": "cd-special", "settings": [{"term": {"nowAfter": str(NOW - 1000), "nowBefore": str(NOW + 2 * DAY)},
+                                               "satisfyCondition": {"conditionId": "cd-clear-area-main-001"}}]},
+            *({"id": f"cd-gold-{number}", "settings": [{"clearQuest": {"questId": f"daily-gold-{number}"}}]}
+              for number in (1, 2)),
+            {"id": "cd-level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
                       # The real FunctionLock table ends in these two for area 2.
                       {**_condition(2), "id": "cd-function_lock-photo_expression_shooting"},
                       {**_condition(2), "id": "cd-photo_panorama_music-start"},
@@ -106,7 +140,9 @@ def tables():
             {"resourceType": 15, "resourceId": "", "amount": 50},
             {"resourceType": 3, "resourceId": "ac-vocal", "amount": 1}]}]
         + [{"id": f"reward-{number}", "resources": [{**pieces, "amount": number}]} for number in (2, 3, 4, 5, 7)]
-        + [{"id": "reward-6", "resources": [{"resourceType": 22, "resourceId": "", "amount": 100}]}],
+        + [{"id": "reward-6", "resources": [{"resourceType": 22, "resourceId": "", "amount": 100}]},
+           {"id": "reward-films", "resources": [{"resourceType": 1, "resourceId": identity, "amount": 0}
+                                                for identity in ("film-1", "film-2")]}],
         "Music": [{"id": f"music-{number}", "comboAdvantageId": "combo"} for number in (1, 2, 3)],
         "MusicMasteryLevel": [{"level": 1, "requiredMasteryPoint": 0}, {"level": 2, "requiredMasteryPoint": 1},
                               {"level": 3, "requiredMasteryPoint": 4}],
@@ -133,24 +169,28 @@ def performer(schema, prepared):
 
 
 class Calculator:
-    """Return a consistent timeline of the prepared unit with a chosen score."""
+    """Return a consistent timeline of the prepared unit with a chosen score, and one for its rival."""
 
     def __init__(self, schema):
-        self.schema, self.score, self.calls, self.mutation = schema, 5000, [], None
+        self.schema, self.calls, self.mutation = schema, [], None
+        self.score, self.rival, self.audience = 5000, 4000, 20  # Both scores, and the audience of each card.
 
     def simulate(self, prepared):
         self.calls.append(prepared)
         result = self.schema.response_type(START)().result
         goal = decode(self.schema, "master.Quest", prepared["proto"]["Quest"][0]).clearScore
-        result.cleared = self.score >= goal
+        sides = prepared["proto"]["UserInfo"]
+        result.cleared = self.score >= goal if len(sides) == 1 else self.score > self.rival
         result.preChart.SetInParent()
         result.charts.add(number=1)
-        player = result.userInfos.add()
-        player.CopyFrom(performer(self.schema, prepared))
-        for card in player.userDeck.cards:
-            share = self.score // 5 + (self.score % 5 if card.index == 1 else 0)
-            player.userResult.cardResults.add(cardId=card.cardId, totalScore=share)
-        player.userResult.score = self.score
+        for side, score in zip(sides, (self.score, self.rival)):
+            user = result.userInfos.add()
+            user.CopyFrom(decode(self.schema, "api.LiveUserInfo", side))
+            for card in user.userDeck.cards:
+                card.audienceAmount = self.audience
+                share = score // 5 + (score % 5 if card.index % 5 == 1 else 0)
+                user.userResult.cardResults.add(cardId=card.cardId, totalScore=share)
+            user.userResult.score = score
         if self.mutation:
             self.mutation(result)
         return result.SerializeToString()
@@ -182,6 +222,7 @@ def schema():
 def game(tmp_path, monkeypatch):
     """The account, its provider and everything around it that tests read or damage."""
     monkeypatch.setattr(live_prepare, "require_master_cohort", lambda *_: None)
+    monkeypatch.setattr(live_opponents, "_UNITS", RIVAL)
     kit = Kit(tmp_path, tables=tables(), edit=unit_account, now=NOW)
     kit.state.mutate_snapshot("player", kit.schema.fingerprint, lambda raw: raw, setting_info=b"opaque-settings")
     engine = Calculator(kit.schema)
@@ -198,7 +239,7 @@ def provider(game, engine=None, state=None):
     if state is not None:
         kit.state = state
     kit.reopen()
-    game.state = kit.state
+    game.state, kit.context.live_engine = kit.state, engine
     return MainLives(kit.schema, kit.state, "player", kit.master, engine, True, features=kit.context)
 
 

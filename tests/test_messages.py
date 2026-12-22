@@ -1,4 +1,4 @@
-"""Finished conversations and phone calls, judged by the original client's rules."""
+"""Arrived conversations and phone calls, judged by the original client's rules."""
 import json
 import os
 from pathlib import Path
@@ -150,7 +150,7 @@ def assert_whole_talk(master, info, *, latest):
 def test_an_account_with_only_the_tutorial_keeps_every_original_reply(tmp_path, monkeypatch):
     def edit(snapshot):
         finished(snapshot)
-        del snapshot.messages[1:3]
+        del snapshot.messages[1:]
         snapshot.messages[0].selectMessageDetailIds.append("2")
         snapshot.telephones.add(telephoneId="call-after", telephoneStatusType=1)
 
@@ -165,14 +165,14 @@ def test_an_account_with_only_the_tutorial_keeps_every_original_reply(tmp_path, 
     answers = [game.send_raw(path, **fields) for path, fields in requests]
     monkeypatch.setattr(service.messages, "handle", lambda path, plain: None)
     assert answers == [game.send_raw(path, **fields) for path, fields in requests] and None not in answers
-    game.refused(RpcCode.UNIMPLEMENTED, TIMELINE, messageGroupId="group-a")
+    game.refused(NOT_YET, TIMELINE, messageGroupId="group-a")
     assert game.kit.dump() == before
 
 
 def test_an_imported_tutorial_without_a_stored_reply_opens_to_its_end(tmp_path, monkeypatch):
     def edit(snapshot):
         finished(snapshot)
-        del snapshot.messages[1:3]
+        del snapshot.messages[1:]
 
     game = Game(tmp_path, monkeypatch, edit=edit)
     before = game.kit.snapshot()
@@ -196,7 +196,7 @@ def test_an_unfinished_tutorial_keeps_its_handler(tmp_path, monkeypatch, step):
 
 @pytest.mark.parametrize("status", [None, 1, 3])
 def test_an_unread_opening_talk_hides_nothing_after_the_tutorial(tmp_path, monkeypatch, status):
-    """An imported account may never have finished the opening talk."""
+    """An imported account may never have finished the opening talk. One that has arrived can be read."""
     def edit(snapshot):
         finished(snapshot)
         if status is None:
@@ -206,7 +206,8 @@ def test_an_unread_opening_talk_hides_nothing_after_the_tutorial(tmp_path, monke
 
     game = Game(tmp_path, monkeypatch, edit=edit)
     messages_before = list(game.kit.snapshot().messages)
-    assert [row.latestTimelineInfo.messageId for row in game.send(GROUPS).infos] == ["talk-short"]
+    assert [row.latestTimelineInfo.messageId for row in game.send(GROUPS).infos] == [
+        "talk-short", "talk-unread"] + ["talk-tutorial"] * (status == 3)
     rows = game.send(TIMELINE, messageGroupId="group-a").infos
     assert [row.messageId for row in rows] == ["talk-short", "talk-branch"]
     assert list(game.kit.snapshot().messages) == messages_before
@@ -221,16 +222,40 @@ def test_finished_talks_missing_from_the_masters_leave_the_tutorial_its_answer(t
     assert [row.latestTimelineInfo.messageId for row in game.send(GROUPS).infos] == ["talk-tutorial"]
 
 
-def test_groups_list_the_newest_finished_talk_and_hide_unfinished_ones(game):
+def test_groups_list_their_newest_talk_and_an_unread_one_without_a_last_line(game):
     reply = game.send(GROUPS)
     assert [(row.messageGroupId, row.latestTimelineInfo.messageId) for row in reply.infos] == [
-        ("group-a", "talk-short"), ("group-z", "talk-tutorial")]
+        ("group-a", "talk-short"), ("group-b", "talk-unread"), ("group-z", "talk-tutorial")]
     assert all(row.messageGroupId == row.latestTimelineInfo.messageGroupId for row in reply.infos)
     info = reply.infos[0].latestTimelineInfo
     assert (info.arrivedTime, info.lastMessageDetailId, info.finished) == (NOON - 9 * HOUR + 2, "2", True)
     # The single tutorial reply is not a choice, as in the official capture.
-    assert not reply.infos[1].latestTimelineInfo.selectMessageDetailIds
-    game.refused(RpcCode.UNIMPLEMENTED, TIMELINE, messageGroupId="group-b")
+    assert not reply.infos[2].latestTimelineInfo.selectMessageDetailIds
+    unread = reply.infos[1].latestTimelineInfo  # As official capture 2026-09-13_a12/00074 shows one.
+    assert (unread.arrivedTime, unread.lastMessageDetailId, unread.finished) == (NOON, "", False)
+    assert list(game.send(TIMELINE, messageGroupId="group-b").infos) == [unread]
+    game.refused(NOT_YET, TIMELINE, messageGroupId="group-c")
+
+
+@pytest.mark.parametrize("picks, last, choices", [
+    ((), "", []), (("2-2",), "2-2", ["2-2"]), (("2-2", "5"), "5", ["2-2"]), (("2-2", "11-2"), "11-2", ["2-2", "11-2"])])
+def test_a_talk_without_a_saved_line_goes_on_after_the_last_reply(tmp_path, monkeypatch, picks, last, choices):
+    """It is the latest row of its group even if another one arrived later, and hides a second one."""
+    def edit(snapshot):
+        finished(snapshot)
+        snapshot.messages[1].messageStatusType = 3
+        snapshot.messages[1].selectMessageDetailIds.extend(picks)
+        snapshot.messages.add(messageId="talk-later", messageStatusType=3, arrivedTime=NOON)
+
+    rows = tables()["Message"] + [talk("talk-later", "group-a", line("1"))]
+    game = Game(tmp_path, monkeypatch, edit=edit, changes={"Message": rows})
+    info = game.send(GROUPS).infos[0].latestTimelineInfo
+    assert (info.messageId, info.lastMessageDetailId) == ("talk-branch", last)
+    assert list(info.selectMessageDetailIds) == choices
+    infos = game.send(TIMELINE, messageGroupId="group-a").infos
+    assert infos[0] == info and [row.messageId for row in infos] == ["talk-branch", "talk-short"]
+    if last:
+        assert screen(rows[0], info, latest=True)[-1] == last
 
 
 def test_one_timeline_reply_holds_the_whole_group_newest_first(game):
@@ -316,8 +341,8 @@ def test_a_finished_talk_cannot_be_saved_back_or_finished_again(game):
         assert list(rows) == [stored[identity] for identity in named]
     game.refused(NOT_YET, SAVE, messageDetailId="1", **where)
     game.refused(BAD, FINISH, selectMessageDetailIds=["2-1"], **where)
-    game.refused(RpcCode.UNIMPLEMENTED, FINISH, messageGroupId="group-a", timelineId=newest.timelineId + 1)
-    game.refused(RpcCode.UNIMPLEMENTED, RECEIVE, messageIds=["talk-short", "talk-unread"])
+    game.refused(NOT_YET, FINISH, messageGroupId="group-a", timelineId=newest.timelineId + 1)
+    game.refused(NOT_YET, RECEIVE, messageIds=["talk-short", "talk-later"])
 
 
 def test_finished_talks_bring_exactly_their_own_calls(game):
@@ -481,7 +506,7 @@ def test_a_damaged_master_changes_nothing(tmp_path, monkeypatch, change):
 def test_a_conversation_without_an_end_is_an_error_not_a_hang():
     loop = messages.Talk("group", 0, "1", {"1": ("2",), "2": ("1",)}, frozenset())
     with pytest.raises(RpcFailure):
-        loop.read(())
+        loop.path(())
 
 
 def test_the_gallery_finishes_everything_once_and_keeps_what_exists(tmp_path):

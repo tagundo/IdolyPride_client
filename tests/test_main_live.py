@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from idoly_local import main_live_rules
 from idoly_local.main_live import MainLives
 from idoly_local.rpc import RpcCode, RpcFailure
 from feature_kit import DAY, UNKNOWN, assert_reply_covers_changes
@@ -36,7 +37,8 @@ def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(
         (1, "item-card_enhance", 290, 100, 390, False), (3, "ac-vocal", 1, 0, 1, True),
         (8, "", 500, 7, 507, False), (15, "", 50, 100, 150, False)]
     assert (after.user.managerExp, after.user.managerLevel) == (10, 2)
-    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [(40, 0, False)] * 5
+    assert [(row.cardId, row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [
+        (f"card-{name}-3", 40, 6, False) for name in "abcde"]
     assert [(card.level, card.totalExp, card.vocal, card.lastEnhanceTime) for card in after.cards] == [(2, 40, 132, 456)] * 5
     assert after.user.cardSupportLevel == 2  # The fifth best base level, raised by the card growth.
     assert after.totalCount.pointGoldAmount == 508 and after.balance.paidBalance == 17
@@ -45,8 +47,10 @@ def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(
     # Every clear names the idols on stage, not only the clear that finishes an area.
     assert list(after.user.questMainAreaLastClearCharacterIds) == ["char-" + name for name in "abcde"]
     assert_reply_covers_changes(before, after, reply)
-    assert after.characters == before.characters and after.tutorials == before.tutorials  # No fan rule is known.
-    assert not reply.HasField("hierarchyChangeInfo") and not reply.result.detailLogId
+    assert [(row.lightFanAmount, row.audienceCandidateAmount) for row in after.characters] == [
+        (number, 10) for number in range(107, 112)]
+    assert after.tutorials == before.tutorials and not reply.HasField("hierarchyChangeInfo")
+    assert reply.result.detailLogId == QUEST and reply.result.isDisplayDetailAvailable
     assert UNKNOWN in game.state.snapshot("player")[0] and all(UNKNOWN in card.SerializeToString() for card in after.cards)
     assert game.state.settings("player") == (b"opaque-settings", game.schema.fingerprint)
     assert game.state.snapshot("other")[0] == game.kit.state.snapshot("other")[0]
@@ -67,7 +71,7 @@ def test_mastery_rises_for_each_idol_on_every_clear_and_sends_each_level_once(ga
     game.kit.now += 1
     for number in range(2, 5):
         reply = call(game, str(number))
-        assert not reply.reward.clearRewards and not reply.reward.rewardCards
+        assert not reply.reward.clearRewards and not any(row.exp for row in reply.reward.rewardCards)
     assert [(row.resourceType, row.amount) for row in reply.reward.musicMasteryRewards] == [(15, 10)] * 4
     assert box(game)[4:] == [(15, "", 10, NOW + 1, NOW + 1 + 14 * DAY)] * 4
     after = current(game)
@@ -111,6 +115,43 @@ def test_a_full_balance_cuts_the_first_clear_reward_and_never_the_clear(game, se
     assert_reply_covers_changes(before, after, reply)
 
 
+def test_fans_come_with_every_clear_until_the_venue_is_full_and_never_with_a_loss(game):
+    def edit(snapshot):
+        rows = snapshot.characters
+        for row, (light, middle, heavy) in zip(rows, ((0, 0, 0), (100, 50, 30), (300, 0, 0), (0, 0, 372), (400, 0, 0))):
+            row.lightFanAmount, row.middleFanAmount, row.heavyFanAmount = light, middle, heavy
+            row.audienceCandidateAmount = 40 if row is rows[0] else 0
+    game.rows["Quest"][0]["maxCapacity"] = 1000
+    rewrite(game, "Quest")
+    change(game, edit)
+    game.engine.score = 0
+    before = current(game)
+    call(game)
+    assert current(game) == before
+    game.engine.score, game.engine.audience = 5000, 100
+    reply, after = call(game, "2"), current(game)
+    # 500 people in a venue for 1000: 500 * (164 / 900 - 0.037) for the idol without fans.
+    assert [row.funAmount for row in reply.reward.rewardCards] == [72, 61, 55, 52, 50]
+    fans = lambda snapshot: [(row.lightFanAmount, row.middleFanAmount, row.heavyFanAmount, row.audienceCandidateAmount)
+                             for row in snapshot.characters]
+    # 5, 20 and 50 percent of the fans come to a live, at least 10 of them, and a stored number never falls.
+    assert fans(after) == [(69, 3, 0, 40), (158, 53, 30, 32), (353, 2, 0, 17), (50, 2, 372, 188), (448, 2, 0, 22)]
+    assert_reply_covers_changes(before, after, reply)
+    assert call(game, "3").reward.rewardCards[0].funAmount == 67  # A repeated clear brings fans as well.
+    change(game, lambda snapshot: [setattr(row, "lightFanAmount", 5100) for row in snapshot.characters])
+    full = call(game, "4")
+    assert [row.funAmount for row in full.reward.rewardCards] == [0] * 5
+    assert not full.commonResponse.updatedData.characters
+
+
+@pytest.mark.parametrize("audience,gains", (
+    (426, ((1075, 19), (1085, 19), (1758, 11), (1809, 10))), (333, ((85, 43), (791, 19), (1094, 15), (1104, 14))),
+    (491, ((1109, 21), (1118, 21), (1769, 12), (1819, 11)))))
+def test_new_fans_are_those_of_three_official_clears_in_a_venue_for_700(audience, gains):
+    off = [main_live_rules._new_fans(fans, 700, audience) - gain for fans, gain in gains]
+    assert off == [0, 0, -1 if audience == 426 else 0, 0]
+
+
 def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game):
     def edit(snapshot):
         game.kit.context.cards.apply(snapshot.cards.add(cardId="card-a-5", rarityTotalExp=110, obtainedTime=1), 0)
@@ -125,6 +166,9 @@ def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game
     after = current(game)
     assert [(row.characterId, row.masteryPoint) for row in after.characterMusics] == [
         ("char-" + name, 1) for name in "acde"]
+    # Its fans grow once too, and both of its cards report them.
+    assert [row.funAmount for row in reply.reward.rewardCards] == [6] * 5
+    assert [row.lightFanAmount for row in after.characters] == [107, 102, 109, 110, 111, 0]
     assert list(after.user.questMainAreaLastClearCharacterIds) == shown
 
 
@@ -135,10 +179,14 @@ def test_an_exact_retry_is_the_stored_reply_and_a_new_identity_replays_without_r
     assert call(game).SerializeToString() == first and dump(game) == after and len(game.engine.calls) == 1
     replay, snapshot = call(game, "2"), current(game)
     assert len(game.engine.calls) == 2 and replay.highestScore == 6000
-    assert not replay.reward.clearRewards and not replay.reward.rewardCards
+    assert not replay.reward.clearRewards
+    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in replay.reward.rewardCards] == [(0, 6, False)] * 5
     assert snapshot.user.managerExp == 10 and all(card.totalExp == 40 for card in snapshot.cards)
     assert snapshot.items[0].amount == 390 and snapshot.accessories[0].amount == 1
     assert (snapshot.areas[0].clearQuestCount, snapshot.areas[0].dailyClearCount) == (1, 2)
+    game.engine.score, game.kit.now = 5999, NOW + 1
+    lower = call(game, "3")
+    assert lower.highestScore == 6000 and current(game).quests[0].highestScoreTime == NOW
     restart(game)
     assert call(game).SerializeToString() == first
 
@@ -147,7 +195,7 @@ def test_a_stored_reply_survives_a_renamed_ruleset_and_a_quest_that_is_no_longer
     first = call(game).SerializeToString()
     game.rows["Quest"][0]["clearScore"] = "0"
     rewrite(game, "Quest")
-    monkeypatch.setattr("idoly_local.main_live.RULESET", "live-v6")
+    monkeypatch.setattr("idoly_local.main_live.RULESET", "live-next")
     before = dump(game)
     assert call(game).SerializeToString() == first and dump(game) == before
     assert refused(game, RpcCode.UNIMPLEMENTED, "2") == (
@@ -227,7 +275,7 @@ def test_missions_hear_about_the_clear_and_the_cards_that_it_levels(game, monkey
     ({"questId": ""}, RpcCode.INVALID_ARGUMENT), ({"deckNumber": 0}, RpcCode.INVALID_ARGUMENT),
     ({"playCount": 0}, RpcCode.INVALID_ARGUMENT), ({"deckNumber": 9}, RpcCode.INVALID_ARGUMENT),
     ({"questId": "other"}, RpcCode.UNIMPLEMENTED), ({"questId": "contest-1"}, RpcCode.UNIMPLEMENTED),
-    ({"questId": "qt-main-1-007-01"}, RpcCode.UNIMPLEMENTED), ({"playCount": 2}, RpcCode.UNIMPLEMENTED),
+    ({"questId": "qt-main-1-007-01"}, RpcCode.FAILED_PRECONDITION), ({"playCount": 2}, RpcCode.UNIMPLEMENTED),
     ({"isAuto": True}, RpcCode.UNIMPLEMENTED), ({"useDailyTicket": True}, RpcCode.UNIMPLEMENTED),
     ({"userBuddyDeckPositions": [{"cardId": "borrowed"}]}, RpcCode.UNIMPLEMENTED),
     ({"buddyDeckName": "Borrowed"}, RpcCode.UNIMPLEMENTED)])
@@ -265,6 +313,8 @@ def test_a_live_that_cannot_be_settled_leaves_no_trace(game, damage, calculated)
     lambda result: result.userInfos[0].userResult.cardResults.pop(),
     lambda result: result.ClearField("charts"),
     lambda result: result.ClearField("preChart"),
+    lambda result: result.userInfos.add(),
+    lambda result: setattr(result.userInfos[0], "isNpc", True),
 ])
 def test_an_inconsistent_engine_result_is_not_settled(game, mutation):
     game.engine.mutation = mutation

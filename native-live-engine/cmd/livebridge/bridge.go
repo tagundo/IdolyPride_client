@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Independent C ABI adapter for the attributed upstream live-v5 local rules.
+// Independent C ABI adapter for the attributed local rules of internal/makino/live.
 package main
 
 /*
@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -30,6 +31,12 @@ const maxBytes = 16 << 20
 
 // maxBonus bounds one prepared score bonus, far above any original ability.
 const maxBonus = 1_000_000_000
+
+// Limits of the status modifiers of one card, also far above any original photo.
+const (
+	maxModifiers      = 64
+	maxModifierAmount = 1000
+)
 
 const (
 	ok          = 0
@@ -49,22 +56,72 @@ type cardMeta struct {
 	Middle                   int64  `json:"middle_fans"`
 	Heavy                    int64  `json:"heavy_fans"`
 	CharacterAdvantagePermil int32  `json:"character_advantage_permil,omitempty"`
-	// Bonuses maps PhotoAbilityType numbers to score bonuses. Input version 2.
+	// Bonuses maps PhotoAbilityType numbers to score bonuses. Input version 2;
+	// version 3 adds the cooldown cuts of the first three skills.
 	Bonuses map[int32]int64 `json:"bonuses,omitempty"`
+	// Modifiers strengthen or lengthen one status when it is applied. Input version 3.
+	Modifiers []statusModifier `json:"modifiers,omitempty"`
 }
 
-// scoreBonuses keeps only the types that change a score. Attribute bonuses are
-// already part of the prepared card and the engine would silently ignore them.
-func scoreBonuses(values map[int32]int64) (map[penum.PhotoAbilityType]int64, error) {
+type statusModifier struct {
+	Type   int32 `json:"type"`   // PhotoAbilityType, received or given, stages or beats
+	Status int32 `json:"status"` // StatusEffectType, never a wildcard
+	Amount int32 `json:"amount"`
+}
+
+func between(number int32, first, last penum.PhotoAbilityType) bool {
+	return number >= int32(first) && number <= int32(last)
+}
+
+// cardBonuses keeps only the types that change a score or a cooldown. Attribute
+// bonuses are already part of the prepared card and the engine would silently
+// ignore them.
+func cardBonuses(version int, values map[int32]int64) (map[penum.PhotoAbilityType]int64, error) {
 	result := make(map[penum.PhotoAbilityType]int64, len(values))
 	for number, value := range values {
-		if number < int32(penum.PhotoAbilityType_PhotoAbilityType_BeatScoreAdd) ||
-			number > int32(penum.PhotoAbilityType_PhotoAbilityType_CriticalScoreMultiply) || value < 0 || value > maxBonus {
+		score := between(number, penum.PhotoAbilityType_PhotoAbilityType_BeatScoreAdd, penum.PhotoAbilityType_PhotoAbilityType_CriticalScoreMultiply)
+		cooldown := version >= 3 && between(number, penum.PhotoAbilityType_PhotoAbilityType_CoolTimeReductionSkill1, penum.PhotoAbilityType_PhotoAbilityType_CoolTimeReductionSkill3)
+		if !score && !cooldown || value < 0 || value > maxBonus {
 			return nil, errors.New("invalid prepared card bonus")
 		}
 		result[penum.PhotoAbilityType(number)] = value
 	}
 	return result, nil
+}
+
+// strengthModifiers refuses a status outside the master's list of strengths,
+// because the engine would silently ignore its modifier.
+func strengthModifiers(values []statusModifier, strengths []penum.StatusEffectType) ([]live.StrengthModifier, error) {
+	if len(values) > maxModifiers {
+		return nil, errors.New("too many prepared status modifiers")
+	}
+	result := make([]live.StrengthModifier, 0, len(values))
+	for _, value := range values {
+		status := penum.StatusEffectType(value.Status)
+		if !between(value.Type, penum.PhotoAbilityType_PhotoAbilityType_ReceivedStrengthEffectValueIncrease, penum.PhotoAbilityType_PhotoAbilityType_AffectStrengthEffectCountIncrease) ||
+			status == penum.StatusEffectType_StatusEffectType_Unknown || !slices.Contains(strengths, status) || value.Amount < 1 || value.Amount > maxModifierAmount {
+			return nil, errors.New("invalid prepared status modifier")
+		}
+		result = append(result, live.StrengthModifier{Type: penum.PhotoAbilityType(value.Type), StatusTypes: []penum.StatusEffectType{status}, Amount: value.Amount})
+	}
+	return result, nil
+}
+
+// withoutDescriptions drops the upstream explanations of every skill. No public
+// official result has one, and they made up a third of a reply.
+func withoutDescriptions(result *papi.LiveResult) {
+	drop := func(skills ...*papi.LiveSkill) {
+		for _, skill := range skills {
+			if skill != nil {
+				skill.Descriptions = nil
+			}
+		}
+	}
+	drop(result.ActivatedPassiveSkills...)
+	for _, chart := range result.Charts {
+		drop(chart.ActivatedSkill)
+		drop(chart.ActivatedPassiveSkills...)
+	}
 }
 
 type request struct {
@@ -136,7 +193,7 @@ func calculate(raw []byte) ([]byte, int, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return nil, invalid, errors.New("live input must contain one JSON value")
 	}
-	if r.Version != 1 && r.Version != 2 {
+	if r.Version < 1 || r.Version > 3 {
 		return nil, invalid, errors.New("unsupported input_version")
 	}
 	if r.Music == "" || len(r.Cards) < 1 || len(r.Cards) > 10 {
@@ -249,11 +306,18 @@ func calculate(raw []byte) ([]byte, int, error) {
 		if r.Version == 1 && c.Bonuses != nil {
 			return nil, invalid, errors.New("card bonuses require input_version 2")
 		}
-		bonuses, err := scoreBonuses(c.Bonuses)
+		if r.Version < 3 && c.Modifiers != nil {
+			return nil, invalid, errors.New("card modifiers require input_version 3")
+		}
+		bonuses, err := cardBonuses(r.Version, c.Bonuses)
 		if err != nil {
 			return nil, invalid, err
 		}
-		in.Cards[c.Index] = live.CardData{CharacterID: c.Character, GroupID: c.Group, Type: penum.CardType(c.Type), Attribute: penum.AttributeType(c.Attribute), LightFans: c.Light, MiddleFans: c.Middle, HeavyFans: c.Heavy, CharacterAdvantagePermil: c.CharacterAdvantagePermil, Bonuses: bonuses}
+		modifiers, err := strengthModifiers(c.Modifiers, settings[0].StatusEffectTypeStrengthList)
+		if err != nil {
+			return nil, invalid, err
+		}
+		in.Cards[c.Index] = live.CardData{CharacterID: c.Character, GroupID: c.Group, Type: penum.CardType(c.Type), Attribute: penum.AttributeType(c.Attribute), LightFans: c.Light, MiddleFans: c.Middle, HeavyFans: c.Heavy, CharacterAdvantagePermil: c.CharacterAdvantagePermil, Bonuses: bonuses, StrengthModifiers: modifiers}
 	}
 	var actors []live.CardData
 	var display []*papi.LiveDeckCard
@@ -295,6 +359,7 @@ func calculate(raw []byte) ([]byte, int, error) {
 	// This library does not provide detail-log storage or the Analyze service.
 	result.DetailLogId = ""
 	result.IsDisplayDetailAvailable = false
+	withoutDescriptions(result)
 	out, err := proto.MarshalOptions{Deterministic: true}.Marshal(result)
 	if err != nil {
 		return nil, internal, errors.New("cannot serialize local live result")

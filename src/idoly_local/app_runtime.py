@@ -102,8 +102,9 @@ class Runtime:
                       "last_error": self._last_error}
             result["media_mode"] = self._media_mode
             if self._experimental_main_live:
+                from .live_engine import RULESET
                 result["experimental_main_live"] = True
-                result["live_ruleset"] = "live-v5"
+                result["live_ruleset"] = RULESET
             library = self._library
             library_active = self._running
             last_library_status = self._last_library_status
@@ -538,9 +539,12 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         from .gameplay import (repair_starter_home_positions, repair_starter_inventory,
                                repair_starter_roster, repair_starter_card_level_mission,
                                seed_starter_profile)
+        from .runtime_facts import RuntimeFacts
         from .startup_cache import load_startup_schema
         from .state import State
 
+        facts = RuntimeFacts()  # Reaches the features as context.runtime.
+        facts.language = runtime._effective_language
         stage = "storage"
         checks.storage(root, resource_cache_dir)
         stage = "catalog"
@@ -559,6 +563,11 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         master_tag = select_language_tag(master_tag, runtime._effective_language)
         from .master_sort import select_sorted_master_tag
         master_tag = select_sorted_master_tag(master_tag, runtime._active_media.settings())
+        if not media_mode:
+            from .client_master_patch import reopen_conditions
+            master_tag = reopen_conditions(master_tag, archive / "assets" / "master", facts)
+            if not facts.reopened_conditions:
+                runtime._log("조건 마스터의 사본을 준비하지 못해 기간이 끝난 가챠는 열지 않습니다.")
         if media_mode:
             # Detect incomplete/invalid media data before inventory seeding.
             # The final response is rebased to the bound HTTP port below.
@@ -674,15 +683,19 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         except ValueError:
             runtime._asset.phone_subtitles = PhoneSubtitles()
             runtime._log("Phone subtitles unavailable; calls keep their original screen")
+        from .photo_store import PictureFiles
+        facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(
+            root, state, schema, profile, media_mode, log=runtime._log)
         media_options = {"media_settings": runtime._active_media.settings}
         if media_mode:
             media_options.update(media_mode=True, photo_scene_access=media_scenes)
         application = Application(schema, state, fixtures, profile=profile, master_response=master_response,
                                   master_dir=master_dir, event_settings=runtime._active_events,
-                                  love_display_text=text_pack["generic"], **media_options, **live_options)
+                                  love_display_text=text_pack["generic"], runtime=facts,
+                                  **media_options, **live_options)
         runtime._experimental_main_live = experimental_main_live
         if experimental_main_live:
-            runtime._log("일반 라이브 실험 기능 사용: 메인 영역 1~6 · 로컬 계산 규칙")
+            runtime._log("일반 라이브 실험 기능 사용: 메인 영역 1~125, 데일리 라이브 · 로컬 계산 규칙")
         stage = "grpc"
         runtime._grpc = create_server(application, host=grpc_host, port=grpc_port, log_callback=runtime._log)
         runtime._grpc_address = f"{runtime._grpc.address[0]}:{runtime._grpc.address[1]}"

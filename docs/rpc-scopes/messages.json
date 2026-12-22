@@ -1,0 +1,7 @@
+{
+  "/api.Message/Finish": "conversations that have arrived, with the original reliability, their calls and the next arrivals; the opening Sakura message; confirms a finished one unchanged",
+  "/api.Message/ListGroup": "newest conversation of each group, an unfinished one first, or the opening Sakura message; adds the calls that finished conversations bring",
+  "/api.Message/Receive": "985 conversations with an unlock condition at their planned time; delay, order and pace are local rules; the 868 without a condition never arrive",
+  "/api.Message/Save": "the last line and the chosen replies of a conversation in progress; the opening Sakura message; refused for a finished conversation",
+  "/api.Message/Timeline": "all finished conversations of a group and the one in progress in one reply, or the opening Sakura message"
+}

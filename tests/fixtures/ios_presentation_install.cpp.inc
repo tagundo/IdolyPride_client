@@ -5,6 +5,7 @@
 #include <map>
 #include <pthread.h>
 #include <string>
+#include <utility>
 #include <vector>
 namespace pin{struct Entry{const char*name;uintptr_t gateway,slot;};
 // PIN_ENTRIES
@@ -28,9 +29,16 @@ pin::Entry*entries[]={
 void**originals[]={
 // ORIGINAL_POINTERS
 };
-constexpr size_t hook_count=sizeof(entries)/sizeof(*entries);
+constexpr size_t extra_count=4,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
+constexpr unsigned extra_label=1,extra_photo=2,extra_download=4;unsigned extra_failures=0;
+std::atomic<bool>photo_hooks_installed{false};
+unsigned expected_failures(){
+ if(mode=="label_rejected"||mode=="label_unready"||mode=="label_gateway")return extra_label;
+ if(mode=="photo_rejected"||mode=="photo_unready"||mode=="photo_slot")return extra_photo;
+ return mode=="download_rejected"?extra_download:mode=="all_extras_rejected"?7:0;
+}
 unsigned publications=0,original_calls=0,verify_calls=0,load_calls_count=0,finished=0;
-bool all_originals(){for(auto*original:originals)if(!*original)return false;return true;}
+bool all_originals(){for(size_t i=0;i<hook_count;++i)if(!*originals[i])return false;return true;}
 void ordinary_original(){++original_calls;}
 void model_forward(void**original){assert(original&&*original);reinterpret_cast<void(*)()>(*original)();}
 void model_publish(uintptr_t*slot,uintptr_t replacement,int order){
@@ -44,7 +52,7 @@ void model_publish(uintptr_t*slot,uintptr_t replacement,int order){
 }
 const void*mapped_unity_header(){return mode=="missing_image"?nullptr:image;}
 void pause_ms(unsigned){}
-bool verify_static_image(const void*header){++verify_calls;assert(header==image);return mode!="primary_image";}
+bool verify_static_image(const void*header){++verify_calls;assert(header==image);if(mode.find("_rejected")!=std::string::npos)extra_failures=expected_failures();return mode!="primary_image";}
 void set_state(const char*value){state_code=value;}
 void mp4_bootstrap_note(const char*stage,const char*code,bool failed=false){notes.push_back(std::string(stage)+":"+code+(failed?":failed":""));}
 void mp4_bootstrap_publish_first_failure(){++finished;}
@@ -63,28 +71,38 @@ bool mp4_audio_native_install_static(const pin::Entry&a,const pin::Entry&b){asse
 bool mp4_capture_queue_frontends_bind(const pin::Entry&a,const pin::Entry&b){assert(&a==&pin::mp4_capture_add_target&&&b==&pin::mp4_capture_request_target&&publications==hook_count);return mp4_source_verified&&mode!="queue";}
 namespace rotation{bool ready_for_publish(){assert(all_originals());return mode!="helper_rotation";}}
 struct Helper{const char*failure;bool ready(){assert(all_originals());return mode!=failure;}};
-Helper preview_ui{"helper_preview"},korean_fallback{"helper_fallback"},korean_list_factory{"helper_list"},sound_tracker{"helper_sound"};
+Helper preview_ui{"helper_preview"},korean_fallback{"helper_fallback"},korean_list_factory{"helper_list"},sound_tracker{"helper_sound"},label_repair{"label_unready"},picture_store{"photo_unready"};
 struct Hook{const pin::Entry*entry;void*replacement;void**original;};
 #define __atomic_store_n model_publish
 // ACTUAL_INSTALL
 #undef __atomic_store_n
 int main(int argc,char**argv){assert(argc==2);mode=argv[1];
- for(size_t i=0;i<hook_count;++i){entries[i]->gateway=reinterpret_cast<uintptr_t>(&ordinary_original)-reinterpret_cast<uintptr_t>(image)-20;entries[i]->slot=(i+1)*sizeof(uintptr_t);}
+ for(size_t i=0;i<hook_count+extra_count;++i){entries[i]->gateway=reinterpret_cast<uintptr_t>(&ordinary_original)-reinterpret_cast<uintptr_t>(image)-20;entries[i]->slot=(i+1)*sizeof(uintptr_t);}
  if(mode.rfind("gateway_",0)==0||mode.rfind("slot_",0)==0){
   const size_t index=mode.find("first")!=std::string::npos?0:mode.find("middle")!=std::string::npos?hook_count/2:hook_count-1;
   if(mode.rfind("gateway_",0)==0)entries[index]->gateway=0;else entries[index]->slot=0;
  }
+ if(mode=="label_gateway")pin::label_layout.gateway=0;
+ if(mode=="photo_slot")pin::photo_download_url.slot=0;
  install(nullptr);
  const bool refused=mode=="missing_image"||mode=="primary_image"||mode.rfind("helper_",0)==0||mode.rfind("gateway_",0)==0||mode.rfind("slot_",0)==0;
  assert(ready.load()==!refused);
- if(refused){assert(!publications&&!original_calls&&!finished&&!mp4_export_observer_install_complete.load());
+ if(refused){assert(!publications&&!original_calls&&!finished&&!photo_hooks_installed.load()&&!mp4_export_observer_install_complete.load());
   assert(!state.fps&&!state.quality&&!state.resolution&&!state.aa&&!state.shadow&&!state.expanded);
   assert(!mp4_actor_managed_installed.load()&&!shared_hooks_ready.load());
   if(mode=="missing_image"||mode=="primary_image"){assert(!load_calls_count);assert(state_code=="unsupported");}else assert(state_code=="init_failed");return 0;}
- assert(verify_calls==1&&load_calls_count==1&&all_originals()&&publications==hook_count&&original_calls==hook_count&&finished==1);
- assert(mp4_source_verified==(mode!="api_source"));assert(mp4_export_observer_install_complete.load()==(mode=="normal"));
- assert(module_flags.at(13)==(mode=="normal"));assert(state.fps&&state.quality&&state.resolution&&state.aa&&state.shadow&&state.expanded);
+ // A broken extra costs only its own set, and everything about the MV export stays the same.
+ const unsigned failed=expected_failures();assert(extra_failures==failed);
+ const std::pair<pin::Entry*,unsigned>extras[]={{&pin::label_layout,1},{&pin::photo_upload,2},{&pin::photo_download_url,2},{&pin::resource_can_reach,4}};
+ size_t published=hook_count;for(auto&row:extras){
+  const bool wanted=!(failed&row.second);uintptr_t replacement=0;if(row.first->slot)std::memcpy(&replacement,image+row.first->slot,sizeof replacement);
+  assert((replacement!=0)==wanted);published+=wanted;
+ }
+ assert(photo_hooks_installed.load()==!(failed&2));
+ assert(verify_calls==1&&load_calls_count==1&&all_originals()&&publications==published&&original_calls==published&&finished==1);
+ assert(mp4_source_verified==(mode!="api_source"));assert(mp4_export_observer_install_complete.load()==(mode=="normal"||failed));
+ assert(module_flags.at(13)==(mode=="normal"||failed));assert(state.fps&&state.quality&&state.resolution&&state.aa&&state.shadow&&state.expanded);
  assert(mp4_actor_managed_installed.load()&&mp4_actor_burst_installed.load()&&shared_hooks_ready.load());
- for(auto*entry:entries){uintptr_t replacement=0;std::memcpy(&replacement,image+entry->slot,sizeof replacement);const auto before=original_calls;reinterpret_cast<void(*)()>(replacement)();assert(original_calls==before+1);}
- assert(original_calls==hook_count*2&&!notes.empty());
+ for(size_t i=0;i<hook_count;++i){uintptr_t replacement=0;std::memcpy(&replacement,image+entries[i]->slot,sizeof replacement);const auto before=original_calls;reinterpret_cast<void(*)()>(replacement)();assert(original_calls==before+1);}
+ assert(original_calls==hook_count+published&&!notes.empty());
 }

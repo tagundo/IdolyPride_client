@@ -514,7 +514,7 @@ def _approved_account_input(root, value):
         approved = inbox.resolve(strict=True)
         if ((root / "account-management").is_symlink() or inbox.is_symlink()
                 or path.parent.resolve(strict=True) != approved or not stat.S_ISREG(info.st_mode)
-                or info.st_nlink != 1 or not 0 < info.st_size <= 128 * 1024 * 1024):
+                or info.st_nlink != 1 or not 0 < info.st_size <= 1024 * 1024 * 1024):
             raise ValueError("account_import_path_invalid")
     except OSError:
         raise ValueError("account_import_path_invalid") from None

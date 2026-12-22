@@ -11,6 +11,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 import threading
@@ -36,7 +37,32 @@ STARTUP_FAILURE_MAX = 16 * 1024
 STARTUP_FAILURE_STAGES = frozenset(("catalog", "resources", "storage", "runtime"))
 STARTUP_FAILURE_CODES = frozenset(("permission_denied", "missing_input", "address_in_use", "insufficient_space", "invalid_input", "internal_error"))
 STARTUP_FAILURE_TYPES = frozenset(("PermissionError", "FileNotFoundError", "OSError", "ValueError", "RuntimeError", "TypeError", "AttributeError", "ImportError", "ModuleNotFoundError", "KeyError", "IndexError", "LookupError", "UnicodeError", "UnicodeDecodeError", "OperationalError", "DatabaseError", "RpcFailure", "OtherError"))
-STARTUP_FAILURE_FILES = frozenset(('__init__.py', 'account_manager.py', 'app_runtime.py', 'appearance.py', 'application.py', 'assets.py', 'bundled_translations.py', 'card_growth.py', 'card_level_missions.py', 'card_progression.py', 'card_projection.py', 'catalog.py', 'codec.py', 'company.py', 'conditions.py', 'diagnostics.py', 'diary.py', 'dream.py', 'dream_capture.py', 'event_settings.py', 'excursion.py', 'feature_context.py', 'feature_routes.py', 'gacha.py', 'gameplay.py', 'gifts.py', 'grants.py', 'h2_server.py', 'home_talk.py', 'initial_inventory.py', 'ios_client_data.py', 'ios_host.py', 'language_settings.py', 'latest_cohort_pins.py', 'lessons.py', 'live_accessories.py', 'live_assets.py', 'live_engine.py', 'live_input.py', 'live_prepare.py', 'live_rejection_diagnostics.py', 'login_bonus.py', 'love.py', 'love_catalog.py', 'love_compatibility_pins.py', 'main_live.py', 'main_live_rules.py', 'master_sort.py', 'media_access.py', 'media_collection.py', 'media_outfit_policy.py', 'media_panorama.py', 'media_profile.py', 'media_runtime.py', 'media_scenes.py', 'media_settings.py', 'media_stories.py', 'messages.py', 'missions.py', 'mp4_audio_broker.py', 'mp4_audio_bundle.py', 'mp4_export_library.py', 'mp4_titles.py', 'octo_cache.py', 'octo_http.py', 'octo_manifest.py', 'octo_runtime.py', 'official_account.py', 'official_account_config.py', 'official_import.py', 'official_roots.py', 'official_transport.py', 'panorama_rules.py', 'phone_subtitles.py', 'photo_names.py', 'photo_preferences.py', 'photo_shooting.py', 'playback.py', 'preference_master_data.py', 'presentation.py', 'profile_directory.py', 'profile_emblems.py', 'profile_favorites.py', 'profile_layout.py', 'profile_messages.py', 'profile_names.py', 'profile_preferences.py', 'profile_top.py', 'public_cohort_support.py', 'public_payload.py', 'public_payload_transaction.py', 'pvp.py', 'quest.py', 'render_probe.py', 'resource_archive.py', 'resource_library.py', 'resource_routes.py', 'resource_translation.py', 'resource_translation_cache.py', 'resource_translation_runtime.py', 'restored_master_data.py', 'restored_masters.py', 'rpc.py', 'runtime_history.py', 'schema.py', 'shared_resource_broker.py', 'shared_resource_store.py', 'shared_resource_views.py', 'social.py', 'startup_cache.py', 'startup_checks.py', 'startup_receipt.py', 'state.py', 'story_catalog.py', 'story_read_rules.py', 'story_reads.py', 'tutorial_messages.py', 'tutorial_progression.py', 'tutorial_replay.py', 'wardrobe_diagnostics.py'))
+STARTUP_FAILURE_FILES = frozenset("""
+    __init__.py accessories.py account_manager.py app_runtime.py appearance.py application.py assets.py
+    birthday.py bundled_translations.py card_growth.py card_level_missions.py card_progression.py
+    card_projection.py card_support.py catalog.py client_errors.py client_master_patch.py codec.py company.py
+    conditions.py daily_live.py diagnostics.py diary.py dream.py dream_capture.py event_settings.py excursion.py
+    feature_context.py feature_routes.py fish_heaven.py gacha.py gameplay.py gifts.py grants.py h2_server.py
+    home_talk.py initial_inventory.py ios_client_data.py ios_host.py language_settings.py latest_cohort_pins.py
+    lessons.py live_accessories.py live_assets.py live_engine.py live_input.py live_opponents.py live_prepare.py
+    live_rejection_diagnostics.py live_replays.py login_bonus.py love.py love_catalog.py
+    love_compatibility_pins.py main_live.py main_live_rules.py master_sort.py media_access.py
+    media_collection.py media_outfit_policy.py media_panorama.py media_profile.py media_runtime.py
+    media_scenes.py media_settings.py media_stories.py message_arrivals.py messages.py missions.py
+    mp4_audio_broker.py mp4_audio_bundle.py mp4_export_library.py mp4_titles.py octo_cache.py octo_http.py
+    octo_manifest.py octo_runtime.py official_account.py official_account_config.py official_import.py
+    official_roots.py official_transport.py panorama_rules.py periods.py phone_subtitles.py photo_create.py
+    photo_names.py photo_preferences.py photo_shooting.py photo_store.py playback.py preference_master_data.py
+    presentation.py profile_directory.py profile_emblems.py profile_favorites.py profile_layout.py
+    profile_messages.py profile_names.py profile_preferences.py profile_top.py public_cohort_support.py
+    public_payload.py public_payload_transaction.py pvp.py quest.py render_probe.py resource_archive.py
+    resource_library.py resource_routes.py resource_translation.py resource_translation_cache.py
+    resource_translation_runtime.py restored_master_data.py restored_masters.py rpc.py runtime_facts.py
+    runtime_history.py salary.py schema.py shared_resource_broker.py shared_resource_store.py
+    shared_resource_views.py shop_catalog.py shops.py social.py startup_cache.py startup_checks.py startup_receipt.py state.py
+    story_catalog.py story_read_rules.py story_reads.py tutorial_gates.py tutorial_messages.py
+    tutorial_progression.py tutorial_replay.py venus_rank.py wardrobe_diagnostics.py
+""".split())
 
 
 def _startup_function(value):
@@ -278,6 +304,17 @@ def _write_options(data, options, *, only_missing=False):
         if changed:  # One command saves both files or neither.
             _atomic_json(data / LIVE_FILE, {**live, "experimental_main_live": not live["experimental_main_live"]})
         raise
+
+
+def _clear_imports(directory):
+    """Drop the ZIP copies that the file picker left here because iOS ended the app during an import."""
+    try:
+        for path in directory.iterdir():
+            if (re.fullmatch(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\.zip", path.name)
+                    and stat.S_ISREG(path.lstat().st_mode)):
+                path.unlink()
+    except OSError:
+        pass  # They only take space; the server must start anyway.
 
 
 def _directory(value, *, create=False):
@@ -576,6 +613,7 @@ class _Host:
                 raise ValueError("Invalid listener configuration")
             from .live_engine import DeferredLiveEngine
             with self._condition:
+                first_start = self._paths is None
                 self._paths = (bundle, data, resources); self._ports = selected_ports
                 if self._live_engine is None:
                     self._live_engine = DeferredLiveEngine(bundle.parent / LIVE_ENGINE)
@@ -589,6 +627,8 @@ class _Host:
             _write_options(data, DEFAULT_OPTIONS, only_missing=True)
             _atomic_json(data / "client-language.json", {"schema": 1, "language": "ko"}, only_missing=True)
             _directory(data / "imports", create=True); _directory(data / "tmp/exports", create=True)
+            if first_start:  # Later in the same run a copy may belong to an import that is going on.
+                _clear_imports(data / "imports")
             options = self._options()
             # One atomic host record commits pending profile/language choices.
             # Activate its language file only before a fresh runtime starts.
@@ -973,7 +1013,7 @@ class _Host:
 
     def _account_command(self, action, value):
         """Trusted native account operations; paths never come from the web page."""
-        from .account_manager import account_command
+        from .account_manager import MAX_ARCHIVE, account_command
         if self._paths is None:
             raise ValueError("account_storage_unavailable")
         with self._condition:
@@ -994,7 +1034,7 @@ class _Host:
             if (not approved_import.is_absolute() or approved_import.suffix.lower() != ".zip"
                     or _directory(approved_import.parent) != root / "imports"):
                 raise ValueError("account_import_path_invalid")
-            info = _regular(approved_import, maximum=128 * 1024**2)
+            info = _regular(approved_import, maximum=MAX_ARCHIVE)
             approved_identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
         with self._condition:
             runtime, paths, ports = self._runtime, self._paths, self._ports
@@ -1024,7 +1064,7 @@ class _Host:
         finally:
             if approved_import is not None:
                 try:
-                    info = _regular(approved_import, maximum=128 * 1024**2)
+                    info = _regular(approved_import, maximum=MAX_ARCHIVE)
                     if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) == approved_identity:
                         approved_import.unlink()
                 except (OSError, ValueError):
@@ -1045,7 +1085,7 @@ class _Host:
             owned = root / "account-management" / "exports"
             if source.name != filename or _directory(source.parent) != _directory(owned):
                 raise ValueError("account_export_path_invalid")
-            before = _regular(source, maximum=128 * 1024**2)
+            before = _regular(source, maximum=MAX_ARCHIVE)
             exports = root / "tmp" / "exports"
             if sum(1 for _, _path in zip(range(MAX_EXPORT_FILES), exports.iterdir())) >= MAX_EXPORT_FILES:
                 raise ValueError("account_export_cleanup_required")
@@ -1062,7 +1102,7 @@ class _Host:
                     digest, count = hashlib.sha256(), 0
                     while block := incoming.read(65536):
                         count += len(block)
-                        if count > 128 * 1024**2:
+                        if count > MAX_ARCHIVE:
                             raise ValueError("account_export_too_large")
                         digest.update(block)
                         outgoing.write(block)

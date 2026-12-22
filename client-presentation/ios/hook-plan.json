@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d",
+  "profile_sha256": "1374c50c962120b8590de6d27de2b9af65adfaa02fcf9cee0ddbafd37a0b5bda",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -184,7 +184,11 @@
     "mp4_director_play",
     "phone_talk_step",
     "phone_view_frame",
-    "phone_view_finish"
+    "phone_view_finish",
+    "label_layout",
+    "photo_upload",
+    "photo_download_url",
+    "resource_can_reach"
   ],
   "entries": {
     "q_set": {
@@ -2026,7 +2030,47 @@
       "patched_entry": "2f35e715",
       "gateway_hex": "30a000901002399110fedfc8500000b400021fd6e923bc6dccca1816",
       "registration_pointer_slot": 170445000
+    },
+    "label_layout": {
+      "rva": 116466328,
+      "original16": "ed33b96deb2b016de923026df85f03a9",
+      "gateway": 158897808,
+      "slot": 179887688,
+      "original_callable": 158897828,
+      "patched_entry": "fedca114",
+      "gateway_hex": "30a000901022399110fedfc8500000b400021fd6ed33b96dfd225e17",
+      "registration_pointer_slot": 175283536
+    },
+    "photo_upload": {
+      "rva": 31787792,
+      "original16": "ffc303d1fa670aa9f85f0ba9f6570ca9",
+      "gateway": 158897840,
+      "slot": 179887696,
+      "original_callable": 158897860,
+      "patched_entry": "e8e2e415",
+      "gateway_hex": "30a000901042399110fedfc8500000b400021fd6ffc303d1131d1b16",
+      "registration_pointer_slot": 170462544
+    },
+    "photo_download_url": {
+      "rva": 31788032,
+      "original16": "ff8302d1fa6705a9f85f06a9f65707a9",
+      "gateway": 158897872,
+      "slot": 179887704,
+      "original_callable": 158897892,
+      "patched_entry": "b4e2e415",
+      "gateway_hex": "30a000901062399110fedfc8500000b400021fd6ff8302d1471d1b16",
+      "registration_pointer_slot": 170462552
+    },
+    "resource_can_reach": {
+      "rva": 105204620,
+      "original16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "gateway": 158897904,
+      "slot": 179887712,
+      "original_callable": 158897924,
+      "patched_entry": "d9d2cc14",
+      "gateway_hex": "30a000901082399110fedfc8500000b400021fd6f657bda9222d3317",
+      "registration_pointer_slot": 162381672
     }
   },
-  "profile_header_sha256": "9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5"
+  "profile_header_sha256": "7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf"
 }

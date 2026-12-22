@@ -9,6 +9,17 @@
     "sha256": "3ea45bd9fba07d35cf366d50e8bc7604aeb67ea0aa1cd55f751474a75724dbce"
   },
   "tables": {
+    "AccessoryEnhancement": {
+      "json_bytes": 757,
+      "json_sha256": "19599d8bc0e524798c40bb9d6b6dbfd9e6b2fea0328f536fedf9ba7f0c9f5b06",
+      "pack": {
+        "bytes": 8192,
+        "file_name": "948cfb6acc3e1e0610679937d5f12b29cb74af33d827710826e7b842bc4b73c8",
+        "sha256": "ce3299748028e823bc42516773679edbfba3729cf2459e56a1fc98838b8ce05b"
+      },
+      "rows": 20,
+      "source_rows": 20
+    },
     "ActivityAbility": {
       "json_bytes": 23463,
       "json_sha256": "dfd041697829e55ced18d81a9534261b4cb485cd1e0a35cfe7a541e613eb98a2",
@@ -86,6 +97,28 @@
       "rows": 16,
       "source_rows": 16
     },
+    "CardSupportRelease": {
+      "json_bytes": 21556,
+      "json_sha256": "2bfd47b9eecf63e3038761f142ea142883f7308298c5e0c6e1ebff8780da94e8",
+      "pack": {
+        "bytes": 20480,
+        "file_name": "444ac8cdd89c2de89496ddcbb8ba8f26c6895d2428685b9bd3a803b3c7438845",
+        "sha256": "24d40518caf648a8d40213fc24190dba5ba1f00115e1afeee336f8768235f8f2"
+      },
+      "rows": 247,
+      "source_rows": 247
+    },
+    "CompanySalarySetting": {
+      "json_bytes": 163,
+      "json_sha256": "39b9ea659f25f57e8b144e32c2c6c92069e803e9085fc1237211d3b4c593254f",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "8a65ceb59fd8c7a86999fa89efc7f2b4c37c76dddbfc1de96d0af44d6a31c6f6",
+        "sha256": "e38f5dd5e3b5334966d0d0e8f733c4acd65c6382c799c8042682a9cfd0bec4f9"
+      },
+      "rows": 1,
+      "source_rows": 1
+    },
     "FunctionLock": {
       "json_bytes": 4549,
       "json_sha256": "b2af1051fab43e24544c855c0e04a60ffbd5ba24fb22b6579672f03fff7241be",
@@ -103,17 +136,24 @@
         "values": [
           "gacha-item-21-0624-03-ticket-piece",
           "gacha-item-21-0624-04-ticket-r5-piece",
-          "gacha-ticket-21-0816-01-r5"
+          "gacha-ticket-21-0816-01-r5",
+          "gacha-beginner-21-1126",
+          "gacha-birthday-26-1030-01",
+          "gacha-fes-26-1030-01",
+          "gacha-limited-26-1030-01",
+          "gacha-limited-26-1030-02",
+          "gacha-link-26-1030-01",
+          "gacha-normal-26-1030-01"
         ]
       },
-      "json_bytes": 5559,
-      "json_sha256": "50cd74ab7c4fc823b0a6dfc7f86a392e0be5d8418703ae011819ae3a44f5ced9",
+      "json_bytes": 45352,
+      "json_sha256": "eaa787951411ac089e567976e89e42f4ced613e7afa8d6b40542b2b4a8c17ee5",
       "pack": {
         "bytes": 8839168,
         "file_name": "edf94e748310a29111a48287354b70f778ffa949b9f292de33cc57e3647ad869",
         "sha256": "133727df52771dfe18db2280cca4464b3a7bb3b48f8c62ada462d36ee331d64b"
       },
-      "rows": 3,
+      "rows": 10,
       "source_rows": 1644
     },
     "GachaButton": {
@@ -122,18 +162,47 @@
         "values": [
           "gacha-item-21-0624-03-ticket-piece",
           "gacha-item-21-0624-04-ticket-r5-piece",
-          "gacha-ticket-21-0816-01-r5"
+          "gacha-ticket-21-0816-01-r5",
+          "gacha-beginner-21-1126",
+          "gacha-birthday-26-1030-01",
+          "gacha-fes-26-1030-01",
+          "gacha-limited-26-1030-01",
+          "gacha-limited-26-1030-02",
+          "gacha-link-26-1030-01",
+          "gacha-normal-26-1030-01"
         ]
       },
-      "json_bytes": 1133,
-      "json_sha256": "85b1c3a2110ac48c7efabdd91fed9d1a15015afe89389aba4abc32c18639abff",
+      "json_bytes": 8989,
+      "json_sha256": "23f41882db595c8a66e398505941319f5e79b8e88cb51bfe779b88f69bdf0934",
       "pack": {
         "bytes": 860160,
         "file_name": "eb1e382b5c743b11ba3dd65df5f3d46cd6ce86b065077468380bac17460f516a",
         "sha256": "6eb8a20c8cf1fe2d70bdefa246cc8dceba46f5e1ed9e7415bac58c4b18c5c842"
       },
-      "rows": 3,
+      "rows": 24,
       "source_rows": 3580
+    },
+    "HierarchyDivisionReward": {
+      "json_bytes": 1899,
+      "json_sha256": "f3cae4743c58bc62dcaeedf2a8785b8d93cf8656da7cee52387d2b1d69d4e74c",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "b5887e1046b922d3a576258a775687fe83bbe9e15cd585644a932af6a32e9b88",
+        "sha256": "3ddee7935e6c1966a78f774f3a3d7a3224360a4893d22e2dee4eed2126c47315"
+      },
+      "rows": 15,
+      "source_rows": 15
+    },
+    "HierarchyReward": {
+      "json_bytes": 2450,
+      "json_sha256": "44d02e04964fbb03d8f1d7b123af6ca4f6367abe184fc78014d56c95da0754c3",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "500fbcc7317342392e83649323c3dbb00c2a336ff68becda316c33c47b1b13f3",
+        "sha256": "d055465670fec44a48ab9abff85a769a1703f0ccc9975546649c91abfbae6b08"
+      },
+      "rows": 15,
+      "source_rows": 15
     },
     "LiveAbility": {
       "json_bytes": 803329,
@@ -145,6 +214,28 @@
       },
       "rows": 544,
       "source_rows": 544
+    },
+    "LiveBonus": {
+      "json_bytes": 21615,
+      "json_sha256": "4edc74636e27c962b708820fa27ab5a4aed8a621537fbb6aa4821ea0bc93404b",
+      "pack": {
+        "bytes": 40960,
+        "file_name": "4e78c03f716f2075af4eece1cb5fb202546b54f8fe9f37440f0929baa48350a2",
+        "sha256": "33862527d785311915240eecc6c6a0cb1ca1a01c0953e5d01ab37e0721805772"
+      },
+      "rows": 160,
+      "source_rows": 160
+    },
+    "LiveBonusGroup": {
+      "json_bytes": 12881,
+      "json_sha256": "5a35e5a5c1c6b8641f12309a15983857c32119bfe2ed09eb93023447f7d40c2f",
+      "pack": {
+        "bytes": 36864,
+        "file_name": "97ee0949ec1f4b94866f1c841f49c70526ea11f7125bf167faba78d551c4c763",
+        "sha256": "78e9b9287bd18cce0163f8fa3efc71e7b41512a40c9b4d09ddf2c779c06bb215"
+      },
+      "rows": 160,
+      "source_rows": 160
     },
     "LoginBonus": {
       "json_bytes": 101234,
@@ -201,6 +292,43 @@
       "rows": 19,
       "source_rows": 19
     },
+    "PhotoAbility": {
+      "json_bytes": 554239,
+      "json_sha256": "b6ce5724f405b224a4f180c69a7d023279a5ce8b9bddf7fb11d0364163754fc4",
+      "pack": {
+        "bytes": 237568,
+        "file_name": "4ab9607a88d80d32846b9b7b0d8aee274c8bd74ddbaaa1bd91dbedcd241751e1",
+        "sha256": "8534ed8a88a6fe41b014b54181574394cfc91c74f0608fc8acd7a651639da08d"
+      },
+      "rows": 375,
+      "source_rows": 375
+    },
+    "PhotoAbilitySet": {
+      "filter": {
+        "excluded_prefix": "pab-set-recipe-",
+        "field": "id"
+      },
+      "json_bytes": 323978,
+      "json_sha256": "5f667271785ccb2350c7cbb6e22c05c282741019b01a7d8173d1a964cce6fc9c",
+      "pack": {
+        "bytes": 888832,
+        "file_name": "a9fccc60cf8a705c0c302e89674558f76a3e7bb1fea12c810e241199618d901e",
+        "sha256": "06433cc33ba988250ac24ecd53783a64599e4fc07c57bc2763f86205470961a7"
+      },
+      "rows": 1683,
+      "source_rows": 3814
+    },
+    "PhotoAbilityTarget": {
+      "json_bytes": 101,
+      "json_sha256": "f2a59b5ba772f13becf2bcc7d27f2fc1a96a54e8de56e133282b685ff5150958",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "413c133bdd71b0a1abb437752a6699d684cfbc0b16ecc3244e05e7511b78f735",
+        "sha256": "2de0cef7f2f7caaf8b3d8a0f98036dfdd2858115fbc8a4692a507ad4f83e1af3"
+      },
+      "rows": 2,
+      "source_rows": 2
+    },
     "PhotoAllInOne": {
       "json_bytes": 195037,
       "json_sha256": "c16f87276f96d3d6fe02af73b98bb190f25d13bb7aef27c1d06f19fcf04696bb",
@@ -211,6 +339,50 @@
       },
       "rows": 262,
       "source_rows": 262
+    },
+    "PhotoExpressionStagePosition": {
+      "json_bytes": 12689,
+      "json_sha256": "f642f82414d6e1b18283a63090cea84c49b14898dfa433c8a36b78ad8edd75c8",
+      "pack": {
+        "bytes": 20480,
+        "file_name": "fbdb60d3e3c3d0a78258ce97445ea8181fc6197add1c682b40418b3f55acd7c7",
+        "sha256": "f3668d86ce2c94af021ccaa6e4a94e4a8932904c2750dbafde6cd8af30c56c45"
+      },
+      "rows": 25,
+      "source_rows": 25
+    },
+    "PhotoFacial": {
+      "json_bytes": 427,
+      "json_sha256": "0781d59503c657e71610223b45d136cd2a1052fdce6d616a80f051b29c719636",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "3594cdf30b8cad9aae08ab251ba25b992d3c10e2523ede1e232c23e097a1c2ec",
+        "sha256": "54197e560764ea7840264b8bbe2e660cc34d911c06403bac3116a5e1e172fac9"
+      },
+      "rows": 5,
+      "source_rows": 5
+    },
+    "PhotoRarityLevel": {
+      "json_bytes": 18712,
+      "json_sha256": "4c315313fcdda34f0eb35d96bc6a707d1df923e6298d59ecae2fe47fc891a038",
+      "pack": {
+        "bytes": 20480,
+        "file_name": "660199c644189b373759b8a2f23a7f08c596b587244c37640f0f3175e29f4f46",
+        "sha256": "0bf3e8466076c6c3cfc37d66c38cc3a583655637351b20aa13f0b4a63544cc90"
+      },
+      "rows": 195,
+      "source_rows": 195
+    },
+    "Salary": {
+      "json_bytes": 23266,
+      "json_sha256": "7914f10f9a8885431b549ab1ce692d873690aaa56d46cfc5bd1c8ff3685560ed",
+      "pack": {
+        "bytes": 32768,
+        "file_name": "8e86497741dba2f46c7fa4f88c60ca1347b6a7fe9e8e9539bf14cfd2f71dbf49",
+        "sha256": "e65172d519a5516794a02d7dffaef7f7cb71e27b7b4dcd940cb80f5165be3e9b"
+      },
+      "rows": 520,
+      "source_rows": 520
     },
     "StaffLevel": {
       "json_bytes": 44441,

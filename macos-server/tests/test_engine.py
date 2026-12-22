@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import engine
+from idoly_local.live_engine import RULESET
 
 
 @pytest.mark.parametrize("parallelism", (None, 1, 2, 4, 8))
@@ -809,7 +810,7 @@ def main_live_database(tmp_path):
     identities = ["9000000000000000301", "9000000000000000302"]
     started = [1794234000000, 1794234000001]
     receipt = {"request_ids": identities, "started_times": started, "request_sha256": "a" * 64,
-               "schema_sha256": schema.fingerprint, "master_version": "original-master", "ruleset": "live-v5",
+               "schema_sha256": schema.fingerprint, "master_version": "original-master", "ruleset": RULESET,
                "snapshot_sha256": digest(snapshot.SerializeToString(deterministic=True)),
                "first_response_sha256": digest(bodies[0]), "replay_response_sha256": digest(bodies[1])}
     clock = (b"unchanged raw clock\x00", schema.fingerprint)
@@ -825,7 +826,7 @@ def main_live_database(tmp_path):
             seed = "0" if not index else str((1 << 64) - 1)
             db.execute("INSERT INTO main_live_attempts VALUES(?,?,?,?,?,?,?,?,?,?)",
                        ("sandbox", identity, receipt["request_sha256"], "/api.Quest/Start", schema.fingerprint,
-                        receipt["master_version"], "live-v5", seed, stamp, body))
+                        receipt["master_version"], RULESET, seed, stamp, body))
         # A different profile's incompatible data must never become the QA receipt.
         db.execute("INSERT INTO main_live_attempts(profile,request_id) VALUES('other-profile','unrelated')")
     return tmp_path, schema, receipt, clock

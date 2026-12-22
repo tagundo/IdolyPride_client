@@ -1727,7 +1727,7 @@ struct AccountControls: View {
                 }.disabled(model.accountPending)
                 if model.accountPending { ProgressView().controlSize(.small) }
                 Text(model.accountMessage).font(.caption).textSelection(.enabled)
-                Text("계정 ZIP에는 계정·진행·게임 설정을 보관하며 다운로드 리소스는 포함하지 않습니다. 리소스 ZIP에는 계정이 없습니다. 선택은 해당 일반/감상 모드의 다음 계정에 적용됩니다. 사용할 감상 모드도 별도로 확인해 주세요. 복제는 게임 내 이름과 ID를 보존한 저장 분기입니다. 교체·복구는 게임 종료 후 서버를 중지한 상태에서 진행합니다.")
+                Text("계정 ZIP에는 계정·진행·게임 설정과 찍은 사진을 보관하며 다운로드 리소스는 포함하지 않습니다. 리소스 ZIP에는 계정이 없습니다. 선택은 해당 일반/감상 모드의 다음 계정에 적용됩니다. 사용할 감상 모드도 별도로 확인해 주세요. 복제는 게임 내 이름과 ID를 보존한 저장 분기입니다. 교체·복구는 게임 종료 후 서버를 중지한 상태에서 진행합니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(.top, 6)
         }
@@ -1930,7 +1930,7 @@ struct ServerView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("메인 라이브 실험 기능 사용", isOn: $model.experimentalMainLive)
                         .disabled(model.running || model.busy || model.canStop)
-                    Text("메인 영역 1~6의 점수 라이브를 지원합니다. 포토를 장착한 유닛은 시작할 수 없습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.")
+                    Text("메인 라이브 영역 1~125(NPC 대결 포함)와 일반 계정의 데일리 라이브를 지원합니다. 하이스코어 라이브와 VENUS 타워는 아직 지원하지 않습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("없는 게임 리소스 내려받기", isOn: $model.downloadMissingResources)
                         .disabled(model.running || model.busy || model.canStop)

@@ -17,6 +17,8 @@ from packaging_common import *
 
 HERE = Path(__file__).resolve().parent
 MAX_FILES = 8192
+# Bounds of one project's own Python sources: a runaway import shows up here, not in the app.
+MAX_PROJECT_MODULES, MAX_PROJECT_BYTES = 160, 10 * 1024**2
 FORBIDDEN = {'cli','server','collect','event_capture','official_session','profiles','firebase_archive','ios_patch','ios_presentation','font_assets','client_patch','native_bootstrap','android_package'}
 STRIP_STDLIB = {'test','tests','idlelib','turtledemo','ensurepip','venv','pydoc_data','tkinter','__pycache__','site-packages','_pyrepl'}
 
@@ -67,7 +69,7 @@ def runtime_sources(root, roots):
             if item in available: pending.append(item)
             elif item.startswith('idoly_local.'): require(False, 'Unresolved project runtime import: ' + item)
             else: external.add(item.split('.')[0])
-        require(len(selected) <= 128 and sum(len(v[1]) for v in selected.values()) <= 10 * 1024**2, 'Runtime Python source closure exceeds bound')
+        require(len(selected) <= MAX_PROJECT_MODULES and sum(len(v[1]) for v in selected.values()) <= MAX_PROJECT_BYTES, 'Runtime Python source closure exceeds bound')
     require('grpc' not in external, 'grpcio is outside the embedded runtime')
     return selected
 

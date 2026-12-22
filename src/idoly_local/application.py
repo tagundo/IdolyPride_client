@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from google.protobuf.message import DecodeError
 from . import codec
+from .client_errors import ClientRefusal
 from .rpc import RpcCode
 from .state import State
 from .catalog import FixtureStore
@@ -22,7 +23,7 @@ class Application:
                  master_dir=None, *, experimental_main_live=False, live_engine=None,
                  dream_catalog_path=None, pvp_catalog_path=None,
                  photo_scene_access=None, photo_image_urls=None, media_mode=False, media_settings=None,
-                 event_settings=None, love_display_text=None):
+                 event_settings=None, love_display_text=None, runtime=None):
         if type(experimental_main_live) is not bool:
             raise ValueError("Experimental main live must be an explicit boolean")
         if type(media_mode) is not bool:
@@ -84,7 +85,8 @@ class Application:
         from .photo_names import PhotoNames
         from .home_talk import HomeTalks
         from .profile_layout import ProfileLayout
-        self.features = FeatureRoutes(schema, state, profile, master_dir, media_mode=media_mode)
+        self.features = FeatureRoutes(schema, state, profile, master_dir, media_mode=media_mode,
+                                      live_engine=live_engine if experimental_main_live else None, runtime=runtime)
         features = self.features.context
         self.lessons = OrdinaryLessons(schema, state, profile, master_dir, features=features)
         self.social = SocialInbox(schema)
@@ -382,6 +384,8 @@ class Application:
                 except Exception:
                     # Advisory diagnostics cannot replace the original error.
                     pass
+            if isinstance(failure, ClientRefusal):
+                context.set_trailing_metadata(failure.metadata)
             context.abort(failure.code, failure.details)
         except ValueError:
             context.abort(RpcCode.FAILED_PRECONDITION, "Local profile or master catalog is not ready for this action")

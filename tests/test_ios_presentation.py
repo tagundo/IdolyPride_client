@@ -170,9 +170,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5"
+    assert hashlib.sha256(header).hexdigest() == "7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 267 and len(plan["entries"]) == 178
+    assert len(profile["aliases"]) == 273 and len(plan["entries"]) == 182
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -211,13 +211,30 @@ def test_scene_origin_and_source_factory_observers_arm_before_font_startup():
     assert "!mp4_scene_shader_origin_install()" in publication
 
 
+PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
+
+
+def before_photo_labels(profile):
+    """The exact profile before photo saving and the label fix; no earlier gateway moved."""
+    import json
+    old = copy.deepcopy(profile)
+    assert tuple(old['hook_names'][-4:]) == PHOTO_LABEL_APPENDED
+    del old['hook_names'][-4:]
+    old['gateway_region']['bytes'] -= 4 * 32
+    old['slot_region']['bytes'] -= 4 * 8
+    for name in (*PHOTO_LABEL_APPENDED, 'label_child_count', 'label_child_at'):
+        del old['aliases'][name]
+    for name in ('korean_labels', 'photo_pictures', 'local_resource_reachability'):
+        del old[name]
+    assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == '75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d'
+    return old
 
 
 def before_phone_subtitles(profile):
     """The exact profile before the phone rows; every earlier gateway keeps its place."""
     import json
-    old = copy.deepcopy(profile)
+    old = before_photo_labels(profile)
     assert tuple(old['hook_names'][-3:]) == PHONE_APPENDED
     del old['hook_names'][-3:]
     old['gateway_region']['bytes'] -= 3 * 32
@@ -229,8 +246,10 @@ def before_phone_subtitles(profile):
 
 
 def header_before_phone_subtitles(plan):
-    header = re.sub(r'^(inline constexpr Entry phone_\w+\{[^\n]+\};|    phone_\w+,)\n', '',
+    header = re.sub(r'^(inline constexpr Entry (?:label|photo|resource)_\w+\{[^\n]+\};|    (?:label|photo|resource)_\w+,)\n', '',
                     p.render_header(plan).decode(), flags=re.M)
+    assert hashlib.sha256(header.encode()).hexdigest() == '9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5'
+    header = re.sub(r'^(inline constexpr Entry phone_\w+\{[^\n]+\};|    phone_\w+,)\n', '', header, flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '58532ccb2a282e49fe16fef236ddb6c501f0c99007a189d907f9ad4ca6f5b2b8'
     return header
 
@@ -242,7 +261,7 @@ def test_the_original_binary_audit_knows_the_current_profile(monkeypatch):
     profile, plan = p.load_profile(), p.make_plan()
     before = copy.deepcopy(profile)
     assert audit.audit_profile(profile, plan) == [
-        *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
+        *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
     assert profile == before
     for change in (lambda: profile['hook_names'].append('phone_later'),
                    lambda: profile['aliases']['mp4_director_play'].update(rva=4)):
@@ -489,8 +508,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 178 * 32
-    assert profile["slot_region"]["bytes"] == 178 * 8
+    assert profile["gateway_region"]["bytes"] == 182 * 32
+    assert profile["slot_region"]["bytes"] == 182 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -536,8 +555,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 178 * 32
-    assert original["slot_region"]["bytes"] == 178 * 8
+    assert original["gateway_region"]["bytes"] == 182 * 32
+    assert original["slot_region"]["bytes"] == 182 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -696,7 +715,7 @@ def test_required_child_native_roles_extend_only_ios_and_keep_exact_relay_order(
     import json
     profile = p.load_profile()
     android = json.loads((p.PROFILE.parent.parent / 'native/profile.json').read_text())
-    assert len(android['aliases']) == 274
+    assert len(android['aliases']) == 279
     relays = p._profile_native_relays(profile)
     assert len(relays) == 15
     assert relays[0]['rva'] == 0x8610a44 and relays[-1]['rva'] + 8 == 0x8610abc
@@ -955,3 +974,53 @@ def test_director_play_appends_exact_zero_argument_gateway_preserving_previous_1
     header = re.sub(r'^inline constexpr Entry '+alias+r'\{[^\n]+\};\n', '', header, flags=re.M)
     header = header.replace('    '+alias+',\n', '')
     assert hashlib.sha256(header.encode()).hexdigest() == 'a99c02b5560cc5f3423579271b8976434500fc9f26a28ba6628aeeebd75b0c89'
+
+
+def test_photo_and_label_gateways_follow_and_leave_every_earlier_one_alone():
+    """The code, address, slot and entry branch of the first 178 gateways, those of the MV export included."""
+    import json
+    plan = p.make_plan()
+    assert tuple(plan['hook_names'][178:]) == PHOTO_LABEL_APPENDED
+    earlier = [(name, plan['entries'][name]) for name in plan['hook_names'][:178]]
+    assert hashlib.sha256(json.dumps(earlier).encode()).hexdigest() == '5a8fcd7f78028ee9785d0f3409085d8b0c0f2b89f7ec5c84d355db85dae3eb2d'
+    first = p.load_profile()['gateway_region']['rva']
+    assert [plan['entries'][name]['gateway'] for name in PHOTO_LABEL_APPENDED] == [first + 32 * index for index in range(178, 182)]
+
+
+@pytest.mark.parametrize('installed', [True, False])
+@pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED)
+def test_photo_and_label_gateways_keep_every_argument_and_the_result_address(name, installed):
+    """Execute the packaged branch to the hook, and the original's own start while the slot is empty."""
+    unicorn = pytest.importorskip('unicorn')
+    from unicorn import arm64_const as r
+    entry, handler, stack = p.make_plan()['entries'][name], 0x10001000, 0x10010000
+    machine = unicorn.Uc(unicorn.UC_ARCH_ARM64, unicorn.UC_MODE_ARM)
+    machine.ctl_set_tcg_buffer_size(16 * 1024 * 1024)
+    for page in {entry[key] & ~4095 for key in ('rva', 'gateway', 'slot')} | {handler, stack}:
+        machine.mem_map(page, 4096)
+    machine.mem_write(entry['rva'], bytes.fromhex(entry['patched_entry']))
+    machine.mem_write(entry['gateway'], bytes.fromhex(entry['gateway_hex']))
+    machine.mem_write(entry['slot'], struct.pack('<Q', handler if installed else 0))
+    pointers = {index: 0x22334400 + index * 0x100 for index in range(31) if index != 16}  # x8: where a task is returned
+    vectors = {index: (0x1234567812345678 << 64) | 0x3f400000 + index for index in range(16)}
+    for index, value in pointers.items():
+        machine.reg_write(getattr(r, f'UC_ARM64_REG_X{index}'), value)
+    for index, value in vectors.items():
+        machine.reg_write(getattr(r, f'UC_ARM64_REG_Q{index}'), value)
+    machine.reg_write(r.UC_ARM64_REG_SP, stack + 4096)
+    target, trace = handler if installed else entry['rva'] + 4, []
+
+    def observe(current, pc, _size, _data):
+        trace.append(pc)
+        if pc == target:
+            current.emu_stop()
+    machine.hook_add(unicorn.UC_HOOK_CODE, observe)
+    machine.emu_start(entry['rva'], 0, count=20)
+    assert trace[-1] == target and trace.count(entry['original_callable']) == (not installed)
+    for index, value in pointers.items():
+        assert machine.reg_read(getattr(r, f'UC_ARM64_REG_X{index}')) == value, index
+    for index, value in vectors.items():
+        assert machine.reg_read(getattr(r, f'UC_ARM64_REG_Q{index}')) == value, index
+    # The displaced first instruction of each original reserves its own stack frame.
+    frames = {'label_layout': 0x70, 'photo_upload': 0xf0, 'photo_download_url': 0xa0, 'resource_can_reach': 0x30}
+    assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

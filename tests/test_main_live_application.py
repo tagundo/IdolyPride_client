@@ -59,7 +59,7 @@ def test_authenticated_first_clear_cached_retry_new_attempt_and_restart_over_enc
         response = game.schema.response_type(START).FromString(first)
         assert response.result.cleared and response.result.userInfos[0].userResult.score == 5000
         assert [(r.resourceType, r.amountI64) for r in response.reward.clearRewards] == [(1, 290), (3, 1), (8, 500), (15, 50)]
-        assert all(r.exp == 40 and r.funAmount == 0 for r in response.reward.rewardCards)
+        assert all(r.exp == 40 and r.funAmount == 6 for r in response.reward.rewardCards)
         assert response.commonResponse.HasField('updatedData') and response.commonResponse.HasField('deletedData')
         assert invoke(USER, headers=()) == game.state.snapshot('player')[0]
         snapshot = current(game)
@@ -73,7 +73,7 @@ def test_authenticated_first_clear_cached_retry_new_attempt_and_restart_over_enc
         assert invoke() == first and dump(game) == after_first and len(game.engine.calls) == 1
         replay = game.schema.response_type(START).FromString(invoke(headers=(('x-app-request-id', '2'),)))
         assert replay.result.userInfos[0].userResult.score == replay.highestScore == 6000
-        assert not replay.reward.clearRewards and not replay.reward.rewardCards
+        assert not replay.reward.clearRewards and not any(r.exp for r in replay.reward.rewardCards)
         assert current(game).user.managerExp == 10 and current(game).areas[0].clearQuestCount == 1
         after_replay = dump(game)
     # A new Application/server instance still returns the exact committed result.

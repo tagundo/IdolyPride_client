@@ -1,0 +1,23 @@
+Third-party material in this repository that no notice of its own folder covers.
+Other notices: native-live-engine/NOTICE, data/love-reference-NOTICE.txt, client-presentation/licenses/,
+android-diagnostics/native/THIRD-PARTY-NOTICES.txt.
+
+Exchange booths, market prices and four shop names (src/idoly_local/shop_catalog.py)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 9b67c06939403d7035e1795745f791340a775868
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    internal/db/internal/migration/catalogdata/exchange/exchange.yaml
+      SHA-256 90ff29fd5034b21cd7ffe5ce150ee4a0f609899ef129d2266a44c2308fa38b81
+      148 lines of nine standing booths: identities, rewards, prices, limits and conditions.
+      Changed: ended event booths, rewards that this server cannot pay and all item texts are left out. The four
+      monthly booths have identities without a date, and their limits start again on the first of a month.
+    internal/server/rpc/servers/market/catalogdata/market.yaml
+      SHA-256 f1e940c8c89ac73b6c2bba47dfff4cfb2d9962e0f282471e7e0227c0f635f70c
+      The slots and the amounts of its two price tiers, as two of the points between which stock is interpolated.
+    internal/db/internal/migration/catalogdata/shop/shops.yaml and normal_items.yaml
+      SHA-256 ec5bea3ef3c03b7700b992d40b90d5d2a27448baeaf051007190ec1ad6c20b9d and
+      39f0ad76433b3e38946c71700c5d1db90d0575b373e1b3270c91a6ae7021db68
+      The Japanese names of the two shops and of two items, which the public official reply had lost.
+  No code was copied. The source does not say where its values come from; they are not verified official values.
+  Names, texts and values of the original game remain with their right holders.

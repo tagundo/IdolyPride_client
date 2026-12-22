@@ -388,20 +388,44 @@ def test_creation_cannot_consume_film_or_fabricate_photo_without_upload_and_veri
     values = quest_values() | {"createShootingParams": [dict(photoImageId="already-reserved",
               itemId="item-photo_shooting-01", mainCharacterId="char-a")], "manualCount": 1}
     for _ in range(2):
-        with pytest.raises(RpcFailure, match="finalized image upload") as error:
+        with pytest.raises(RpcFailure, match="has not shown that it can save") as error:
             call(game, CREATE, **values)
         assert error.value.code == RpcCode.FAILED_PRECONDITION
     assert dump(game[1]) == before
 
 
-def test_photo_urls_require_owned_user_image_and_finalized_provider(game):
+def test_photo_urls_name_the_picture_route_for_every_owned_user_and_generated_photo(game, schema):
+    """The client reads this reply unchecked before each photo scene, so nothing may fail the batch."""
+    def add(raw):
+        value = schema.response_type(USER).FromString(raw)
+        value.photos.add(photoId="generated", assetId="quest_ktn-schl-00_house~1", imageType=3)
+        value.photos.add(photoId="long", assetId="x" * 200, imageType=3)
+        value.photoReport.photos.add(photoId="report", assetId="report-image", imageType=3)
+        return value.SerializeToString()
+
+    game[1].mutate_snapshot("player", schema.fingerprint, add)
+    before = dump(game[1])
+    route = "http://127.0.0.1:8080/client/photo-images/"
+    asked = ["../escape", "missing", "stock-image", "owned-image", "quest_ktn-schl-00_house~1", "x" * 200, "",
+             "report-image", "owned-image"]
+    found = call(game, URL, type=3, assetIds=asked).urlList
+    assert [(row.assetId, row.origUrl, row.tmbUrl) for row in found] == [
+        (name, route + name, route + name + "_t")
+        for name in ("owned-image", "quest_ktn-schl-00_house~1", "report-image")]
+    row, = call(game, URL, type=1, assetIds=["owned-image"]).urlList
+    assert row.origUrl and not row.tmbUrl
+    row, = call(game, URL, type=2, assetIds=["owned-image"]).urlList
+    assert row.tmbUrl and not row.origUrl
+    assert not call(game, URL, type=3, assetIds=["missing"]).urlList
+    with pytest.raises(RpcFailure) as error:
+        call(game, URL, type=0, assetIds=["owned-image"])
+    assert error.value.code == RpcCode.INVALID_ARGUMENT
+    assert dump(game[1]) == before
+
+
+def test_an_operator_can_supply_other_photo_addresses(game):
     provider = game[0]
     before = dump(game[1])
-    for asset, code in (("owned-image", RpcCode.NOT_FOUND), ("missing", RpcCode.PERMISSION_DENIED),
-                         ("stock-image", RpcCode.PERMISSION_DENIED), ("../escape", RpcCode.INVALID_ARGUMENT)):
-        with pytest.raises(RpcFailure) as error:
-            call(game, URL, type=3, assetIds=[asset])
-        assert error.value.code == code
     requested = []
     def image_urls(profile, asset):
         requested.append((profile, asset))

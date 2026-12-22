@@ -27,12 +27,16 @@ _CLAIMABLE = (_CLEAR, _NOT_RECEIVED)
 
 # MissionType numbers of the client. An event adds to the first group.
 _COUNTED = {11: ("live_clear", "count"), 12: ("card_level_up", "levels"),
-            14: ("skill_level_up", "levels"), 21: ("card_rarity_up", "levels")}
+            14: ("skill_level_up", "levels"), 21: ("card_rarity_up", "levels"),
+            28: ("accessory_fusion", "count"), 33: ("photo_shoot", "count")}
 # The snapshot shows these.
 _LOGIN_DAYS, _CONDITION, _MAIN_CLEARS, _CARD_LEVEL, _ACCESSORY_RARITY = 2, 4, 5, 13, 29
 _GOLD_TOTAL, _PROFILE, _MANAGER_LEVEL, _RELIABILITY = 36, 40, 48, 49
+_PHOTO_LEVEL, _PHOTO_TOTAL = 24, 34
 _SHOWN = (_LOGIN_DAYS, _CONDITION, _MAIN_CLEARS, _CARD_LEVEL, _ACCESSORY_RARITY, _GOLD_TOTAL, _PROFILE,
-          _MANAGER_LEVEL, _RELIABILITY)
+          _MANAGER_LEVEL, _RELIABILITY, _PHOTO_LEVEL, _PHOTO_TOTAL)
+# These stay hidden, as nothing could move them, until a feature names the event in ``emits``.
+_NEEDS = {28: "accessory_fusion", 33: "photo_shoot", _PHOTO_LEVEL: "photo_shoot", _PHOTO_TOTAL: "photo_shoot"}
 # Counts tiers cleared by the missions it names.
 _MISSION_CLEARS = 3
 
@@ -118,7 +122,11 @@ class Missions(Feature):
                 row["id"], row["categoryType"], row["missionType"], tuple(row["targetIds"]),
                 row["viewConditionId"], row["eventMissionId"], MappingProxyType(dict(tiers)))
 
+        emitted = {None}.union(*(feature.emits for feature in context.features))
+
         def supported(mission):
+            if _NEEDS.get(mission.kind) not in emitted:
+                return False
             if mission.kind == _MISSION_CLEARS:
                 return any(child in missions and supported(missions[child]) for child in mission.targets)
             if mission.kind == _CONDITION:
@@ -305,6 +313,8 @@ class Missions(Feature):
             _ACCESSORY_RARITY: max((accessories[row.accessoryId]["rarity"] for row in snapshot.accessories
                                     if row.accessoryId in accessories), default=0),
             _PROFILE: int(document["profileSet"]),
+            _PHOTO_LEVEL: max((photo.level for photo in snapshot.photos), default=0),
+            _PHOTO_TOTAL: snapshot.totalCount.photoShootCount,
             _MAIN_CLEARS: {row.questId for row in snapshot.quests if row.lastClearedTime > 0},
             _RELIABILITY: {row.characterId: row.reliability for row in snapshot.characters},
         }

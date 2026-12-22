@@ -24,6 +24,7 @@ def installer(tmp_path_factory):
     rows=[row for row in re.findall(r"HOOK\((\w+),\s*([\w:]+),\s*([\w:]+)\)",body) if row[0]!="entry"]
     assert len(rows)>100 and len({row[0] for row in rows})==len(rows)
     assert len({row[2]for row in rows})==len(rows)
+    assert [row[0]for row in rows[-4:]]==["label_layout","photo_upload","photo_download_url","resource_can_reach"]
     pins="\n".join(f'Entry {name}{{"{name}",0,0}};'for name,_,_ in rows)
     declarations=[]
     for _,hook,original in rows:
@@ -52,6 +53,8 @@ def installer(tmp_path_factory):
     "scene_frontends","scene_origin","native7","capture","audio","queue",
     "missing_image","primary_image","helper_rotation","helper_preview","helper_fallback","helper_list","helper_sound",
     "gateway_first","gateway_middle","gateway_last","slot_first","slot_middle","slot_last",
+    "label_rejected","label_unready","label_gateway","photo_rejected","photo_unready","photo_slot",
+    "download_rejected","all_extras_rejected",
 ])
 def test_static_install_preserves_primary_without_forging_export_certificate(installer,mode):
     result=subprocess.run([str(installer),mode],capture_output=True,text=True,timeout=10)
