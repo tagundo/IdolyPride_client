@@ -353,11 +353,18 @@ class PhotoShootings:
         owned_characters = _owned(snapshot.characters, "characterId")
         owned_costumes = _owned(snapshot.costumes, "costumeId")
         owned_hairs = _owned(snapshot.hairs, "hairId")
+        # The game lends an outfit of one type to an idol who owns none that fits the scene: the first by
+        # ``order`` of the whole master (GetForceCostume 0x5041200), with its own hair or an owned one (0x51e65fc).
+        # The menu order of the server settings changes ``order`` in the game's copy (master_sort.py), so here
+        # every outfit of that type counts. A lent outfit is used for this scene only and never granted.
+        lent_type = activity.get("forceCostumeTypeId", "") if isinstance(activity, Mapping) else ""
         for index, (character, costume, hair) in enumerate(zip(characters, costumes, hairs)):
             definition, hair_definition = costume_master.get(costume), hair_master.get(hair)
             if character not in character_master or definition is None or hair_definition is None:
                 _fail("Unknown photo character or outfit", RpcCode.INVALID_ARGUMENT)
-            if character not in owned_characters or costume not in owned_costumes or hair not in owned_hairs:
+            lent = costume not in owned_costumes and lent_type and definition.get("costumeTypeId") == lent_type
+            if (character not in owned_characters or costume not in owned_costumes and not lent
+                    or hair not in owned_hairs and not (lent and hair == definition.get("defaultHairId"))):
                 _fail("The photo character or outfit is not owned", RpcCode.PERMISSION_DENIED)
             if definition.get("characterId") != character or hair_definition.get("characterId") != character:
                 _fail("Photo character and outfit do not match", RpcCode.INVALID_ARGUMENT)

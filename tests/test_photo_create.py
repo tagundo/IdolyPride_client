@@ -165,6 +165,76 @@ def test_a_closed_or_wrong_scene_changes_nothing(kit, change, code):
     kit.refused(code, kit.rpc, CREATE, request_id="1", **{**LIVE, **change, "createShootingParams": shots(images[:1])})
 
 
+def lending(tmp_path, **changes):
+    """Scenes for swimsuits, which nobody owns. Idol "a" has two of them in the masters, and a casual outfit."""
+    small = masters()
+    outfit = lambda name, kind, order: {"id": f"cos-a-{name}", "characterId": "char-a", "costumeTypeId": kind,
+                                        "defaultHairId": f"hair-a-{name}", "order": order}
+    rows = tables()
+    scene = {"costumeTypeIds": ["swim"], "forceCostumeTypeId": "swim"}
+    return photo_kit(tmp_path, edit=films, tables=rows | {
+        "Costume": [row | {"costumeTypeId": "idol", "order": 1} for row in small["Costume"]] + [
+            outfit("swim-1", "swim", 5), outfit("swim-2", "swim", 9), outfit("casual", "casual", 2)],
+        "Hair": rows["Hair"] + [{"id": f"hair-a-{name}", "characterId": "char-a", "wearableCostumeIds": [],
+                                 "notWearableCostumeIds": []} for name in ("swim-1", "swim-2", "casual")],
+        "PhotoActivity": [rows["PhotoActivity"][0] | scene | changes],
+        "PhotoExpression": [rows["PhotoExpression"][0] | scene | changes]})
+
+
+JOB = {"actionType": 1, "photoActivityId": "activity-a"}
+PLACE = {"photoExpressionId": "expression-a"}
+
+
+def worn(*outfits):
+    return {name: list(values) for name, values in zip(("characterIds", "costumeIds", "hairIds"), zip(*outfits))}
+
+
+LENT, OTHER, OWN_HAIR = (("char-a", "cos-a-swim-1", "hair-a-swim-1"), ("char-a", "cos-a-swim-2", "hair-a-swim-2"),
+                         ("char-a", "cos-a-swim-1", "hair-a-day"))
+
+
+@pytest.mark.parametrize("path,create,scene,rows", (
+    (CHECK, CREATE, JOB, "createShootingParams"), (POSE_CHECK, POSE_CREATE, PLACE, "createExpressionShootingParams")))
+@pytest.mark.parametrize("outfit", (LENT, OTHER, OWN_HAIR))
+def test_a_scene_lends_an_outfit_of_its_type_and_the_account_keeps_nothing(tmp_path, path, create, scene, rows, outfit):
+    """The game does so for an idol who owns none that fits. Which one is first depends on the menu order."""
+    kit = lending(tmp_path)
+    request = {**scene, **worn(outfit)}
+    images = reserve(kit, path, **request)
+    upload(kit, images[0])
+    before = kit.snapshot()
+    photo, = kit.rpc(create, request_id="1", **request, **{rows: shots(images[:1])}).photos
+    assert photo.focusCharacterId == "char-a"
+    assert (kit.snapshot().costumes, kit.snapshot().hairs) == (before.costumes, before.hairs)
+
+
+@pytest.mark.parametrize("outfit,changes,code", (
+    (("char-a", "cos-a-casual", "hair-a-casual"), {}, RpcCode.PERMISSION_DENIED),
+    (("char-a", "cos-a-swim-1", "hair-a-swim-2"), {}, RpcCode.PERMISSION_DENIED),
+    (("char-a", "cos-a-day", "hair-a-swim-1"), {}, RpcCode.PERMISSION_DENIED),
+    (("char-b", "cos-a-swim-1", "hair-a-swim-1"), {}, RpcCode.INVALID_ARGUMENT),
+    (("char-new", "cos-a-swim-1", "hair-a-swim-1"), {}, RpcCode.PERMISSION_DENIED),
+    (("char-a", "cos-a-day", "hair-a-day"), {}, RpcCode.INVALID_ARGUMENT),  # Owned, but wrong for the scene.
+    (LENT, {"impossibleShootingCharacterIds": ["char-a"]}, RpcCode.INVALID_ARGUMENT),
+    (LENT, {"forceCostumeTypeId": ""}, RpcCode.PERMISSION_DENIED),
+    (LENT, {"forceCostumeTypeId": "casual"}, RpcCode.PERMISSION_DENIED)))
+def test_no_other_outfit_is_lent(tmp_path, outfit, changes, code):
+    kit = lending(tmp_path, **changes)
+    reserve(kit)
+    for path, scene in ((CHECK, JOB), (POSE_CHECK, PLACE)):
+        kit.refused(code, kit.rpc, path, **scene, **worn(outfit))
+    kit.refused(RpcCode.PERMISSION_DENIED, kit.rpc, CHECK, **{**LIVE, **worn(LENT)})  # A live lends nothing.
+
+
+def test_a_standby_idol_may_also_wear_a_lent_outfit(tmp_path):
+    kit = lending(tmp_path)
+    own = ("char-b", "cos-b-day", "hair-b-day")
+    kit.mutate(lambda tx: tx.snapshot.costumes.add(costumeId="cos-a-swim-2"))
+    kit.mutate(lambda tx: tx.snapshot.hairs.add(hairId="hair-a-swim-2"))
+    assert len(reserve(kit, POSE_CHECK, **PLACE, **worn(OTHER, LENT))) == 20
+    assert len(reserve(kit, POSE_CHECK, **PLACE, **worn(LENT, own))) == 20
+
+
 def test_locked_functions_stay_closed(tmp_path):
     kit = photo_kit(tmp_path, tables=tables(FunctionLock=[
         {"type": kind, "unlockConditionId": "cd-later"} for kind in (16, 47, 49)]), edit=films)
@@ -674,6 +744,16 @@ def test_the_original_scenes_save_photos(tmp_path, media):
     one = {name: values[:1] for name, values in cast.items()}
     assert take(POSE_CHECK, POSE_CREATE, "createExpressionShootingParams", film,
                 photoExpressionId="photo_activity-living", **one)[1] == "ポーズ撮影"
+    if not media:  # Nobody begins with a swimsuit, so the game lends one for the scenes at the pool.
+        lent = min((row for row in catalog.rows("Costume") if (row["characterId"], row["costumeTypeId"]) == (
+            "char-ktn", "mizg")), key=lambda row: row["order"])
+        suit = {"characterIds": ["char-ktn"], "costumeIds": [lent["id"]], "hairIds": [lent["defaultHairId"]]}
+        assert take(POSE_CHECK, POSE_CREATE, "createExpressionShootingParams", film,
+                    photoExpressionId="photo_expression-pool", **suit)[1] == "ポーズ撮影"
+        assert take(CHECK, CREATE, "createShootingParams", film, actionType=catalog.ids("PhotoActivity")[
+            "photo_activity-pool"]["type"], photoActivityId="photo_activity-pool", **suit)[1] == "お仕事"
+        owned = schema().response_type("/api.User/Get").FromString(state.snapshot("player")[0])
+        assert lent["id"] not in {row.costumeId for row in owned.costumes}
     assert take("/api.PhotoPanorama/CheckShooting", "/api.PhotoPanorama/CreateShootings", "createShootingParams", film,
                 photoMusicId="music-hsm-003", **cast) == ("日本伝統館", "360°LIVE")
     outing = "/api.Photo/CreateExcursionShootings"
