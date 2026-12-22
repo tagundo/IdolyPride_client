@@ -159,10 +159,10 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Hair/CheckHair,api.HairCheckRequest,api.HairCheckResponse,restricted_local_handler,appearance,appearance,owned and compatible costume or hair of the same idol; selection and new-item marks only
 /api.Health/Check,api.HealthCheckRequest,api.HealthCheckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Health/Watch,api.HealthCheckRequest,api.HealthCheckResponse,unsupported_streaming,,,not registered
-/api.Hierarchy/ListRanking,google.protobuf.Empty,api.HierarchyRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Hierarchy/ReceiveDivisionRewards,api.HierarchyDivisionRewardsReceiveRequest,api.HierarchyDivisionRewardsReceiveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Hierarchy/ReceiveRewards,api.HierarchyRewardsReceiveRequest,api.HierarchyRewardsReceiveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Hierarchy/Top,google.protobuf.Empty,api.HierarchyTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Hierarchy/ListRanking,google.protobuf.Empty,api.HierarchyRankingResponse,restricted_local_handler,venus_rank,,the player alone with the first unit; no other managers
+/api.Hierarchy/ReceiveDivisionRewards,api.HierarchyDivisionRewardsReceiveRequest,api.HierarchyDivisionRewardsReceiveResponse,restricted_local_handler,venus_rank,,"up to the player's own best grade, a local rule; free stones, once; needs x-app-request-id"
+/api.Hierarchy/ReceiveRewards,api.HierarchyRewardsReceiveRequest,api.HierarchyRewardsReceiveResponse,restricted_local_handler,venus_rank,,"original conditions and amounts, once; needs x-app-request-id"
+/api.Hierarchy/Top,google.protobuf.Empty,api.HierarchyTopResponse,restricted_local_handler,venus_rank,,grade by points only; Platinum and above need a rank among real players and stay closed
 /api.Home/Enter,api.HomeEnterRequest,api.HomeEnterResponse,restricted_local_handler,gameplay,gameplay,"opens in every main area; the ordinary account gets lessons, gift badge, ticket gachas, beginner missions and diary badge, and the LIVE badge while main lives are enabled; no other events"
 /api.Home/Login,api.HomeLoginRequest,api.HomeLoginResponse,restricted_local_handler,login_bonus,gameplay,"day change once per JST day with login days, missions and login bonuses; a second login saves settings only; the media account saves settings and the login day"
 /api.Home/ReadTalk,api.HomeReadTalkRequest,api.HomeReadTalkResponse,restricted_local_handler,home_talk,home_talk,"ordinary account: owned idol and card, release date and original condition, reliability +5 once; media account: read mark only"
@@ -344,8 +344,8 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Roulette/Check,api.RouletteCheckRequest,api.RouletteCheckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Roulette/Draw,api.RouletteDrawRequest,api.RouletteDrawResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Roulette/Top,google.protobuf.Empty,api.RouletteTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Salary/GetPayslip,api.SalaryGetPayslipRequest,api.SalaryGetPayslipResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Salary/Pay,api.SalaryPayRequest,api.SalaryPayResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Salary/GetPayslip,api.SalaryGetPayslipRequest,api.SalaryGetPayslipResponse,restricted_local_handler,salary,,"months since the first login with this server; work hours, fan events and union lives stay 0"
+/api.Salary/Pay,api.SalaryPayRequest,api.SalaryPayResponse,restricted_local_handler,salary,,once a month from noon of its last day; free stones instead of the original paid ones
 /api.Satellite/InitCode,api.SatelliteInitCodeRequest,api.SatelliteInitCodeResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shelf/AlbumTop,api.ShelfAlbumTopRequest,api.ShelfAlbumTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Shelf/CheckShooting,api.ShelfCheckShootingRequest,api.ShelfCheckShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
