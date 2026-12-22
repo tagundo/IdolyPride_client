@@ -173,6 +173,16 @@ R video_handoff(uint64_t source,uint64_t job){
     if(video_wait){video_wait=false;return R::waiting;}
     return R::ok;
 }
+// The real coordinator body has its own suite. Here: every part was captured,
+// nothing restored, and no part prepared before the first successful reset.
+unsigned proflare_calls=0;bool proflare_wait=false,proflare_reset=false;
+R mp4_proflare_prepare_first_render(){
+    ++proflare_calls;const auto& host=mp4_scene_host;
+    assert(host.active&&host.captured==host.all&&!host.restored);
+    if(!proflare_reset){assert(!host.prepared);for(const auto& p:parts)assert(!p.prepare);}
+    if(proflare_wait){proflare_wait=false;return R::waiting;}
+    proflare_reset=true;return R::ok;
+}
 void install(bool missing=false){
     mp4_scene_post_restore={post_begin,post_detach,post_verify,post_release};
     mp4_scene_playback_handoff={defaults_release,video_handoff};
@@ -353,8 +363,12 @@ int main(int argc,char** argv){
     if(mode=="prepare_wait"){
         wait_operation="prepare";wait_part=2;
         assert(mp4_scene_prepare(nullptr)==R::waiting&&mp4_scene_prepare(nullptr)==R::ok);
-        assert(parts[0].prepare==1&&parts[1].prepare==1&&parts[2].prepare==2&&parts[3].prepare==1);
-    }else assert(mp4_scene_prepare(nullptr)==R::ok);
+        assert(parts[0].prepare==1&&parts[1].prepare==1&&parts[2].prepare==2&&parts[3].prepare==1&&proflare_calls==2);
+    }else if(mode=="proflare_wait"){
+        proflare_wait=true;assert(mp4_scene_prepare(nullptr)==R::waiting&&!mp4_scene_host.prepared);
+        for(const auto& p:parts)assert(!p.prepare);
+        assert(mp4_scene_prepare(nullptr)==R::ok&&proflare_calls==2);for(const auto& p:parts)assert(p.prepare==1);
+    }else assert(mp4_scene_prepare(nullptr)==R::ok&&proflare_calls==1);
     if(mode=="reset_wait"){
         wait_operation="reset";wait_part=0;
         assert(mp4_scene_reset(nullptr)==R::waiting&&mp4_scene_reset(nullptr)==R::ok);
@@ -412,7 +426,7 @@ int main(int argc,char** argv){
     return binary
 
 
-@pytest.mark.parametrize("mode",["normal","video_handoff","video_handoff_wait","video_handoff_throw","video_handoff_withdraw","video_handoff_reentry","defaults_release_wait","defaults_release_throw","video_handoff_missing","property_restore_receipts","property_restore_wait","property_restore_throw","property_restore_withdraw","property_restore_reentry","final_handoff_before_detach","post_begin_failure","post_begin_exception","detach_partial","detach_pending_end","detach_checkpoint","detach_missing_provider","abandon_globals","abandon_loops_before_resource_wait","pending_end_blocks_detach","global_handoff","render_only","missing_render_arm","smart_callgraph","smart_callgraph_rejected","revoke_stale","cancel_before_reset","prepare_failed_restored","finalize_wait","admit","admit_reject","admit_after_stage_reject","admit_exception","admit_ledger","missing_camera_grant","missing_stage_grant","missing_world_grant","camera_attest_failed","stage_attest_failed","missing_part","unavailable","not_owned_clock","not_automatic","allocation_failure","configure_partial","root_lost","stale_callback","capture_wait","prepare_wait","reset_wait","world_not_restorable","stale_epoch","invalidate","restore_wait","release_wait"])
+@pytest.mark.parametrize("mode",["normal","video_handoff","video_handoff_wait","video_handoff_throw","video_handoff_withdraw","video_handoff_reentry","defaults_release_wait","defaults_release_throw","video_handoff_missing","property_restore_receipts","property_restore_wait","property_restore_throw","property_restore_withdraw","property_restore_reentry","final_handoff_before_detach","post_begin_failure","post_begin_exception","detach_partial","detach_pending_end","detach_checkpoint","detach_missing_provider","abandon_globals","abandon_loops_before_resource_wait","pending_end_blocks_detach","global_handoff","render_only","missing_render_arm","smart_callgraph","smart_callgraph_rejected","revoke_stale","cancel_before_reset","prepare_failed_restored","finalize_wait","admit","admit_reject","admit_after_stage_reject","admit_exception","admit_ledger","missing_camera_grant","missing_stage_grant","missing_world_grant","camera_attest_failed","stage_attest_failed","missing_part","unavailable","not_owned_clock","not_automatic","allocation_failure","configure_partial","root_lost","stale_callback","capture_wait","prepare_wait","proflare_wait","reset_wait","world_not_restorable","stale_epoch","invalidate","restore_wait","release_wait"])
 def test_production_aggregate_preserves_order_roots_and_partial_phase_ownership(aggregate,mode):
     result=subprocess.run([str(aggregate),mode],capture_output=True,text=True,timeout=5)
     assert result.returncode==0,result.stdout+result.stderr
