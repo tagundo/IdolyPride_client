@@ -26,6 +26,9 @@ MAX_EXPORT_FILES = 4
 DEFAULT_OPTIONS = {"schema": 1, "media_mode": True, "download_missing_resources": True,
                    "experimental_main_live": False, "interface_language": "system"}
 LIVE_ENGINE = "Frameworks/IdolyLive.framework/IdolyLive"
+# The live switch has its own file: apps built before it refuse to start with a
+# key in ios-host.json that they do not know, but ignore a file they do not know.
+HOST_FILE, LIVE_FILE = "ios-host.json", "client-live.json"
 
 
 STARTUP_FAILURE_FILE = "ios-startup-failure.json"
@@ -248,12 +251,33 @@ def _atomic_json(path, value, *, only_missing=False):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _live_switch(data):
+    """Read the saved live switch. An unreadable file means off, never a server that cannot start."""
+    try:
+        path = data / LIVE_FILE
+        _regular(path, maximum=MAX_SETTINGS_BYTES)
+        value = _decode(path.read_text("utf-8"), MAX_SETTINGS_BYTES)
+    except (OSError, ValueError, RecursionError):
+        return False
+    return (type(value) is dict and value.keys() == {"schema", "experimental_main_live"}
+            and type(value["schema"]) is int and value["schema"] == 1 and value["experimental_main_live"] is True)
+
+
 def _write_options(data, options, *, only_missing=False):
-    # Apps built before the live switch refuse to start with a key they do not
-    # know. Only a user who turned it on is affected by going back to one.
-    if not options["experimental_main_live"]:
-        options = {key: value for key, value in options.items() if key != "experimental_main_live"}
-    _atomic_json(data / "ios-host.json", options, only_missing=only_missing)
+    host = {key: value for key, value in options.items() if key != "experimental_main_live"}
+    if only_missing:
+        _atomic_json(data / HOST_FILE, host, only_missing=True)
+        return
+    live = {"schema": 1, "experimental_main_live": options["experimental_main_live"]}
+    changed = live["experimental_main_live"] is not _live_switch(data)
+    if changed:
+        _atomic_json(data / LIVE_FILE, live)
+    try:
+        _atomic_json(data / HOST_FILE, host)
+    except BaseException:
+        if changed:  # One command saves both files or neither.
+            _atomic_json(data / LIVE_FILE, {**live, "experimental_main_live": not live["experimental_main_live"]})
+        raise
 
 
 def _directory(value, *, create=False):
@@ -391,20 +415,19 @@ class _Host:
             return {**DEFAULT_OPTIONS, "language": "ko"}
         data = self._paths[1]
         try:
-            path = data / "ios-host.json"
+            path = data / HOST_FILE
             _regular(path, maximum=MAX_SETTINGS_BYTES)
             value = _decode(path.read_text("utf-8"), MAX_SETTINGS_BYTES)
             required = {"schema", "media_mode", "download_missing_resources"}
             if (not isinstance(value, dict) or not required <= value.keys()
-                    or value.keys() - required - {"language", "interface_language", "experimental_main_live"}
+                    or value.keys() - required - {"language", "interface_language"}
                     or type(value["schema"]) is not int or value["schema"] != 1):
                 raise ValueError("Invalid host preferences")
-            value.setdefault("experimental_main_live", False)
-            if any(type(value[k]) is not bool for k in
-                    ("media_mode", "download_missing_resources", "experimental_main_live")):
+            if any(type(value[k]) is not bool for k in ("media_mode", "download_missing_resources")):
                 raise ValueError("Invalid host preferences")
         except FileNotFoundError:
             value = dict(DEFAULT_OPTIONS)
+        value["experimental_main_live"] = _live_switch(data)
         value.setdefault("interface_language", "system")
         if value["interface_language"] not in ("system", "ko", "ja", "en"):
             raise ValueError("Invalid interface language")
