@@ -3,28 +3,27 @@
 How to add a restored gameplay feature to the ordinary account. The foundation
 gives every feature one transaction, one retry rule, one stat formula, one
 reward helper and one dispatch list, so features can be written side by side.
-With only the stubs in place the server answers as before, with two additions: tutorials that open
-after area 6 are stored as finished too, and titles whose condition has become known arrive as gifts.
 
 ## Who edits which file
 
-The second round is split by topic. Every module and route below already exists as an empty stub,
-is listed for iOS, and has its place in `FEATURES`. An engineer fills only the files of one row,
+The second round was split by topic, and all of it is merged. Every topic owns the files of one row,
 their tests, and one page in `docs/`. A test file belongs to the topic that owns the module it tests,
 so `tests/test_quest*.py` belong to `lives`; the last column names those that the file name does not show.
 
 | Topic | Files | Also |
 | --- | --- | --- |
 | `engine` Live engine, photos and live bonuses in units | `native-live-engine/`, `live_prepare.py`, `live_engine.py` | the ruleset name, `tools/release_platform_builds.py`, `macos-server/tests/test_engine.py`, and in `android-server/ci/` `qa_skip_upgrade.py`, `test_skip_upgrade_qa.py`, `test_native_main_live_qa.py` |
-| `lives` Main lives 7 to 125, battles, fans, replays, then daily lives and bulk play | `main_live.py`, `main_live_rules.py`, `quest.py`, `live_opponents.py`, `live_replays.py`, `daily_live.py` | `main_live_qa.py`, `live_rejection_diagnostics.py` and its test |
+| `lives` Main lives, battles, fans, replays, daily lives and bulk play | `main_live.py`, `main_live_rules.py`, `quest.py`, `live_opponents.py`, `live_replays.py`, `daily_live.py` | `main_live_qa.py`, `live_rejection_diagnostics.py` and its test |
 | `shops` Shop, coin market, booths | `shops.py`, `shop_catalog.py` | `NOTICE` entry for the booth list |
 | `gacha` Stone and ticket banners | `gacha.py`, `client_master_patch.py` | |
 | `messages` New conversations | `message_arrivals.py`, `messages.py`, `tutorial_messages.py` | `lesson_qa.py`, `tutorial_qa.py`, the account checks in `android-server/ci/qa_emulator.py` and `macos-server/engine.py` |
 | `growth` Level assist, card reset, accessories | `card_support.py`, `accessories.py`, `card_growth.py` | |
-| `company` Salary, VENUS rank; birthday and fish game if time allows | `salary.py`, `venus_rank.py`, `birthday.py`, `fish_heaven.py` | |
+| `company` Salary, VENUS rank | `salary.py`, `venus_rank.py` | |
 | `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py`, the photo test in `tests/test_event_application.py`, the size of an account ZIP in the apps (see [Limits](#limits)) |
 | `client` Photo upload and Korean labels in the game | `client-presentation/`, `ios_presentation.py` | the pin and gateway tools in `tools/`, `ios-unified/presentation_candidate.py` |
 
+- The birthday scenes and the fish mini-game have no module: no source holds their rules, and the page of
+  `company` lists what an owner would have to decide first.
 - `lives` and daily lives share their code, so one owner does them in that order. Both changes of the
   game client add rows to the same pinned profile, so `client` has one owner as well.
   `tests/main_live_kit.py` belongs to `lives`; `engine` reads it.
@@ -38,9 +37,9 @@ so `tests/test_quest*.py` belong to `lives`; the last column names those that th
   `feature_routes.py`, `restored_masters.py`, `restored_master_data.py`, `conditions.py`, `periods.py`,
   `card_projection.py`, `grants.py`, `client_errors.py`, `runtime_facts.py`, `tutorial_gates.py`, `missions.py`,
   `gifts.py`, `h2_server.py`, `ios_host.py`, `tests/feature_kit.py`, `tests/test_feature_routes.py`. Report a gap instead.
-- Three topics change `app_runtime.py`, each in one place: `gacha` after `select_sorted_master_tag` and
+- Three topics have a place in `app_runtime.py`: `gacha` after `select_sorted_master_tag` and
   `photos` beside `phone_subtitles`, both as shown under [Facts of the running server](#facts-of-the-running-server),
-  and `lives` the log text about areas 1 to 6.
+  and `lives` the log text about the live switch.
 - Never edit a file listed in `SOURCE_COMPONENTS` of `tools/latest_server_data_pin.py` or
   `COMPONENTS` of `tools/korean_server_data_pin.py`. Both `load_pin()` checks must pass.
 - `card_level_missions.py` must stay importable: the pinned `gameplay.py` imports
@@ -50,19 +49,18 @@ so `tests/test_quest*.py` belong to `lives`; the last column names those that th
   `gifts.py` answers first for the ordinary account.
 - Only the integrator edits `README.md`, `docs/gameplay-status.md`, `docs/client-setup.md`, the text of
   `docs/original-client-baseline.md`, this page and the owner guides `docs/restoration-round-*.md`.
-- The apps tell the player that only areas 1 to 6 work and that a unit with photos cannot start. Both end with
-  `engine` and `lives`, so the integrator rewrites the notice after merging them, in all eight places:
-  `experimental_main_live_notice` in the four `android-server/app/src/main/res/values*/strings.xml`,
-  `macos-server/App.swift`, `macos-server/cross/appkit_ui.c`, `ios-unified/web/index.html` and, with the same
-  Korean text as key, both translations in `ios-unified/web/app.js`. The same goes for `ios-unified/README.md`
-  and `macos-server/README.md`. To find them: `grep -rnE '영역 1~6|areas 1 to 6|エリア1〜6'`.
+- What the live switch covers is said in eight places of the apps: `experimental_main_live_notice` in the four
+  `android-server/app/src/main/res/values*/strings.xml`, `macos-server/App.swift`, `macos-server/cross/appkit_ui.c`,
+  `ios-unified/web/index.html` and, with the same Korean text as key, both translations in `ios-unified/web/app.js`.
+  `ios-unified/README.md` and `macos-server/README.md` repeat it. To find them:
+  `grep -rnE '영역 1~125|areas 1 to 125|エリア1〜125'`.
 
 ### Merging without the problems of round 1
 
 | What collided | Rule now |
 | --- | --- |
 | The RPC table and its counts, changed by everybody | They are generated. Write the scope notes of your RPCs in `docs/rpc-scopes/<topic>.json` and run `tools/rpc_coverage.py --master-dir ...`. After a merge conflict take either side of `docs/rpc-coverage-6.1.1.csv` and of the counts, and run it again. |
-| `FEATURES`, the iOS module list and the two startup lists | Complete from the start. A further module is a gap to report. |
+| `FEATURES`, the iOS module list and the two startup lists | Complete before the topics start. A further module is a gap to report. |
 | One list of unanswered RPCs in `tests/test_feature_routes.py` | Gone. That file tests the foundation only. |
 | Exact reply tests that broke when another feature added rows | Compare the rows of your own collections, and use `assert_reply_covers_changes` for the rest. |
 | Tests that failed because another feature woke up in the kit | `settle`, `on_login` and `fill_home` must do nothing without their masters (`catalog.available(...)`). Pass your tables through `Kit(tables=...)`; `feature_kit.py` stays small. An embedded table is available everywhere, so ask for a shipped one as well. |
@@ -76,8 +74,7 @@ others change. `client` works with any server, and without `photos` it shows the
 ## A feature
 
 A feature is a subclass of `Feature` (`feature_context.py`) in the ordered list
-`FEATURES` of `feature_routes.py`. All features of both rounds are already listed; a stub answers
-None and stays honestly unsupported. Main lives keep `Quest.Start` in `main_live.py` and the lists in
+`FEATURES` of `feature_routes.py`. Main lives keep `Quest.Start` in `main_live.py` and the lists in
 `quest.py`, because they need the live switch; `LessonClock` in `lessons.py` follows area changes.
 
 ```python
@@ -140,15 +137,16 @@ def _sell(self, tx):
 Home and the live menu start a tutorial as soon as its function opens. `tutorial_gates.py` stores the
 tutorials of areas 2 to 13 and of manager level 100 as finished, because an unfinished one would trap
 the player. A feature that restores a function names the tutorial in `tutorials`; nobody edits the
-table. Accounts that already have the finished row do not see it again.
+table. Accounts that already have the finished row do not see it again. The name also lets the notice of the
+VENUS office about that function arrive as a conversation (`message_arrivals.py`), so one feature alone names it.
 
-| Tutorial | Opens after | Topic |
+| Tutorial | Opens after | Named by |
 | --- | --- | --- |
-| 2, 46, 48 photo, expression and 360 shooting | area 2 | `photos`, only once the running game client can upload |
-| 8 daily lives | area 5 | `lives` |
-| 12 VENUS rank | area 5 | `company` |
-| 16 accessory fusion | area 6 | `growth` |
-| 10 level assist, 19 card reset | area 8 | `growth` |
+| 2, 46, 48 photo, expression and 360 shooting | area 2 | `PhotoCreation`, only once the running game client can upload |
+| 8 daily lives | area 5 | nobody: the lives work, but the start of the tutorial has not been read completely |
+| 12 VENUS rank | area 5 | `VenusRank` |
+| 16 accessory fusion | area 6 | `Accessories` |
+| 10 level assist, 19 card reset | area 8 | `CardSupport` |
 
 The attribute is read for every action and may be a property. These tutorials are plain information
 pages except the three photo ones; `Tutorial.Progress` accepts them all. For 10 and 19 the first page is
@@ -207,6 +205,7 @@ a global would leak between accounts and between tests.
 | --- | --- | --- | --- |
 | `reopened_conditions`, a frozenset of condition identities | `gacha`, right after `select_sorted_master_tag` and not for the media account | `gacha.py`: a banner is open when its `viewConditionId` is in it, or satisfied | List, Draw and Home do not know the memorial banners |
 | `photo_pictures`, the picture files, or None | `photos`, beside `phone_subtitles` | `photo_create.py`: the files of a shot, and whether the game client has asked for the route | No photo can be created and no photo tutorial is named |
+| `language`, `ja`, `ko` or `en` | `app_runtime.py` itself, from the language setting | `shops.py` and `gacha.py`, for texts that no master holds | The texts are Japanese, as the original ones |
 
 ```python
 # app_runtime.py; `reopen_conditions` and `PictureFiles` belong to their topics
@@ -239,9 +238,8 @@ Validate before the first edit when the caller may catch the error and go on.
 
 Feature documents are JSON objects of at most 1 MiB, saved in
 `profile_feature_state`. They are part of the account ZIP and are cleared by a
-snapshot import. Names in use: `missions`, `login_bonus`, `gifts`, `gacha`, `diary`, `lessons`; reserved for
-this round: `live_records`, `shops`, `market`, `exchange`, `messages`, `salary`, `birthday`, `fish_heaven`,
-`photos`. Put a `version` number in each and declare it in `documents` of the owning class, together with a
+snapshot import. Names in use: `missions`, `login_bonus`, `gifts`, `gacha`, `diary`, `lessons`, `live_records`,
+`shops`, `market`, `exchange`, `messages`, `salary` and `photos`. Put a `version` number in each and declare it in `documents` of the owning class, together with a
 function that checks every field:
 
 ```python
@@ -280,8 +278,8 @@ document can still be exported and replaced.
 | Photos taken | `photo_shoot(count)`, from `photos`, which also raises `totalCount.photoShootCount` |
 | Best photo quality, all photos taken | `photos[].level`, `totalCount.photoShootCount` |
 
-The rows of the last three lines stay hidden until a feature names the event in `emits`, because
-nothing could move them. A daily play sends `live_clear` with its number of plays. The market needs no
+The rows of the last three lines stay hidden while no feature names the event in `emits`, because
+nothing could move them. `Accessories` always names its own, `PhotoCreation` only where pictures can be stored. A daily play sends `live_clear` with its number of plays. The market needs no
 event: its missions (types 31 and 32), like types 50 and 64, occur only in event missions, which stay hidden.
 Types 7 (daily clears in an area) and 51 (accessory limit break) also occur in one and four missions of the
 office, category 3. `missions.py` leaves the office out; whoever restores it needs a source for both.
@@ -488,8 +486,8 @@ photo exists, because the game caches by URL. `Photo.GetImageURL` returns it for
 fails a batch. The five RPCs that create a photo check that both files of every shot exist before the first
 change. Pictures are files, not table rows: a new account table would stop account management in older apps.
 The account data in a ZIP holds at most 64 MiB, so `photos` gives pictures their own size rule and a clear refusal.
-`PhotoCreation` is asked before `photo_shooting.py`, so it can open scenes for the ordinary account by itself;
-the media account reaches the scenes today and needs `media = True` to save there.
+`PhotoCreation` is asked before `photo_shooting.py`, so it opens the scenes of the ordinary account by itself;
+`media = True` lets the media account save its photos as well.
 
 **Banners.** The server may list a banner whose period is over only while the patched Condition pack is served.
 `client_master_patch.py` holds the one list of reopened conditions for both sides, and puts it into
@@ -525,12 +523,10 @@ names one of these inputs and fails when such a test is skipped for another reas
 ## Limits
 
 - The iOS app allows 160 modules (`MAX_PROJECT_MODULES` in `ios-unified/prepare_runtime.py`), 10 MiB of
-  source and 2 MiB per file; 139 modules are in use. A new module must be added to `project_modules` in
+  source and 2 MiB per file; 137 modules are in use. A new module must be added to `project_modules` in
   `ios-unified/runtime_inputs.json` and to `STARTUP_FAILURE_FILES` in `ios_host.py` and
   `ios-unified/probe/smoke_probe.py` (a test compares them), must be imported from the server, and must
   not end in `_qa`, `_capture` or `_build`. Android packs every module by itself.
-- `feature_routes.py` imports the parts that nothing uses yet. Drop a name there when its feature imports it;
-  the integrator does this once at the end.
 - The account ZIP has schema 3 and accepts schemas 1 and 2. An older app cannot list, export or
   restore accounts in a database that this version has opened, and opens Home only for accounts
   that have not cleared area 1. Say so in the release notes.
@@ -540,6 +536,8 @@ names one of these inputs and fails when such a test is skipped for another reas
 - `State` lists the tables that never leave the device in `_LOCAL_TABLES`. Any other unknown
   table stops account management for the whole server, so a feature must not add one.
 - An account ZIP holds at most 64 MiB of account data, 20,000 rows and 64 MiB of unpacked live replies.
-- The ZIP itself may have 128 MiB. `MAX_ARCHIVE` in `account_manager.py` says so, and the apps repeat the number in
-  `AccountTransfers.java`, `android_server_runtime.py` and `macos-server/engine.py`. With about 0.5 MB for a photo
-  that is room for roughly a hundred. Whoever raises it changes all four, else an app refuses its own export.
+- The ZIP itself may have 1 GiB, 896 MiB of it for the pictures of photos: roughly 1,700 of them at 0.5 MB each.
+  `MAX_ARCHIVE` in `account_manager.py` says so, and `ios_host.py` reads it there. The apps repeat the number in
+  `AccountTransfers.java`, `android_server_runtime.py`, `macos-server/engine.py`, `ios-unified/native/IdolySettings.m` and
+  the text `accounts_too_large` of the four `strings.xml`. `tests/test_photo_account_zip.py` compares them all, because an
+  app with a smaller number refuses its own export.
