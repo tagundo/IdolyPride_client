@@ -97,6 +97,16 @@ def test_runtime_source_closure_is_explicit_and_rejects_grpc(tmp_path):
     (src/'app_runtime.py').write_text('from . import cli\n');(src/'cli.py').write_text('')
     with pytest.raises(ValueError,match='Developer'):runtime.runtime_sources(tmp_path,['idoly_local.ios_host'])
 
+def test_the_module_bound_is_exact_and_leaves_room_for_the_shipped_modules(tmp_path):
+    src=tmp_path/'src/idoly_local';src.mkdir(parents=True);(src/'__init__.py').write_text('')
+    names=['part_%03d'%number for number in range(runtime.MAX_PROJECT_MODULES-2)];(src/'ios_host.py').write_text(''.join('from . import %s\n'%name for name in names))
+    for name in names:(src/(name+'.py')).write_text('')
+    assert len(runtime.runtime_sources(tmp_path,['idoly_local.ios_host']))==runtime.MAX_PROJECT_MODULES
+    (src/(names[-1]+'.py')).write_text('from . import one_too_many\n');(src/'one_too_many.py').write_text('')
+    with pytest.raises(ValueError,match='closure exceeds bound'):runtime.runtime_sources(tmp_path,['idoly_local.ios_host'])
+    listed=json.loads((Path(__file__).resolve().parents[1]/'ios-unified/runtime_inputs.json').read_text())['project_modules']
+    assert len(set(listed))==len(listed)<=runtime.MAX_PROJECT_MODULES
+
 def test_real_core_closure_matches_manifest_without_developer_tools():
     repo=Path(__file__).resolve().parents[1];manifest=json.loads((repo/'ios-unified/runtime_inputs.json').read_text());actual=runtime.runtime_sources(repo,manifest['project_roots'])
     assert set(actual)==set(manifest['project_modules'])
