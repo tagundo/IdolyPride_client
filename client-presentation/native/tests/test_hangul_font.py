@@ -29,7 +29,11 @@ def test_font_installation_precedes_startup_delay_and_engine_calls_follow_origin
     text = (native / "bridge.cpp").read_text()
     install = text.split("void *install(void *) {", 1)[1]
     assert install.index("load_calls();") < install.index("HOOK(font_awake,")
-    assert install.index("HOOK(font_awake,") < install.index("if (i==0) pause_ms(500)")
+    # The one startup delay belongs to the font hook itself, wherever it sits in
+    # the table, and starts only after that hook is actually installed.
+    delay = "if (hooks[i].entry==&pin::font_awake) pause_ms(500);"
+    assert install.count("pause_ms(500)") == install.count(delay) == 1
+    assert install.index("HOOK(font_awake,") < install.index("hooks[i].stub=shadowhook_hook_func_addr(") < install.index(delay)
     assert "shadowhook_unhook(hooks[j - 1].stub)" in install
     callback = text.split("void font_awake_hook(", 1)[1].split("\n}\n", 1)[0]
     assert callback.index("font_awake_original(font,method)") < callback.index("korean_fallback.after_original(font)")
@@ -40,4 +44,4 @@ def test_font_installation_precedes_startup_delay_and_engine_calls_follow_origin
     publisher = (ios / "static_install.hpp").read_text()
     assert publisher.index("load_calls();") < publisher.index("*hook.original=") < publisher.index("__atomic_store_n(")
     assert "HOOK(font_awake,font_awake_hook,font_awake_original)" in publisher
-    assert "native/hangul_font.hpp" in (ios / "build_native.py").read_text()
+    assert "glob('*.hpp')" in (ios / "build_native.py").read_text()

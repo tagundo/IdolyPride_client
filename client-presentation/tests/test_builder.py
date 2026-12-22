@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 from pathlib import Path
+import re
 import struct
 import sys
 import time
@@ -67,6 +68,55 @@ def test_frozen_inventory_covers_both_rotation_headers_and_rejects_drift(frozen_
     (root / "client-presentation/native/orientation.hpp").write_text("changed")
     with pytest.raises(ValueError, match="frozen commit"):
         tool.frozen_sources(commit, root=root)
+
+
+def test_only_the_bridge_source_may_exceed_the_common_source_bound(frozen_fixture, monkeypatch):
+    root, commit = frozen_fixture
+    blobs, limits = {}, {}
+    def git(where, action, ref, *, limit):
+        name = ref.split(":", 1)[1]
+        limits[name] = limit
+        return blobs.get(name, (root / name).read_bytes())
+    monkeypatch.setattr(tool.pybundle, "_git", git)
+    bridge, other = root / tool.NATIVE_BRIDGE_SOURCE, root / "client-presentation/native/orientation.hpp"
+    source = bridge.read_bytes()
+    bridge.write_bytes(source + b"/" * tool.MAX_SOURCE)
+    assert tool.NATIVE_BRIDGE_SOURCE in tool.frozen_sources(commit, root=root)
+    assert tool.native_profile_counts(root) == (1, 1)
+    assert limits.pop(tool.NATIVE_BRIDGE_SOURCE) == tool.MAX_BRIDGE_SOURCE and set(limits.values()) == {tool.MAX_SOURCE}
+    blobs[tool.NATIVE_BRIDGE_SOURCE] = source  # The larger bound still compares every byte.
+    with pytest.raises(ValueError, match="frozen commit"): tool.frozen_sources(commit, root=root)
+    blobs.clear(); bridge.write_bytes(source + b"/" * tool.MAX_BRIDGE_SOURCE)
+    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
+    with pytest.raises(ValueError, match="bounded"): tool.native_profile_counts(root)
+    bridge.write_bytes(source); other.write_bytes(b"/" * (tool.MAX_SOURCE + 1))
+    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
+
+
+def test_current_native_sources_fit_the_release_bounds():
+    aliases = json.loads((tool.ROOT / "client-presentation/native/profile.json").read_text())["aliases"]
+    prefixes, hooks = tool.native_profile_counts()
+    assert prefixes == len(aliases) and 0 < hooks <= prefixes
+    for name in tool.native_source_paths():
+        assert (tool.ROOT / name).stat().st_size <= tool.source_limit(name), name
+
+
+def test_real_tree_native_profile_counts_match_profile_and_hook_tables():
+    """The shipped sources, not a fixture: growth or drift must fail here first."""
+    native = tool.ROOT / "client-presentation/native"
+    aliases = json.loads((native / "profile.json").read_bytes())["aliases"]
+    bridge = (native / "bridge.cpp").read_text(encoding="utf-8")
+    # Count the installed table rows between each macro's #define and #undef,
+    # independently of the whole-file scan inside native_profile_counts.
+    rows = []
+    for macro in ("SHARED_HOOK", "HOOK"):
+        table = re.findall(r"^#define " + macro + r"\([^\n]*\n(.*?)^#undef " + macro + r"$", bridge, re.M | re.S)
+        assert len(table) == 1
+        names = re.findall(r"(?<!\w)" + macro + r"\((\w+),", table[0])
+        assert names
+        rows += names
+    assert len(rows) == len(set(rows)) and set(rows) <= aliases.keys()
+    assert tool.native_profile_counts() == (len(aliases), len(rows))
 
 
 def test_native_receipt_requires_exact_commit_sources_artifact_and_profile(frozen_fixture, tmp_path, monkeypatch):
@@ -213,7 +263,7 @@ def test_feature_rejects_native_export_drift_even_when_receipt_lists_eight_metho
 
 def test_raw_native_export_reader_preserves_the_small_library_bound():
     with pytest.raises(ValueError, match="bounded"):
-        tool.native_jni_exports_bytes(b'x' * (tool.MAX_ADDON + 1))
+        tool.native_jni_exports_bytes(b'x' * (tool.MAX_NATIVE + 1))
 
 
 @pytest.mark.parametrize("profile", ["diagnostics", "resources"])
@@ -292,7 +342,7 @@ def test_bundle_manifest_has_fixed_profile_assets_and_rejects_changed_identity()
         "required_base_members": tool.required_base_members("diagnostics")}
     manifest = tool.bundle_manifest([report])
     assert manifest["profiles"][0]["asset"] == "presentation/diagnostics.apk"
-    for change in ({"target_package": "game.qualiarts.idolypride"}, {"addon_bytes": 1048577},
+    for change in ({"target_package": "game.qualiarts.idolypride"}, {"addon_bytes": tool.MAX_ADDON + 1},
                    {"certificate_sha256": "b" * 64}, {"base_version_code": 415},
                    {"supported_installation_modes": ["MODE_INHERIT_EXISTING", "MODE_FULL_INSTALL"]},
                    {"supported_installation_modes": ["MODE_FULL_INSTALL"]},
@@ -310,3 +360,33 @@ def test_static_runtime_notice_is_in_both_profiles_and_dependency_notices_are_pi
     assert all(value in notice for value in (b"Component: compiler-rt", b"Component: libc++abi", b"Component: libunwind",
         b"LLVM Exceptions to the Apache 2.0 License", b"Copyright (c) 2009-2019", b"Copyright (c) 2011-2019"))
     assert (tool.LICENSE_PREFIX + "SHADOWHOOK-LICENSE" in members) == (profile == "resources")
+
+
+@pytest.mark.parametrize("explicit", (True, False))
+def test_build_resource_callback_is_explicit_and_default_strict_guard_is_preserved(tmp_path, monkeypatch, explicit):
+    import os
+    from types import SimpleNamespace
+    import build_android_server_manual as limits
+    base, native = tmp_path / "base.apk", tmp_path / "native.so"
+    base.write_bytes(b"stable base fixture"); native.write_bytes(b"stable native fixture")
+    monkeypatch.setattr(tool, "frozen_sources", lambda *_: {})
+    monkeypatch.setattr(tool, "verified_native", lambda *_: {})
+    monkeypatch.setattr(tool, "check_elf", lambda *_: [16384])
+    class StopAtGuard(Exception):
+        pass
+    calls = []
+    def strict(root):
+        calls.append(("strict", root)); raise StopAtGuard()
+    def selected(root):
+        calls.append(("selected", root)); raise StopAtGuard()
+    monkeypatch.setattr(limits, "_resource_guard", strict)
+    args = SimpleNamespace(source_commit="1" * 40, profile="diagnostics", base_apk=base,
+        native_library=native, output=tmp_path / "output.apk", jdk_bin=tmp_path,
+        build_tools=tmp_path, android_jar=tmp_path / "android.jar")
+    old_umask = os.umask(0o077)
+    try:
+        with pytest.raises(StopAtGuard):
+            tool.build(args, **({"resource_guard": selected} if explicit else {}))
+    finally:
+        os.umask(old_umask)
+    assert calls == [("selected" if explicit else "strict", tool.ROOT)]

@@ -37,7 +37,13 @@ LIBRARY = "lib/arm64-v8a/libidoly_presentation.so"
 MARKER = "assets/idoly-presentation.json"
 BOOTSTRAP = "lib/arm64-v8a/libil2cpp.so"
 BOOTSTRAP_SHA256 = "4517381b0dbeae559d79832797f0c57c78ba6f37cf7d3544a58d0f31f2b8def3"
-MAX_ADDON = 1024 * 1024
+MIB = 1024 * 1024
+NATIVE_BRIDGE_SOURCE = "client-presentation/native/bridge.cpp"
+# Only the one bridge translation unit needs the larger source allowance.
+MAX_SOURCE, MAX_BRIDGE_SOURCE = 2 * MIB, 8 * MIB
+MAX_NATIVE = 16 * MIB
+# The feature stores the library uncompressed beside its small own members.
+MAX_ADDON = MAX_NATIVE + MIB
 SHADOW_AAR_SHA256 = "2cad01ff4d59542958775e19f281981a7e84b39670b5fae75905b8511e10c7cd"
 SHADOW_HASHES = {
     "lib/arm64-v8a/libshadowhook.so": "fc84287eac46e3bade2f7e07e3c9efdca005822e21191d6db5b8cb222d53e8a0",
@@ -112,6 +118,10 @@ def read_public_json(path):
     return value
 
 
+def source_limit(name):
+    return MAX_BRIDGE_SOURCE if name == NATIVE_BRIDGE_SOURCE else MAX_SOURCE
+
+
 def native_source_paths(root=ROOT):
     directory = Path(root) / "client-presentation/native"
     return tuple(sorted(path.relative_to(root).as_posix() for path in directory.iterdir()
@@ -135,8 +145,9 @@ def frozen_sources(commit, *, root=ROOT, extra=()):
         if not isinstance(name, str) or name.startswith("/") or ".." in Path(name).parts:
             raise ValueError("Invalid frozen source path")
         path = root / name
-        raw = read_regular_public(path, 2 * 1024 * 1024)
-        if raw != pybundle._git(root, "show", commit + ":" + name, limit=2 * 1024 * 1024):
+        limit = source_limit(name)
+        raw = read_regular_public(path, limit)
+        if raw != pybundle._git(root, "show", commit + ":" + name, limit=limit):
             raise ValueError("A public build source differs from the frozen commit")
         result[name] = hashlib.sha256(raw).hexdigest()
     return result
@@ -146,9 +157,9 @@ def native_profile_counts(root=ROOT):
     directory = Path(root) / "client-presentation/native"
     profile = read_public_json(directory / "profile.json")
     aliases = profile.get("aliases")
-    if not isinstance(aliases, dict) or not 1 <= len(aliases) <= 256:
+    if not isinstance(aliases, dict) or not 1 <= len(aliases) <= 512:
         raise ValueError("Invalid frozen native profile")
-    hooks = re.findall(r"\bHOOK\(\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*,", read_regular_public(directory / "bridge.cpp", 2 * 1024 * 1024).decode("utf-8"))
+    hooks = re.findall(r"\b(?:HOOK|SHARED_HOOK)\(\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*,", read_regular_public(directory / "bridge.cpp", MAX_BRIDGE_SOURCE).decode("utf-8"))
     hooks = [name for name in hooks if name != "entry"]  # Macro declaration.
     if not hooks or len(set(hooks)) != len(hooks) or not set(hooks) <= aliases.keys():
         raise ValueError("Native hook inventory differs from the profile")
@@ -159,7 +170,7 @@ def verified_native(path, commit, source_hashes, *, root=ROOT):
     """Accept a newly compiled artifact only with exact frozen-source evidence."""
     path = Path(path)
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or not 64 <= info.st_size <= MAX_ADDON:
+    if not stat.S_ISREG(info.st_mode) or not 64 <= info.st_size <= MAX_NATIVE:
         raise ValueError("Expected a bounded regular native artifact")
     receipt_path = path.with_name("build-receipt.json")
     receipt = read_public_json(receipt_path)
@@ -183,12 +194,12 @@ def verified_native(path, commit, source_hashes, *, root=ROOT):
 
 def native_jni_exports(path):
     """Exact defined dynamic-symbol names; configurePlayback cannot match configure."""
-    return native_jni_exports_bytes(read_regular_public(path, MAX_ADDON))
+    return native_jni_exports_bytes(read_regular_public(path, MAX_NATIVE))
 
 
 def native_jni_exports_bytes(raw):
     """Inspect one bounded own library, including APK members already size-checked."""
-    if not isinstance(raw, bytes) or not 64 <= len(raw) <= MAX_ADDON:
+    if not isinstance(raw, bytes) or not 64 <= len(raw) <= MAX_NATIVE:
         raise ValueError("Expected a bounded native ELF64 library")
     if len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01":
         raise ValueError("Expected ELF64 dynamic symbols")
@@ -273,8 +284,8 @@ def verified_feature(path, commit, source_hashes, *, root=ROOT):
         expected_names = {"classes.dex", "AndroidManifest.xml", LIBRARY, MARKER, *license_hashes("diagnostics")}
         if len(names) != len(set(names)) or set(names) != expected_names:
             raise ValueError("Feature member inventory differs")
-        bounds = {"classes.dex": 256 * 1024, "AndroidManifest.xml": 65536, LIBRARY: MAX_ADDON, MARKER: 8192}
-        if (sum(info.file_size for info in archive.infolist()) > 2 * MAX_ADDON
+        bounds = {"classes.dex": 256 * 1024, "AndroidManifest.xml": 65536, LIBRARY: MAX_NATIVE, MARKER: 8192}
+        if (sum(info.file_size for info in archive.infolist()) > MAX_ADDON
                 or any(not 0 < info.file_size <= bounds.get(info.filename, 65536) for info in archive.infolist())
                 or archive.getinfo(LIBRARY).file_size != native.get("bytes")):
             raise ValueError("Feature expanded member bounds differ")
@@ -325,10 +336,10 @@ def member_hash(archive, name):
 
 def check_elf(path):
     path = Path(path)
-    if not 64 <= path.stat().st_size <= MAX_ADDON:
+    if not 64 <= path.stat().st_size <= MAX_NATIVE:
         raise ValueError("Presentation library must be a bounded ARM64 ELF")
     raw = path.read_bytes()
-    if (len(raw) > MAX_ADDON or len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01"
+    if (len(raw) > MAX_NATIVE or len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01"
             or struct.unpack_from("<H", raw, 18)[0] != 183):
         raise ValueError("Presentation library must be a bounded ARM64 ELF")
     offset = struct.unpack_from("<Q", raw, 32)[0]
@@ -474,7 +485,7 @@ def check_base_members(archive, profile):
         raise ValueError("Base already contains a conflicting presentation or ShadowHook library")
 
 
-def build(args):
+def build(args, *, resource_guard=None):
     os.umask(0o077)
     source_hashes = frozen_sources(args.source_commit)
     profile = PROFILES[args.profile]
@@ -494,11 +505,12 @@ def build(args):
     for name in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH", "JAVA_OPTS", "GRADLE_OPTS"):
         env.pop(name, None)
     import build_android_server_manual as limits
-    preflight = limits._resource_guard(ROOT)
+    check_resources = limits._resource_guard if resource_guard is None else resource_guard
+    preflight = check_resources(ROOT)
     def run(command, environment=env, **kwargs):
-        before = limits._resource_guard(ROOT)
+        before = check_resources(ROOT)
         result = _run(command, environment, **kwargs)
-        after = limits._resource_guard(ROOT)
+        after = check_resources(ROOT)
         if before["oom_kill"] != preflight["oom_kill"] or after["oom_kill"] != preflight["oom_kill"]:
             raise ValueError("OOM counter changed during feature packaging")
         return result
@@ -575,7 +587,7 @@ def build(args):
         with ZipFile(signed) as archive:
             actual = {info.filename: member_hash(archive, info.filename) for info in archive.infolist()}
         if actual != {name: hashlib.sha256(raw).hexdigest() for name, raw in members.items()} or signed.stat().st_size > MAX_ADDON:
-            raise ValueError("Feature APK members changed or exceed the 1 MiB bound")
+            raise ValueError("Feature APK members changed or exceed the feature size bound")
         if digest(base) != source_hash or digest(library) != native_hash:
             raise ValueError("An existing build input changed")
         if frozen_sources(args.source_commit) != source_hashes or verified_native(library, args.source_commit, source_hashes) != native_proof:
@@ -586,7 +598,7 @@ def build(args):
                   "base_unchanged": True, "signature_and_alignment_verified": True, "installed": False,
                   "seconds": round(time.monotonic() - started, 3),
                   "child_peak_rss_kib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
-                  "preflight": preflight, "postflight": limits._resource_guard(ROOT)}
+                  "preflight": preflight, "postflight": check_resources(ROOT)}
         staged = work / "provenance.json"; staged.write_text(json.dumps(report, indent=2) + "\n")
         os.link(staged, receipt)
         try: os.link(signed, output)
