@@ -3891,6 +3891,22 @@
         "pointer_slot": "0x9677c50"
       }
     },
+    "mp4_actor_solis_late": {
+      "name": "Solis.Common.SolisActorController.LateUpdate",
+      "module": "solis-submodule.Runtime.dll",
+      "type_definition_index": 23186,
+      "metadata_method_index": 159127,
+      "token_row": 1529,
+      "rva": "0x882c6fc",
+      "return_type_index": 78154,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 196,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9fc4ed0",
+      "prefix16": "fe57bea9f44f01a934c20090358600b0",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
     "mp4_equipment_late": {
       "name": "Solis.Live.Equipment.LiveEquipmentController.LateUpdate",
       "module": "solis-submodule.Runtime.dll",

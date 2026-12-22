@@ -655,7 +655,7 @@ def test_required_child_native_roles_extend_only_ios_and_keep_exact_relay_order(
     import json
     profile = p.load_profile()
     android = json.loads((p.PROFILE.parent.parent / 'native/profile.json').read_text())
-    assert len(android['aliases']) == 256
+    assert len(android['aliases']) == 257
     relays = p._profile_native_relays(profile)
     assert len(relays) == 15
     assert relays[0]['rva'] == 0x8610a44 and relays[-1]['rva'] + 8 == 0x8610abc
