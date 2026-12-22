@@ -70,7 +70,10 @@ hashes.
 
 ## Sources and limits
 
-Korean data comes from the CyleAR-linked translation repository at
+The Korean stories and `text.json`, with the call subtitles, come from the
+CyleAR-linked translation repository at `11ecceb451833b81c614f666a3667be0d08e0281`,
+which [the refresh page](korean-translation-refresh.md) describes. The Korean
+text and images built into the client still come from its older revision
 `f6e5689bcd6878d962996edfd390c1442b926c0f`. English comes from
 `Project-Hoshimi/ipr-translation-data-en` at
 `aa0993d34843bd8fad503a84ee75392ec6058246`. Repository identity, immutable
@@ -83,8 +86,8 @@ has no subtitle asset, so calls use the display described below.
 ## Phone call subtitles
 
 The phone subtitle feed becomes the `phone` group of `text.json`: audio clip
-name to timed lines. The source lists 539 clips, but 131 of them have no text.
-408 clips with 5,008 lines remain. 404 of the 549 calls in the original
+name to timed lines. Revision `11ecceb` lists 539 clips, but 131 of them have no
+text. 408 clips with 5,008 lines remain. 404 of the 549 calls in the original
 `Telephone` master have Korean subtitles; the other 145 keep the original
 screen. There is no Japanese or English data.
 
