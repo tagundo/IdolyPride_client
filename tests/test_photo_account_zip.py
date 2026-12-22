@@ -8,6 +8,7 @@ import pytest
 
 from idoly_local import account_manager as accounts
 from idoly_local.account_manager import AccountError, AccountManager
+from idoly_local.photo_create import MAX_PHOTOS
 from idoly_local.photo_store import PictureFolder
 from idoly_local.state import State
 
@@ -200,6 +201,7 @@ def test_the_size_rules_fit_into_one_zip_and_the_apps_agree():
     root = Path(__file__).resolve().parents[1]
     # The account JSON may have more, but it is compressed and its data are bounded by 64 MiB.
     assert accounts.MAX_PICTURES + accounts.MAX_ACCOUNT_JSON < accounts.MAX_ARCHIVE
+    assert accounts._PICTURES_KEPT == 2 * MAX_PHOTOS, "A full album must fit into the list of a ZIP"
     value = str(accounts.MAX_ARCHIVE // 1024 // 1024)
     java = root / "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/AccountTransfers.java"
     assert f"MAX_ARCHIVE_BYTES = {value}L * 1024 * 1024;" in java.read_text()
