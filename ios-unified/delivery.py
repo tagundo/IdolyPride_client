@@ -41,6 +41,7 @@ RESERVED_PROOF_NAMES = frozenset(("manifest.json","delivery-proof.json","publica
                                  "proof-fetch.json","publish.log","README.md"))
 LANGUAGE_PRODUCER_SOURCES = (
     "tools/build_ios_client_languages.py", "tools/fetch_korean_ui_images.py",
+    "tools/audit_mp4_renderer_assets.py",
     "src/idoly_local/static_ui_assets.py", "src/idoly_local/static_ui_images.py",
     "src/idoly_local/static_ui_textures.py", "src/idoly_local/ui_assets.py",
     "src/idoly_local/cdn_image_translation.py",
