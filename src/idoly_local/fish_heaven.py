@@ -150,15 +150,21 @@ class FishHeaven(Feature):
         self._send_titles(tx, best)
 
     def _send_titles(self, tx, best):
-        """Post the reached titles of the original score mission that are neither owned nor waiting."""
-        mission = self.context.catalog.ids("Mission").get(_MISSION)
+        """Post the reached titles of the original score mission that are neither owned nor waiting.
+
+        An incomplete payload costs only the title, never the score. A later game with whole tables brings it.
+        """
+        catalog = self.context.catalog
+        mission = catalog.ids("Mission").get(_MISSION)
         reached = [row for tier in (mission["progresses"] if mission is not None else ())
-                   if int(tier["threshold"]) <= best for row in self.context.grants.resources(tier["rewardSetId"])]
+                   if int(tier["threshold"]) <= best and catalog.rewards().get(tier["rewardSetId"])
+                   for row in self.context.grants.resources(tier["rewardSetId"])
+                   if row.kind == EMBLEM and row.id in catalog.ids("Emblem")]
         if not reached:
             return
         known = {row.emblemId for row in tx.snapshot.emblems}
         known.update(row["resource"] for row in (tx.load("gifts") or {"list": ()})["list"])
-        due = [row for row in reached if row.kind == EMBLEM and row.id not in known]
+        due = [row for row in reached if row.id not in known]
         if due:
             gifts.post(tx, due, TITLE_GIFT_DAYS)
 

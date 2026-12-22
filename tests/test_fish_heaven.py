@@ -213,9 +213,16 @@ def test_a_title_that_was_not_taken_in_time_comes_again(kit):
     assert waiting(kit) == [PRINCE]
 
 
-def test_without_the_mission_there_is_a_record_but_no_title(tmp_path):
-    kit = new_kit(tmp_path, {"Mission": []})
-    assert finish(kit, 500) == (1, True, True) and waiting(kit) == []
+@pytest.mark.parametrize("table", ("Mission", "Reward", "Emblem"))
+@pytest.mark.parametrize("lost", ("table", "row"))
+def test_an_incomplete_payload_costs_the_title_but_never_the_score(tmp_path, table, lost):
+    kit = new_kit(tmp_path, {table: masters()[table] if lost == "row" else None})
+    assert finish(kit, 60) == (1, True, True) and finish(kit, 500) == (1, True, False)
+    assert kit.rpc(TOP).selfHighestScore == 500 and waiting(kit) == []
+    (kit.master / (table + ".json")).write_text(json.dumps(tables()[table]), encoding="utf-8")
+    kit.reopen()
+    finish(kit, 0)  # The next game with the whole tables brings what is missing.
+    assert sorted(waiting(kit)) == [PRINCE, PERFECT]
 
 
 # ---- Difficulty ----
