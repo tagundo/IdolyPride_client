@@ -17,7 +17,8 @@ from google.protobuf.message import DecodeError
 from .appearance import _owned
 from .gameplay import _Catalog
 from .live_assets import _wearable
-from .panorama_rules import MASTER_PANORAMA_RULES, MASTER_VERSION, PANORAMA_RULES, UNLOCK_CONDITION
+from .panorama_rules import (MASTER_PANORAMA_RULES, MASTER_VERSION, PANORAMA_RULES, UNLOCK_CONDITION,
+                             MasterPanoramaRule)
 from .rpc import RpcCode, RpcFailure
 
 
@@ -25,6 +26,12 @@ _USER = "/api.User/Get"
 _LIST = "/api.PhotoPanorama/List"
 _CHECK = "/api.PhotoPanorama/CheckShooting"
 _ROUTES = frozenset((_LIST, _CHECK))
+
+# Baton of Radiance exists only in the latest master. The Music row names exactly one stage,
+# as for MELODIES. It stays out of the pinned rules and of the projection that they define.
+LATEST_PANORAMA_RULES = (
+    MasterPanoramaRule("music-hsm-018", "stage-live-dome-03-00", 16, 1794668400000),
+)
 
 
 def _fail(message, code=RpcCode.FAILED_PRECONDITION):
@@ -102,30 +109,36 @@ def _prepare(catalog):
             rule.order, view_condition_id, cast_count)
         orders.add(rule.order)
 
-    for rule in PANORAMA_RULES:
-        if not _text(rule.view_condition_id):
-            _fail("The factual 360 LIVE catalog has an invalid condition reference")
-        add_scene(rule, rule.view_condition_id)
-    for rule in MASTER_PANORAMA_RULES:
+    def add_master_scene(rule):
         music = musics.get(rule.music_id)
         if (music is None or music.get("selectableStageIds") != [rule.stage_id]
                 or type(music.get("releaseTime")) not in (int, str)
                 or str(music["releaseTime"]) != str(rule.release_time)):
             _fail("The master-backed 360 LIVE music lacks its exact original stage or release")
         add_scene(rule, "")
+
+    for rule in PANORAMA_RULES:
+        if not _text(rule.view_condition_id):
+            _fail("The factual 360 LIVE catalog has an invalid condition reference")
+        add_scene(rule, rule.view_condition_id)
+    for rule in MASTER_PANORAMA_RULES:
+        add_master_scene(rule)
     if latest_pin is not None:
         raw = json.dumps(_projection(musics, stages), sort_keys=True, ensure_ascii=False,
                          separators=(",", ":"), allow_nan=False).encode("utf-8")
         if hashlib.sha256(raw).hexdigest() != latest_pin:
             _fail("The media 360 LIVE scene references differ from the audited latest cohort")
+        for rule in LATEST_PANORAMA_RULES:
+            add_master_scene(rule)
     return MappingProxyType(result)
 
 
 def prepare_media_panorama(master_dir):
-    """Purely validate fourteen factual and one master-backed panorama scene.
+    """Purely validate fourteen factual scenes and those backed by the master.
 
-    Existing Music/Stage tables suffice; no PhotoQuestMusic or new master table
-    is needed. This does not infer a stage for other is360LiveExist music rows.
+    The master backs one scene, and a second one in the latest version. Existing
+    Music/Stage tables suffice; no PhotoQuestMusic or new master table is
+    needed. This does not infer a stage for other is360LiveExist music rows.
     """
     return _prepare(_Catalog(master_dir))
 
