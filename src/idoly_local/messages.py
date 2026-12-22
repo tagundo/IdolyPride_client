@@ -192,7 +192,12 @@ def unlock_media_messages(snapshot, master_dir, now):
 
 
 class Messages:
-    """Message and Telephone RPCs for conversations the account has finished."""
+    """Message and Telephone RPCs for conversations the account has finished.
+
+    An action returns whether it changed the snapshot, and the rows to send. It
+    sends the rows it was asked about even without a change: the client repeats a
+    request whose reply was lost, and has not seen them yet.
+    """
 
     def __init__(self, schema, state, profile, catalog):
         self.schema, self.state, self.profile, self.catalog = schema, state, profile, catalog
@@ -216,9 +221,10 @@ class Messages:
                 snapshot = self.schema.response_type(_USER).FromString(raw)
             except DecodeError:
                 _fail("Local profile snapshot is malformed")
-            changed = action(self, request, result, snapshot)
-            answered = changed is not None
-            for name, row in changed or ():
+            outcome = action(self, request, result, snapshot)
+            answered = outcome is not None
+            changed, rows = outcome or (False, ())
+            for name, row in rows:
                 getattr(result.commonResponse.updatedData, name).add().CopyFrom(row)
             return snapshot.SerializeToString() if changed else raw
 
@@ -275,7 +281,8 @@ class Messages:
             latest[talks[row.messageId].group] = row
         for group in sorted(latest):
             self._fill(result.infos.add(messageGroupId=group).latestTimelineInfo, latest[group])
-        return self._arrivals(snapshot)
+        arrived = self._arrivals(snapshot)
+        return bool(arrived), [("telephones", row) for row in snapshot.telephones]
 
     def _timeline(self, request, result, snapshot):
         if request.timelineId < 0:
@@ -286,11 +293,13 @@ class Messages:
         for row in rows:
             if not request.timelineId or self._timeline_id(row) < request.timelineId:
                 self._fill(result.infos.add(), row)
-        return []
+        return False, ()
 
     def _receive(self, request, result, snapshot):
         finished = self._finished(snapshot)
-        return [] if finished and request.messageIds and finished.keys() >= set(request.messageIds) else None
+        if not finished or not request.messageIds or not finished.keys() >= set(request.messageIds):
+            return None
+        return False, [("messages", finished[identity]) for identity in dict.fromkeys(request.messageIds)]
 
     def _finish(self, request, result, snapshot):
         """Confirm a conversation that is already finished; nothing is left to store."""
@@ -300,7 +309,7 @@ class Messages:
             return None
         if not self._library().talks[row.messageId].replies.issuperset(request.selectMessageDetailIds):
             _fail("The chosen replies do not belong to this conversation", RpcCode.INVALID_ARGUMENT)
-        return []
+        return False, [("messages", row)]
 
     def _save(self, request, result, snapshot):
         """Refuse to move a finished conversation back to an earlier line."""
@@ -323,21 +332,21 @@ class Messages:
             _fail("Only a finished conversation can be read again")
         new = [pick for pick in picks if pick not in row.selectMessageDetailIds]
         row.selectMessageDetailIds.extend(new)
-        return [("messages", row)] if new else []
+        return bool(new), [("messages", row)]
 
     def _arrivals(self, snapshot):
         """Add the calls that finished conversations bring and the account lacks.
 
         Local policy: a call arrives with its conversation, because no master
         states the original delay. It waits as an unheard call and does not ring.
-        A call that is already scheduled keeps its time.
+        A call that is already scheduled keeps its time. Returns the added calls.
         """
         source, owned = self._library(), _index(snapshot.telephones, "telephoneId")
         lacking = [call for call in source.conditions
                    if call not in owned or owned[call].telephoneStatusType < _SCHEDULED]
         if not lacking:
             return []
-        messages, changed = _index(snapshot.messages, "messageId"), []
+        messages, arrived = _index(snapshot.messages, "messageId"), []
         for call in lacking:
             identity, heard = source.sources.get(call, ("", False))
             message = messages.get(identity)
@@ -347,26 +356,24 @@ class Messages:
             row.telephoneStatusType = _FINISHED if heard else _RECEIVED
             row.unlockedTime = row.unlockedTime or message.arrivedTime
             row.scheduledTime = row.scheduledTime or message.arrivedTime
-            changed.append(("telephones", row))
-        return changed
+            arrived.append(row)
+        return arrived
 
     def _advance(self, calls, target, snapshot):
         """Move calls that have arrived to Received or Finished, never back."""
         if not calls or not self._library().conditions.keys() >= set(calls):
             _fail("Unknown phone call", RpcCode.INVALID_ARGUMENT)
-        changed = self._arrivals(snapshot)
-        owned, new, now = _index(snapshot.telephones, "telephoneId"), {row.telephoneId for _, row in changed}, _now_ms()
+        rows = _index(self._arrivals(snapshot), "telephoneId")
+        changed, owned, now = bool(rows), _index(snapshot.telephones, "telephoneId"), _now_ms()
         for call in calls:
             row = owned.get(call)
             if (row is None or row.telephoneStatusType < _SCHEDULED
                     or row.telephoneStatusType == _SCHEDULED and row.scheduledTime > now):
                 _fail("This phone call has not arrived in this account")
             if row.telephoneStatusType < target:
-                row.telephoneStatusType = target
-                if call not in new:
-                    new.add(call)
-                    changed.append(("telephones", row))
-        return changed
+                row.telephoneStatusType, changed = target, True
+            rows[call] = row
+        return changed, [("telephones", row) for row in rows.values()]
 
     def _receive_calls(self, request, result, snapshot):
         return self._advance(request.telephoneIds, _RECEIVED, snapshot)

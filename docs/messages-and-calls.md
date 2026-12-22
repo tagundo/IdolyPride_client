@@ -59,6 +59,9 @@ where several replies exist. In `UserMessage` it marks replies in the replay scr
 - A call arrives with its conversation and does not ring, because the original delay is not in
   the masters. A call that is already scheduled keeps its time.
 - Calls give no reliability: the `Telephone` table has no value for it.
+- A repeated request gets its rows again, because the game may ask again after a lost reply.
+  `ListGroup` therefore sends every call of the account. For the all-unlocked one this is 24 KB
+  and about 5 % of the time of that reply.
 
 ## With the other features
 

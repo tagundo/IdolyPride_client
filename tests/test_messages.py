@@ -88,6 +88,13 @@ class Game:
         body = self.kit.schema.request_type(path)(**fields).SerializeToString()
         return self.app.tutorial_messages.handle(path, body)
 
+    def repeated(self, path, **fields):
+        """Ask for something again, as the client does after a lost reply; nothing changes."""
+        before = self.kit.dump()
+        reply = self.kit.schema.response_type(path).FromString(self.send_raw(path, **fields))
+        assert self.kit.dump() == before and not getattr(reply, "isReliabilityUp", False)
+        return reply
+
     def calls(self):
         return {row.telephoneId: row.telephoneStatusType for row in self.kit.snapshot().telephones}
 
@@ -279,10 +286,8 @@ def test_a_replay_adds_its_replies_and_keeps_the_first_branch(game):
     assert list(stored.selectMessageDetailIds) == ["2-2", "5", "2-1", "11-2"] and stored.messageStatusType == 4
     info = game.send(TIMELINE, messageGroupId="group-a").infos[1]
     assert list(info.selectMessageDetailIds) == ["2-2", "11-2"] and info.timelineId == first.timelineId
-    before = game.kit.dump()
-    repeated = game.send_raw(HISTORY, messageId="talk-branch", selectMessageDetailIds=["2-1"])
-    assert not game.kit.schema.response_type(HISTORY).FromString(repeated).commonResponse.ListFields()
-    assert game.kit.dump() == before
+    again = game.repeated(HISTORY, messageId="talk-branch", selectMessageDetailIds=["2-1"])
+    assert list(again.commonResponse.updatedData.messages) == [stored]
 
 
 @pytest.mark.parametrize("code, message, picks", [
@@ -303,10 +308,12 @@ def test_a_replay_of_foreign_or_unread_lines_is_refused(tmp_path, monkeypatch, c
 
 def test_a_finished_talk_cannot_be_saved_back_or_finished_again(game):
     newest = game.send(GROUPS).infos[0].latestTimelineInfo
-    where, before = {"messageGroupId": "group-a", "timelineId": newest.timelineId}, game.kit.dump()
-    assert not game.kit.schema.response_type(FINISH).FromString(game.send_raw(FINISH, **where)).isReliabilityUp
-    assert game.send_raw(RECEIVE, messageIds=["talk-short", "talk-branch"]) is not None
-    assert game.kit.dump() == before
+    where = {"messageGroupId": "group-a", "timelineId": newest.timelineId}
+    stored = {row.messageId: row for row in game.kit.snapshot().messages}
+    both = ["talk-short", "talk-branch"]
+    for path, fields, named in ((FINISH, where, both[:1]), (RECEIVE, {"messageIds": both}, both)):
+        rows = game.repeated(path, **fields).commonResponse.updatedData.messages
+        assert list(rows) == [stored[identity] for identity in named]
     game.refused(NOT_YET, SAVE, messageDetailId="1", **where)
     game.refused(BAD, FINISH, selectMessageDetailIds=["2-1"], **where)
     game.refused(RpcCode.UNIMPLEMENTED, FINISH, messageGroupId="group-a", timelineId=newest.timelineId + 1)
@@ -321,10 +328,8 @@ def test_finished_talks_bring_exactly_their_own_calls(game):
     assert len(reply.commonResponse.updatedData.telephones) == 2
     row = next(row for row in game.kit.snapshot().telephones if row.telephoneId == "call-after")
     assert row.unlockedTime == row.scheduledTime == NOON - 9 * HOUR + 2
-    before = game.kit.dump()
-    repeated = game.kit.schema.response_type(GROUPS).FromString(game.send_raw(GROUPS))
-    assert repeated.infos == reply.infos and not repeated.commonResponse.ListFields()
-    assert game.kit.dump() == before
+    # The client asks again when the first reply was lost, and still needs both calls.
+    assert game.repeated(GROUPS) == reply
 
 
 def test_an_unheard_call_is_heard_once_from_the_history_sheet(game):
@@ -332,12 +337,11 @@ def test_an_unheard_call_is_heard_once_from_the_history_sheet(game):
     sent = sorted((row.telephoneId, row.telephoneStatusType) for row in reply.commonResponse.updatedData.telephones)
     assert sent == sorted(game.calls().items()) == [("call-after", 4), ("call-inside", 4)]
     game.open()
-    before = game.kit.dump()
     for path, fields in ((CALL, {"telephoneId": "call-after"}), (RING, {"telephoneIds": ["call-after"]}),
-                         (END, {"telephoneIds": ["call-after", "call-inside"]})):
-        reply = game.kit.schema.response_type(path).FromString(game.send_raw(path, **fields))
-        assert not reply.commonResponse.ListFields() and not getattr(reply, "isReliabilityUp", False)
-    assert game.kit.dump() == before
+                         (END, {"telephoneIds": ["call-inside", "call-after", "call-inside"]})):
+        rows = game.repeated(path, **fields).commonResponse.updatedData.telephones
+        assert [(row.telephoneId, row.telephoneStatusType) for row in rows] == [
+            (call, 4) for call in dict.fromkeys(fields.get("telephoneIds", ["call-after"]))]
 
 
 @pytest.mark.parametrize("call", ["call-birthday", "call-level", "call-unread"])
@@ -426,7 +430,8 @@ def test_messages_and_the_other_features_keep_each_others_rows(tmp_path, monkeyp
     game.open()
     game.send("/api.Home/Login")
     saved = game.kit.snapshot()
-    assert not messages_sent.ListFields() and not game.send("/api.Gift/List").gifts
+    assert [field.name for field, _rows in messages_sent.updatedData.ListFields()] == ["telephones"]
+    assert not game.send("/api.Gift/List").gifts
     assert game.calls() == {"call-after": 4, "call-inside": 4}
     assert list(saved.messages[1].selectMessageDetailIds) == ["2-2"]
     assert [row.statusType for row in saved.missions if row.missionId == "ms-talk"] == [4]
@@ -569,7 +574,8 @@ def test_the_media_account_reads_every_original_talk_and_call(original, tmp_path
     calls = [row["id"] for row in decode_table("Telephone")]
     assert {row.telephoneId for row in protocol.response_type(USER).FromString(saved[0]).telephones} == set(calls)
     for call in calls[::50]:
-        assert not kit.send(app, CALL, telephoneId=call).commonResponse.ListFields()
+        assert [row.telephoneId for row in kit.send(app, CALL, telephoneId=call).commonResponse.updatedData.telephones
+                ] == [call]
     assert state.snapshot("player") == saved
 
 
