@@ -198,6 +198,7 @@ Actions ZIP 전체를 API가 제공한 SHA-256으로 검증하고 IPA를 추출�
 | Mach-O 검사, 프로세스 보호 코드의 정책, 패키지·고지·배포 검사, 서버의 지연 로딩과 거절 이유 | Linux 단위 검사 |
 | 실제 iOS 호스트 코드로 `Quest.Start`를 계산하고 그 전에는 라이브러리를 불러오지 않음(일반·감상 계정 각 1회) | Linux 엔진과 실제 마스터로 로컬 실행 |
 | 기기용·Simulator용 프레임워크 빌드와 서명, Simulator 안의 C·`ctypes` 호출 | [verify-live-engine.yml](../.github/workflows/verify-live-engine.yml)의 `ios` 작업. 결과는 해당 실행 기록을 확인 |
-| 통합 Simulator 앱에서 서버 메뉴와 같은 명령으로 엔진 로딩 | `ci_build.py`를 실행하는 빌드의 `simulator-smoke.json` `live_engine` |
+| 통합 Simulator 앱에서 서버 명령 `live_engine_check`를 직접 불러 엔진 로딩 | `ci_build.py`를 실행하는 빌드의 `simulator-smoke.json` `live_engine` |
+| 서버 메뉴의 **계산 엔진 확인** 버튼이 보내는 요청과 앱의 허용 목록 | Linux 단위 검사만. Simulator 검사는 버튼을 누르지 않음 |
 
 **확인하지 않은 것:** iPhone·iPad·PlayCover·LiveContainer에서의 로딩, Simulator 안의 실제 라이브 계산, 실제 Unity·오류 수집 SDK와 함께 실행한 신호 처리, 게임의 라이브 화면, 기기의 메모리·발열.

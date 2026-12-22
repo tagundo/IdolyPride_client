@@ -2238,8 +2238,9 @@ static NSDictionary *ProbeKeyboardObservation(void) {
     });
 }
 - (void)finishReport:(NSDictionary *)report {
-    // Last, so the engine loads beside CPython, WebKit and the running server,
-    // through the same command and ctypes adapter as the settings page.
+    // Last, so the engine loads beside CPython, WebKit and the running server.
+    // This calls the server command directly: the settings page's button also
+    // passes the action list in IdolySettings.m, which only unit tests cover.
     NSString *directory = NSFileManager.defaultManager.currentDirectoryPath;
     IdolyEmbeddedServerCommand(@"{\"id\":3,\"action\":\"live_engine_check\"}", ^(NSString *reply) {
         NSMutableDictionary *complete=[report mutableCopy];

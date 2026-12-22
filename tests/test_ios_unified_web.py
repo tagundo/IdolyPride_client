@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -320,6 +321,23 @@ assert.equal(input.checked, true);
 assert.equal(env.elements.get('restart-notice').hidden, false);
 app.dispose();
 """)
+
+
+def test_native_action_list_passes_exactly_what_the_page_sends_and_the_server_accepts() -> None:
+    """The only native gate on this route; the Simulator probe calls the server directly."""
+    root = WEB.parents[1]
+    gate = (root / "ios-unified/native/IdolySettings.m").read_text().split("NSSet *actions = [NSSet setWithArray:@[", 1)[1]
+    native = set(re.findall(r'@"(\w+)"', gate.split("]];", 1)[0]))
+    page = (WEB / "app.js").read_text().split("function validRequest(action, payload) {", 1)[1].split("\n  }\n", 1)[0]
+    sent = set(re.findall(r'action === "(\w+)"', page))
+    for names in re.findall(r"\[([^\[\]]*)\]\.includes\(action\)", page):
+        sent.update(re.findall(r'"(\w+)"', names))
+    host = (root / "src/idoly_local/ios_host.py").read_text().split("def _dispatch(self, value):", 1)[1]
+    accepted = set(re.findall(r'"(\w+)": (?:set\(\)|\{)', host.split("if action not in fields", 1)[0]))
+    assert {"live_engine_check", "status", "save_options", "accounts_create", "resources_export"} <= native & sent & accepted
+    # These two are answered natively before the list is read.
+    assert sent - native == {"launch_settings_barrier", "diagnostics_copy"} and native <= sent
+    assert accepted <= native and all(name.startswith("mp4_") for name in native - accepted)
 
 
 def test_live_engine_state_is_honest_and_the_check_is_explicit() -> None:
