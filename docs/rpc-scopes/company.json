@@ -1,0 +1,8 @@
+{
+  "/api.Hierarchy/ListRanking": "the player alone with the first unit; no other managers",
+  "/api.Hierarchy/ReceiveDivisionRewards": "up to the player's own best grade, a local rule; free stones, once; needs x-app-request-id",
+  "/api.Hierarchy/ReceiveRewards": "original conditions and amounts, once; needs x-app-request-id",
+  "/api.Hierarchy/Top": "grade by points only; Platinum and above need a rank among real players and stay closed",
+  "/api.Salary/GetPayslip": "months since the first login with this server; work hours, fan events and union lives stay 0",
+  "/api.Salary/Pay": "once a month from noon of its last day; free stones instead of the original paid ones"
+}
