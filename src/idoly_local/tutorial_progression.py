@@ -1,14 +1,13 @@
-"""Transactional opening-tutorial rewards and ordinary early card lessons.
+"""Transactional opening-tutorial lesson reward.
 
 The recovered 6.1.1 response 00034 advances GameStart from 100 to 110 while
 granting the Setting-defined ten-minute lesson reward. That same checkpoint
 is the receipt marker; captured absolute account totals are never imported.
-Card parameter/cost projection lives in the pure card_progression module.
+The tutorial's card enhancement is an ordinary one and lives in card_growth.
 """
 from __future__ import annotations
 
 from pathlib import Path
-import time
 
 from google.protobuf.message import DecodeError
 
@@ -18,7 +17,6 @@ from .rpc import RpcCode, RpcFailure
 
 _USER = "/api.User/Get"
 _LESSON = "/api.Tutorial/ReceiveLessonReward"
-_ENHANCE = "/api.Card/Enhance"
 _PIECES = "item-card_enhance"
 _MAX_INT64 = (1 << 63) - 1
 
@@ -150,60 +148,18 @@ class TutorialProgression:
             result.rewards.add(resourceType=kind, resourceId=identity, amount=amount)
         self._lesson_common(result, snapshot, tutorial)
 
-    def _enhance(self, snapshot, request, result):
-        if not request.cardId or request.level <= 0:
-            raise RpcFailure(RpcCode.INVALID_ARGUMENT, "A card identity and positive target level are required")
-        matches = [row for row in snapshot.cards if row.cardId == request.cardId]
-        if not matches:
-            raise RpcFailure(RpcCode.INVALID_ARGUMENT, "The requested card is not owned")
-        if len(matches) != 1:
-            _invalid("Local owned card rows are ambiguous")
-        card = matches[0]
-        if request.level < card.level:
-            raise RpcFailure(RpcCode.INVALID_ARGUMENT, "Card enhancement cannot lower its level")
-        if snapshot.user.managerLevel != self._manager_level(snapshot.user.managerExp):
-            _invalid("Local manager level and experience disagree")
-        from .card_progression import prepare_enhancement
-
-        version = self.state.starter_version(self.profile)
-        plan = prepare_enhancement(self.schema, self.master_dir, card, request.level,
-                                   manager_level=snapshot.user.managerLevel,
-                                   normalize_starter_rarity=version is not None and version >= 4 and card.rarity == 3)
-        item = self._permanent_item(snapshot)
-        available = item.amount if item is not None else 0
-        if available < plan.required_pieces:
-            _invalid("Not enough enhancement items")
-        old_level = card.level
-        if plan.changed:
-            plan.card.lastEnhanceTime = max(card.lastEnhanceTime, time.time_ns() // 1000000)
-            card.CopyFrom(plan.card)
-            if plan.required_pieces:
-                item.amount -= plan.required_pieces
-        if card.level > old_level:
-            from .card_level_missions import advance_mission
-            mission = advance_mission(snapshot, self.catalog, card.lastEnhanceTime)
-            if mission is not None:
-                result.commonResponse.updatedData.missions.add().CopyFrom(mission)
-        result.commonResponse.SetInParent()
-        result.commonResponse.updatedData.cards.add().CopyFrom(card)
-        if item is not None:
-            result.commonResponse.updatedData.items.add().CopyFrom(item)
-
     def handle(self, path, plain):
-        if path not in (_LESSON, _ENHANCE) or self.master_dir is None:
+        if path != _LESSON or self.master_dir is None:
             return None
         try:
-            request = self.schema.request_type(path).FromString(plain)
+            self.schema.request_type(path).FromString(plain)
         except DecodeError:
             raise RpcFailure(RpcCode.INVALID_ARGUMENT, "Malformed local progression request") from None
         result = self.schema.response_type(path)()
 
         def update(payload):
             snapshot = self._snapshot(payload)
-            if path == _LESSON:
-                self._lesson(snapshot, result)
-            else:
-                self._enhance(snapshot, request, result)
+            self._lesson(snapshot, result)
             return snapshot.SerializeToString()
 
         try:
