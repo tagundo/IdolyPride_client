@@ -189,4 +189,15 @@ Actions ZIP 전체를 API가 제공한 SHA-256으로 검증하고 IPA를 추출�
 
 한 IPA의 언어 선택은 번역 자료의 완성률과 별개입니다. 번역이 없는 문구와 번역 이미지가 없는 항목은 원본을 유지합니다. 영어 UI 입력 검사에는 누락 키 17개가 기록돼 있으며 완전 번역본을 뜻하지 않습니다.
 
-사용자 Mac의 PlayCover에서 홈·새 화면 진입은 정상으로 확인됐습니다. iPhone·iPad 실기기의 실제 게임·MV·성능과 PlayCover의 MV·성능은 별도 검증 대상입니다. 모서리 제스처는 구성과 영역 계산을 검증했으며 실제 손가락·마우스 입력은 별도 확인 대상입니다. Simulator의 가짜 Unity 진입점 결과는 서버 코어와 시작 흐름 검사입니다. 기기용 IPA에는 검사용 가짜 Unity 코드와 우회를 넣지 않으며 개인 서명이 필요합니다. 선택적인 실험용 Go 라이브 시뮬레이터는 이 iOS 이식에 포함하지 않았습니다.
+사용자 Mac의 PlayCover에서 홈·새 화면 진입은 정상으로 확인됐습니다. iPhone·iPad 실기기의 실제 게임·MV·성능과 PlayCover의 MV·성능은 별도 검증 대상입니다. 모서리 제스처는 구성과 영역 계산을 검증했으며 실제 손가락·마우스 입력은 별도 확인 대상입니다. Simulator의 가짜 Unity 진입점 결과는 서버 코어와 시작 흐름 검사입니다. 기기용 IPA에는 검사용 가짜 Unity 코드와 우회를 넣지 않으며 개인 서명이 필요합니다. 이 기록의 빌드에는 실험용 Go 라이브 계산 엔진이 없습니다.
+
+## 라이브 계산 엔진 (개발 소스)
+
+| 확인한 것 | 방법 |
+| --- | --- |
+| Mach-O 검사, 프로세스 보호 코드의 정책, 패키지·고지·배포 검사, 서버의 지연 로딩과 거절 이유 | Linux 단위 검사 |
+| 실제 iOS 호스트 코드로 `Quest.Start`를 계산하고 그 전에는 라이브러리를 불러오지 않음(일반·감상 계정 각 1회) | Linux 엔진과 실제 마스터로 로컬 실행 |
+| 기기용·Simulator용 프레임워크 빌드와 서명, Simulator 안의 C·`ctypes` 호출 | [verify-live-engine.yml](../.github/workflows/verify-live-engine.yml)의 `ios` 작업. 결과는 해당 실행 기록을 확인 |
+| 통합 Simulator 앱에서 서버 메뉴와 같은 명령으로 엔진 로딩 | `ci_build.py`를 실행하는 빌드의 `simulator-smoke.json` `live_engine` |
+
+**확인하지 않은 것:** iPhone·iPad·PlayCover·LiveContainer에서의 로딩, Simulator 안의 실제 라이브 계산, 실제 Unity·오류 수집 SDK와 함께 실행한 신호 처리, 게임의 라이브 화면, 기기의 메모리·발열.
