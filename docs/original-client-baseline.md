@@ -42,7 +42,7 @@ TLS 패킷을 수집해도 RPC 경로와 본문은 그대로 보이지 않습니
 
 ## 현재 서버 구현 범위
 
-이 절은 **개발 소스** 기준입니다. 공개판 2026.11.17.2에는 카드 성장·미션·선물함·가챠·일기 등 [1차 복원](restoration-round-1.md)과 [전화·메시지 다시 보기](restoration-round-1.md#전화와-메시지)가 아직 들어 있지 않습니다. 시험판 2026.12.22.1에는 1차 복원까지만 있습니다. 모든 메인 영역과 데일리 라이브, 레벨 어시스트·계약 갱신·액세서리 합성, 상점·마켓·교환소, 비기너·메모리얼 가챠, 월급과 VENUS 랭크, 새 메시지, 사진 저장은 그 뒤에 더한 2차 복원입니다. 정규화 스키마 지문은 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`입니다.
+이 절은 **개발 소스** 기준입니다. 공개판 2026.11.17.2에는 카드 성장·미션·선물함·가챠·일기 등 [1차 복원](restoration-round-1.md)과 [전화·메시지 다시 보기](restoration-round-1.md#전화와-메시지)가 아직 들어 있지 않습니다. 시험판 2026.12.22.1에는 1차 복원까지만 있습니다. 모든 메인 영역과 데일리 라이브, 레벨 어시스트·계약 갱신·액세서리 합성, 상점·마켓·교환소, 비기너·메모리얼 가챠, 급여와 VENUS 랭크, 새 메시지, 사진 저장은 그 뒤에 더한 [2차 복원](restoration-round-2.md)입니다. 정규화 스키마 지문은 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`입니다.
 
 428개 경로(unary 427개, streaming 1개)를 [RPC 분류 CSV](rpc-coverage-6.1.1.csv)에 나눕니다. `default_status`는 설정과 개인 자료가 없는 일반 계정의 상태이고, `module`은 일반 계정, `media_module`은 감상 계정에서 응답하는 모듈입니다. `scope_limit`에는 지원하는 범위와 빠진 것을 적습니다.
 
@@ -82,7 +82,8 @@ uv run python tools/rpc_coverage.py --master-dir /path/to/master-json --check  #
 | 가챠 | `Gacha.Draw`, `Gacha.SelectCard` | 티켓 세 개·비기너·메모리얼 여섯 개 이외의 배너, 카드 선택과 포인트 교환, 공식 확률 |
 | 상점·교환소 | `Shop.PurchaseStone`, `Exchange.List` | 돈이나 유료 다이아를 쓰는 상품은 복원하지 않음. 끝난 이벤트의 교환소와 포토 레시피 교환 |
 | 메시지·전화 | `Message.Receive`, `Telephone.Receive` | 해제 조건이 없는 대화 868편, 스스로 울리는 전화. 조건이 있는 [새 대화는 도착함](messages-and-calls.md) |
-| 다른 플레이어 | `Pvp.Start`, `League.Top`, `Guild.Top`, `Gvg.Start` | VENUS 배틀·리그, 유니온. 월급의 유니온 라이브 항목도 0 |
+| 다른 플레이어 | `Pvp.Start`, `League.Top`, `Guild.Top`, `Gvg.Start` | VENUS 배틀·리그, 유니온. 급여의 유니온 라이브 항목도 0 |
+| 생일 이벤트, 물고기 미니게임 | `Birthday.Top`, `FishHeaven.StartMiniGame` | 기간·문구·난이도처럼 서버만 알던 값이 마스터에도 공개 자료에도 없음. [정해야 할 값](salary-and-venus-rank.md#만들지-않은-것-생일과-물고기-미니게임) |
 
 이 목록을 빈 성공 응답으로 채우지 않습니다. 원본의 요청·응답과 전후 상태, 마스터 참조·오류 조건을 확인한 뒤 저장·재시도·보상 중복 방지를 구현합니다.
 
