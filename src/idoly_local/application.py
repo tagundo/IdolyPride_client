@@ -85,7 +85,8 @@ class Application:
         from .photo_names import PhotoNames
         from .home_talk import HomeTalks
         from .profile_layout import ProfileLayout
-        self.features = FeatureRoutes(schema, state, profile, master_dir, media_mode=media_mode)
+        self.features = FeatureRoutes(schema, state, profile, master_dir, media_mode=media_mode,
+                                      live_engine=live_engine if experimental_main_live else None)
         features = self.features.context
         self.lessons = OrdinaryLessons(schema, state, profile, master_dir, features=features)
         self.social = SocialInbox(schema)

@@ -212,11 +212,14 @@ def _append(target, rows):
 
 
 class FeatureContext:
-    """One account's schema, state, masters, rules and restored features."""
+    """One account's schema, state, masters, rules and restored features.
 
-    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, clock=None):
+    ``live_engine`` is None while the experimental live switch is off.
+    """
+
+    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None):
         self.schema, self.state, self.profile = schema, state, profile
-        self.master_dir, self.media_mode = master_dir, media_mode
+        self.master_dir, self.media_mode, self.live_engine = master_dir, media_mode, live_engine
         self.now_ms = clock if clock is not None else lambda: time.time_ns() // 1_000_000
         self.catalog = MasterCatalog(master_dir)
         self.conditions = Conditions(self.catalog)

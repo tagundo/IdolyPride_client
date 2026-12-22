@@ -2,33 +2,55 @@
 
 The order decides who answers first, who joins a login first, and in which
 order ``settle`` runs: the lesson clock pays before missions count the finished
-action, and gifts look at the conditions of automatic titles after both.
+action, gifts look at the conditions of automatic titles after both, and new
+conversations are judged last, on everything the action has brought.
 """
 from __future__ import annotations
 
 import logging
 import sqlite3
 
+# Parts of the features below that nothing imports yet. The iOS app ships only what it can reach.
+from . import client_master_patch, live_opponents, periods, photo_store, shop_catalog  # noqa: F401
+from .accessories import Accessories
+from .birthday import Birthdays
 from .card_growth import CardGrowth
+from .card_support import CardSupport
+from .daily_live import DailyLives
 from .diary import Diary
 from .feature_context import Feature, FeatureContext
+from .fish_heaven import FishHeaven
 from .gacha import Gacha
 from .gifts import Gifts
 from .lessons import LessonClock
+from .live_replays import LiveReplays
 from .login_bonus import LoginBonuses
+from .message_arrivals import MessageArrivals
 from .missions import Missions
+from .photo_create import PhotoCreation
 from .rpc import RpcFailure
+from .salary import Salaries
+from .shops import CoinMarket, ExchangeBooths, Shops
 from .tutorial_gates import TutorialGates
+from .venus_rank import VenusRank
 
 LOG = logging.getLogger(__name__)
-FEATURES = (CardGrowth, TutorialGates, LessonClock, LoginBonuses, Missions, Gifts, Gacha, Diary)
+FEATURES = (
+    CardGrowth, CardSupport, Accessories,
+    DailyLives, LiveReplays, PhotoCreation,
+    TutorialGates, LessonClock, LoginBonuses, Salaries, Missions, Gifts,
+    Shops, CoinMarket, ExchangeBooths, Gacha,
+    VenusRank, Birthdays, FishHeaven, Diary,
+    MessageArrivals,
+)
 
 
 class FeatureRoutes:
     """Dispatch to the features that belong to this account's mode."""
 
-    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, clock=None):
-        self.context = FeatureContext(schema, state, profile, master_dir, media_mode=media_mode, clock=clock)
+    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None):
+        self.context = FeatureContext(schema, state, profile, master_dir, media_mode=media_mode,
+                                      live_engine=live_engine, clock=clock)
         self.context.features = tuple(kind(self.context) for kind in FEATURES if kind.media or not media_mode)
 
     def handle(self, path: str, plain: bytes, request_id: str | None) -> bytes | None:
