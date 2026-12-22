@@ -21,6 +21,8 @@ With only the stubs in place the server answers exactly as before.
   `card_projection.py`, `grants.py`, `tests/feature_kit.py`. Report a gap instead.
 - Never edit a file listed in `SOURCE_COMPONENTS` of `tools/latest_server_data_pin.py` or
   `COMPONENTS` of `tools/korean_server_data_pin.py`. Both `load_pin()` checks must pass.
+- `card_level_missions.py` must stay importable, whatever item 3 does with it: the pinned
+  `gameplay.py` imports `initialize_mission`, `mission_master` and `saved_mission` from it.
 - `social.py` keeps its empty `Gift` lists. The media account still needs them, and
   `gifts.py` answers first for the ordinary account.
 - Only the integrator edits `README.md`, `docs/gameplay-status.md`,
@@ -31,12 +33,14 @@ With only the stubs in place the server answers exactly as before.
 A feature is a subclass of `Feature` (`feature_context.py`) in the ordered list
 `FEATURES` of `feature_routes.py`. All features of this round are already listed;
 items 1, 3, 5 and 6 answer their RPCs there. Item 2 has `MainLiveRules` for its login
-repair, and keeps its RPCs in `main_live.py` and `quest.py`.
+repair, and keeps its RPCs in `main_live.py` and `quest.py`. Item 4 has `LessonClock` in
+`lessons.py` for area changes, and keeps its RPCs in its three files.
 
 ```python
 class Gifts(Feature):
     media = False                       # True also runs it for the media account
     observes = frozenset()              # RPCs of older handlers to follow
+    documents = {"gifts": check_gifts}  # feature documents it owns, with their checks
 
     def handle(self, path, plain, request_id): ...   # reply bytes, or None to pass on
     def fill_home(self, home, snapshot): ...         # add Home.Enter fields; read only
@@ -50,9 +54,14 @@ receive the same object as `self.features`; `lessons`, `story_reads` and
 `home_talks` also get `request_id` in `handle`.
 
 Features run after captured fixtures and before every older handler. `on_login`
-and `settle` run in list order, so missions count an action before gifts look at
-title conditions. `settle` also runs for logins and for the claims themselves.
-It must be cheap and repeatable: judge the snapshot, not the call that led there.
+and `settle` run in list order: the lesson clock pays before missions count an action, and
+gifts look at title conditions last. `settle` also runs for logins and for the claims
+themselves. It must be cheap and repeatable: judge the snapshot, not the call that led there.
+An exception in `settle` refuses the whole action, a login included.
+
+`observe` is a second transaction after a reply that is already saved. When it fails, also
+because the database is locked or full, that is only logged and the player still gets the reply.
+So it may only record what a later call would find again.
 
 A typical action:
 
@@ -67,6 +76,22 @@ def _sell(self, tx):
     self.context.grants.consume(tx, [cost])
     self.context.grants.grant(tx, [Resource(grants.GOLD, "", price * tx.request.amount)])
 ```
+
+### Area changes and the lesson clock
+
+A live clears an area inside item 2's `Quest.Start` transaction. The only place where item 4
+sees that in the same transaction is `LessonClock.settle(tx)`, which runs after every action:
+
+1. Parse `tx.lesson`; None means that the clock has not started, so do nothing.
+2. The current area is `Gameplay._current_area(tx.context, tx.snapshot)`. If it equals the
+   clock's `currentAreaId`, do nothing.
+3. Otherwise grant the pending steps at the old rate through `tx.context.grants`, assign
+   `tx.lesson` a new clock for the new area that starts at `tx.now_ms`, and touch what changed.
+   A full inventory must not fail here: ask `grants.check` first and drop what does not fit.
+
+`OrdinaryLessons._clock` refuses a clock of another area, so Home stays closed after an area
+clear until this is in place. The next login or other action repairs an account that is already
+past an area, because `settle` runs there as well.
 
 ## FeatureContext
 
@@ -112,8 +137,24 @@ Validate before the first edit when the caller may catch the error and go on.
 Feature documents are JSON objects of at most 1 MiB, saved in
 `profile_feature_state`. They are part of the account ZIP and are cleared by a
 snapshot import. Reserved names: `missions`, `login_bonus`, `gifts`, `gacha`,
-`diary`, `lessons`. Put a `version` number in each, validate every field when
-loading, and raise FAILED_PRECONDITION on anything unexpected.
+`diary`, `lessons`. Put a `version` number in each and declare it in `documents` of the
+owning class, together with a function that checks every field:
+
+```python
+def check_gifts(document):              # pure: no snapshot, clock or masters
+    if document.get("version") != 1 or type(document.get("list")) is not list:
+        raise ValueError("unknown gift box")
+
+class Gifts(Feature):
+    documents = {"gifts": check_gifts}
+```
+
+The foundation runs it on every `load`, `store` and `document`, where a ValueError becomes
+FAILED_PRECONDITION, and on every account ZIP before its preview is accepted. Without the
+declaration, an archive with a document that this version cannot read would replace a working
+account and then block its login. The check must raise ValueError for a missing key or a wrong
+type too. Names without an owner pass unchanged. An account that already holds an unreadable
+document can still be exported and replaced.
 
 ### Events and mission progress
 
@@ -181,19 +222,24 @@ stored ones. It matches 116 card rows from the public captures, 4,756 fields.
 | Call | Use |
 | --- | --- |
 | `project(card, assist_level)` | Derived values as a dict, including trained levels in effect. |
-| `differences(card, assist_level)` | Wrong fields; empty for a valid card. For live decks. |
+| `differences(card, assist_level)` | Wrong derived fields; empty for a valid card. For live decks. |
+| `verify(card)` | FAILED_PRECONDITION when stored EXP and level, stars, rank or evolution disagree. |
 | `apply(card, assist_level)` | Rewrite the derived fields. |
 | `level_cap(card, manager_level)` | Manager, rarity and rank cap combined. |
 | `levels`, `rarities`, `ranks` | Step to required total EXP. |
 | `base_level(card)`, `assist_level(cards)`, `stories(card)`, `master(card_id)` | As named. |
-| `normalize_starter(card, starter_version)` | Add the rarity EXP that old local starters lack. Call it before computing a cost or comparing a card. |
+| `normalize_starter(card)` | Add the rarity EXP that old local starters lack. Call it before computing a cost or comparing a card. |
 
-The assist level is `snapshot.user.cardSupportLevel`.
+The assist level is `snapshot.user.cardSupportLevel`. The six trained levels (`skillLevel1` to
+`skillLevel4`, `liveAbilityLevel`, `activityAbilityLevel`) are stored facts. A card trained with
+assistance keeps them without it, so a live must use the levels in effect from `project`.
 
 `grow_card(tx, card, total_exp=, rarity_total_exp=, rank_total_exp=) -> Growth(levels, rarities)`
-is the only way to raise card EXP. It reprojects the card, opens card stories, raises the
-assist level, reprojects assisted cards, touches the rows and emits the events. Check cost and
-cap first. Trained skill levels are stored fields: set them, call `apply`, then `touch`.
+is the only way to raise card EXP. It reprojects the card, opens card stories (also one that
+`isInvalid` had locked again), raises the assist level, reprojects assisted cards, touches the
+rows and emits the events. Check cost and cap first. It refuses a card that `verify` refuses,
+because the projection would silently lower it. A new card row therefore needs `apply` once
+before it can grow. Trained skill levels are stored fields: set them, call `apply`, then `touch`.
 
 ## Rewards and costs
 
@@ -219,10 +265,16 @@ rewards into one result, as the official server does.
 - Items with a stated lifetime expire after 7 or 180 days at 23:59:59.999 JST.
 - A new card brings its idol, default outfits, card outfit and first story. A copy adds
   `CardDuplicateExp` and pays medals by the rarity before that copy.
+- A card cannot hold more rarity EXP than its last star needs. The rest of a copy becomes
+  `item-card_limit_break`, one piece for one EXP, and is reported next to the medals.
+- A copy of a card with evolution levels (the nine `link` cards) raises UNIMPLEMENTED. It would
+  also open a skill and pay outfits. No reward or gacha of this round contains one.
 
 Local policies, because no source settles them: items that expire first are spent first; only
-free stones are spent; a new idol starts at activity level 1 with the default outfits of the
-master, although one capture shows a higher level and one more outfit.
+free stones are spent; pieces for surplus rarity EXP go straight to the inventory, one for one
+(the original gacha text states the conversion for gifts, but no rate); a new idol starts at
+activity level 1 with the default outfits of the master, although one capture shows a higher
+level and one more outfit.
 
 ## Tests
 
@@ -237,9 +289,10 @@ app = kit.application(); kit.send(app, "/api.Home/Enter")      # the whole serve
 ```
 
 `kit.now` is the clock (`NOON` is a Saturday at 12:00 JST), `kit.reopen()` is a restart, and
-`refused` also proves that the database did not change. Cover for every action: success, unowned
-and unknown identities, limits, unchanged bytes on failure, exact retry, reused identity with a
-different body, restart, unknown protobuf fields and the other account.
+`refused` also proves that the database did not change. Cards that a test adds or grows by hand
+need `tx.context.cards.apply(row, assist_level)` in a first `kit.mutate`. Cover for every action:
+success, unowned and unknown identities, limits, unchanged bytes on failure, exact retry, reused
+identity with a different body, restart, unknown protobuf fields and the other account.
 
 Do not commit captures or client data. Real-data tests read these variables and skip without them:
 `IDOLY_LATEST_SERVER_DATA` (the pinned ServerData.zip), `IDOLY_TEST_MASTER_DIR` (a `master-json`
@@ -252,4 +305,6 @@ directory) and `IDOLY_OFFICIAL_USER_GET_DIR` (decoded official `User.Get` files)
   server, and must not end in `_qa`, `_capture` or `_build`. Android packs every module by itself.
 - The account ZIP has schema 3 and accepts schemas 1 and 2. An older app cannot list, export or
   restore accounts in a database that this version has opened. Say so in the release notes.
-- An account ZIP holds at most 64 MiB and 20,000 rows.
+- `State` lists the tables that never leave the device in `_LOCAL_TABLES`. Any other unknown
+  table stops account management for the whole server, so a feature must not add one.
+- An account ZIP holds at most 64 MiB, 20,000 rows and 64 MiB of unpacked live replies.
