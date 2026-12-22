@@ -160,6 +160,7 @@ int main() {
     chosen.hangul = true; unchanged(chosen, 0); assert(at_origin(chosen.label->children[0])); // The mesh was not touched.
     chosen.child->alive = false; lay_out(chosen); assert(at_origin(chosen.label->children[0])); // Destroyed counts as none.
     Fit ordinary = label(4, {0, .5f}); ordinary.hangul = false; node("TMP UI SubObject [visible]", ordinary.label); unchanged(ordinary, 0);
+    Fit partly = label(4, {0, .5f}); partly.hangul = false; node("TMP UI SubObject [other]", partly.label)->flags = 0x14; unchanged(partly, 0);
     Fit hidden = label(4, {0, .5f}); hidden.hangul = false; node("Hidden", hidden.label)->flags = 0x34; unchanged(hidden, 2);
     node("TMP UI SubObject", hidden.label)->flags = 0x34; std::swap(hidden.label->children[0], hidden.label->children[1]); unchanged(hidden, 2);
     Fit latin = label(4, {0, .5f}); latin.hangul = false; unchanged(latin, 0);

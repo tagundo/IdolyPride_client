@@ -56,3 +56,19 @@ def test_only_the_layout_is_hooked():
     for text in (bridge, installer):
         assert text.count("HOOK(label_layout,label_layout_hook,label_layout_original)") == 1
         assert not re.search(r"HOOK\(label_child", text)
+
+
+def test_the_repair_uses_the_calls_that_it_names():
+    bridge = (NATIVE / "bridge.cpp").read_text()
+    wired = dict(re.findall(r"\blabel_calls\.(\w+)=([\w.]+);", bridge)) | dict(re.findall(r"CALL\(label_calls\.(\w+),(\w+)\)", bridge))
+    assert wired == {"alive": "object_alive", "transform": "panorama_api.component_transform", "child_count": "label_child_count",
+                     "child_at": "label_child_at", "game_object": "phone_calls.game_object", "hide_flags": "font_hide_get",
+                     "name": "font_name_get", "set_position": "local_position_set"}
+    pins = json.loads((NATIVE / "profile.json").read_text())["aliases"]
+    for call, pin, name in (("phone_calls.game_object", "phone_game_object", "UnityEngine.Component.get_gameObject"),
+                            ("font_hide_get", "font_hide_get", "UnityEngine.Object.get_hideFlags"),
+                            ("font_name_get", "font_name", "UnityEngine.Object.get_name"),
+                            ("object_alive", "object_alive", "UnityEngine.Object.op_Implicit"),
+                            ("panorama_api.component_transform", "ui_component_transform", "UnityEngine.Component.get_transform"),
+                            ("local_position_set", "local_position_set", "UnityEngine.Transform.set_localPosition_Injected")):
+        assert re.search(rf"CALL\({re.escape(call)}, ?{pin}\);", bridge) and pins[pin]["name"] == name
