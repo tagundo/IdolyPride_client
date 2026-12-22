@@ -80,8 +80,8 @@ def masters() -> dict[str, list]:
             {"type": kind, "number": number} for kind, number in targets]} for level, targets in (
                 (1, ((1, 1), (4, 1), (7, 2))), (20, ((1, 2),)), (30, ((2, 1), (3, 1))), (35, ((4, 2),)),
                 (45, ((4, 3),)), (65, ((7, 1),)), (80, ((1, 3),)))],
-        "CardEvolution": [], "CardEvolutionLevel": [{"groupId": "bond", "level": 0, "exp": 0},
-                                                    {"groupId": "bond", "level": 1, "exp": 0}],
+        "CardEvolution": [], "CardEvolutionLevel": [
+            {"groupId": "bond", "level": level, "exp": level * 100, "duplicateObtainExp": 100} for level in (0, 1)],
         "CardEvolutionLevelRelease": [{"groupId": "bond-release", "level": 1, "targets": [{"type": 1, "number": 4}]}],
         "Skill": [_trainable("skill-1", (40, 60)), _trainable("skill-2", (50,)), _trainable("skill-3", (100,))],
         "LiveAbility": [_trainable("live-ability", (120,))], "ActivityAbility": [_trainable("activity", ())],
@@ -102,7 +102,7 @@ def masters() -> dict[str, list]:
         "Accessory": [{"id": "ac-1", "categoryType": 1, "rarity": 1}],
         "Emblem": [{"id": "emb-1", "autoProvideConditionId": ""},
                    {"id": "emb-fan", "autoProvideConditionId": "cd-fans"}],
-        "Decoration": [{"id": "deco-1", "autoProvideConditionId": ""}],
+        "Decoration": [{"id": "deco-1", "autoProvideConditionId": ""}], "PhotoPose": [{"id": "photo-pose-1"}],
         "Story": [{"id": f"st-card-{name}-{number}", "rewardId": "rd_auto;stone;;30"}
                   for name in ("a", "new") for number in (1, 2, 3)]
                  + [{"id": "st-main-1", "rewardId": "rd_auto;stone;;30"}],
@@ -128,7 +128,7 @@ class Kit:
     def __init__(self, tmp_path, *, tables=None, edit=None, starter_version=5, media_mode=False, now=NOON):
         self.schema, self.now = schema(), now
         self.master = tmp_path / "master-json"
-        self.master.mkdir()
+        self.master.mkdir(parents=True)
         (self.master / "!version.txt").write_text(MASTER_VERSION)
         for name, rows in {**masters(), **(tables or {})}.items():
             if rows is not None:

@@ -107,6 +107,20 @@ class CardProjector:
     def _evolution_levels(self):
         return self._grouped("CardEvolutionLevel", "groupId")
 
+    def evolution_after(self, master: dict, total: int, copies: int) -> int:
+        """Evolution EXP after ``copies`` more of a card; the last level's threshold is the end."""
+        steps = sorted((_number(row.get("exp"), "evolution threshold"),
+                        _number(row.get("duplicateObtainExp"), "evolution EXP of a copy"))
+                       for row in self._evolution_levels.get(master.get("cardEvolutionLevelGroupId"), ()))
+        if not steps:
+            _fail("missing card evolution levels")
+        for _copy in range(copies):
+            gained = [gain for threshold, gain in steps if threshold <= total]
+            if total >= steps[-1][0] or not gained:
+                break
+            total = min(total + gained[-1], steps[-1][0])
+        return total
+
     def master(self, card_id: str) -> dict:
         row = self.catalog.ids("Card", required=True).get(card_id)
         if row is None:
@@ -274,7 +288,7 @@ class Growth:
 
 
 def grow_card(tx, card, *, total_exp: int | None = None, rarity_total_exp: int | None = None,
-              rank_total_exp: int | None = None) -> Growth:
+              rank_total_exp: int | None = None, evolution_total_exp: int | None = None) -> Growth:
     """Raise stored EXP and settle everything that follows from it.
 
     Reprojects the card, opens its stories, raises the assist level with the
@@ -287,7 +301,7 @@ def grow_card(tx, card, *, total_exp: int | None = None, rarity_total_exp: int |
     projector.verify(card)
     old_level, old_rarity = card.baseLevel, card.rarity
     for name, value in (("totalExp", total_exp), ("rarityTotalExp", rarity_total_exp),
-                        ("rankTotalExp", rank_total_exp)):
+                        ("rankTotalExp", rank_total_exp), ("evolutionLevelTotalExp", evolution_total_exp)):
         if value is not None:
             if type(value) is not int or value < getattr(card, name):
                 _fail("experience cannot decrease")

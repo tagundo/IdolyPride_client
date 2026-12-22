@@ -5,11 +5,13 @@ refused reward leaves the snapshot untouched and its caller may continue with
 the next one. Resource kinds that no restored feature needs raise
 UNIMPLEMENTED. Official captures fix the result order, the merging of equal
 rewards, the duplicate-card medals and the item expiry. The original gacha text
-turns rarity EXP above a card's maximum into Bloom Pieces.
+turns rarity EXP above a card's maximum into Bloom Pieces. The masters give the
+evolution of the ``link`` cards by copies; no capture shows such a draw.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import random
 import re
 
 from .card_projection import grow_card
@@ -19,15 +21,17 @@ from .rpc import RpcCode, RpcFailure
 ITEM, CARD, ACCESSORY, CHARACTER, COSTUME, GOLD, PVP_MEDAL, STORY, GUILD_MEDAL = 1, 2, 3, 4, 5, 8, 9, 10, 11
 MANAGER_EXP, STONE, EMBLEM = 14, 15, 17
 ANIME_POINT, GAME_POINT, GROUP_POINT, HIERARCHY_POINT = 18, 19, 20, 22
-DECORATION, HAIR = 26, 28
+CARD_RARITY_EXP, DECORATION, HAIR, PHOTO_POSE = 24, 26, 28, 34
 
 _POINTS = {GOLD: 1, ANIME_POINT: 2, GAME_POINT: 3, GROUP_POINT: 4, GUILD_MEDAL: 5, PVP_MEDAL: 6}
 # kind: (snapshot collection, identity field, master table)
 _UNIQUE = {CHARACTER: ("characters", "characterId", "Character"), COSTUME: ("costumes", "costumeId", "Costume"),
            HAIR: ("hairs", "hairId", "Hair"), STORY: ("stories", "storyId", "Story"),
-           EMBLEM: ("emblems", "emblemId", "Emblem"), DECORATION: ("decorations", "decorationId", "Decoration")}
+           EMBLEM: ("emblems", "emblemId", "Emblem"), DECORATION: ("decorations", "decorationId", "Decoration"),
+           PHOTO_POSE: ("photoPoses", "photoPoseId", "PhotoPose")}
 _NAMED = {ITEM: "Item", ACCESSORY: "Accessory"}
-KINDS = frozenset((CARD, MANAGER_EXP, STONE, HIERARCHY_POINT, *_POINTS, *_UNIQUE, *_NAMED))
+_STARS = (CARD, CARD_RARITY_EXP)  # Both raise the stars of a card.
+KINDS = frozenset((*_STARS, MANAGER_EXP, STONE, HIERARCHY_POINT, *_POINTS, *_UNIQUE, *_NAMED))
 _MAX = (1 << 63) - 1
 _I32 = (1 << 31) - 1
 _UNREAD = 1
@@ -88,6 +92,7 @@ class Granted:
     """What one merged reward did; ``duplicates`` holds what a repeated card brought.
 
     ``truncated`` says that ``amount`` is less than the reward, because of a limit.
+    ``evolution`` is the evolution level that a copy raised the card to, else zero.
     """
 
     kind: int
@@ -97,6 +102,7 @@ class Granted:
     after: int
     is_new: bool = False
     truncated: bool = False
+    evolution: int = 0
     duplicates: list = field(default_factory=list)
 
 
@@ -106,7 +112,19 @@ def write_results(results, target) -> None:
         entry = target.add(resourceType=row.kind, resourceId=row.id, amountI64=row.amount,
                            beforeAmount=row.before, afterAmount=row.after, isNew=row.is_new,
                            isTruncate=row.truncated)
+        if row.evolution:
+            entry.increasedAfterEvolutionLevel = row.evolution
         write_results(row.duplicates, entry.duplicateRewardResults)
+
+
+@dataclass(frozen=True)
+class _Stars:
+    """What a grant does to one card: its final EXP and what the copies bring besides."""
+
+    rarity_total_exp: int
+    evolution_total_exp: int
+    medals: list
+    outfits: list
 
 
 def merged(resources) -> list[Resource]:
@@ -148,6 +166,26 @@ class Grants:
         return tuple(Resource(_number(kind, "resource type", positive=True), identity,
                               _number(amount, "reward amount", positive=True)) for kind, identity, amount in entries)
 
+    def roll(self, reward_id: str, times: int = 1, rng=random.SystemRandom()) -> tuple[Resource, ...]:
+        """A reward paid ``times`` times, where rows of amount zero are candidates.
+
+        Some rewards list candidates without a number, like the two films of a
+        film live. Local policy, because no table states a weight: each time
+        brings one piece of one candidate, all equally likely. A list that mixes
+        candidates and fixed amounts has no known meaning and is refused. Keep
+        the result with the reply, so that a retry repeats it.
+        """
+        if type(times) is not int or times < 1:
+            _fail("a positive number of rewards is required")
+        entries = () if reward_id.startswith("rd_auto;") else self.catalog.rewards().get(reward_id, ())
+        candidates = [Resource(_number(kind, "resource type", positive=True), identity, 1)
+                      for kind, identity, amount in entries if amount in (0, "0")]
+        if not candidates:
+            return tuple(Resource(row.kind, row.id, row.amount * times) for row in self.resources(reward_id))
+        if len(candidates) != len(entries) or len(candidates) < 2:
+            _fail("this list of candidates is not supported", RpcCode.UNIMPLEMENTED)
+        return tuple(merged(rng.choices(candidates, k=times)))
+
     def cost(self, consumption_id: str, times: int = 1) -> tuple[Resource, ...]:
         """Resolve a Consumption row whose every resource has exactly one choice."""
         row = self.catalog.ids("Consumption", required=True).get(consumption_id)
@@ -188,15 +226,16 @@ class Grants:
         cut = {}
         if truncate:
             resources, cut = self._cut(tx, resources)
-        rows, copies, medals = self._plan(tx, resources) if resources or not cut else ([], {}, [])
+        rows, stars, medals = self._plan(tx, resources) if resources or not cut else ([], {}, [])
         results, medals_shown = [], False
         medal_starts = {row.id: self._usable(tx, row.id) for row in medals}
         for row in rows:
-            if row.kind != CARD:
+            if row.kind not in _STARS:
                 results.append(self._apply(tx, row))
                 continue
-            results.extend(self._apply_card(tx, row, *copies[row.id]))
-            if copies[row.id][1] and not medals_shown:
+            plan = stars[row.kind, row.id]
+            results.extend(self._apply_stars(tx, row, plan))
+            if plan.medals and not medals_shown:
                 medals_shown = True
                 results.extend(Granted(ITEM, medal.id, medal.amount, medal_starts[medal.id],
                                        medal_starts[medal.id] + medal.amount, is_new=medal_starts[medal.id] == 0)
@@ -233,12 +272,13 @@ class Grants:
             _fail("no resources")
         for row in rows:
             self._check(row)
-        copies = {row.id: self._plan_card(tx, row) for row in rows if row.kind == CARD}
-        medals = merged(medal for card in copies.values() for medal in card[1])
+        trials = {}
+        stars = {(row.kind, row.id): self._plan_stars(tx, row, trials) for row in rows if row.kind in _STARS}
+        medals = merged(medal for plan in stars.values() for medal in plan.medals)
         for row in medals:
             self._check(row)
         self._limits(tx, merged((*rows, *medals)))
-        return rows, copies, medals
+        return rows, stars, medals
 
     def _check(self, row):
         if row.kind not in KINDS:
@@ -246,7 +286,7 @@ class Grants:
         if type(row.id) is not str or type(row.amount) is not int or not 0 < row.amount <= _MAX:
             _fail("invalid resource")
         table = _NAMED.get(row.kind) or (_UNIQUE[row.kind][2] if row.kind in _UNIQUE else None)
-        if row.kind == CARD:
+        if row.kind in _STARS:
             self.cards.master(row.id)
         elif table is None:
             if row.id:
@@ -420,31 +460,66 @@ class Grants:
                 "activityLevel": 1, "activityStamina": _number(stamina[0], "activity stamina"),
                 "staminaUpdatedTime": now_ms}
 
-    def _plan_card(self, tx, row):
-        """Final rarity EXP, and the medals and pieces of every copy beyond the first."""
-        snapshot = tx.snapshot
-        master = self.cards.master(row.id)
+    def _plan_stars(self, tx, row, trials) -> _Stars:
+        """What copies or rarity EXP do to one card.
+
+        ``trials`` holds private copies of the cards of this grant, so that
+        applying it cannot fail and a second reward for a card starts where the
+        first one ends.
+        """
+        snapshot, master = tx.snapshot, self.cards.master(row.id)
         initial = _number(master.get("initialRarity"), "initial rarity", positive=True)
-        owned = _find(snapshot.cards, "cardId", row.id)
-        copies = row.amount if owned is not None else row.amount - 1
-        # Work on a private copy, so that applying the grant cannot fail.
-        trial = type(snapshot)().cards.add(cardId=row.id)
-        if owned is None:
-            self._limits(tx, self._card_resources(row.id))
-            trial.rarityTotalExp = _number(self.cards.rarities.get(initial), "initial rarity EXP")
-        else:
-            trial.CopyFrom(owned)
-            self.cards.normalize_starter(trial)
-            self.cards.verify(trial)
-        medals = []
-        if copies:
-            if master.get("cardEvolutionLevelGroupId"):
-                # A copy also raises the evolution level of these cards, which
-                # opens a skill and pays outfits. That rule is not restored.
-                _fail("copies of an evolving card are not supported", RpcCode.UNIMPLEMENTED)
+        trial, copies = trials.get(row.id), row.amount
+        if trial is None:
+            trial = trials[row.id] = type(snapshot)().cards.add(cardId=row.id)
+            owned = _find(snapshot.cards, "cardId", row.id)
+            if owned is not None:
+                trial.CopyFrom(owned)
+                self.cards.normalize_starter(trial)
+                self.cards.verify(trial)
+            elif row.kind == CARD:
+                copies -= 1
+                self._limits(tx, self._card_resources(row.id))
+                trial.rarityTotalExp = _number(self.cards.rarities.get(initial), "initial rarity EXP")
+            else:
+                _fail("rarity EXP needs an owned card")
+        medals, outfits = [], []
+        if row.kind == CARD_RARITY_EXP:
+            trial.rarityTotalExp, medals = self._raise_stars(trial.rarityTotalExp, row.amount)
+        elif copies:
             medals, trial.rarityTotalExp = self._duplicates(initial, trial.rarityTotalExp, copies)
+            if master.get("cardEvolutionLevelGroupId"):
+                before = trial.evolutionLevelTotalExp
+                trial.evolutionLevelTotalExp = self.cards.evolution_after(master, before, copies)
+                outfits = self._evolution_outfits(trial, before)
         self.cards.project(trial, snapshot.user.cardSupportLevel)
-        return trial.rarityTotalExp, medals
+        return _Stars(trial.rarityTotalExp, trial.evolutionLevelTotalExp, medals, outfits)
+
+    def _raise_stars(self, start, gained):
+        """New rarity EXP; what a card at its last star cannot hold becomes Bloom Pieces."""
+        kept = min(gained, max(max(self.cards.rarities.values()) - start, 0))
+        return start + kept, [Resource(ITEM, _BLOOM_PIECE, gained - kept)] if gained > kept else []
+
+    def _evolution_outfits(self, trial, before) -> list[Resource]:
+        """Outfits of every evolution level that the copies reached; they may belong to another idol."""
+        probe = type(trial)()
+        probe.CopyFrom(trial)
+        probe.evolutionLevelTotalExp = before
+        old, new = (self.cards.project(card, 0)["evolutionLevel"] for card in (probe, trial))
+        result = []
+        for row in self.catalog.rows("CardEvolution", required=True):
+            if row["cardId"] != trial.cardId or not old < row["evolutionLevel"] <= new:
+                continue
+            costume = row.get("rewardCostumeId")
+            if costume:
+                self._check(Resource(COSTUME, costume, 1))
+                result += [Resource(COSTUME, costume, 1),
+                           Resource(HAIR, self._master("Costume", costume).get("defaultHairId"), 1)]
+            if row.get("rewardHairId"):
+                result.append(Resource(HAIR, row["rewardHairId"], 1))
+        for row in result:
+            self._check(row)
+        return merged(result)
 
     def _duplicates(self, initial, start, copies):
         exp = [entry.get("exp") for entry in self.catalog.rows("CardDuplicateExp", required=True)
@@ -454,19 +529,15 @@ class Grants:
                    if entry.get("initialRarity") == initial}
         if len(exp) != 1:
             _fail("duplicate card EXP is missing")
-        gained, maximum = _number(exp[0], "duplicate card EXP", positive=True), max(self.cards.rarities.values())
-        medals = []
+        gained, medals = _number(exp[0], "duplicate card EXP", positive=True), []
         for _copy in range(copies):
             # Official draws pay by the rarity before this copy raises it.
             rarity = max(number for number, threshold in self.cards.rarities.items() if threshold <= start)
             medal = self.resources(rewards.get(rarity))
             if len(medal) != 1 or medal[0].kind != ITEM:
                 _fail("unsupported duplicate card reward", RpcCode.UNIMPLEMENTED)
-            medals.extend(medal)
-            kept = min(gained, max(maximum - start, 0))
-            start += kept
-            if gained > kept:
-                medals.append(Resource(ITEM, _BLOOM_PIECE, gained - kept))
+            start, pieces = self._raise_stars(start, gained)
+            medals += [*medal, *pieces]
         return medals, start
 
     def _card_resources(self, identity):
@@ -491,17 +562,24 @@ class Grants:
             self._check(row)
         return merged(result)
 
-    def _apply_card(self, tx, row, rarity_total_exp, medals):
+    def _apply_stars(self, tx, row, plan):
         owned = _find(tx.snapshot.cards, "cardId", row.id)
-        result = Granted(CARD, row.id, row.amount, int(owned is not None), 1, is_new=owned is None)
+        result = Granted(row.kind, row.id, row.amount, int(owned is not None), 1, is_new=owned is None)
         extras = []
         if owned is None:
             owned = tx.snapshot.cards.add(cardId=row.id, obtainedTime=tx.now_ms)
             owned.rarityTotalExp = self.cards.rarities[self.cards.master(row.id)["initialRarity"]]
             self.cards.apply(owned, tx.snapshot.user.cardSupportLevel)
             extras = [entry for entry in self._apply_new_card(tx, row.id) if entry.is_new]
-        grow_card(tx, owned, rarity_total_exp=rarity_total_exp)
-        result.duplicates = [self._apply_item(tx, medal) for medal in merged(medals)]
+        before, level = owned.rarityTotalExp, owned.evolutionLevel
+        grow_card(tx, owned, rarity_total_exp=plan.rarity_total_exp, evolution_total_exp=plan.evolution_total_exp)
+        if row.kind == CARD_RARITY_EXP:
+            result.before, result.after = before, owned.rarityTotalExp
+        if owned.evolutionLevel > level:
+            result.evolution = owned.evolutionLevel
+        outfits = [self._apply_unique(tx, outfit) for outfit in plan.outfits]
+        extras += [entry for entry in outfits if entry.is_new]
+        result.duplicates = [self._apply_item(tx, medal) for medal in merged(plan.medals)]
         return [result, *extras]
 
     def _apply_new_card(self, tx, identity):
@@ -521,8 +599,8 @@ class Grants:
     def _payable(self, tx, row):
         if row.kind == ITEM and self._master("Item", row.id) is not None:
             return self._usable(tx, row.id)
-        if row.kind == GOLD and not row.id:
-            owned = _find(tx.snapshot.points, "pointType", _POINTS[GOLD])
+        if row.kind in _POINTS and not row.id:
+            owned = _find(tx.snapshot.points, "pointType", _POINTS[row.kind])
             return owned.amount if owned is not None else 0
         if row.kind == STONE and not row.id:
             return tx.snapshot.balance.freeBalance
@@ -546,8 +624,8 @@ class Grants:
             before = self._payable(tx, row)
             if row.kind == ITEM:
                 self._spend_items(tx, row)
-            elif row.kind == GOLD:
-                owned = _find(tx.snapshot.points, "pointType", _POINTS[GOLD])
+            elif row.kind in _POINTS:
+                owned = _find(tx.snapshot.points, "pointType", _POINTS[row.kind])
                 owned.amount -= row.amount
                 tx.touch(owned)
             else:
