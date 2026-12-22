@@ -88,6 +88,9 @@ name to timed lines. The source lists 539 clips, but 131 of them have no text.
 `Telephone` master have Korean subtitles; the other 145 keep the original
 screen. There is no Japanese or English data.
 
+The build stops with an error, naming the clip, when the client would refuse a line
+or a clip name.
+
 At start the server takes the group of the selected game language and serves it
 to the client on `GET /client/phone-subtitles?revision=<16 hex digits>`
 (loopback only). A client that already has the revision only gets the header

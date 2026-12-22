@@ -26,6 +26,15 @@ def test_preparation_keeps_ui_ids_separate_from_generic_japanese_and_timed_phone
     assert report["pack"]["sha256"] == hashlib.sha256((output / "text.json").read_bytes()).hexdigest()
 
 
+@pytest.mark.parametrize("clip, text", [("clip", "탭\t문자"), ("clip", "줄\r\n바꿈"), ("clip", "가" * 342), ("Clip", "대문자")])
+def test_call_subtitles_that_the_client_would_refuse_fail_preparation(tmp_path, clip, text):
+    (tmp_path / "phoneSubtitles.json").write_text(json.dumps({
+        "good": [{"line": 1, "time": 0, "text": "정상"}], clip: [{"line": 1, "time": 0, "text": text}]}))
+    with pytest.raises(ValueError, match=f"phone subtitle .*{clip}"):
+        compile_catalog(tmp_path, tmp_path / "output", language="ko", source=SOURCE)
+    assert not (tmp_path / "output").exists()
+
+
 def test_absent_translations_and_japanese_never_claim_translated_coverage(tmp_path):
     for locale in ("ja", "ko", "en"):
         report = compile_catalog(tmp_path, tmp_path / locale, language=locale, source=SOURCE)

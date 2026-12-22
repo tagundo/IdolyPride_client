@@ -32,19 +32,19 @@ def encode(clips):
     body, count = [], 0
     for clip, lines in sorted(clips.items()):
         if not _CLIP.fullmatch(clip) or type(lines) is not list or not lines:
-            raise ValueError("Invalid phone subtitle clip")
+            raise ValueError(f"Invalid phone subtitle clip {clip!r}")
         body.append("@" + clip + "\n")
         previous = -1
         for line in lines:
             if type(line) is not dict or line.keys() != {"milliseconds", "text"}:
-                raise ValueError("Invalid phone subtitle line")
+                raise ValueError(f"Invalid phone subtitle line in {clip}")
             at, text = line["milliseconds"], line["text"]
             if type(at) is not int or not previous < at <= MAX_MILLISECONDS or type(text) is not str:
-                raise ValueError("Invalid phone subtitle line")
+                raise ValueError(f"Invalid phone subtitle line in {clip}")
             text = text.strip("\n").replace("\n", "\v")
             if (not text or _CONTROL.search(text.replace("\v", ""))
                     or len(text.encode("utf-8")) > MAX_TEXT):
-                raise ValueError("Invalid phone subtitle text")
+                raise ValueError(f"Invalid phone subtitle text in {clip} at {at} ms")
             body.append(f"{at} {text}\n")
             previous, count = at, count + 1
     raw = "".join(body).encode("utf-8")

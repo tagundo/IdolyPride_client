@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from . import phone_subtitles
+
 LANGUAGES = {"ja": 0, "ko": 1, "en": 2}
 MAX_PACK = 4 * 1024 * 1024
 MAX_SCRIPT = 2 * 1024 * 1024
@@ -128,6 +130,7 @@ def compile_catalog(source_dir, output_dir, *, language, source):
             catalog["phone"].setdefault(key, []).append({"milliseconds": milliseconds, "text": value})
         else:
             catalog[{1: "ui", 2: "generic", 4: "split"}[kind]][key] = value
+    phone_subtitles.encode(catalog["phone"])  # One line that the client refuses would cost every call.
     pack = (json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
     if len(pack) > MAX_PACK:
         raise ValueError("Prepared translation input exceeds its bound")
