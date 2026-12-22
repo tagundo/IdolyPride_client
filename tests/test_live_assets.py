@@ -276,13 +276,40 @@ def test_unowned_explicit_overrides_are_rejected_instead_of_silently_defaulting(
     assert database(game[1]) == before
 
 
-def test_two_distinct_cards_of_the_same_character_are_valid_asset_references(game):
+def same_idol(game, *spares):
+    """Let card-b show idol a as well, and add owned idols outside the unit."""
     master(game, "Card", lambda rows: rows[1].update(characterId="char-a"))
+    for name in spares:
+        master(game, "Character", lambda rows: rows.append({"id": "char-" + name, "defaultCostumeId": "cos-" + name}))
+        master(game, "Costume", lambda rows: rows.append(
+            {"id": "cos-" + name, "characterId": "char-" + name, "defaultHairId": "hair-" + name}))
+        master(game, "Hair", lambda rows: rows.append({"id": "hair-" + name, "characterId": "char-" + name}))
+        master(game, "Card", lambda rows: rows.append({"id": "card-" + name, "characterId": "char-" + name}))
     def change(snapshot):
         slot(snapshot, 2).costumeId, slot(snapshot, 2).hairId = "cos-a-selected", "hair-a-selected"
+        for name in reversed(spares):
+            snapshot.characters.add(characterId="char-" + name)
+            snapshot.cards.add(cardId="card-" + name)
     mutate(game, change)
-    result = response(game)
-    assert [row.characterId for row in result.characterAssets[:2]] == ["char-a", "char-a"]
+
+
+def test_a_repeated_idol_is_replaced_by_the_first_spare_idol_in_default_clothes(game):
+    same_idol(game, "g", "f")
+    before = database(game[1])
+    assert [(row.characterId, row.costumeId, row.hairId) for row in response(game).characterAssets] == [
+        ("char-a", "cos-a-selected", "hair-a-selected"),
+        ("char-f", "cos-f", "hair-f"),
+        *(("char-" + name, f"cos-{name}-selected", f"hair-{name}-selected") for name in "cde")]
+    assert database(game[1]) == before
+
+
+def test_a_repeated_idol_without_a_spare_idol_is_refused(game):
+    same_idol(game)
+    before = database(game[1])
+    with pytest.raises(RpcFailure) as caught:
+        response(game)
+    assert caught.value.code == RpcCode.FAILED_PRECONDITION and "repeats an idol" in caught.value.details
+    assert database(game[1]) == before
 
 
 @pytest.mark.parametrize("change", [
