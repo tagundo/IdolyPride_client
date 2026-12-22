@@ -3,7 +3,7 @@
 The rules are read from the hash-verified master. All 21 quests of these areas
 are score lives without a ticket, live bonus or opponent; a quest that needs any
 other rule is refused. ``access`` serves the quest lists and Quest.Start alike,
-so a quest that a list calls playable is one that Quest.Start accepts.
+so Quest.Start accepts every quest that a list calls playable.
 """
 from __future__ import annotations
 
@@ -59,22 +59,28 @@ def _allowed(conditions, row, snapshot, now_ms):
 
 @dataclass(frozen=True)
 class Access:
-    """Identities of the unlocked main areas and of the quests that can start now."""
+    """Identities of the unlocked main areas and of the quests that can start now.
+
+    ``offered`` are the quests that the lists mark as playable, a part of ``quests``.
+    """
 
     areas: frozenset[str]
     quests: frozenset[str]
+    offered: frozenset[str]
 
 
 def access(catalog, conditions, snapshot, now_ms) -> Access:
     """Open the areas in order; every quest of an open area is playable at once.
 
-    Local policy: a cleared quest stays playable, without first-clear rewards.
-    The official list marks it as not playable.
+    Local policy: a cleared quest can be played again, without first-clear
+    rewards. The official list never marks it as playable, and the client opens
+    its area list on the first area with a playable quest (0x5767cc8). So while
+    an uncleared quest waits, the areas before it are not offered.
     """
     masters = catalog.ids("Quest", required=True)
     counts = {row.areaId: row.clearQuestCount for row in snapshot.areas}
     cleared = {row.questId for row in snapshot.quests if row.lastClearedTime}
-    areas, quests, reached = set(), set(), True
+    areas, open_quests, reached = set(), [], True
     for number, area in enumerate(catalog.main_areas()):
         done = cleared.intersection(area["questIds"])
         saved = counts.get(area["id"], 0)
@@ -84,10 +90,11 @@ def access(catalog, conditions, snapshot, now_ms) -> Access:
             # The media account has areas that are only marked as cleared.
             # check_progress refuses those, so their quests are not offered.
             if number < PLAYABLE_AREAS and saved == len(done):
-                quests.update(identity for identity in area["questIds"]
-                              if identity in done or _allowed(conditions, masters[identity], snapshot, now_ms))
+                open_quests.append({identity for identity in area["questIds"]
+                                    if identity in done or _allowed(conditions, masters[identity], snapshot, now_ms)})
         reached = count >= len(area["questIds"])
-    return Access(frozenset(areas), frozenset(quests))
+    frontier = next((index for index, quests in enumerate(open_quests) if quests - cleared), 0)
+    return Access(frozenset(areas), frozenset().union(*open_quests), frozenset().union(*open_quests[frontier:]))
 
 
 @dataclass(frozen=True)

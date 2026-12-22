@@ -377,6 +377,6 @@ class Quest:
                 _integer(progress.clearQuestCount if progress else 0, "main area clear count", maximum=len(area_quests))
                 output_area = output_group.areas.add(areaId=area["id"], unlocked=area["id"] in opened.areas)
                 for quest in area_quests:
-                    info = output_area.quests.add(questId=quest["id"], isPlayable=quest["id"] in opened.quests)
+                    info = output_area.quests.add(questId=quest["id"], isPlayable=quest["id"] in opened.offered)
                     self._copy_result(info, quest_progress.get(quest["id"]), rank_values)
         return result.SerializeToString()

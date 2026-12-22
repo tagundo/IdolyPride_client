@@ -192,12 +192,38 @@ def test_concurrent_clears_of_the_last_quest_complete_the_area_once(game):
     assert (current(game).areas[0].clearQuestCount, current(game).areas[0].dailyClearCount) == (3, 4)
 
 
-def test_the_quest_lists_offer_exactly_what_quest_start_accepts(game):
+def offered(game, app):
+    """The quests that both lists call playable; the client reads either of them."""
+    lists = [game.kit.send(app, "/api.Quest/Top").mainAreaGroups, game.kit.send(app, "/api.Quest/ListMain").areaGroups]
+    first, second = ([row.questId for group in groups for area in group.areas for row in area.quests if row.isPlayable]
+                     for groups in lists)
+    assert first == second
+    return first
+
+
+def test_the_quest_lists_start_at_the_area_with_the_next_uncleared_quest(game):
+    """The client opens its area list on the first area with a playable quest."""
+    game.engine.score = 20000
+    app = game.kit.application(experimental_main_live=True, live_engine=game.engine)
+    assert offered(game, app) == list(QUESTS)
+    for count, expected in ((1, QUESTS), (2, QUESTS), (3, ROUTE[3:4]), (4, ROUTE[4:5]), (5, ROUTE[5:6])):
+        call(game, str(count), questId=ROUTE[count - 1])
+        assert offered(game, app) == list(expected), count
+    # Area 5 waits for manager level 8 and no other quest is new, so everything can be replayed.
+    call(game, "6", questId=ROUTE[5])
+    level(game, 7)
+    assert offered(game, app) == ROUTE[:6]
+    level(game, 8)
+    assert offered(game, app) == ROUTE[6:7]
+    for number in (7, 8):
+        call(game, str(number), questId=ROUTE[number - 1])
+    assert offered(game, app) == ROUTE[:8]
+
+
+def test_quest_start_accepts_every_offered_quest_and_any_replay(game):
     clear(game, 4)
     app = game.kit.application(experimental_main_live=True, live_engine=game.engine)
-    top = game.kit.send(app, "/api.Quest/Top")
-    offered = {row.questId for group in top.mainAreaGroups for area in group.areas for row in area.quests if row.isPlayable}
-    assert offered == set(ROUTE[:5])
+    assert offered(game, app) == ROUTE[4:5]
     for quest in ROUTE[5:]:
         refused(game, RpcCode.UNIMPLEMENTED if quest == ROUTE[8] else RpcCode.FAILED_PRECONDITION, quest)
     for number, quest in enumerate(ROUTE[:5], 100):
