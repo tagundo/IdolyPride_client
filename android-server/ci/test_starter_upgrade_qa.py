@@ -102,8 +102,12 @@ def _with_card_mission(fixture, tmp_path, *, unknown=True):
                                   progress=3, statusType=1, lastUpdateTime=222)
         other.MergeFromString(qa.QA_UNKNOWN_PB)
         return user.SerializeToString()
-    if unknown:
-        state.mutate_snapshot("sandbox", schema.fingerprint, unknown_fields)
+    def login(raw):
+        user = schema.response_type("/api.User/Get").FromString(raw)
+        for name in sorted(qa.LOGIN_MISSIONS):
+            user.missions.add(missionId=name, currentThreshold=1, progress=1, statusType=2, lastUpdateTime=333)
+        return user.SerializeToString()
+    state.mutate_snapshot("sandbox", schema.fingerprint, unknown_fields if unknown else login)
     user = schema.response_type("/api.User/Get").FromString(state.snapshot("sandbox")[0])
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -500,7 +504,7 @@ def test_mission_projection_never_ignores_changed_existing_or_unrelated_rows(fix
             qa.starter_mission_projection(changed, user, master)
 
 
-@pytest.mark.parametrize("change", ("unknown", "progress"))
+@pytest.mark.parametrize("change", ("unknown", "progress", "other"))
 def test_unmarked_fixture_never_strips_nonfresh_supported_mission_data(
         fixture, tmp_path, monkeypatch, change):
     schema, master, _token, files, _user = _with_card_mission(fixture, tmp_path, unknown=False)
@@ -511,6 +515,8 @@ def test_unmarked_fixture_never_strips_nonfresh_supported_mission_data(
         user = schema.response_type("/api.User/Get").FromString(raw)
         if change == "unknown":
             user.missions[0].MergeFromString(qa.QA_UNKNOWN_PB)
+        elif change == "other":
+            user.missions.add(missionId="qa-unrelated-mission")
         else:
             user.missions[0].progress = 6
             user.missions[0].statusType = 2
@@ -522,6 +528,6 @@ def test_unmarked_fixture_never_strips_nonfresh_supported_mission_data(
     original = {qa.PRIVATE_DATABASE: path.read_bytes()}
     device = Device(dict(original))
     monkeypatch.setattr(qa, "subprocess", SimpleNamespace(run=device.run))
-    with pytest.raises(RuntimeError, match="unsupported mission delta"):
+    with pytest.raises(RuntimeError, match="unsupported mission delta|only the fresh starter mission"):
         qa.stage_legacy_starter(device, schema, user, master_dir=master)
     assert device.files == original

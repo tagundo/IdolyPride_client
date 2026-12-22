@@ -33,6 +33,8 @@ STARTER_CHARACTERS = frozenset(("char-ai", "char-aoi", "char-chs", "char-hrk", "
     *PHOTO_CHARACTERS, "char-rei", "char-rio", "char-rui", "char-skr", "char-smr", "char-szk", "char-yu"))
 PRIVATE_DATABASE = "files/data/state.db"
 PRESERVED_TABLES = ("profiles", "sessions", "profile_settings")
+# Achievements that the QA Home.Login records on a fresh starter.
+LOGIN_MISSIONS = frozenset(("ms-normal-login_total_count", "ms-normal-manager_level_achievement"))
 QA_UNKNOWN_PB = b"\x80\x4b\x7b"  # Unknown response field 1200, value 123.
 TUTORIAL_REPLAYS = {
     "short": (31243, "719068e48099082fad71760d65a88047182be8b858a3586f33f87b812103fba7", 158, 8813),
@@ -720,14 +722,19 @@ def stage_legacy_starter(qa, schema, expected_user, *, master_dir, legacy_roster
                 # five-idol fixture. Do not erase unrelated imported rows.
                 if thresholds is not None:
                     from idoly_local.card_level_missions import MISSION_ID
-                    if len(legacy.missions) != 1 or legacy.missions[0].missionId != MISSION_ID:
+                    fresh = [row for row in legacy.missions if row.missionId == MISSION_ID]
+                    if len(fresh) != 1 or any(row.missionId not in LOGIN_MISSIONS
+                                              for row in legacy.missions if row.missionId != MISSION_ID):
                         raise RuntimeError("Unmarked legacy fixture requires only the fresh starter mission")
                     empty = type(user)()
                     empty.CopyFrom(user)
                     del empty.missions[:]
+                    seeded = type(user)()
+                    seeded.CopyFrom(empty)
+                    seeded.missions.add().CopyFrom(fresh[0])
                     # Exact fresh shape only: reject historical progress,
                     # receipts, unknown fields or extra data before removal.
-                    starter_mission_projection(user, empty, master_dir)
+                    starter_mission_projection(seeded, empty, master_dir)
                     del legacy.missions[:]
             if not inventory_only:
                 legacy = _legacy_home_projection(legacy)

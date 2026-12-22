@@ -289,19 +289,36 @@ def test_list_preserves_each_valid_status_and_its_exact_current_threshold(missio
     assert dump(game[1]) == before
 
 
-@pytest.mark.parametrize("problem", ("duplicate-row", "unknown-threshold", "missing-snapshot", "wrong-schema", "malformed"))
+@pytest.mark.parametrize("problem", ("missing-snapshot", "wrong-schema", "malformed"))
 def test_list_rejects_invalid_state_without_initialization(mission_game, problem):
     game = mission_game
-    if problem == "duplicate-row": change(game, lambda snapshot: snapshot.missions.add().CopyFrom(snapshot.missions[0]))
-    elif problem == "unknown-threshold": change(game, lambda snapshot: setattr(snapshot.missions[0], "currentThreshold", 0))
-    else:
-        with game[1].connect() as db:
-            if problem == "missing-snapshot": db.execute("DELETE FROM snapshots")
-            elif problem == "wrong-schema": db.execute("UPDATE snapshots SET schema_sha256='other'")
-            else: db.execute("UPDATE snapshots SET response=?", (b"\x0a\x80",))
+    with game[1].connect() as db:
+        if problem == "missing-snapshot": db.execute("DELETE FROM snapshots")
+        elif problem == "wrong-schema": db.execute("UPDATE snapshots SET schema_sha256='other'")
+        else: db.execute("UPDATE snapshots SET response=?", (b"\x0a\x80",))
     before = dump(game[1])
     with pytest.raises(RpcFailure) as error: list_result(game)
     assert error.value.code == RpcCode.FAILED_PRECONDITION
+    assert dump(game[1]) == before
+
+
+def test_list_shows_only_ordinary_rows_the_client_can_resolve(mission_game):
+    game = mission_game
+    ordinary = game[3]["Mission"][0]
+    scopes = {"daily": {"categoryType": 1}, "weekly": {"categoryType": 2}, "photo": {"categoryType": 6},
+              "event": {"eventMissionId": "event"}, "company": {"companyEnjoyCharacterId": "char"},
+              "enjoy": {"companyEnjoyCharacterMissionCategoryType": 1}, "trust": {"companyTrustMissionCategoryType": 1}}
+    (game[2] / "Mission.json").write_text(json.dumps(
+        [ordinary] + [{**ordinary, "id": name, **values} for name, values in scopes.items()]))
+
+    def prepare(snapshot):
+        for name in (*scopes, "retired", "daily"):
+            snapshot.missions.add(missionId=name, currentThreshold=5, progress=1, statusType=1)
+        snapshot.missions[0].currentThreshold = 7
+        snapshot.missions.add(missionId="weekly", currentThreshold=5, statusType=9)
+    change(game, prepare)
+    before = dump(game[1])
+    assert [row.missionId for row in list_result(game).userMissions] == ["daily"]
     assert dump(game[1]) == before
 
 

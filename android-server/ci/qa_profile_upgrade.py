@@ -192,11 +192,15 @@ def main():
         rejected('/api.Profile/UpdateFavoriteCharacters', token, favoriteCharacterIds=[favorites[0], favorites[0]])
         require(digest(user(token)) == retry_before, 'Rejected duplicate favorites changed snapshot')
         result['five_favorites_order_clear_retry_and_rejection'] = True
+        achievement = lambda rows: [row for row in rows if row.missionId == MISSION]
+        # The first list may record progress that the account already had.
+        rpc('/api.Mission/List', token)
+        after = user(token)
         missions = rpc('/api.Mission/List', token)
-        saved = [row for row in after.missions if row.missionId == MISSION]
-        require(len(saved) == 1 and len(missions.userMissions) == 1
-                and missions.userMissions[0] == saved[0], 'Mission.List does not match the saved supported subset')
-        require(digest(user(token)) == digest(after), 'Read-only Mission.List changed snapshot')
+        saved = achievement(after.missions)
+        require(len(saved) == 1 and achievement(missions.userMissions) == saved,
+                'Mission.List does not match the saved achievement')
+        require(digest(user(token)) == digest(after), 'A repeated Mission.List changed snapshot')
         result['mission_list_saved_subset_readonly'] = True
         card = max((row for row in after.cards if not row.supported), key=lambda row: row.level)
         require(sum(row.cardId == card.cardId for row in after.cards) == 1, 'Owned target card is ambiguous')
@@ -243,7 +247,7 @@ def main():
             unrelated_after.ClearField(field)
         require(digest(unrelated_before) == digest(unrelated_after), 'Enhancement changed unrelated state')
         _assert_enhancement_missions(after, enhanced, response, master, card.cardId)
-        delta = response.commonResponse.updatedData.missions
+        delta = achievement(response.commonResponse.updatedData.missions)
         expected_delta = target_level > saved[0].progress
         require(len(delta) == int(expected_delta), 'Enhancement emitted the wrong mission delta count')
         if expected_delta:
@@ -254,7 +258,7 @@ def main():
                 and digest(user(token)) == digest(enhanced), 'Same-level enhancement retry changed state')
         refreshed = rpc('/api.Mission/List', token)
         persisted_mission = next(row for row in enhanced.missions if row.missionId == MISSION)
-        require(len(refreshed.userMissions) == 1 and refreshed.userMissions[0] == persisted_mission
+        require(achievement(refreshed.userMissions) == [persisted_mission]
                 and digest(user(token)) == digest(enhanced), 'Mission.List did not reflect the new saved progress')
         result['card_level_mission_delta_verified'] = True
         result['mission_progress_increased'] = expected_delta
