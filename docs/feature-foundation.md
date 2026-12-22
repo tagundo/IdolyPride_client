@@ -22,8 +22,9 @@ so `tests/test_quest*.py` belong to `lives`; the last column names those that th
 | `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py`, the photo test in `tests/test_event_application.py`, the size of an account ZIP in the apps (see [Limits](#limits)) |
 | `client` Photo upload and Korean labels in the game | `client-presentation/`, `ios_presentation.py` | the pin and gateway tools in `tools/`, `ios-unified/presentation_candidate.py` |
 
-- The birthday scenes and the fish mini-game have no module: no source holds their rules, and the page of
-  `company` lists what an owner would have to decide first.
+- `birthday.py` (`docs/birthday-event.md`, document `birthday`) and `fish_heaven.py`
+  (`docs/fish-mini-game.md`, document `fish_heaven`) follow local rules only. No source holds the
+  official ones, so every invented value stands in one block at the top of its module.
 - `lives` and daily lives share their code, so one owner does them in that order. Both changes of the
   game client add rows to the same pinned profile, so `client` has one owner as well.
   `tests/main_live_kit.py` belongs to `lives`; `engine` reads it.

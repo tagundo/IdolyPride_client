@@ -45,7 +45,7 @@ REFUSALS = {
     "VENUS capture unavailable": "needs_private_capture",
 }
 # Refused at the end of every request, also with all data in place.
-NEVER_SUCCEEDS = frozenset()
+NEVER_SUCCEEDS = frozenset(("/api.FishHeaven/ClearMiniGameTutorial",))
 # What a handler tells the media account when a route is closed to it.
 MEDIA_CLOSED = "The media account has no"
 

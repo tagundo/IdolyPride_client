@@ -428,7 +428,7 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     # The separate game clients replace the unified preview, which holds the accounts of its owner.
     assert body.index("통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요") < body.index("이번 변경")
     for name in ("카드 성장", "영역 1~125의 라이브 939개", "데일리 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠",
-                 "상점·마켓·교환소", "급여, VENUS 랭크", "사진 저장", "한국어 라벨", "생일 이벤트, 물고기 미니게임",
+                 "상점·마켓·교환소", "급여, VENUS 랭크", "사진 저장", "한국어 라벨", "생일 이벤트와 물고기 미니게임: ",
                  "유료 다이아는 쓰지 않으며", "사진이 든 ZIP은 이전 버전에서", "새 대화가 도착", "실험 기능이며 기본값은 꺼짐",
                  "전화와 메시지", "전화 404통", "이번 Android 서버 APK에는 자막 자료가 없습니다"):
         assert name in body

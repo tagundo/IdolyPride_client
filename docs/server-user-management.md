@@ -111,7 +111,7 @@ Sideloadly·LiveContainer·SideStore·Android·Mac 사이 계정 이동도 같�
 2026-11-16 계정 관리 구현과 함께 다음 두 호출을 복구했습니다. 현재 전체 게임 구현 범위는 [게임 상태 안내](gameplay-status.md)를 따릅니다.
 
 - `Profile.FindUser`: 선택된 로컬 계정의 실제 ID로 저장된 공개 프로필·보유 카드/사진·등급을 조회합니다.
-- `Profile.UpdateBirthday`: 미등록 생일의 초기 등록과 동일 날짜 재시도를 지원합니다. 기존 생일 변경과 생일 이벤트·보상을 만들지 않습니다.
+- `Profile.UpdateBirthday`: 미등록 생일의 초기 등록과 동일 날짜 재시도를 지원합니다. 기존 생일은 바꾸지 않습니다. 생일 장면과 보상은 [생일 이벤트](birthday-event.md)에 있습니다.
 
 로컬 관리 화면의 생성·복제는 공식 Firebase 가입·재가입 호출의 복구가 아닙니다.
 기존 설정 저장을 새로운 게임 RPC로 세지 않습니다.

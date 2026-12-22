@@ -11,11 +11,13 @@ import logging
 import sqlite3
 
 from .accessories import Accessories
+from .birthday import Birthdays
 from .card_growth import CardGrowth
 from .card_support import CardSupport
 from .daily_live import DailyLives
 from .diary import Diary
 from .feature_context import Feature, FeatureContext
+from .fish_heaven import FishHeaven
 from .gacha import Gacha
 from .gifts import Gifts
 from .lessons import LessonClock
@@ -36,7 +38,7 @@ FEATURES = (
     DailyLives, LiveReplays, PhotoCreation,
     TutorialGates, LessonClock, LoginBonuses, Salaries, Missions, Gifts,
     Shops, CoinMarket, ExchangeBooths, Gacha,
-    VenusRank, Diary,
+    VenusRank, Birthdays, FishHeaven, Diary,
     MessageArrivals,
 )
 

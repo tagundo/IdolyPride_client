@@ -17,7 +17,7 @@
 이번에 새로 추가한 게임 RPC는 정확히 두 개입니다.
 
 1. **Profile.FindUser** — 선택한 로컬 계정의 실제 서버/공개 ID 조회, 저장된 프로필·보유 카드/사진과 실제 마스터의 등급을 반환합니다. 다른 로컬 계정과 원격 사용자는 NOT_FOUND입니다.
-2. **Profile.UpdateBirthday** — 미등록 0/0 날짜의 초기 등록, 같은 날짜의 재요청과 전체 프로필 ACK를 지원합니다. 기존 다른 날짜 덮어쓰기·생일 캠페인·ADV·알림·보상은 포함하지 않습니다.
+2. **Profile.UpdateBirthday** — 미등록 0/0 날짜의 초기 등록, 같은 날짜의 재요청과 전체 프로필 ACK를 지원합니다. 기존 다른 날짜는 덮어쓰지 않습니다. 생일 장면·알림·보상은 로컬 규칙으로 만든 [생일 이벤트](birthday-event.md)가 맡습니다.
 
 이전의 이름·소개·좋아하는 아이돌·칭호·버디·장식·배경·레이아웃 편집과 새 두 경로를 연결한 로컬 프로필 사용 흐름을 검사합니다. [세부 저장·조회 계약](profile-directory-support.md). 이것은 광범위한 미실장 게임 콘텐츠 복구를 끝냈다는 뜻이 아닙니다.
 
@@ -36,7 +36,7 @@
 | Auth.Delete | Empty → 빈 응답형 | 응답이 비어 있어도 전체 계정 삭제·SDK 로그아웃·재가입은 상태 전이입니다. 검증된 삭제 후 재시작/재등록 흐름 없이 빈 성공을 반환하지 않습니다. |
 | Profile.ClearTwitterMission | Empty → commonResponse | SNS 미션의 자격 확인·대상 미션·진행도 갱신 근거가 없습니다. 저장된 twitterInfo가 있다는 이유만으로 보상이나 완료를 생성하지 않습니다. |
 | User.ProvideExternalReward | externalRewardId → commonResponse | 외부 지급 자격, 해당 ID의 보상 매핑, 이미 지급된 상태의 판정·중복 방지 근거가 필요합니다. 임의 재화 지급을 로컬 조회 복구에 섞지 않습니다. |
-| Birthday의 다섯 RPC | Top, SetWatched, SetWatchedRemindInfo, OutputWatchedLog, ReceiveReward | 생일 이벤트 목록·ADV 에셋·대상 기간·읽음과 수령 상태·보상 정의가 필요합니다. 저장 프로필의 월/일만으로 이 자료를 복원할 수 없습니다. 빈 Top 성공으로 감추지 않습니다. |
+| Birthday의 다섯 RPC | Top, SetWatched, SetWatchedRemindInfo, OutputWatchedLog, ReceiveReward | 공식 기간·출연자·문구는 남아 있지 않습니다. 원본 장면과 데코레이션에 로컬 규칙을 더해 [생일 이벤트](birthday-event.md)로 만들었습니다. 기간 밖의 `Top`은 빈 성공이 아니라 오류로 답합니다. |
 | Shop.RegisterBirthday | year, month → 등록 결과 | Shop에 별도로 있는 연도·월 등록 계약입니다. 연도 없는 프로필 월/일에서 이 입력을 추정할 수 없으며, 상품·구매 규칙과 실제 저장·등록 단계의 근거가 더 필요합니다. |
 | Friend 관계 변경 여섯 RPC | Apply/Approve/Cancel/CancelAll/Delete/Reject | 현재 로컬 소셜 그래프는 비어 있으며 List/ListApplied/ListApplying/Search 네 조회만 제공합니다. 서로 다른 실제 프로필·관계 상태·상대의 동의/요청·원자적 관계 저장 규칙을 먼저 설계·검증해야 합니다. 자기 프로필 조회를 원격 친구 복구로 확대하지 않습니다. |
 

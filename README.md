@@ -81,7 +81,7 @@ iPhone·iPad는 통합 IPA를 개인 서명해 설치합니다. **Mac도 같은 
 | 공개 약관·도움말 | `Master.Rule`·`Master.GetHelpCategory`의 요청별 공개 응답 10개 동봉 |
 | `Master.Get`·파일 제공 | 현재 원본 마스터 202개·77,283,328바이트 보존·제공 |
 | 기존 계정 보존 | `User.Get` snapshot 가져오기와 제한된 공식 세션 읽기 수집 구현; 실제 계정 수집은 미검증 |
-| 아직 없는 기능 | 하이스코어 라이브, VENUS 타워·배틀·리그, 유니온, 레슨 외 활동, 포토 재설정·강화, 그 밖의 기간 한정 가챠, 생일 이벤트, 물고기 미니게임 ([쓰는 사람을 위한 목록](docs/restoration-round-2.md#아직-없는-것), [경로별 목록](docs/original-client-baseline.md#현재-서버-구현-범위)) |
+| 아직 없는 기능 | 하이스코어 라이브, VENUS 타워·배틀·리그, 유니온, 레슨 외 활동, 포토 재설정·강화, 그 밖의 기간 한정 가챠 ([쓰는 사람을 위한 목록](docs/restoration-round-2.md#아직-없는-것), [경로별 목록](docs/original-client-baseline.md#현재-서버-구현-범위)) |
 | 실제 게임 앱의 홈 진입·플레이 | 사용자 Android 기기의 홈·모델·편성·초기 튜토리얼 완료 확인; 공식 ARM64 Cuttlefish·QEMU TCG에서도 로그인·홈 API 교환 뒤 실제 홈·캐릭터 모델·공지 닫기 확인, 이 환경의 일반 라이브·감상 재생 완료는 미검증 |
 
 `Deck.Save`는 `Manual(1)`, `Auto(2)`, `ManualAuto(3)`, `QuestAuto(4)`로 전달된 배치를 검사해 저장합니다. 서버 자체의 최적 편성 계산과 버디 대여는 미지원이며, `Unknown(0)`·알 수 없는 모드·대여 버디 요청은 상태를 변경하지 않고 거절합니다. 자세한 수정·검증 범위는 [자동 편성 저장 안내](docs/gameplay-status.md#자동-편성-저장-수정-v031)에 있습니다.
