@@ -64,7 +64,9 @@ def test_authenticated_first_clear_cached_retry_new_attempt_and_restart_over_enc
         assert invoke(USER, headers=()) == game.state.snapshot('player')[0]
         snapshot = current(game)
         assert snapshot.user.managerExp == 10 and snapshot.user.managerLevel == 2
-        assert snapshot.balance.freeBalance == 190 and snapshot.balance.paidBalance == 17
+        assert snapshot.balance.freeBalance == 150 and snapshot.balance.paidBalance == 17
+        gifts = game.schema.response_type('/api.Gift/List').FromString(invoke('/api.Gift/List', headers=())).gifts
+        assert [(row.resourceType, row.amount) for row in gifts] == [(15, 10)] * 4  # The song mastery stones.
         assert all(c.totalExp == 40 and c.level == 2 for c in snapshot.cards)
         after_first = dump(game)
         game.engine.score = 6000
@@ -122,8 +124,8 @@ def test_malformed_body_conflicting_retry_and_unsupported_mode_leave_atomic_rece
         assert dump(game) == after and invoke() == first and len(game.engine.calls) == 1
 
 
-def test_resource_cap_failure_leaves_no_attempt_and_corrected_request_can_settle_once(game, tmp_path):
-    game.rows['Setting'][0]['itemLimit'] = '100'
+def test_a_settlement_failure_leaves_no_attempt_and_the_same_request_can_settle_later(game, tmp_path):
+    game.rows['Setting'][0]['itemLimit'] = 'unreadable'
     (game.master / 'Setting.json').write_text(json.dumps(game.rows['Setting']))
     before = dump(game)
     with connected(game, tmp_path / 'fixtures') as (_, invoke):
