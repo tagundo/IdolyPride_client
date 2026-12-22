@@ -1,0 +1,8 @@
+{
+  "/api.Quest/GetLatestClearLiveResult": "the stored result of the player's own latest clear while it is among the newest 32 lives; error 3019 for everything else",
+  "/api.Quest/ListLatestClear": "the player's own latest clear while its result is still kept; no other managers",
+  "/api.Quest/ListMain": "saved progress and original conditions of all 125 areas, with the opponents of the 24 battles; the list does not know the live switch",
+  "/api.Quest/OutputLiveResultDetailLog": "acknowledged for a known quest; the view log goes nowhere",
+  "/api.Quest/Start": "main live switch, off by default; the 915 score lives and 24 NPC battles of all main areas with a saved unit; local live-v6 scores, opponent strength and fan gain; no auto play or borrowed idols; needs x-app-request-id",
+  "/api.Quest/Top": "main areas as in Quest/ListMain; daily, high-score and tower parts are locked; no VENUS season"
+}
