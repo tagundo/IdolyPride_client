@@ -89,9 +89,9 @@ sees that in the same transaction is `LessonClock.settle(tx)`, which runs after 
    `tx.lesson` a new clock for the new area that starts at `tx.now_ms`, and touch what changed.
    A full inventory must not fail here: ask `grants.check` first and drop what does not fit.
 
-`OrdinaryLessons._clock` refuses a clock of another area, so Home stays closed after an area
-clear until this is in place. The next login or other action repairs an account that is already
-past an area, because `settle` runs there as well.
+This is in place. Home.Enter shows a clock of another area as it is, and the next login or other
+action repairs an account that is already past an area, because `settle` runs there as well. See
+[the lesson rates](lesson-area-rates.md).
 
 ## FeatureContext
 

@@ -1,5 +1,7 @@
 """Real encrypted Home.Enter previews agree with atomic ordinary claims."""
-from idoly_local import lessons
+from types import SimpleNamespace
+
+from idoly_local import feature_context
 from idoly_local.tutorial_qa import run_tutorial_continuation
 
 from test_tutorial_continuation_application import continuation, connected
@@ -8,7 +10,7 @@ from test_tutorial_continuation_application import continuation, connected
 def test_post_tutorial_home_and_receive_share_one_persistent_clock(continuation, monkeypatch):
     schema, state, master, token, _fixtures = continuation
     now = [1800000000000]
-    monkeypatch.setattr(lessons, "_now_ms", lambda: now[0])
+    monkeypatch.setattr(feature_context, "time", SimpleNamespace(time_ns=lambda: now[0] * 1_000_000))
     with connected(continuation) as invoke:
         run_tutorial_continuation(schema, invoke, master)
         before = state.snapshot("sandbox")

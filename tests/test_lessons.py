@@ -2,11 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from google.protobuf import descriptor_pb2
 from google.protobuf.internal.encoder import _VarintBytes
 import pytest
 
+from idoly_local import feature_context
 from idoly_local import lessons as module
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.schema import Schema
@@ -65,7 +67,7 @@ def game(progression_game, monkeypatch):
         return snapshot.SerializeToString()
     state.mutate_snapshot("player", schema.fingerprint, finish)
     clock = [1800000000000]
-    monkeypatch.setattr(module, "_now_ms", lambda: clock[0])
+    monkeypatch.setattr(feature_context, "time", SimpleNamespace(time_ns=lambda: clock[0] * 1_000_000))
     return module.OrdinaryLessons(schema, state, "player", master), state, master, rows, token, clock
 
 
@@ -212,16 +214,30 @@ def test_claim_failure_rolls_back_resources_and_clock(game, failure):
     assert error.value.code == RpcCode.FAILED_PRECONDITION and dump(game[1]) == before
 
 
-def test_unsupported_area_is_explicit_and_never_reprices_an_existing_clock(game):
-    game[0].progress(AREA)
-    before = dump(game[1])
-    with pytest.raises(RpcFailure):
-        game[0].progress("area-main-002")
-    assert dump(game[1]) == before
+def test_a_later_area_never_closes_home_and_never_reprices_time_that_already_passed(game):
+    first = game[0].progress(AREA)
+    game[5][0] += 25000
     change(game, lambda current: current.areas.add(areaId=AREA, clearQuestCount=1))
     before = dump(game[1])
+    pending = game[0].progress("area-main-002")
+    assert (pending.currentAreaId, pending.lastReceiveTime) == (AREA, first.lastReceiveTime)
+    assert (pending.rewardGoldAmount, pending.rewardManagerExpAmount, pending.rewardCardEnhanceItemAmount) == (10, 16, 6)
+    assert dump(game[1]) == before
+    response = receive(game)
+    assert amounts(response) == [(8, "", 10), (14, "", 16), (1, "item-card_enhance", 6)]
+    assert (response.progress.currentAreaId, response.progress.lastReceiveTime) == ("area-main-002", game[5][0])
+    assert tuple(getattr(response.progress, name) for name in module._RATE_FIELDS) == (10, 11, 5)
+    game[5][0] += 10000
+    assert amounts(receive(game)) == [(8, "", 10), (14, "", 11), (1, "item-card_enhance", 5)]
+
+
+def test_an_area_outside_the_master_or_another_step_length_is_refused(game):
+    before = dump(game[1])
+    with pytest.raises(RpcFailure):
+        module.area_rates(game[0].catalog, "area-daily")
+    game[0].catalog.rows("Setting")[0]["secondsPerActivityLessonStep"] = 60
     with pytest.raises(RpcFailure) as error:
-        receive(game)
+        game[0].progress(AREA)
     assert error.value.code == RpcCode.FAILED_PRECONDITION and dump(game[1]) == before
 
 
@@ -254,7 +270,7 @@ def test_existing_empty_clock_is_invalid_not_missing_and_import_starts_fresh(gam
 
 def test_disabled_unsupported_and_malformed_requests_are_not_fake_success(game):
     assert module.OrdinaryLessons(None, None, "none").handle(PATH, b"") is None
-    assert game[0].handle("/api.Activity/PromoteLesson", b"") is None
+    assert game[0].handle("/api.Activity/ListRefresh", b"") is None
     before = dump(game[1])
     with pytest.raises(RpcFailure) as error:
         game[0].handle(PATH, b"\x0a\x80")
