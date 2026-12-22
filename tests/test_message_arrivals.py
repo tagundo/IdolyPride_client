@@ -13,6 +13,7 @@ from idoly_local.application import Application
 from idoly_local.catalog import FixtureStore
 from idoly_local.feature_context import FeatureContext
 from idoly_local.gameplay import seed_starter_profile
+from idoly_local.photo_create import PhotoCreation
 from idoly_local.runtime_facts import RuntimeFacts
 from idoly_local.state import State
 from test_messages import (BAD, CALL, FINISH, GROUPS, HISTORY, NOT_YET, RECEIVE, SAVE, TIMELINE, line, screen, talk)
@@ -355,8 +356,7 @@ def test_function_notices_need_a_function_that_can_be_played(tmp_path, monkeypat
 
     game.app.features.context.mutate(LOGIN, b"", clear)
     assert game.states() == {}
-    photos = next(row for row in game.app.features.context.features if type(row).__name__ == "PhotoCreation")
-    photos.tutorials = frozenset({2, 46, 48})
+    monkeypatch.setattr(PhotoCreation, "tutorials", frozenset({2, 46, 48}))  # As while the game can save photos.
     game.send(LOGIN)
     assert game.states() == {arrivals._NOTICE + "photo-shooting": 2}
 
@@ -719,9 +719,7 @@ def test_the_captured_talk_plans_the_captured_conversation(original, tmp_path):
 def test_reading_everything_lets_the_official_backlog_come_one_by_one(original, tmp_path):
     snapshot = official("second")
     game = Original(tmp_path, original, snapshot.SerializeToString(), snapshot.user.lastLoginTime)
-    for feature in game.app.features.context.features:  # As if every function were restored.
-        if type(feature).__name__ == "FishHeaven":
-            feature.tutorials = frozenset(range(1, 50))
+    game.app.features.context.features[0].tutorials = frozenset(range(1, 50))  # As if every function were restored.
     game.send(LOGIN)
     ages = {row.characterId: row.reliability for row in snapshot.characters}
     for identity in game.open_talks():
