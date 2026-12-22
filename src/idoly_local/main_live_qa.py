@@ -220,8 +220,11 @@ def _mastery_gifts(schema, invoke, response, now):
 
 
 def _other_features(expected, updated, response):
-    """Missions and the gift notice have their own checks; here reply and account must only agree."""
-    for name, key in (("missions", "missionId"), ("notifications", "notificationType")):
+    """Missions, the gift notice and new conversations have their own checks; here reply and account must only agree."""
+    for name, key in (("missions", "missionId"), ("notifications", "notificationType"),
+                      ("messages", "messageId"), ("messageSchedules", "messageId")):
+        if name not in expected.DESCRIPTOR.fields_by_name:
+            continue
         rows = getattr(expected, name)
         saved = {getattr(row, key): row for row in rows}
         for row in getattr(response.commonResponse.updatedData, name):

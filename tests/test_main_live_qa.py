@@ -91,6 +91,8 @@ def game(schema, tmp_path):
         first_after.characterMusics.add(characterId="char-" + name, musicId="music-1", masteryPoint=1, masteryLevel=2)
     first_after.missions.add(missionId="mission", progress=1)
     first_after.notifications.add(notificationType=1, valid=True)
+    first_after.messages.add(messageId="new-talk", messageStatusType=2)  # Another feature's part of the same reply.
+    first_after.messageSchedules.add(messageId="new-talk", scheduledTime=NOW + 9)
     first_after.areas[0].clearQuestCount = first_after.areas[0].dailyClearCount = 1
     first_after.areas[0].lastClearedTime = NOW
     first_after.quests.add(questId=QUEST, dailyClearCount=1, lastClearedTime=NOW,
@@ -130,6 +132,8 @@ def game(schema, tmp_path):
         updated.characterMusics.extend(snapshot.characterMusics)
         updated.missions.extend(snapshot.missions)
         updated.notifications.extend(snapshot.notifications if first else [])
+        updated.messages.extend(snapshot.messages if first else [])
+        updated.messageSchedules.extend(snapshot.messageSchedules if first else [])
         updated.quests.extend(snapshot.quests)
         updated.areas.extend(snapshot.areas)
         return result
