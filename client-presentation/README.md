@@ -71,7 +71,7 @@ The
 builder verifies the existing base's v2/v3 signature and certificate, version/native prerequisites, JNI exports,
 ELF alignment/dependencies, the exact output member hashes, Android feature
 metadata, v2 signature/certificate and 16 KiB ZIP alignment. Each split must
-remain at most 1 MiB. Existing base/native inputs are checked unchanged.
+remain at most 17 MiB (native library at most 16 MiB). Existing base/native inputs are checked unchanged.
 
 `build_addon.bundle_manifest()` can record the two `.provenance.json` reports
 for build inspection. The server manual builder no longer accepts
