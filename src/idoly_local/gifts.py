@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from .conditions import DAY_MS
 from .feature_context import Feature
 from .grants import ACCESSORY, CARD, EMBLEM, GOLD, KINDS, STONE, Resource, write_results
 from .rpc import RpcCode, RpcFailure
@@ -53,6 +54,21 @@ def _empty():
 
 def _open(box, now_ms):
     return [row for row in box["list"] if not row["limit"] or row["limit"] > now_ms]
+
+
+def _posted(resources, now_ms, limit_ms=0):
+    """Box rows for new gifts. Identities rise, so equal times keep the order of the reward."""
+    return [{"id": identity, "kind": row.kind, "resource": row.id, "amount": row.amount, "posted": now_ms,
+             "limit": limit_ms} for identity, row in zip(sorted(str(uuid4()) for _row in resources), resources)]
+
+
+def post(tx, resources, days):
+    """Send rewards of another feature to the box of an ordinary account, for this many days.
+
+    ``Gifts.settle`` lights the badge at the end of the same transaction.
+    """
+    box = tx.load("gifts") or _empty()
+    tx.store("gifts", {**box, "list": box["list"] + _posted(resources, tx.now_ms, tx.now_ms + days * DAY_MS)})
 
 
 def _shown(rows, request):
@@ -154,11 +170,7 @@ class Gifts(Feature):
         due, starter = list(self._titles(tx, box)), box["starter"]
         if not starter and (tx.starter_version or 0) > 0 and _STARTER in self.context.catalog.rewards():
             due, starter = [*self.context.grants.resources(_STARTER), *due], True
-        rows = _open(box, tx.now_ms)
-        # Identities rise inside one batch, so the list keeps the order of the reward.
-        for identity, row in zip(sorted(str(uuid4()) for _row in due), due):
-            rows.append({"id": identity, "kind": row.kind, "resource": row.id, "amount": row.amount,
-                         "posted": tx.now_ms, "limit": 0})
+        rows = _open(box, tx.now_ms) + _posted(due, tx.now_ms)
         if due or len(rows) != len(box["list"]):
             tx.store("gifts", {**box, "starter": starter, "list": rows})
         saved = next((row for row in tx.snapshot.notifications if row.notificationType == _NOTIFICATION), None)

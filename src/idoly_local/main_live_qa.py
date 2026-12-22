@@ -19,6 +19,7 @@ from .state import unpack_response
 
 _USER = "/api.User/Get"
 _START = "/api.Quest/Start"
+_GIFTS = "/api.Gift/List"
 _QUEST = "qt-main-1-001-01"
 _AREA = "area-main-001"
 _IDS = ("9000000000000000301", "9000000000000000302")
@@ -187,9 +188,9 @@ def _raise_card(cards, card, amount, manager_level, assist_level):
 
 
 def _mastery(expected, updated, answer, positions, tables):
-    """One point for every idol of the unit, and ten stones for each level it reaches."""
+    """One point for every idol of the unit, and a gift of ten stones for each level it reaches."""
     owners = {row["id"]: row["characterId"] for row in tables["Card"]}
-    music, stones = tables["quest"]["musicId"], 0
+    music = tables["quest"]["musicId"]
     levels = lambda points: max(row["level"] for row in tables["MusicMasteryLevel"] if row["requiredMasteryPoint"] <= points)
     for owner in dict.fromkeys(owners[row.cardId] for row in positions):
         saved = [row for row in expected.characterMusics if (row.characterId, row.musicId) == (owner, music)]
@@ -205,10 +206,16 @@ def _mastery(expected, updated, answer, positions, tables):
             if entry["id"] in sets and before < entry["level"] <= row.masteryLevel:
                 _require(entry["rewardId"] == "rd_auto;stone;;10", "public song mastery reward differs")
                 answer.reward.musicMasteryRewards.add(resourceType=15, amount=10)
-                stones += 10
-    if stones:
-        expected.balance.freeBalance += stones
-        updated.balance.CopyFrom(expected.balance)
+
+
+def _mastery_gifts(schema, invoke, response, now):
+    """The announced stones wait in the gift box for 14 days, and nowhere else."""
+    listed = invoke(_GIFTS, schema.request_type(_GIFTS)(filters=[1]), None).gifts
+    found = [(row.resourceType, row.resourceId, row.amount, row.limitTime) for row in listed
+             if row.postedTime == now and row.limitTime]  # The starter gift has no deadline.
+    _require(found == [(15, "", 10, now + 14 * 86400000)] * len(response.reward.musicMasteryRewards),
+             "song mastery stones did not reach the gift box")
+    return sum(row[2] for row in found)
 
 
 def _other_features(expected, updated, response):
@@ -409,11 +416,13 @@ def run_main_live_checks(schema, invoke, master_dir, label="native", *, is_skip=
     first = invoke(_START, request, _IDS[0])
     earned, first_time, first_score, gains = _clear_projection(schema, before, first, positions, tables, first=True)
     _require(_bytes(_user(schema, invoke)) == _bytes(earned), "first clear changed unauthorized snapshot fields or resource/EXP deltas")
+    stones = _mastery_gifts(schema, invoke, first, first_time)
     _cached(schema, invoke, request, earned, _IDS[:1], (_digest(first),))
     replay = invoke(_START, request, _IDS[1])
     final, replay_time, replay_score, replay_gains = _clear_projection(schema, earned, replay, positions, tables, first=False)
     _require(not replay_gains and _bytes(_user(schema, invoke)) == _bytes(final),
              "new request ID paid rewards/EXP again or changed unrelated progress")
+    _mastery_gifts(schema, invoke, replay, replay_time)
     hashes = (_digest(first), _digest(replay))
     _cached(schema, invoke, request, final, _IDS, hashes)
     return {"platform": label, "quest_id": _QUEST, "deck_number": 1, "is_skip": is_skip, "request_ids": list(_IDS),
@@ -425,4 +434,4 @@ def run_main_live_checks(schema, invoke, master_dir, label="native", *, is_skip=
             "new_id_no_reward_exp": True, "same_id_cached_exact": True, "exact_snapshot_projection": True,
             "score_trace_conserved": True, "local_identity_saved_unit": True, "no_unsupported_rewards": True,
             "original_deck_preserved": True, "mastery_points_per_idol": 2, "enhance_item_delta": 290, "gold_delta": 500,
-            "free_stone_delta": 50, "mastery_stone_delta": 50, "accessory_delta": 1, "manager_exp_delta": 50, "card_exp_deltas": gains}
+            "free_stone_delta": 50, "mastery_gift_stones": stones, "accessory_delta": 1, "manager_exp_delta": 50, "card_exp_deltas": gains}

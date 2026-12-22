@@ -52,21 +52,63 @@ def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(
     assert game.state.snapshot("other")[0] == game.kit.state.snapshot("other")[0]
 
 
-def test_mastery_rises_for_each_idol_on_every_clear_and_pays_each_level_once(game):
+def box(game):
+    return [(row["kind"], row["resource"], row["amount"], row["posted"], row["limit"])
+            for row in (game.kit.context.document("gifts") or {"list": ()})["list"]]
+
+
+def test_mastery_rises_for_each_idol_on_every_clear_and_sends_each_level_once(game):
     first = call(game)
-    # Idol e has no reward row for this song. The clear reward shows the balance before the mastery stones.
+    # Idol e has no reward row for this song. As officially, the stones wait in the gift box for 14 days.
     assert [(row.resourceType, row.amount) for row in first.reward.musicMasteryRewards] == [(15, 10)] * 4
-    assert current(game).balance.freeBalance == 190
+    assert box(game) == [(15, "", 10, NOW, NOW + 14 * DAY)] * 4
+    assert first.commonResponse.updatedData.balance.freeBalance == current(game).balance.freeBalance == 150
+    assert [(row.notificationType, row.valid) for row in first.commonResponse.updatedData.notifications] == [(3, True)]
+    game.kit.now += 1
     for number in range(2, 5):
         reply = call(game, str(number))
         assert not reply.reward.clearRewards and not reply.reward.rewardCards
     assert [(row.resourceType, row.amount) for row in reply.reward.musicMasteryRewards] == [(15, 10)] * 4
+    assert box(game)[4:] == [(15, "", 10, NOW + 1, NOW + 1 + 14 * DAY)] * 4
     after = current(game)
-    assert after.balance.freeBalance == 230 and reply.commonResponse.updatedData.balance == after.balance
+    assert after.balance.freeBalance == 150 and not reply.commonResponse.updatedData.HasField("balance")
     assert [(row.characterId, row.musicId, row.masteryPoint, row.masteryLevel) for row in after.characterMusics] == [
         ("char-" + name, "music-1", 4, 3) for name in "abcde"]
     call(game, "5")
-    assert current(game).balance.freeBalance == 230 and current(game).characterMusics[0].masteryPoint == 5
+    assert len(box(game)) == 8 and current(game).characterMusics[0].masteryPoint == 5
+    names = [row["id"] for row in game.kit.context.document("gifts")["list"]]
+    assert game.kit.rpc("/api.Gift/Receive", request_id="9", giftIds=names).results[0].amountI64 == 80
+
+
+@pytest.mark.parametrize("limit,paid", ((1000, 40), (175, 25), (150, 0)))
+def test_the_media_account_has_no_gift_box_and_gets_the_stones_that_fit(game, limit, paid):
+    game.rows["Setting"][0]["freeStoneLimit"] = str(limit)
+    game.kit.media_mode = True
+    rewrite(game, "Setting")
+    reply = call(game)
+    assert [(row.resourceType, row.amount) for row in reply.reward.musicMasteryRewards] == [(15, paid)] * bool(paid)
+    assert current(game).balance.freeBalance == 150 + paid and not box(game)
+    assert {row.masteryLevel for row in current(game).characterMusics} == {2}
+
+
+@pytest.mark.parametrize("setting,value,index,paid", (
+    ("itemLimit", 300, 0, 200), ("accessoryLimit", 0, 1, 0), ("goldLimit", 500, 2, 493), ("freeStoneLimit", 149, 3, 49),
+    ("freeStoneLimit", 99, 3, 0)))
+def test_a_full_balance_cuts_the_first_clear_reward_and_never_the_clear(game, setting, value, index, paid):
+    game.rows["Setting"][0][setting] = str(value)
+    rewrite(game, "Setting")
+    before = current(game)
+    reply, after = call(game), current(game)
+    full = [(1, "item-card_enhance", 290, 100), (3, "ac-vocal", 1, 0), (8, "", 500, 7), (15, "", 50, 100)]
+    kind, identity, _amount, saved = full[index]
+    full[index] = (kind, identity, paid, saved)
+    assert [(row.resourceType, row.resourceId, row.amountI64, row.beforeAmount) for row in reply.reward.clearRewards] == full
+    assert [row.isTruncate for row in reply.reward.clearRewards] == [number == index for number in range(4)]
+    assert all(row.afterAmount == row.beforeAmount + row.amountI64 for row in reply.reward.clearRewards)
+    assert after.areas[0].clearQuestCount == 1 and after.user.managerExp == 10
+    assert (after.items[0].amount, sum(row.amount for row in after.accessories), after.points[0].amount,
+            after.balance.freeBalance) == tuple(row[2] + row[3] for row in full)
+    assert_reply_covers_changes(before, after, reply)
 
 
 def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game):
@@ -195,13 +237,9 @@ def test_unsupported_requests_never_calculate_or_write(game, values, code, is_sk
 
 
 @pytest.mark.parametrize("damage,calculated", [
-    ("item-limit", 1), ("gold-limit", 1), ("stone-limit", 1), ("accessory-limit", 1), ("manager-level", 1),
-    ("two-item-rows", 1), ("two-mastery-rows", 1), ("mastery-stone-limit", 1), ("reward", 0), ("area-count", 0),
+    ("manager-level", 1), ("two-item-rows", 1), ("two-mastery-rows", 1), ("reward", 0), ("area-count", 0),
     ("card-experience", 0), ("clock", 0), ("score-clock", 0), ("two-quest-rows", 0)])
 def test_a_live_that_cannot_be_settled_leaves_no_trace(game, damage, calculated):
-    limits = {"item-limit": ("itemLimit", "300"), "gold-limit": ("goldLimit", "500"),
-              "stone-limit": ("freeStoneLimit", "149"), "accessory-limit": ("accessoryLimit", "0"),
-              "mastery-stone-limit": ("freeStoneLimit", "189")}
     edits = {
         "manager-level": lambda s: setattr(s.user, "managerLevel", 3),
         "two-item-rows": lambda s: s.items.add(itemId="item-card_enhance", amount=1),
@@ -211,11 +249,7 @@ def test_a_live_that_cannot_be_settled_leaves_no_trace(game, damage, calculated)
         "clock": lambda s: s.areas.add(areaId="area-main-001", lastClearedTime=NOW + 1),
         "score-clock": lambda s: s.quests.add(questId=QUEST, highestScoreTime=NOW + 1),
         "two-quest-rows": lambda s: [s.quests.add(questId=QUEST) for _ in "ab"]}
-    if damage in limits:
-        name, value = limits[damage]
-        game.rows["Setting"][0][name] = value
-        rewrite(game, "Setting")
-    elif damage == "reward":
+    if damage == "reward":
         del game.rows["Reward"][0]
         rewrite(game, "Reward")
     else:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import gifts
 from .card_projection import grow_card
 from .conditions import jst_day
 from .feature_context import Feature
@@ -16,6 +17,7 @@ from .grants import HIERARCHY_POINT, MANAGER_EXP, Resource, write_results
 from .rpc import RpcCode, RpcFailure
 
 PLAYABLE_AREAS = 6
+MASTERY_GIFT_DAYS = 14
 _HIGHLIGHT_SKIP = 2  # LiveSkipType Always: the scene still plays, unlike type 4.
 _I32 = (1 << 31) - 1
 _UNRESTORED_QUEST_RULES = (
@@ -205,8 +207,10 @@ def _pay_first_clear(tx, live, cards, shown):
     resources = live.rewards
     if live.manager_exp:
         resources = (*resources, Resource(MANAGER_EXP, "", live.manager_exp))
-    results = context.grants.grant(tx, resources)
-    write_results([row for row in results if row.kind != MANAGER_EXP], reward.clearRewards)
+    # A full balance must not throw the clear away; the reply marks what was cut.
+    results = context.grants.grant(tx, resources, truncate=True)
+    write_results(sorted((row for row in results if row.kind != MANAGER_EXP), key=lambda row: row.kind),
+                  reward.clearRewards)
     if points:
         change.newDetailGradeId = _grade(tx)
     del user.questMainAreaLastClearCharacterIds[:]
@@ -228,8 +232,9 @@ def _mastery_level(levels, points):
 def _raise_mastery(tx, music_id, owners):
     """Add one point for every idol of the unit, and pay each level it reaches.
 
-    Local policy: the stones go straight to the balance. The official server
-    lists them in the same field and sends them to the gift box for 14 days.
+    As in two official clears, the reply lists the stones and the gift box
+    brings them, for exactly 14 days. The media account has no gift box, so
+    there they go straight to the balance, as far as its limit allows.
     """
     catalog, resources = tx.context.catalog, []
     levels = catalog.rows("MusicMasteryLevel", required=True)
@@ -252,10 +257,12 @@ def _raise_mastery(tx, music_id, owners):
         for entry in catalog.rows("MusicMasteryRewardSet", required=True):
             if entry["id"] == sets.get(owner) and before < entry["level"] <= row.masteryLevel:
                 resources.extend(tx.context.grants.resources(entry["rewardId"]))
-    if resources:
-        tx.context.grants.grant(tx, resources)
-        for row in resources:
-            tx.response.reward.musicMasteryRewards.add(resourceType=row.kind, resourceId=row.id, amount=row.amount)
+    if resources and tx.context.media_mode:
+        resources = [row for row in tx.context.grants.grant(tx, resources, truncate=True) if row.amount]
+    elif resources:
+        gifts.post(tx, resources, MASTERY_GIFT_DAYS)
+    for row in resources:
+        tx.response.reward.musicMasteryRewards.add(resourceType=row.kind, resourceId=row.id, amount=row.amount)
 
 
 class MainLiveRules(Feature):

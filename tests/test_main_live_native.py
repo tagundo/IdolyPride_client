@@ -84,6 +84,7 @@ def test_a_calculated_failure_is_not_turned_into_a_success(native):
     class ZeroAttributes:
         def simulate(self, prepared):
             return engine.simulate(edit_unit(context, prepared, vocal=0, dance=0, visual=0))
+    context.mutate("/api.Home/Login", b"", lambda tx: None)  # Posts the starter gift, which is due anyway.
     before = context.state.snapshot("player")
     failed = context.schema.response_type(START).FromString(play(context, ZeroAttributes(), "1"))
     assert not failed.result.cleared and failed.result.userInfos[0].userResult.score == 0

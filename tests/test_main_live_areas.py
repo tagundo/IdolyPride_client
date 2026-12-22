@@ -141,20 +141,6 @@ def test_a_quest_with_an_unrestored_rule_is_refused_before_a_calculation(game, f
     refused(game, RpcCode.UNIMPLEMENTED, QUESTS[0])
 
 
-def test_the_reward_of_the_last_quest_can_overflow_and_then_succeed_later(game):
-    clear(game, 2)
-    game.rows["Setting"][0]["itemLimit"] = "900"
-    rewrite(game, "Setting")
-    before = dump(game)
-    with pytest.raises(RpcFailure) as failure:
-        call(game, "3", questId=QUESTS[2])
-    assert failure.value.code == RpcCode.FAILED_PRECONDITION and dump(game) == before
-    game.rows["Setting"][0]["itemLimit"] = "970"
-    rewrite(game, "Setting")
-    assert call(game, "3", questId=QUESTS[2]).result.cleared
-    assert current(game).items[0].amount == 970 and current(game).areas[0].clearQuestCount == 3
-
-
 def test_stored_replies_of_a_whole_area_survive_replays_and_a_restart(game):
     originals = [reply.SerializeToString() for reply in clear(game, 3)]
     game.engine.score = 30000

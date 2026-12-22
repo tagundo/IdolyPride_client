@@ -261,7 +261,9 @@ grants.check(tx, resources)                                        # raises when
 `grant` checks every reference and limit before the first change, so a refused reward leaves the
 snapshot untouched. For a partial claim, `check` the rewards accepted so far plus the next one,
 skip it on RpcFailure, and `grant` the accepted ones in one call. One call also merges equal
-rewards into one result, as the official server does.
+rewards into one result, as the official server does. For an action that must not fail because a
+balance is full, `grant(tx, resources, truncate=True)` pays up to each limit and marks the result.
+`gifts.post(tx, resources, days)` sends rewards to the gift box of an ordinary account instead.
 
 - Reward kinds: item, card, accessory, character, costume, hair, story, gold, stone, PvP and
   guild medals, manager EXP, emblem, decoration, anime, game and group story points, and

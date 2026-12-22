@@ -6,7 +6,7 @@ import pytest
 
 from idoly_local import main_live_qa as qa
 from idoly_local.rpc import RpcCode, RpcFailure
-from feature_kit import UNKNOWN, Kit
+from feature_kit import DAY, UNKNOWN, Kit
 from main_live_kit import AREA, NOW, QUEST, START, USER, unit_account, schema, tables as small_tables
 
 
@@ -85,7 +85,7 @@ def game(schema, tmp_path):
     first_after.items[0].amount = 390
     first_after.points[0].amount = 507
     first_after.totalCount.pointGoldAmount = 508
-    first_after.balance.freeBalance = 190
+    first_after.balance.freeBalance = 150  # The mastery stones go to the gift box.
     first_after.accessories.add(accessoryId="ac-1-visual-02", amount=1)
     for name in "abcde":
         first_after.characterMusics.add(characterId="char-" + name, musicId="music-1", masteryPoint=1, masteryLevel=2)
@@ -142,8 +142,18 @@ def game(schema, tmp_path):
         calls = []
         is_skip = False
         cache_requests = {}
+        gifts = {}
         def invoke(self, path, request, request_id):
             self.calls.append((path, request_id))
+            if path == qa._GIFTS:
+                assert request_id is None and list(request.filters) == [1]
+                result = schema.response_type(path)()
+                result.gifts.add(giftId="starter", resourceType=15, amount=3000, postedTime=NOW)
+                for time, count in self.gifts.items():
+                    for number in range(count):
+                        result.gifts.add(giftId=f"{time}-{number}", resourceType=15, amount=10, postedTime=time,
+                                         limitTime=time + 14 * DAY - (self.fault == "gift-deadline"))
+                return result
             if path == USER:
                 assert request_id is None
                 return clone(self.current)
@@ -161,6 +171,8 @@ def game(schema, tmp_path):
             assert request.isSkip == self.is_skip
             self.calculations += 1
             first = request_id == qa._IDS[0]
+            if first: self.gifts = {NOW: 3 if self.fault == "missing-gift" else 4}
+            elif self.fault == "repeat-gift": self.gifts[NOW + 1] = 1
             self.current = clone(first_after if first else second_after)
             result = clone(first_response if first else second_response)
             if self.fault == "paid": self.current.balance.paidBalance += 1
@@ -203,7 +215,7 @@ def test_main_live_oracle_settles_once_new_id_recomputes_and_restart_replays_exa
     expected_request = schema.request_type(START)(questId=QUEST, deckNumber=1, playCount=1,
         buddyDeckName=before.decks[0].name, isSkip=is_skip)
     assert receipt["request_sha256"] == qa._digest(expected_request)
-    assert receipt["card_exp_deltas"] == [40] * 5
+    assert receipt["card_exp_deltas"] == [40] * 5 and receipt["mastery_gift_stones"] == 40
     assert (receipt["chart_count"], receipt["beat_count"], receipt["first_score"], receipt["replay_score"]) == (183, 855, 5000, 6000)
     assert receipt["started_times"] == [NOW, NOW + 1] and transport.calculations == 2
     assert receipt["clear_reward_once"] and receipt["new_id_no_reward_exp"] and receipt["same_id_cached_exact"]
@@ -272,7 +284,7 @@ def test_request_rejects_invalid_saved_deck_numbers(game, number):
 
 
 @pytest.mark.parametrize("fault", ("paid", "story", "fan", "deck", "enhance-time", "unknown", "repeat-xp",
-    "repeat-item", "mastery-stones", "mastery-point", "hidden-mission", "wrong-card-xp", "extra-reward", "missing-deleted", "extra-common", "trace-score",
+    "repeat-item", "missing-gift", "repeat-gift", "gift-deadline", "mastery-stones", "mastery-point", "hidden-mission", "wrong-card-xp", "extra-reward", "missing-deleted", "extra-common", "trace-score",
     "unattributed-zero-skill", "unattributed-passive", "unattributed-active", "identity", "chart", "clear-count", "rerolled-cache"))
 def test_main_live_qa_rejects_incorrect_projection_trace_or_lost_exact_cache(game, fault):
     schema, master, _tables, _before, _first, _final, transport = game
