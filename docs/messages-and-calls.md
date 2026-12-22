@@ -4,9 +4,10 @@
 calls again. The all-unlocked account has finished all 1,854 conversations and 549 calls.
 The opening tutorial conversation stays in `tutorial_messages.py`, which asks `messages.py`
 first. An account that has finished nothing else is answered there, with the same reply bytes as
-before. One case differs: an imported official account can have finished the tutorial without a
-stored reply. Its row now names the last line, as the official list did (capture 2026-09-13), so
-the game no longer shows it as unread.
+before. So is one that has not finished this conversation while the opening tutorial still runs.
+One case differs: an imported official account can have finished the tutorial without a stored
+reply. Its row now names the last line, as the official list did (capture 2026-09-13), so the
+game no longer shows it as unread.
 
 ## What each account gets
 
@@ -14,7 +15,7 @@ the game no longer shows it as unread.
 | --- | --- | --- |
 | Conversations | All, finished at startup by `unlock_media_messages` | Those already finished; new ones still do not arrive |
 | Calls | All, already heard | 548 of 549, once their conversation is finished |
-| Conversation in progress | None | Not listed; only the tutorial can be played |
+| Conversation in progress | None | Not listed; only the opening one can be played, as described above |
 
 Both use the same handler, which reads only the rows of the snapshot. A call in the ordinary
 account has one of two sources in the original masters, and nothing is guessed:

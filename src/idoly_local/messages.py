@@ -2,8 +2,9 @@
 
 Everything comes from the account's own rows, so both modes share one rule: a
 conversation marked Finished can be opened and replayed. The media account marks
-all of them at startup (``unlock_media_messages``). The opening tutorial, and any
-account that has finished nothing else, stay with ``tutorial_messages``.
+all of them at startup (``unlock_media_messages``). ``tutorial_messages`` answers
+an account that has finished nothing but the opening conversation, or has not
+finished that one while the opening tutorial still runs.
 
 What the 6.1.1 client does with each reply (Android addresses):
 
@@ -42,6 +43,7 @@ _USER = "/api.User/Get"
 _TABLES = ("Message", "MessageGroup", "Telephone")
 # Message and call states share these values in the original protocol.
 _SCHEDULED, _RECEIVED, _FINISHED = 2, 3, 4
+_GAME_START, _GAME_START_FINISHED = 1, 150
 _NANOSECONDS = 1_000_000
 _LAST_ARRIVAL = ((1 << 63) - 1) // _NANOSECONDS - 1
 
@@ -237,10 +239,12 @@ class Messages:
         """Finished conversations by identity, or None while only the tutorial counts."""
         tutorial = self.catalog.rows("Setting", required=True)[0].get("tutorialMessageId")
         finished = {row.messageId: row for row in snapshot.messages if row.messageStatusType == _FINISHED}
-        if tutorial not in finished or len(finished) == 1 or self._source is None:
+        opening = tutorial not in finished and any(
+            row.tutorialType == _GAME_START and row.step < _GAME_START_FINISHED for row in snapshot.tutorials)
+        if opening or not finished.keys() - {tutorial} or self._source is None:
             return None
         talks = self._library().talks
-        return {identity: row for identity, row in finished.items() if identity in talks}
+        return {identity: row for identity, row in finished.items() if identity in talks} or None
 
     def _timeline_id(self, row):
         """Arrival in nanoseconds like the official server, unique through master order."""

@@ -175,14 +175,43 @@ def test_an_imported_tutorial_without_a_stored_reply_opens_to_its_end(tmp_path, 
     assert game.kit.snapshot() == before
 
 
-def test_an_unfinished_tutorial_keeps_its_handler(tmp_path, monkeypatch):
+@pytest.mark.parametrize("step", [130, 140])
+def test_an_unfinished_tutorial_keeps_its_handler(tmp_path, monkeypatch, step):
     def edit(snapshot):
         finished(snapshot)
         snapshot.messages[0].messageStatusType = 3
+        snapshot.tutorials[0].step = step
 
     game = Game(tmp_path, monkeypatch, edit=edit)
     reply = game.send(GROUPS)
     assert [row.messageGroupId for row in reply.infos] == ["group-z"] and not reply.infos[0].latestTimelineInfo.finished
+
+
+@pytest.mark.parametrize("status", [None, 1, 3])
+def test_an_unread_opening_talk_hides_nothing_after_the_tutorial(tmp_path, monkeypatch, status):
+    """An imported account may never have finished the opening talk."""
+    def edit(snapshot):
+        finished(snapshot)
+        if status is None:
+            del snapshot.messages[0]
+        else:
+            snapshot.messages[0].messageStatusType = status
+
+    game = Game(tmp_path, monkeypatch, edit=edit)
+    messages_before = list(game.kit.snapshot().messages)
+    assert [row.latestTimelineInfo.messageId for row in game.send(GROUPS).infos] == ["talk-short"]
+    rows = game.send(TIMELINE, messageGroupId="group-a").infos
+    assert [row.messageId for row in rows] == ["talk-short", "talk-branch"]
+    assert list(game.kit.snapshot().messages) == messages_before
+
+
+def test_finished_talks_missing_from_the_masters_leave_the_tutorial_its_answer(tmp_path, monkeypatch):
+    def edit(snapshot):
+        snapshot.messages.add(messageId="talk-tutorial", messageStatusType=3, arrivedTime=NOON)
+        snapshot.messages.add(messageId="talk-removed", messageStatusType=4, arrivedTime=NOON)
+
+    game = Game(tmp_path, monkeypatch, edit=edit)
+    assert [row.latestTimelineInfo.messageId for row in game.send(GROUPS).infos] == ["talk-tutorial"]
 
 
 def test_groups_list_the_newest_finished_talk_and_hide_unfinished_ones(game):
