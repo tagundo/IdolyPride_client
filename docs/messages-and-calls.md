@@ -3,7 +3,10 @@
 `messages.py` lets an account open every conversation it has finished and hear its phone
 calls again. The all-unlocked account has finished all 1,854 conversations and 549 calls.
 The opening tutorial conversation stays in `tutorial_messages.py`, which asks `messages.py`
-first. An account that has finished nothing else gets the same reply bytes as before.
+first. An account that has finished nothing else is answered there, with the same reply bytes as
+before. One case differs: an imported official account can have finished the tutorial without a
+stored reply. Its row now names the last line, as the official list did (capture 2026-09-13), so
+the game no longer shows it as unread.
 
 ## What each account gets
 

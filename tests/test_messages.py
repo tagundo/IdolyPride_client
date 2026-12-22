@@ -100,7 +100,8 @@ def screen(master, info, *, latest):
     """MessageDetailScreenModel.SetMessageDetailList (0x58d1ad0) of the 6.1.1 client.
 
     Lines are visited by depth, then identity. Between several replies only the
-    selected ones appear; every other line must continue the previous one.
+    selected ones appear; every other line must continue the previous one. The
+    latest row stops at its last line, and at the first one if that is empty (0x58d1f94).
     """
     lines, depth, waiting = {row["messageDetailId"]: row for row in master["details"]}, {}, []
     waiting.append((master["details"][0]["messageDetailId"], 0))
@@ -123,7 +124,7 @@ def screen(master, info, *, latest):
             previous, options = row, row["nextMessageDetailIds"]
         else:
             continue
-        if latest and identity == info.lastMessageDetailId:
+        if latest and identity == (info.lastMessageDetailId or shown[0]):
             break
     return shown
 
@@ -158,6 +159,19 @@ def test_an_account_with_only_the_tutorial_keeps_every_original_reply(tmp_path, 
     assert answers == [game.send_raw(path, **fields) for path, fields in requests] and None not in answers
     game.refused(RpcCode.UNIMPLEMENTED, TIMELINE, messageGroupId="group-a")
     assert game.kit.dump() == before
+
+
+def test_an_imported_tutorial_without_a_stored_reply_opens_to_its_end(tmp_path, monkeypatch):
+    def edit(snapshot):
+        finished(snapshot)
+        del snapshot.messages[1:3]
+
+    game = Game(tmp_path, monkeypatch, edit=edit)
+    before = game.kit.snapshot()
+    info = game.send(GROUPS).infos[0].latestTimelineInfo
+    assert game.send(TIMELINE, messageGroupId="group-z").infos[0] == info
+    assert screen(tables()["Message"][2], info, latest=True) == ["1", "2"] and info.finished
+    assert game.kit.snapshot() == before
 
 
 def test_an_unfinished_tutorial_keeps_its_handler(tmp_path, monkeypatch):

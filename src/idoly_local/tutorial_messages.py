@@ -175,8 +175,10 @@ class TutorialMessages:
         target.arrivedTime = message.arrivedTime
         target.selectMessageDetailIds.extend(message.selectMessageDetailIds)
         target.finished = message.messageStatusType == _FINISHED
-        if message.selectMessageDetailIds:
-            target.lastMessageDetailId = message.selectMessageDetailIds[-1]
+        if target.finished or message.selectMessageDetailIds:
+            # An official row can be finished without a stored reply. An empty ID
+            # would show it as unread and stop at its first line.
+            target.lastMessageDetailId = plan.reply_id
         # UserMessage has no durable read timestamp. Leave this optional time
         # unspecified rather than reusing an unrelated timestamp or account ID.
 
