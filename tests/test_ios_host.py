@@ -868,6 +868,18 @@ def test_startup_factory_failure_is_distinct_from_payload_preparation(harness):
     assert "private-account-identifier" not in json.dumps(saved)
 
 
+def test_every_shipped_module_can_appear_in_a_startup_report(monkeypatch):
+    """A new module is added to runtime_inputs.json, and then here and in the probe."""
+    listed = json.loads((Path(__file__).parents[1] / "ios-unified/runtime_inputs.json").read_text())["project_modules"]
+    assert host.STARTUP_FAILURE_FILES == {name.removeprefix("idoly_local").removeprefix(".") + ".py" if "." in name
+                                          else "__init__.py" for name in listed}
+    from idoly_local import restored_masters
+    monkeypatch.setitem(restored_masters.TABLES, "CardRank", (1, 1, "0", ""))
+    try: restored_masters.decode_table("CardRank")
+    except Exception as error: observed = host._startup_failure(error, "runtime")
+    assert [row["function"] for row in observed["frames"] if row["file"] == "restored_masters.py"] == ["decode_table", "_fail"]
+
+
 @pytest.mark.parametrize("number,retained", [(13, True), (0, True), (4096, True), (-1, False), (4097, False), (True, False), (None, False)])
 def test_startup_failure_retains_only_bounded_integer_errno(number, retained):
     observed = host._startup_failure(PermissionError(number, "provider-password-private"), "storage")
