@@ -10,16 +10,12 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-# Parts of the features below that nothing imports yet. The iOS app ships only what it can reach.
-from . import client_master_patch, live_opponents, periods, photo_store, shop_catalog  # noqa: F401
 from .accessories import Accessories
-from .birthday import Birthdays
 from .card_growth import CardGrowth
 from .card_support import CardSupport
 from .daily_live import DailyLives
 from .diary import Diary
 from .feature_context import Feature, FeatureContext
-from .fish_heaven import FishHeaven
 from .gacha import Gacha
 from .gifts import Gifts
 from .lessons import LessonClock
@@ -40,7 +36,7 @@ FEATURES = (
     DailyLives, LiveReplays, PhotoCreation,
     TutorialGates, LessonClock, LoginBonuses, Salaries, Missions, Gifts,
     Shops, CoinMarket, ExchangeBooths, Gacha,
-    VenusRank, Birthdays, FishHeaven, Diary,
+    VenusRank, Diary,
     MessageArrivals,
 )
 
