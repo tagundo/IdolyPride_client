@@ -145,7 +145,7 @@
     }
   },
   "capacity": {
-    "max_ipa_bytes": 629145600,
+    "max_ipa_bytes": 734003200,
     "max_expanded_bytes": 1073741824,
     "max_runtime_bytes": 201326592,
     "max_archive_entries": 8192,

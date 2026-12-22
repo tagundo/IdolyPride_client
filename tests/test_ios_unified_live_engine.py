@@ -429,3 +429,10 @@ def test_engine_workflow_runs_on_every_branch_and_never_claims_a_device():
     assert "runs-on: macos-15" in job and "for target in ios ios-simulator" in job
     assert "check_ios_simulator.py" in job and "--python-runtime" in job
     assert "'device_execution_tested': False" in job and "'playcover_tested': False" in job
+
+
+def test_every_ipa_stage_uses_the_packager_capacity():
+    # A larger packager bound alone would build an IPA that delivery refuses.
+    from tools import publish_optimized_release as publish
+    capacity = json.loads((ROOT / "ios-unified/runtime_inputs.json").read_text())["capacity"]["max_ipa_bytes"]
+    assert capacity == delivery.MAX_IPA == publish.BINARY_LIMITS[publish.IPA] < delivery.MAX_ARCHIVE

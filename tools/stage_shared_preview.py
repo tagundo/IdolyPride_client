@@ -196,7 +196,7 @@ def fetch_ipa(work):
         for target in paths:
             info = source.getinfo(target.name)
             need(not info.flag_bits & 1 and not stat.S_ISLNK(info.external_attr >> 16)
-                 and 0 < info.file_size <= (600 * MIB if target.suffix == ".ipa" else 8 * MIB), "mac_selected_member_invalid")
+                 and 0 < info.file_size <= (700 * MIB if target.suffix == ".ipa" else 8 * MIB), "mac_selected_member_invalid")
             with source.open(info) as incoming, target.open("xb") as outgoing:
                 while block := incoming.read(256 * 1024): outgoing.write(block)
     value = bounded_json(paths[1])

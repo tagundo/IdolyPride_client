@@ -36,7 +36,7 @@ python ios-unified/package_unified.py --base-ipa INPUTS/base.ipa --patched-unity
 
 The package adds `LocalServer/ServerData.zip`, `bundledTranslations.zip`, verified selection metadata and local settings files. It preserves the client's identifier and protocol version; the display name is 아이프라 로컬 and CFBundleVersion is156.9103. File Sharing and opening Documents in place are enabled. The original small executable and SDK members remain byte-identical. The Unity comparison streams the entire input and patched file, permitting only the two load-command counters and the exact new command in previously zero header padding. No code or presentation gateways move.
 
-The explicit unified package capacity is600MiB compressed and1GiB expanded. Large files are streamed in64KiB chunks. All output members are read back through CRC/SHA verification before the owned partial is promoted. Existing output paths are preserved.
+The explicit unified package capacity is700MiB compressed and1GiB expanded. Large files are streamed in64KiB chunks. All output members are read back through CRC/SHA verification before the owned partial is promoted. Existing output paths are preserved.
 
 For the independent Simulator probe, omit all original game inputs:
 
