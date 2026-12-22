@@ -36,11 +36,11 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Backside/StageStart,api.BacksideStageStartRequest,api.BacksideStageStartResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Backside/StageSurpriseFinish,api.BacksideStageSurpriseFinishRequest,api.BacksideStageSurpriseFinishResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Backside/Top,api.BacksideTopRequest,api.BacksideTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/OutputWatchedLog,api.BirthdayOutputWatchedLogRequest,api.BirthdayOutputWatchedLogResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/ReceiveReward,google.protobuf.Empty,api.BirthdayReceiveRewardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/SetWatched,api.BirthdaySetWatchedRequest,api.BirthdaySetWatchedResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/SetWatchedRemindInfo,google.protobuf.Empty,api.BirthdaySetWatchedRemindInfoResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Birthday/Top,google.protobuf.Empty,api.BirthdayTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Birthday/OutputWatchedLog,api.BirthdayOutputWatchedLogRequest,api.BirthdayOutputWatchedLogResponse,restricted_local_handler,birthday,,checked against the opened scenes and not kept
+/api.Birthday/ReceiveReward,google.protobuf.Empty,api.BirthdayReceiveRewardResponse,restricted_local_handler,birthday,,"the birthday decoration of each watched idol, once; a local rule; needs x-app-request-id"
+/api.Birthday/SetWatched,api.BirthdaySetWatchedRequest,api.BirthdaySetWatchedResponse,restricted_local_handler,birthday,,settles the three idols of the year with the first scene; the period is a local rule
+/api.Birthday/SetWatchedRemindInfo,google.protobuf.Empty,api.BirthdaySetWatchedRemindInfoResponse,restricted_local_handler,birthday,,"the notice before the birthday, once a year; a local rule"
+/api.Birthday/Top,google.protobuf.Empty,api.BirthdayTopResponse,restricted_local_handler,birthday,,"three idols by favourites, then reliability, for seven days a year; local rules and neutral local lines"
 /api.Card/ActivityAbilityEnhance,api.CardActivityAbilityEnhanceRequest,api.CardActivityAbilityEnhanceResponse,restricted_local_handler,card_growth,,one level per request for a learned yell; level 6 needs an unreachable card level; no restored feature pays Yell Powder; needs x-app-request-id
 /api.Card/Enhance,api.CardEnhanceRequest,api.CardEnhanceResponse,restricted_local_handler,card_growth,card_growth,"any owned card up to the manager, star and rank limits; refused for an assisted card; a reached level is free; the media account can use only this growth request"
 /api.Card/LimitBreak,api.CardLimitBreakRequest,api.CardLimitBreakResponse,restricted_local_handler,card_growth,,"next star only, up to 10; no restored feature pays Bloom Pieces, except for copies of a ten-star card"
@@ -113,11 +113,11 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Exercise/SaveDeck,api.ExerciseSaveDeckRequest,api.ExerciseSaveDeckResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Exercise/Start,api.ExerciseStartRequest,api.ExerciseStartResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Exercise/Top,google.protobuf.Empty,api.ExerciseTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/ClearMiniGameTutorial,google.protobuf.Empty,api.FishHeavenClearMiniGameTutorialResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/FinishMiniGame,api.FishHeavenFinishMiniGameRequest,api.FishHeavenFinishMiniGameResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/ListRanking,google.protobuf.Empty,api.FishHeavenListRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/StartMiniGame,google.protobuf.Empty,api.FishHeavenStartMiniGameResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.FishHeaven/Top,google.protobuf.Empty,api.FishHeavenTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.FishHeaven/ClearMiniGameTutorial,google.protobuf.Empty,api.FishHeavenClearMiniGameTutorialResponse,recognized_but_unavailable,fish_heaven,,"refused; the client sends it only after a practice target, which this server never gives"
+/api.FishHeaven/FinishMiniGame,api.FishHeavenFinishMiniGameRequest,api.FishHeavenFinishMiniGameResponse,restricted_local_handler,fish_heaven,,keeps the best score and posts the two titles of the original score mission; needs x-app-request-id
+/api.FishHeaven/ListRanking,google.protobuf.Empty,api.FishHeavenListRankingResponse,restricted_local_handler,fish_heaven,,the player alone after the first score; no other managers
+/api.FishHeaven/StartMiniGame,google.protobuf.Empty,api.FishHeavenStartMiniGameResponse,restricted_local_handler,fish_heaven,,"invented difficulty rows, a local rule; no practice target and no tips"
+/api.FishHeaven/Top,google.protobuf.Empty,api.FishHeavenTopResponse,restricted_local_handler,fish_heaven,,"own best score; always open, without an end"
 /api.Forum/BlockUser,api.ForumBlockUserRequest,api.ForumBlockUserResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Forum/BookmarkThread,api.ForumBookmarkThreadRequest,api.ForumBookmarkThreadResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Forum/CreateThread,api.ForumCreateThreadRequest,api.ForumCreateThreadResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -299,7 +299,7 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Profile/FindUser,api.ProfileFindUserRequest,api.ProfileFindUserResponse,restricted_local_handler,profile_directory,profile_directory,the selected local account only
 /api.Profile/Top,google.protobuf.Empty,api.ProfileTopResponse,restricted_local_handler,profile_top,profile_top,saved grade by the Home rules; rank 0 and no friends
 /api.Profile/UpdateBackground,api.ProfileUpdateBackgroundRequest,api.ProfileUpdateBackgroundResponse,restricted_local_handler,profile_preferences,profile_preferences,"default, owned photo or owned card background; counts for the profile mission of the ordinary account"
-/api.Profile/UpdateBirthday,api.ProfileUpdateBirthdayRequest,api.ProfileUpdateBirthdayResponse,restricted_local_handler,profile_directory,profile_directory,first registration of a real date only; no birthday events; counts for the profile mission of the ordinary account
+/api.Profile/UpdateBirthday,api.ProfileUpdateBirthdayRequest,api.ProfileUpdateBirthdayResponse,restricted_local_handler,birthday,profile_directory,first registration of a real date only; opens the local birthday event or its notice on the right day; counts for the profile mission of the ordinary account
 /api.Profile/UpdateBuddyCard,api.ProfileUpdateBuddyCardRequest,api.ProfileUpdateBuddyCardResponse,restricted_local_handler,profile_preferences,profile_preferences,owned card; counts for the profile mission of the ordinary account
 /api.Profile/UpdateDecoration,api.ProfileUpdateDecorationRequest,api.ProfileUpdateDecorationResponse,restricted_local_handler,profile_preferences,profile_preferences,owned decoration; counts for the profile mission of the ordinary account
 /api.Profile/UpdateEmblem,api.ProfileUpdateEmblemRequest,api.ProfileUpdateEmblemResponse,restricted_local_handler,profile_emblems,profile_emblems,owned title; the media account owns all of them; counts for the profile mission of the ordinary account

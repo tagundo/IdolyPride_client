@@ -106,7 +106,7 @@ class FishHeaven(Feature):
         """Add the game to the event list. ``homeFishHeavenInfo`` must stay absent, or Home keeps loading."""
         if self._ready:
             home.eventInfo.generalEventInfos.add(
-                id=_EVENT, assetId=_BANNER, text=NAME[getattr(self.context.runtime, "language", "ja")],
+                id=_EVENT, assetId=_BANNER, text=NAME[self.context.runtime.language],
                 linkType=_LINK_TYPE, order=BANNER_ORDER, viewConditionId=OPEN_CONDITION)
 
     def handle(self, path, plain, request_id):

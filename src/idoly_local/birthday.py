@@ -207,7 +207,7 @@ class Birthdays(Feature):
         return [idol for idol in event.idols if idol in event.watched and self._idols[idol].decoration not in owned]
 
     def _text(self, name) -> str:
-        return TEXTS[name][getattr(self.context.runtime, "language", "ja")]
+        return TEXTS[name][self.context.runtime.language]
 
     def _scene(self, info, event, idol):
         info.birthdayId, info.advAssetId = event.identity(idol), self._idols[idol].scene

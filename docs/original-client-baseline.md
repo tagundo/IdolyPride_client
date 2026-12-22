@@ -48,14 +48,14 @@ TLS 패킷을 수집해도 RPC 경로와 본문은 그대로 보이지 않습니
 
 | `default_status` | 경로 수 | 의미 |
 | --- | ---: | --- |
-| `unsupported_by_default` | 266 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
-| `restricted_local_handler` | 125 | 제한된 범위를 로컬에서 처리 |
+| `unsupported_by_default` | 256 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
+| `restricted_local_handler` | 134 | 제한된 범위를 로컬에서 처리 |
 | `needs_enabled_event` | 17 | 모시코이. 서버 설정에서 이벤트를 하나 이상 켜야 응답 |
 | `media_account_only` | 9 | 감상 계정에서만 응답. 사무소 교류, 외출과 외출 촬영, 사무소 스토리 |
 | `needs_private_capture` | 6 | 본인 계정에서 보존한 자료가 있어야 응답. 이미지 트레이닝 3개, VENUS 리그전 3개 |
 | `fixture_only` | 2 | 보존한 공개 약관·도움말만 |
 | `default_off_experiment` | 2 | `Quest.Start`와 데일리 일괄 플레이 `Quest.StartBulkDaily`. [메인 라이브 실험 기능](first-live-support.md)을 켠 경우에만 |
-| `recognized_but_unavailable` | 0 | 확인만 하고 항상 거절하는 경로. 지금은 없음 |
+| `recognized_but_unavailable` | 1 | 확인만 하고 항상 거절하는 경로. 지금은 없음 |
 | `unsupported_streaming` | 1 | `Health.Watch` |
 
 응답하는 경로의 수는 공식 기능을 그만큼 완전히 재현했다는 뜻이 아닙니다. 등록만 된 경로는 구현으로 세지 않습니다. 미지원 경로도 인증 상황에 따라 먼저 `UNAUTHENTICATED`로 멈출 수 있으므로 오류 이름만으로 기능 존재를 판단하지 않습니다.
@@ -83,7 +83,6 @@ uv run python tools/rpc_coverage.py --master-dir /path/to/master-json --check  #
 | 상점·교환소 | `Shop.PurchaseStone`, `Exchange.List` | 돈이나 유료 다이아를 쓰는 상품은 복원하지 않음. 끝난 이벤트의 교환소와 포토 레시피 교환 |
 | 메시지·전화 | `Message.Receive`, `Telephone.Receive` | 해제 조건이 없는 대화 868편, 스스로 울리는 전화. 조건이 있는 [새 대화는 도착함](messages-and-calls.md) |
 | 다른 플레이어 | `Pvp.Start`, `League.Top`, `Guild.Top`, `Gvg.Start` | VENUS 배틀·리그, 유니온. 급여의 유니온 라이브 항목도 0 |
-| 생일 이벤트, 물고기 미니게임 | `Birthday.Top`, `FishHeaven.StartMiniGame` | 기간·문구·난이도처럼 서버만 알던 값이 마스터에도 공개 자료에도 없음. [정해야 할 값](salary-and-venus-rank.md#만들지-않은-것-생일과-물고기-미니게임) |
 
 이 목록을 빈 성공 응답으로 채우지 않습니다. 원본의 요청·응답과 전후 상태, 마스터 참조·오류 조건을 확인한 뒤 저장·재시도·보상 중복 방지를 구현합니다.
 

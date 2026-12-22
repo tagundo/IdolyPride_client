@@ -20,7 +20,7 @@
 
 등록은 SQLite 스냅샷 트랜잭션 안에서 두 필드를 함께 변경합니다. `commonResponse.updatedData.profile`에는 다른 설정과 알 수 없는 protobuf 필드를 보존한 현재 프로필을 반환합니다. 세션·다른 계정·보유 자료·미션·재화는 변경하지 않습니다.
 
-이것은 **로컬 초기 등록 정책**입니다. 공식 서버의 연간 변경 허용 규칙이나 생일 캠페인·선물·보상을 재현하지 않습니다. 응답 스키마에 있는 `birthdayAdvInfo`와 `birthdayRemindInfo`를 근거 없이 생성하지 않으며 `Birthday.Top`·감상 완료·보상 수령 RPC는 별도 미지원 범위입니다.
+이것은 **로컬 초기 등록 정책**입니다. 공식 서버의 연간 변경 허용 규칙은 재현하지 않습니다. 등록한 날짜가 생일 주간이나 그 직전이면 응답에 `birthdayAdvInfo`나 `birthdayRemindInfo`가 붙습니다. 이 둘과 `Birthday.Top`·감상 완료·보상 수령은 로컬 규칙으로 만든 [생일 이벤트](birthday-event.md)의 범위입니다.
 
 ## 근거와 검사
 
