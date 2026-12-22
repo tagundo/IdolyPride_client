@@ -66,7 +66,8 @@ def test_area_five_opens_at_its_manager_level_and_area_six_raises_the_venus_grad
 
 
 def test_functions_that_open_unrestored_get_finished_tutorials_with_the_clear(game):
-    expected = {3: {}, 4: {2: 1, 46: 1, 48: 1}, 5: {4: 1}, 6: {6: 2}, 7: {8: 2, 12: 1}, 8: {9: 2, 16: 1}}
+    # Accessory fusion, 16, plays its own. The VENUS rank finishes 12 here only because this master lacks its tables.
+    expected = {3: {}, 4: {2: 1, 46: 1, 48: 1}, 5: {4: 1}, 6: {6: 2}, 7: {8: 2, 12: 1}, 8: {9: 2}}
     game.engine.score, seen = 20000, {}
     for number, quest in enumerate(ROUTE[:8], 1):
         if number == 7:
