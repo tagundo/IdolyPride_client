@@ -5,7 +5,7 @@
 #include <atomic>
 #include <map>
 #include <cassert>
-#include "/workspace/IdolyPride_client/client-presentation/native/mp4_engine_clock.hpp"
+#include "mp4_engine_clock.hpp"
 namespace mp4world=idoly_mp4_world;
 namespace mp4actor{struct Handle{uintptr_t handle=0;uint32_t version=0,padding=0;};}
 namespace mp4_director_birth{struct Playable{uintptr_t handle=0;uint32_t version=0,padding=0;};struct SourcePins{uintptr_t factory=0,internal_return=0;};}
