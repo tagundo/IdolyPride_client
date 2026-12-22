@@ -8,7 +8,7 @@
 
 `User.Get`의 포토는 `isDreamBase`와 재료 포토 메타데이터만 가지고 있습니다. 생성된 퀘스트·성장 계획·진행 정보는 별도 `Dream.Top`·`Dream.ListQuest` 응답이 필요합니다. 이미 `isDreamBase`인 포토에 해당 정보가 없으면 빈 에리어나 새 진행도로 바꾸지 않고 오류를 반환합니다. `GenerateArea`·`StartQuest`·`SkipQuest`·`ResetArea`와 포토 강화는 구현 범위 밖입니다.
 
-새 포토를 직접 찍는 경로도 별도로 복원해야 합니다. 원본 촬영창은 `Photo.ListShooting`으로 장소·곡·표정의 계정별 잠금을 받고, 촬영 확인 뒤 원본·썸네일 이미지를 Firebase에 올린 다음 `Photo.CreateShootings`를 호출합니다. 현재 production runtime에는 보존한 촬영 잠금과 이미지 공급자를 연결하는 경로가 없습니다. 또한 원본의 직접 촬영 사진(`PhotoImageType.User=2`)과 생성 사진(`Generated=3`)의 이미지 취득 경로가 다르므로, 현재 `GetImageURL`의 로컬 정책 검사만으로 원본 갤러리나 촬영 복구를 검증했다고 표현하지 않습니다. 포토 예약 ID나 공개 장소 마스터만으로 실제 이미지·보유 포토를 만들지 않습니다.
+새 포토를 직접 찍어 저장하는 기능은 [사진 저장](photo-saving.md)에 있습니다. 원본 촬영창은 `Photo.ListShooting`으로 장소·곡·표정의 계정별 잠금을 받고, 촬영 확인 뒤 원본·썸네일 이미지를 올린 다음 `Photo.CreateShootings`를 호출합니다. 원본은 직접 촬영한 사진(`PhotoImageType.User=2`)과 생성 사진(`Generated=3`)의 이미지를 다른 경로로 받습니다. 이미지 트레이닝이 생성 사진을 새로 만드는 기능은 없습니다.
 
 본인 계정에서 수집한 자료가 있으면 `master-json` 상위의 `dream-private-catalog.json`을 우선 사용합니다. `Dream(..., capture_catalog_path=...)`로 경로를 지정할 수도 있습니다. `dream_capture.build_dream_catalog(schema, capture_directory, output_path=None)`는 보존 도구의 아카이브를 검사해 이 비공개 카탈로그를 만듭니다. 출력 경로를 주면 0600 권한으로 원자적으로 저장합니다. 공식 서버 호출이나 로컬 계정 변경은 하지 않습니다. 이 파일에는 개인 계정·포토 데이터가 있으므로 저장소·배포 payload에 포함하면 안 됩니다.
 
