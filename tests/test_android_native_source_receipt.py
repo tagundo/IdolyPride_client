@@ -80,9 +80,9 @@ def test_larger_translation_unit_still_requires_exact_compiled_bytes(native_rece
         validate()
 
 
-def test_native_receipt_input_count_remains_capped_at_sixty_four(native_receipt):
+def test_native_receipt_input_count_is_capped_at_one_hundred_twenty_eight(native_receipt):
     source, validate, _ = native_receipt
-    for index in range(62):
+    for index in range(126):
         source("client-presentation/native/receipt_" + str(index) + ".hpp")
     validate()
     source("client-presentation/native/one_too_many.hpp")
