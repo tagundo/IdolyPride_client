@@ -217,6 +217,25 @@ def test_a_clock_that_is_moved_back_reopens_nothing(kit):
     assert slips(kit) == saved
 
 
+def test_an_earlier_login_begins_no_month_and_pays_no_forgotten_one_again(kit):
+    """Only the newest twelve paid months are kept, so nothing remembers the first one here."""
+    months = [(2027 + number // 12, number % 12 + 1) for number in range(1, 15)]
+    for year, month in months:
+        at(kit, jst_time(year, month, 5))
+        kit.now = jst_time(year, month + 1) - 12 * HOUR
+        kit.rpc(PAY, year=year, month=month)
+    assert not slips(kit, 202702) and slips(kit, 202704)
+    at(kit, jst_time(2028, 4, 1))
+    saved, paid = kit.context.document("salary"), free(kit)
+    for login, visit in ((jst_time(2027, 2, 5), jst_time(2027, 2, 28, 14)), (jst_time(1970, 1, 2), jst_time(2028, 4, 1)),
+                         (jst_time(2026, 6, 2), jst_time(2028, 4, 1))):
+        at(kit, login)
+        kit.now = visit
+        assert home(kit) is None
+        kit.refused(RpcCode.INVALID_ARGUMENT, kit.rpc, PAY, **FEBRUARY)
+        assert kit.context.document("salary") == saved and free(kit) == paid
+
+
 def test_an_open_office_also_receives_half_of_every_part_rounded_down(tmp_path):
     def office(snapshot):
         rich(snapshot)
@@ -245,7 +264,7 @@ def test_a_full_balance_takes_what_fits_and_does_not_block_home(tmp_path):
 
 
 def test_twelve_months_stay_readable_and_an_unpaid_one_is_never_dropped(kit):
-    months = [(2027 + number // 12, number % 12 + 1) for number in range(15)]
+    months = [(2027 + number // 12, number % 12 + 1) for number in range(1, 16)]
     for number, (year, month) in enumerate(months):
         at(kit, jst_time(year, month, 2))
         if number > 1:
@@ -254,7 +273,7 @@ def test_twelve_months_stay_readable_and_an_unpaid_one_is_never_dropped(kit):
     kept = {year * 100 + month for year, month in months[:2] + months[3:]}
     everything = [year * 100 + month for year, month in months]
     assert {slip.year * 100 + slip.month for slip in slips(kit, *everything)} == kept
-    assert home(kit) == (2027, 1)
+    assert home(kit) == (2027, 2)
 
 
 def test_an_unknown_grade_does_not_refuse_the_login(tmp_path):

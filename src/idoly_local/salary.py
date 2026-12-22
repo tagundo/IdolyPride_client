@@ -99,7 +99,8 @@ class Salaries(Feature):
         return self._list(path, plain) if path == _LIST else self.context.mutate(path, plain, self._pay)
 
     def on_login(self, tx, login):
-        self._measure(tx, attended=True)
+        # A clock that was moved back attends nothing: the month may have been paid and forgotten long ago.
+        self._measure(tx, attended=jst_day(tx.now_ms) >= jst_day(login.previous_ms))
 
     def settle(self, tx):
         self._measure(tx)
