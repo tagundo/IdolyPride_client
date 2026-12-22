@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
+import json
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import struct
@@ -137,12 +139,112 @@ def test_inventory_rejects_symlink():
 
 
 def test_merge_rejects_namespace_collision_and_missing_marker():
-    additions = {unified.MARKER, unified.RESOURCES_ASSET, "classes7.dex"}
+    additions = {unified.MARKER, unified.RESOURCES_ASSET, unified.LIVE_ENGINE, "classes7.dex"}
     unified.validate_merge({"classes.dex", "resources.arsc"}, {"assets/chaquopy/app.imy"}, additions)
     for host, extra in [({"resources.arsc"}, additions), ({"classes7.dex"}, additions),
-                        ({"assets/a"}, additions - {unified.MARKER})]:
+                        ({"assets/a"}, additions - {unified.MARKER}), ({"assets/a"}, additions - {unified.LIVE_ENGINE}),
+                        ({unified.LIVE_ENGINE}, additions)]:
         with pytest.raises(ValueError):
             unified.validate_merge({"classes.dex", "resources.arsc"}, host, extra)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def engine(tmp_path):
+    """A build result of this checkout around a minimal ELF; no real library is needed."""
+    builder = unified.live_engine_builder(ROOT)
+    image = bytearray(120)
+    image[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<HHI", image, 16, 3, 183, 1)
+    struct.pack_into("<Q", image, 32, 64)
+    struct.pack_into("<HH", image, 54, 56, 1)
+    struct.pack_into("<IIQQQQQQ", image, 64, 1, 5, 0, 0, 0, len(image), len(image), 16384)
+    folder = tmp_path / "engine"
+    folder.mkdir()
+
+    def write(library=bytes(image) + b"".join(name.encode() + b"\0" for name in builder.C_ABI), **values):
+        (folder / "libidoly_live.so").write_bytes(library)
+        (folder / "build-report.json").write_text(json.dumps({
+            "target": "android", "android_abi": "arm64-v8a", "abi_version": 1, "ruleset": "live-v5",
+            "upstream_commit": json.loads((ROOT / "native-live-engine/source-manifest.json").read_text())["upstream_commit"],
+            "library_bytes": len(library), "library_sha256": hashlib.sha256(library).hexdigest(),
+            "build_inputs": builder.build_inputs(), "dependencies": ["fmt"], **values}))
+        return folder, library
+    return write
+
+
+def test_the_live_engine_and_its_notices_come_from_a_build_of_this_source(engine):
+    folder, library = engine()
+    members, receipt = unified.validate_live_engine(folder, ROOT)
+    assert members[unified.LIVE_ENGINE] == library and "dependencies" not in receipt
+    assert receipt["library_sha256"] == hashlib.sha256(library).hexdigest()
+    assert members["assets/native-live-engine/NOTICE"] == (ROOT / "native-live-engine/NOTICE").read_bytes()
+    assert len(members) == 8 and "assets/native-live-engine/source-manifest.json" in members
+
+
+@pytest.mark.parametrize("values", [
+    {"target": "linux"}, {"android_abi": "x86_64"}, {"abi_version": 2}, {"ruleset": "live-v4"},
+    {"upstream_commit": "0" * 40}, {"library_bytes": 1}, {"library_sha256": "0" * 64}, {"build_inputs": None},
+    # A build of an older checkout, and a report written before builds named their inputs.
+    {"build_inputs": {"source-manifest.json": "0" * 64}}, {"library": b"not an ELF image"},
+])
+def test_a_live_engine_of_another_source_or_target_is_refused(engine, values):
+    folder, _ = engine(**values)
+    with pytest.raises(ValueError):
+        unified.validate_live_engine(folder, ROOT)
+
+
+def test_a_live_engine_without_the_c_abi_is_refused(engine):
+    _, library = engine()
+    folder, _ = engine(library.replace(b"IdolyLiveSimulate", b"IdolyLiveSomething"))
+    with pytest.raises(ValueError, match="C ABI"):
+        unified.validate_live_engine(folder, ROOT)
+
+
+def test_packaging_never_keeps_the_live_engine_of_the_server_apk(tmp_path, engine):
+    client, server, languages = (tmp_path / name for name in ("client.apk", "server.apk", "languages.zip"))
+    resources, donor = tmp_path / "resources.apk", b"engine of an older server"
+    resources.write_bytes(b"resources")
+    notices = {unified.LIVE_NOTICES + "NOTICE": b"old notice", unified.LIVE_NOTICES + "OLD": b"old"}
+    for path, members in ((client, {"AndroidManifest.xml": b"old", "classes.dex": b"game"}), (languages, {"assets/l": b"l"}),
+                          (server, {**dict.fromkeys(unified.SERVER_ASSETS, b"data"), unified.pybundle.APP: b"old",
+                                    unified.pybundle.BUILD: b"old", unified.LIVE_ENGINE: donor, **notices,
+                                    "lib/arm64-v8a/libpython.so": b"python"})):
+        with ZipFile(path, "x", compression=ZIP_DEFLATED) as archive:
+            for name, raw in members.items():
+                archive.writestr(name, raw)
+    current, _ = unified.validate_live_engine(engine()[0], ROOT)
+
+    def merge(name, live_engine):
+        target = tmp_path / name
+        before, _marker = unified.merge_apk(client, server, target, b"manifest", "classes2.dex", b"dex", resources,
+                                            b"app", b"build", languages, {}, live_engine)
+        return target, before
+    with pytest.raises(ValueError, match="live engine built from this source"):
+        merge("refused.apk", {})
+    target, before = merge("merged.apk", current)
+    with ZipFile(target) as archive:
+        assert {name: archive.read(name) for name in current} == current
+        assert unified.LIVE_NOTICES + "OLD" not in archive.namelist() and donor not in target.read_bytes()
+        assert archive.read("lib/arm64-v8a/libpython.so") == b"python"
+    # The final package is read back as well, whatever wrote it.
+    with pytest.raises(ValueError, match="live engine differs"):
+        unified.verify_preservation(target, before, "classes2.dex", set(), {**current, unified.LIVE_ENGINE: donor})
+
+
+def test_every_workflow_of_the_current_packager_builds_the_live_engine():
+    packaging = {path.name: path.read_text() for path in (ROOT / ".github/workflows").glob("*.yml")
+                 if "tools/package_android_unified.py --prototype" in path.read_text()}
+    # This one packages a frozen commit, whose server and packager belong to the old engine.
+    frozen = packaging.pop("build-shared-resource-preview.yml")
+    assert "ref: 1d583f4e1af17b92048cf01f5cc1781fe1905729" in frozen and "--live-engine" not in frozen
+    assert len(packaging) == 4
+    for name, text in packaging.items():
+        steps = text.index("go-version: '1.27.3'"), text.index("native-live-engine/scripts/build.py --target android"), \
+            text.index("package_android_unified.py --prototype"), text.index("--live-engine")
+        assert steps == tuple(sorted(steps)), name
 
 
 def test_only_signature_material_is_removed():

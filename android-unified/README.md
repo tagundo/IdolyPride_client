@@ -54,6 +54,20 @@ date and `prototype`; existing outputs are never overwritten. The provenance
 records exact compiled source hashes, original member preservation, language
 spans, signing identity, stored-native alignment and explicit runtime gates.
 
+The pinned server APK also contains a live engine, which belongs to the server of
+that time and refuses the input of the current one. The packager never copies it.
+Build the engine from this checkout with Go 1.27.3 and pass its output directory:
+
+```
+python native-live-engine/scripts/build.py --target android --ndk <NDK 26.3.11579264> --output <dir>
+python tools/package_android_unified.py --prototype ... --live-engine <dir>
+```
+
+`--live-engine` is required. The packager compares the build report with the engine
+sources of the checkout, packages the matching notices, reads the library back from
+the signed APK and records the build in the provenance. The draft stagers repeat
+the comparison. The engine has not run on a real ARM64 device yet.
+
 This is an internal prototype, not a release replacement for Android 9/10.
 Device installation, native ABI coexistence, all language transitions and game
 direct resource reads still require runtime verification. Signing and static

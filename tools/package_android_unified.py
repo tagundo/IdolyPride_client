@@ -6,6 +6,7 @@ are used for the server's separate 0x7e table; Android 9/10 and selectable Unity
 Data selection still needs device verification. No account data or official service is read.
 The installed game's 0x7f table, SDK code and Data stay intact. The optional
 source-bound presentation addon is the only native member that may be replaced.
+The live engine of the server APK is never used: it belongs to an older server.
 Run with CPython 3.13 to compile the current server Python sources.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -50,6 +52,9 @@ SERVER_MANIFEST = "android-server/app/src/main/AndroidManifest.xml"
 MARKER = "assets/idoly-unified.json"
 RESOURCES_ASSET = "assets/idoly-unified/server-resources.apk"
 OWN_BRIDGE = "lib/arm64-v8a/libidoly_presentation.so"
+LIVE_ENGINE = "lib/arm64-v8a/libidoly_live.so"
+LIVE_NOTICES = "assets/native-live-engine/"
+LIVE_SOURCE = "native-live-engine/"
 CLIENT_SHA256 = "f2b4555f2b56f5f388104a2e13a8cf0d50e3ffef3fca05d85281658d5a7366ae"
 SERVER_SHA256 = "fc75a864d0b9306883439916c4a8df272ec7e8ff8d53dfa09e5ce594888b75b2"
 CHAQUOPY_SHA256 = "04eed6260e65634ac1c2031d2ca8fdf90d58da226b2f070132a66c6e3af9e39b"
@@ -70,6 +75,7 @@ NATIVE_BRIDGE_SOURCE = "client-presentation/native/bridge.cpp"
 # Other native sources keep their 2 MiB bound.
 MAX_BRIDGE_SOURCE = 8 * MIB
 MAX_NATIVE_BRIDGE = 16 * MIB
+MAX_LIVE_ENGINE = 32 * MIB
 # Same count as the iOS packager; every listed input is still checked by hash.
 MAX_NATIVE_INPUTS = 128
 JAVA_FLAGS = ("-Xmx512m", "-XX:MaxMetaspaceSize=256m", "-XX:ReservedCodeCacheSize=64m",
@@ -315,7 +321,8 @@ def server_members(infos):
         if name.startswith("assets/") or name.startswith("lib/arm64-v8a/"):
             if name.startswith("assets/presentation/"):
                 raise ValueError("Server contains legacy installer assets")
-            result.add(name)
+            if name != LIVE_ENGINE and not name.startswith(LIVE_NOTICES):
+                result.add(name)
         elif name.startswith("lib/"):
             raise ValueError("Prototype server ABI differs")
     if not set(SERVER_ASSETS) | {pybundle.APP, pybundle.BUILD} <= result:
@@ -331,6 +338,9 @@ def validate_merge(client_names, server_names, additions):
         raise ValueError("Unified package member collision")
     if MARKER not in additions or RESOURCES_ASSET not in additions:
         raise ValueError("Unified package marker/resource pack missing")
+    # The current server sends input that the engine of the pinned server APK refuses.
+    if LIVE_ENGINE not in additions:
+        raise ValueError("Unified package needs the live engine built from this source")
 
 
 def source_snapshot(root, commit, allow_working):
@@ -364,7 +374,8 @@ def source_snapshot(root, commit, allow_working):
                  "tools/audit_mp4_renderer_assets.py",
                  "tools/refresh_korean_translation_bundle.py", "tools/build_startup_translation_receipt.py",
                  "data/latest-korean-translations-pin.json", "tools/korean_server_data_pin.py",
-                 "data/korean-master-data-pin.json"):
+                 "data/korean-master-data-pin.json",
+                 *(LIVE_SOURCE + name for name in live_engine_builder(root).BUILD_INPUTS)):
         blobs[name] = regular(root / name, MIB).read_bytes()
     if len(blobs) > 1024 or sum(map(len, blobs.values())) > 16 * MIB:
         raise ValueError("Source snapshot exceeds bounds")
@@ -435,6 +446,36 @@ def validate_native_bridge(library, receipt_path, root, commit):
     if not loads:
         raise ValueError("Native addon has no loadable segments")
     return raw, receipt
+
+
+def live_engine_builder(root):
+    """Load the build script of this checkout: it owns the source pins and the ELF check."""
+    spec = importlib.util.spec_from_file_location("unified_live_engine_build", root / LIVE_SOURCE / "scripts/build.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    return builder
+
+
+def validate_live_engine(directory, root):
+    """Return the members and the receipt of an engine built from exactly this checkout."""
+    directory = Path(directory)
+    library = regular(directory / Path(LIVE_ENGINE).name, MAX_LIVE_ENGINE).read_bytes()
+    receipt = json.loads(regular(directory / "build-report.json", MIB).read_bytes())
+    builder = live_engine_builder(root)
+    manifest = builder.verify_sources()
+    if (not isinstance(receipt, dict) or receipt.get("target") != "android" or receipt.get("android_abi") != "arm64-v8a"
+            or receipt.get("abi_version") != 1 or receipt.get("ruleset") != manifest["ruleset"]
+            or receipt.get("upstream_commit") != manifest["upstream_commit"]
+            or receipt.get("build_inputs") != builder.build_inputs()
+            or receipt.get("library_bytes") != len(library)
+            or receipt.get("library_sha256") != hashlib.sha256(library).hexdigest()):
+        raise ValueError("Live engine was not built from this source for Android arm64")
+    builder.check_android_library(library, "android")
+    if any(name.encode() + b"\0" not in library for name in builder.C_ABI):
+        raise ValueError("Live engine lacks its C ABI")
+    receipt.pop("dependencies", None)
+    return {LIVE_ENGINE: library, **{LIVE_NOTICES + name: regular(root / LIVE_SOURCE / name, MIB).read_bytes()
+                                     for name in builder.NOTICES}}, receipt
 
 
 def _oom_count():
@@ -672,9 +713,9 @@ class RawZipWriter:
 
 
 def merge_apk(client, server, target, manifest, dex_name, dex, resources, app, build,
-              language_archive, data_descriptor, native_bridge=None, asset_overrides=None):
+              language_archive, data_descriptor, live_engine, native_bridge=None, asset_overrides=None):
     before = {}
-    additions = {dex_name: dex, MARKER: None, RESOURCES_ASSET: resources.read_bytes()}
+    additions = {dex_name: dex, MARKER: None, RESOURCES_ASSET: resources.read_bytes(), **live_engine}
     marker = {"schema": 1, "prototype": True, "package": PACKAGE, "min_sdk": 30,
         "process_mode": "same", "launcher": MENU_ACTIVITY, "game_activity": GAME_ACTIVITY,
         "original_game_activity": ORIGINAL_ACTIVITY, "languages": ["ko", "ja", "en"], "default_language": "ko",
@@ -714,9 +755,11 @@ def merge_apk(client, server, target, manifest, dex_name, dex, resources, app, b
     return before, marker
 
 
-def verify_preservation(candidate, before, dex_name, definitions, native_bridge=None):
+def verify_preservation(candidate, before, dex_name, definitions, live_engine, native_bridge=None):
     with ZipFile(candidate) as archive:
         inventory(archive)
+        if any(member_hash(archive, name) != hashlib.sha256(raw).hexdigest() for name, raw in live_engine.items()):
+            raise ValueError("Final source-built live engine differs")
         changed = [name for name, digest in before.items() if member_hash(archive, name) != digest]
         expected_changes = {"AndroidManifest.xml"} | ({OWN_BRIDGE} if native_bridge is not None else set())
         if set(changed) != expected_changes:
@@ -743,6 +786,7 @@ def verify_preservation(candidate, before, dex_name, definitions, native_bridge=
     return {"original_members": len(before), "changed_original_members": changed,
         "resources_arsc_unchanged": True, "original_dex_and_sdk_native_unchanged": True,
         "owned_presentation_addon_replaced": native_bridge is not None,
+        "live_engine_sha256": hashlib.sha256(live_engine[LIVE_ENGINE]).hexdigest(),
         "native_libraries_16k_aligned": native_count,
         "compressed_native_libraries_extracted": extracted_native_count,
         "preserved_members_sha256": hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest()}
@@ -828,6 +872,7 @@ def build(args):
         raise ValueError("Native addon and its source receipt must be supplied together")
     native_bridge, native_receipt = (validate_native_bridge(args.native_bridge, args.native_receipt, root,
         args.source_commit) if args.native_bridge else (None, None))
+    live_engine, live_receipt = validate_live_engine(args.live_engine, root)
     with tempfile.TemporaryDirectory(prefix=".unified-apk-", dir=output.parent) as temporary:
         work = Path(temporary)
         if __package__:
@@ -873,7 +918,7 @@ def build(args):
         manifest, windowing = rebuild_manifest(work, client, tools, env)
         unsigned, aligned = work / "unsigned.apk", work / "aligned.apk"
         before, marker = merge_apk(client, server, unsigned, manifest, dex_name, dex, resources, app, build_json,
-                                   language_archive, data_descriptor, native_bridge, asset_overrides)
+                                   language_archive, data_descriptor, live_engine, native_bridge, asset_overrides)
         preflight(output.parent, baseline_oom)
         # SDK34 zipalign lacks -P16. The raw writer has already aligned every
         # stored native member to16KiB; ordinary 4-byte alignment preserves it.
@@ -886,7 +931,7 @@ def build(args):
         if "Signer #1 certificate SHA-256 digest: " + CERTIFICATE not in verification:
             raise ValueError("Signed candidate certificate differs")
         run([tools["zipalign"], "-c", "4", aligned], env)
-        preservation = verify_preservation(aligned, before, dex_name, definitions, native_bridge)
+        preservation = verify_preservation(aligned, before, dex_name, definitions, live_engine, native_bridge)
         with ZipFile(aligned) as final_apk:
             if read(final_apk, "AndroidManifest.xml", MIB) != manifest:
                 raise ValueError("Final compiled manifest differs from verified windowing policy")
@@ -905,6 +950,8 @@ def build(args):
         if native_receipt is not None:
             if validate_native_bridge(args.native_bridge, args.native_receipt, root, args.source_commit) != (native_bridge, native_receipt):
                 raise ValueError("Native addon source receipt changed during build")
+        if validate_live_engine(args.live_engine, root) != (live_engine, live_receipt):
+            raise ValueError("Live engine changed during build")
         if sha256(client) != CLIENT_SHA256 or sha256(server) != SERVER_SHA256:
             raise ValueError("Public APK inputs changed during build")
         preflight(output.parent, baseline_oom)
@@ -919,6 +966,7 @@ def build(args):
             "tools": {name: sha256(path) for name, path in tools.items()}, "marker": marker,
             "windowing": windowing,
             "native_addon_build": native_receipt,
+            "live_engine_build": live_receipt,
             "korean_translation_refresh": translation_proof,
             "korean_master_refresh": master_proof,
             "runtime_assets": {name: {"bytes": size, "sha256": digest} for name, (size, digest) in runtime_assets.items()},
@@ -956,7 +1004,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source-root", "source-commit", "client-apk", "client-ja-apk", "client-en-apk",
                  "server-apk", "chaquopy-jar", "apkeditor",
-                 "android-jar", "build-tools", "jdk-bin", "keystore", "password-file", "output"):
+                 "android-jar", "build-tools", "jdk-bin", "keystore", "password-file", "live-engine", "output"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--alias", default="idoly-diagnostics-public")
     parser.add_argument("--prototype", action="store_true")
