@@ -196,6 +196,10 @@ account. `ruleset=live_engine.RULESET` marks a live: it always has a receipt, `c
 set `tx.seed`, and the newest 32 replies are kept, compressed. A stored live reply
 survives a ruleset rename, but not another master version.
 
+Use `receipt=request_id is not None` where a repeated request would be harmless but answer without the rows of the
+first one, as `Home.Login` and `Message.Finish` do. The client names only some requests: `Photo.ListShooting` has no
+`x-app-request-id` (`0x4742d10`), so it sends its starting poses every time.
+
 ### Facts of the running server
 
 A feature is built with the account alone. What `app_runtime.py` decides or owns reaches it through

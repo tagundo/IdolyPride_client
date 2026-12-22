@@ -97,7 +97,7 @@ fixture 저장은 protobuf 문법 검증을 거치지만 게임 규칙·아이�
 | 육성 | `Card.SkillEnhance`, `Card.LiveAbilityEnhance`, `Card.ActivityAbilityEnhance`, `Card.ReleaseSupport`, `Card.RemoveSupport`, `Card.Reset`, `Accessory.Enhance`, `Accessory.LimitBreak` |
 | 그 밖 | `Activity.PromoteLesson`, `Photo.SwitchLock`, `Photo.CreateShootings`, `Photo.CreateExpressionShootings`, `PhotoPanorama.CreateShootings`, `Tutorial.CreateShooting` |
 
-감상 계정에서만 응답하는 `Photo.CreateExcursionShootings`도 같습니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화·어시스트 설정·급여 지급처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다. `Message.Finish`는 ID가 있으면 처음 응답을 그대로 돌려주고, 없으면 이미 끝낸 대화를 바꾸지 않고 확인해 줍니다.
+감상 계정에서만 응답하는 `Photo.CreateExcursionShootings`도 같습니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화·어시스트 설정·급여 지급처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다. `Message.Finish`는 ID가 있으면 처음 응답을 그대로 돌려주고, 없으면 이미 끝낸 대화를 바꾸지 않고 확인해 줍니다. `Home.Login`도 ID가 있으면 처음 응답을 그대로 돌려줍니다. 하루 첫 로그인만 0으로 돌아간 데일리 횟수를 알려 주고, 클라이언트는 그 횟수를 스스로 세기 때문입니다.
 
 ### 전화 자막 전달
 

@@ -127,18 +127,19 @@ def test_the_lists_follow_the_original_conditions_and_the_home_reply_repeats_the
 
 def test_the_first_list_brings_the_poses_of_the_start_and_of_each_place_once(kit):
     before = kit.snapshot()
-    reply = kit.rpc(LIST)
+    reply = kit.rpc(LIST)  # The game does not name this request, so a repeated one is a new one.
     assert [row.photoPoseId for row in reply.commonResponse.updatedData.photoPoses] == ["photo-pose-2", "photo-pose-1"]
     assert_reply_covers_changes(before, kit.snapshot(), reply)
     saved = kit.dump()
-    assert not kit.rpc(LIST).commonResponse.updatedData.photoPoses and kit.dump() == saved
+    assert kit.rpc(LIST) == reply and kit.dump() == saved, "A client that missed the first reply gets the poses again"
 
 
 def test_an_account_with_poses_keeps_them(tmp_path):
     """An official account may lack a pose of the start reward; only the poses of the places matter."""
     kit = photo_kit(tmp_path, tables=tables(), edit=lambda snapshot: snapshot.photoPoses.add(photoPoseId="photo-pose-1"))
-    assert not kit.rpc(LIST).commonResponse.updatedData.photoPoses
-    assert [row.photoPoseId for row in kit.snapshot().photoPoses] == ["photo-pose-1"]
+    before = kit.snapshot()
+    assert [row.photoPoseId for row in kit.rpc(LIST).commonResponse.updatedData.photoPoses] == ["photo-pose-1"]
+    assert kit.snapshot().photoPoses == before.photoPoses
 
 
 def test_a_check_sends_twenty_ids_and_keeps_them(kit):

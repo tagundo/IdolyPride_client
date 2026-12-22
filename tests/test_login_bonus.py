@@ -78,6 +78,18 @@ def test_the_first_login_of_a_day_counts_it_and_the_second_changes_nothing(kit):
     assert kit.snapshot().user.lastLoginTime == MIDNIGHT
 
 
+def test_a_lost_reply_of_a_login_is_repeated(kit):
+    """The game names every login. Only the first one of a day carries the new day."""
+    first = kit.rpc(LOGIN, request_id="5")
+    saved = kit.dump()
+    kit.reopen()
+    assert kit.rpc(LOGIN, request_id="5") == first and kit.dump() == saved
+    assert not kit.rpc(LOGIN, request_id="6").commonResponse.updatedData.ListFields()
+    kit.now += DAY
+    assert kit.rpc(LOGIN, request_id="7").commonResponse.updatedData.totalCount.loginCount == 2
+    assert not kit.rpc(LOGIN).commonResponse.updatedData.ListFields(), "Without a name nothing is stored"
+
+
 def test_a_clock_moved_backwards_counts_no_day(kit):
     kit.rpc(LOGIN)
     saved = kit.dump()

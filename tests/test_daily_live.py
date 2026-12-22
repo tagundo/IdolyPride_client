@@ -203,6 +203,11 @@ def test_a_new_day_brings_the_free_plays_back_in_the_lists_and_with_the_login(da
     assert {row.areaId for row in login.commonResponse.updatedData.areas} == {"daily-gold", "daily-film", "daily-special"}
     assert_reply_covers_changes(saved, current(daily), login)
     assert progress(daily, "daily-gold") == [(0, NOW)] and not top(daily).commonResponse.updatedData.areas
+    # The lists cannot repair a lost reply any more. The game counts free plays by itself, so it needs the same rows.
+    daily.kit.reopen()
+    daily.app = daily.kit.application(experimental_main_live=True, live_engine=daily.engine)
+    assert daily.kit.send(daily.app, "/api.Home/Login", "7") == login
+    assert not daily.kit.send(daily.app, "/api.Home/Login", "8").commonResponse.updatedData.areas
     call(daily, "4", questId=GOLD, playCount=5)
     assert progress(daily, "daily-gold") == [(5, NOW + DAY)]
 

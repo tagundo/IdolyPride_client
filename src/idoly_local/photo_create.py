@@ -317,7 +317,11 @@ class PhotoCreation(Feature):
             tx.store(_DOCUMENT, {"version": 1, "slot": slot})
 
     def _poses(self, tx):
-        """Local rule: the first list brings the poses of the original start reward and of each place."""
+        """Local rule: the first list brings the poses of the original start reward and of each place.
+
+        Every list sends them again: the client does not name this request (0x4742d10), so the reply that
+        brought them cannot be repeated when it gets lost.
+        """
         if not self._unlocked(tx, _LOCKS[_POSE_CHECK]):
             return
         catalog = self.context.catalog
@@ -325,12 +329,13 @@ class PhotoCreation(Feature):
         stages = {row["stageId"] for row in catalog.rows("PhotoExpression", required=True)}
         first = [row["initialPhotoPoseId"] for row in catalog.rows("PhotoExpressionStagePosition", required=True)
                  if row["stageId"] in stages and row["initialPhotoPoseId"] in known]
-        if owned.issuperset(first):
-            return
         start = [identity for kind, identity, _amount in catalog.rewards().get(_POSE_REWARD, ())
                  if kind == grants.PHOTO_POSE and identity in known]
-        self.context.grants.grant(tx, [grants.Resource(grants.PHOTO_POSE, identity, 1)
-                                       for identity in dict.fromkeys(start + first) if identity not in owned])
+        poses = dict.fromkeys(start + first)
+        if not owned.issuperset(first):
+            self.context.grants.grant(tx, [grants.Resource(grants.PHOTO_POSE, identity, 1)
+                                           for identity in poses if identity not in owned])
+        tx.touch(*(row for row in tx.snapshot.photoPoses if row.photoPoseId in poses))
 
     def _stock(self, tx):
         """The media account always holds films of one kind, and a photo there uses none up."""
