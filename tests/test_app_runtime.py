@@ -150,9 +150,11 @@ class EmbeddedRuntimeTests(unittest.TestCase):
         make, select, order = facts.RuntimeFacts, menu.select_sorted_master_tag, []
         with (mock.patch.object(facts, "RuntimeFacts", lambda: order.append(make()) or order[-1]),
               mock.patch.object(menu, "select_sorted_master_tag", lambda *args: order.append("tag") or select(*args))):
-            self.start()
-        self.assertEqual(order, [make(), "tag"])
+            runtime = self.start()
+        self.assertEqual(order[1:], ["tag"])
         self.assertIs(_Application.created[-1].options["runtime"], order[0])
+        self.assertIsNotNone(order[0].photo_pictures)
+        self.assertIs(runtime._asset.photo_pictures, order[0].photo_pictures)
 
     def test_media_mode_uses_an_independent_database_and_live_response_store(self):
         ordinary = State(self.root / "state.db")
