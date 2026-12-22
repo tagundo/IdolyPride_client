@@ -11,6 +11,7 @@ import importlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 import threading
@@ -303,6 +304,17 @@ def _write_options(data, options, *, only_missing=False):
         if changed:  # One command saves both files or neither.
             _atomic_json(data / LIVE_FILE, {**live, "experimental_main_live": not live["experimental_main_live"]})
         raise
+
+
+def _clear_imports(directory):
+    """Drop the ZIP copies that the file picker left here because iOS ended the app during an import."""
+    try:
+        for path in directory.iterdir():
+            if (re.fullmatch(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\.zip", path.name)
+                    and stat.S_ISREG(path.lstat().st_mode)):
+                path.unlink()
+    except OSError:
+        pass  # They only take space; the server must start anyway.
 
 
 def _directory(value, *, create=False):
@@ -601,6 +613,7 @@ class _Host:
                 raise ValueError("Invalid listener configuration")
             from .live_engine import DeferredLiveEngine
             with self._condition:
+                first_start = self._paths is None
                 self._paths = (bundle, data, resources); self._ports = selected_ports
                 if self._live_engine is None:
                     self._live_engine = DeferredLiveEngine(bundle.parent / LIVE_ENGINE)
@@ -614,6 +627,8 @@ class _Host:
             _write_options(data, DEFAULT_OPTIONS, only_missing=True)
             _atomic_json(data / "client-language.json", {"schema": 1, "language": "ko"}, only_missing=True)
             _directory(data / "imports", create=True); _directory(data / "tmp/exports", create=True)
+            if first_start:  # Later in the same run a copy may belong to an import that is going on.
+                _clear_imports(data / "imports")
             options = self._options()
             # One atomic host record commits pending profile/language choices.
             # Activate its language file only before a fresh runtime starts.

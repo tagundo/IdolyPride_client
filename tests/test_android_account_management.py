@@ -243,19 +243,28 @@ public final class AccountTransfersHostTest {
   check(Arrays.equals(Files.readAllBytes(copied.toPath()),body),"copied exact bytes");
   check(progress[0]>0&&progress[1]==body.length,"progress reaches actual byte count");
   rejected(()->AccountTransfers.stage(context,new Uri("file"),observer));
-  long existing=Files.list(copied.getParentFile().toPath()).count();
+  File inbox=copied.getParentFile();check(copied.delete(),"the server has read the first copy");
   context.resolver.input=new ByteArrayInputStream(new byte[0]);
   rejected(()->AccountTransfers.stage(context,uri,observer));
-  check(Files.list(copied.getParentFile().toPath()).count()==existing,"failed copy removes only new temporary");
+  check(Files.list(inbox.toPath()).count()==0,"failed copy removes its temporary");
   context.resolver.input=new InputStream(){long remaining=AccountTransfers.MAX_ARCHIVE_BYTES+1;
    public int read(){return remaining-- > 0 ? 0 : -1;}
    public int read(byte[] b,int off,int len){if(remaining<=0)return -1;int n=(int)Math.min(remaining,len);remaining-=n;return n;}};
   rejected(()->AccountTransfers.stage(context,uri,observer));
-  check(Files.list(copied.getParentFile().toPath()).count()==existing,"oversized input cleans temporary");
+  check(Files.list(inbox.toPath()).count()==0,"oversized input cleans temporary");
+  String zeros="0".repeat(32);
+  File left=new File(inbox,"account-import-"+zeros+".zip");Files.write(left.toPath(),body);
+  File foreign=new File(inbox,"account-import-"+zeros+".zip.txt");Files.write(foreign.toPath(),body);
+  File alias=new File(inbox,"account-import-"+"1".repeat(32)+".zip");Files.createSymbolicLink(alias.toPath(),foreign.toPath());
+  context.resolver.input=new ByteArrayInputStream(body);
+  File next=AccountTransfers.stage(context,uri,observer);
+  check(!left.exists(),"the copy of an interrupted import is removed");
+  check(foreign.isFile()&&Files.isSymbolicLink(alias.toPath())&&next.isFile(),"nothing else is removed");
+  Files.delete(alias.toPath());Files.delete(foreign.toPath());
   File exports=new File(root,"data/account-management/exports");exports.mkdirs();
   File account=new File(exports,"IdolyPride-Account-"+String.join("",java.util.Collections.nCopies(32,"a"))+".zip");
   Files.write(account.toPath(),body);String hash=sha(body);
-  rejected(()->AccountTransfers.approvedExport(context,copied.getAbsolutePath()));
+  rejected(()->AccountTransfers.approvedExport(context,next.getAbsolutePath()));
   File link=new File(exports,"IdolyPride-Account-"+String.join("",java.util.Collections.nCopies(32,"b"))+".zip");
   Files.createSymbolicLink(link.toPath(),account.toPath());rejected(()->AccountTransfers.approvedExport(context,link.getAbsolutePath()));
   context.resolver.output=new ByteArrayOutputStream();
@@ -267,7 +276,7 @@ public final class AccountTransfersHostTest {
   ByteArrayOutputStream saved=new ByteArrayOutputStream();context.resolver.output=saved;
   AccountTransfers.save(context,uri,account.getAbsolutePath(),body.length,hash,observer);
   check(Arrays.equals(saved.toByteArray(),body),"export exact bytes");check(!account.exists(),"successful export consumes owned temp");
-  AccountTransfers.discardExport(context,copied.getAbsolutePath());check(copied.isFile(),"discard cannot delete inbox/unrelated input");
+  AccountTransfers.discardExport(context,next.getAbsolutePath());check(next.isFile(),"discard cannot delete inbox/unrelated input");
   System.out.println("ACCOUNT_TRANSFERS_HOST_PASS");
  }
 }
