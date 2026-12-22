@@ -19,15 +19,24 @@ def _digest(user):
     return hashlib.sha256(user.SerializeToString(deterministic=True)).hexdigest()
 
 
-def _mission_payloads(value):
+def _mission_payloads(value, skip=frozenset()):
     if "missions" not in value.DESCRIPTOR.fields_by_name:
         return ()
-    return tuple(row.SerializeToString(deterministic=True) for row in value.missions)
+    return tuple(row.SerializeToString(deterministic=True) for row in value.missions if row.missionId not in skip)
+
+
+def _counted_missions(master_dir):
+    """Missions that missions.py may also move here: login days, mission clears,
+    card level-ups, lifetime gold and manager level."""
+    source = Path(master_dir) / "Mission.json"
+    masters = json.loads(source.read_text(encoding="utf-8")) if source.is_file() else []
+    return frozenset(row["id"] for row in masters if row.get("missionType") in (2, 3, 12, 36, 48))
 
 
 def _assert_enhancement_missions(before, after, response, master_dir, card_id):
-    """Validate the one supported high-water delta, preserving all other bytes."""
+    """Validate the high-water delta and the counted missions, preserving all other bytes."""
     identity = "ms-normal-card_level_achievement"
+    counted = _counted_missions(master_dir)
     expected = type(before).FromString(before.SerializeToString())
     saved = [row for row in getattr(expected, "missions", ()) if row.missionId == identity]
     _require(len(saved) <= 1, "card-level achievement is duplicated")
@@ -55,9 +64,13 @@ def _assert_enhancement_missions(before, after, response, master_dir, card_id):
             if row.statusType == 1 and highest >= row.currentThreshold:
                 row.statusType = 2
             changed = row
-    _require(_mission_payloads(after) == _mission_payloads(expected),
+    _require(_mission_payloads(after, counted) == _mission_payloads(expected, counted),
              "enhancement changed unexpected mission state")
-    delta = _mission_payloads(response.commonResponse.updatedData)
+    saved_payloads = set(_mission_payloads(before))
+    replied = response.commonResponse.updatedData
+    _require(sorted(row for row in _mission_payloads(after) if row not in saved_payloads)
+             == sorted(_mission_payloads(replied)), "enhancement mission response lacks a changed row")
+    delta = _mission_payloads(replied, counted)
     wanted = () if changed is None else (changed.SerializeToString(deterministic=True),)
     _require(delta == wanted, "enhancement mission response delta differs")
 
@@ -107,7 +120,9 @@ def run_tutorial_continuation(schema, invoke, master_dir, *, label="native"):
     _require([(r.resourceType, r.resourceId, r.amount) for r in reward.rewards]
              == [(8, "", gold), (14, "", exp), (1, "item-card_enhance", item_amount)], "lesson reward definitions differ")
     rewarded = user()
-    _require(_mission_payloads(rewarded) == _mission_payloads(before), "lesson changed mission state")
+    counted = _counted_missions(directory)
+    _require(_mission_payloads(rewarded, counted) == _mission_payloads(before, counted),
+             "lesson changed mission state")
     _require(point(rewarded) == point(before) + gold, "gold delta differs")
     _require(pieces(rewarded) == pieces(before) + item_amount, "lesson piece delta differs")
     _require(rewarded.user.managerExp == before.user.managerExp + exp, "manager EXP delta differs")
