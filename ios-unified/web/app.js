@@ -514,8 +514,8 @@
   Object.assign(UI_TRANSLATIONS.en, {"목록에 보관한 MV는 다시 재생하지 않고 내보낼 수 있습니다.": "Export saved queue entries without playing the MV again.", "저장된 목록을 내보낼 수 있습니다.": "The saved queue is ready to export."});
   Object.assign(UI_TRANSLATIONS.ja, {"목록에 보관한 MV는 다시 재생하지 않고 내보낼 수 있습니다.": "保存したリストのMVは、再生し直さずに書き出せます。", "저장된 목록을 내보낼 수 있습니다.": "保存したリストを書き出せます。"});
   Object.assign(UI_TRANSLATIONS.en, {
-    "첫 메인 라이브 실험 기능 사용": "Enable the first main live experiment",
-    "라이브 실험 기능은 첫 메인 영역의 세 퀘스트만 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "The live experiment supports only the three quests of the first main area. Scores use local rules and may differ from the official server. Off by default.",
+    "메인 라이브 실험 기능 사용": "Enable the main live experiment",
+    "라이브 실험 기능은 메인 영역 1~6의 점수 라이브를 지원합니다. 포토를 장착한 유닛은 시작할 수 없습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "The live experiment supports score lives of main areas 1 to 6. A unit with photos cannot start. Scores use local rules and may differ from the official server. Off by default.",
     " · 라이브 실험 ": " · Live experiment ",
     "라이브 계산 엔진 상태 확인 중": "Checking the live calculation engine",
     "계산 엔진 확인": "Check the engine",
@@ -527,8 +527,8 @@
     "라이브 계산 엔진을 사용하지 못했습니다. 라이브 시작만 사용할 수 없습니다.": "The live calculation engine could not be used. Only starting a live is unavailable."
   });
   Object.assign(UI_TRANSLATIONS.ja, {
-    "첫 메인 라이브 실험 기능 사용": "初回メインライブの実験機能を使用",
-    "라이브 실험 기능은 첫 메인 영역의 세 퀘스트만 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "ライブの実験機能は最初のメインエリアの3クエストのみ対応しています。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。",
+    "메인 라이브 실험 기능 사용": "メインライブの実験機能を使用",
+    "라이브 실험 기능은 메인 영역 1~6의 점수 라이브를 지원합니다. 포토를 장착한 유닛은 시작할 수 없습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "ライブの実験機能はメインエリア1〜6のスコアライブに対応しています。フォトを装備したユニットは開始できません。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。",
     " · 라이브 실험 ": "・ライブ実験 ",
     "라이브 계산 엔진 상태 확인 중": "ライブ計算エンジンを確認中",
     "계산 엔진 확인": "計算エンジンを確認",

@@ -1,31 +1,13 @@
 """Independent RPC transcript tests for the native first-main-live QA oracle."""
 import json
-from pathlib import Path
 import sqlite3
 
 import pytest
 
 from idoly_local import main_live_qa as qa
-from idoly_local.card_progression import prepare_enhancement
 from idoly_local.rpc import RpcCode, RpcFailure
-from idoly_local.schema import Schema
-from test_card_progression import synthetic_fixture
-
-
-START = "/api.Quest/Start"
-USER = "/api.User/Get"
-QUEST = "qt-main-1-001-01"
-AREA = "area-main-001"
-NOW = 1794234000000
-UNKNOWN = b"\x80\x4b\x7b"
-
-
-@pytest.fixture(scope="module")
-def schema():
-    descriptor = Path(__file__).resolve().parents[1] / "data/protocol/idolypride-6.1.1.pb"
-    if not descriptor.is_file():
-        pytest.skip("Optional recovered 6.1.1 descriptor is unavailable")
-    return Schema.from_descriptor_set(descriptor)
+from feature_kit import UNKNOWN, Kit
+from main_live_kit import AREA, NOW, QUEST, START, USER, unit_account, schema, tables as small_tables
 
 
 def clone(message):
@@ -70,12 +52,10 @@ def timeline(schema, snapshot, chart_rows, score):
 
 @pytest.fixture
 def game(schema, tmp_path):
-    _schema, master, tables, original = synthetic_fixture(tmp_path, schema)
-    card_definition = dict(tables["Card"][0])
-    tables["Card"] = [{**card_definition, "id": "card-" + str(i), "characterId": "char-" + str(i)} for i in range(1, 6)]
+    tables = small_tables()
     tables.update({
-        "Quest": [{"id": QUEST, "areaId": AREA, "clearScore": "3000", "rewardManagerExp": 50,
-                   "rewardCardExp": 40, "clearRewardId": "first-clear", "musicChartPatternId": "chart-fixture"}],
+        "Quest": [{"id": QUEST, "areaId": AREA, "clearScore": "3000", "rewardManagerExp": 50, "rewardCardExp": 40,
+                   "clearRewardId": "first-clear", "musicId": "music-1", "musicChartPatternId": "chart-fixture"}],
         "Area": [{"id": AREA, "type": 1, "questIds": [QUEST, "quest-2", "quest-3"]}],
         "Reward": [{"id": "first-clear", "resources": [
             {"resourceType": 1, "resourceId": "item-card_enhance", "amount": 290},
@@ -85,42 +65,40 @@ def game(schema, tmp_path):
         "MusicChartPattern": [{"id": "chart-fixture", "number": i,
             "type": 1 if i <= 171 else 2 if i <= 182 else 3 if i == 183 else 0} for i in range(1, 285)],
     })
-    for name, rows in tables.items():
-        (master / (name + ".json")).write_text(json.dumps(rows))
-    (master / "!version.txt").write_text("original-qa-master")
-    before = schema.response_type(USER)()
-    before.user.name, before.user.managerLevel, before.user.cardSupportLevel = "Local QA manager", 1, 7
-    before.userPublic.publicUserId, before.userPublic.serverUserId = "qa-public", "qa-server"
-    before.decks.add(number=1, name="Saved original unit")
-    before.balance.freeBalance, before.balance.paidBalance = 100, 17
-    before.points.add(pointType=1, amount=7)
-    before.totalCount.pointGoldAmount = 8
-    before.items.add(itemId="item-card_enhance", amount=100)
-    before.items.add(itemId="unrelated-item", amount=42)
-    before.areas.add(areaId=AREA)
-    before.stories.add(storyId="preserved-read", statusType=2)
-    for i in range(1, 6):
-        card = before.cards.add()
-        card.CopyFrom(original)
-        card.cardId = "card-" + str(i)
-        card.MergeFromString(UNKNOWN)
-        before.deckPositions.add(number=1, position=i, cardId=card.cardId)
-        before.characters.add(characterId="char-" + str(i), lightFanAmount=100 + i)
-    before.MergeFromString(UNKNOWN)
+    def account(snapshot):
+        unit_account(snapshot)
+        snapshot.decks[0].name = "Saved original unit"
+        snapshot.userPublic.publicUserId = "qa-public"
+        snapshot.areas.add(areaId=AREA)
+        snapshot.stories.add(storyId="preserved-read", statusType=2)
+    kit = Kit(tmp_path, tables=tables, edit=account, now=NOW)
+    master, before = kit.master, kit.snapshot()
+    # Everything below is written by hand, not taken from the provider.
     first_after = clone(before)
-    first_after.user.managerExp, first_after.user.managerLevel = 50, 2
+    first_after.user.managerExp, first_after.user.managerLevel, first_after.user.cardSupportLevel = 50, 6, 2
+    first_after.user.questMainAreaLastClearCharacterIds.extend("char-" + name for name in "abcde")
     for card in first_after.cards:
-        card.CopyFrom(prepare_enhancement(schema, master, card, 2, manager_level=2).card)
+        card.totalExp, card.level, card.baseLevel = 40, 2, 2
+        for name, value in (("vocal", 132), ("dance", 105), ("visual", 92), ("stamina", 1102)):
+            setattr(card, name, value)
+            setattr(card, "base" + name.capitalize(), value)
     first_after.items[0].amount = 390
     first_after.points[0].amount = 507
     first_after.totalCount.pointGoldAmount = 508
-    first_after.balance.freeBalance = 150
+    first_after.balance.freeBalance = 190
     first_after.accessories.add(accessoryId="ac-1-visual-02", amount=1)
+    for name in "abcde":
+        first_after.characterMusics.add(characterId="char-" + name, musicId="music-1", masteryPoint=1, masteryLevel=2)
+    first_after.missions.add(missionId="mission", progress=1)
+    first_after.notifications.add(notificationType=1, valid=True)
     first_after.areas[0].clearQuestCount = first_after.areas[0].dailyClearCount = 1
     first_after.areas[0].lastClearedTime = NOW
     first_after.quests.add(questId=QUEST, dailyClearCount=1, lastClearedTime=NOW,
         highestScore=5000, highestScoreTime=NOW)
     second_after = clone(first_after)
+    for row in second_after.characterMusics:
+        row.masteryPoint = 2
+    second_after.missions[0].progress = 2
     second_after.areas[0].dailyClearCount = second_after.quests[0].dailyClearCount = 2
     second_after.areas[0].lastClearedTime = second_after.quests[0].lastClearedTime = NOW + 1
     second_after.quests[0].highestScore, second_after.quests[0].highestScoreTime = 6000, NOW + 1
@@ -142,11 +120,16 @@ def game(schema, tmp_path):
             updated.balance.CopyFrom(snapshot.balance)
             updated.accessories.extend(snapshot.accessories)
             for kind, identity, amount, previous, after in ((1, "item-card_enhance", 290, 100, 390),
-                    (8, "", 500, 7, 507), (15, "", 50, 100, 150), (3, "ac-1-visual-02", 1, 0, 1)):
+                    (3, "ac-1-visual-02", 1, 0, 1), (8, "", 500, 7, 507), (15, "", 50, 100, 150)):
                 result.reward.clearRewards.add(resourceType=kind, resourceId=identity, amountI64=amount,
                     beforeAmount=previous, afterAmount=after, isNew=previous == 0)
             for card in snapshot.cards:
                 result.reward.rewardCards.add(cardId=card.cardId, exp=40)
+            for _idol in "abcd":  # Idol e has no reward row for this song.
+                result.reward.musicMasteryRewards.add(resourceType=15, amount=10)
+        updated.characterMusics.extend(snapshot.characterMusics)
+        updated.missions.extend(snapshot.missions)
+        updated.notifications.extend(snapshot.notifications if first else [])
         updated.quests.extend(snapshot.quests)
         updated.areas.extend(snapshot.areas)
         return result
@@ -188,6 +171,9 @@ def game(schema, tmp_path):
             if self.fault == "unknown": self.current.DiscardUnknownFields()
             if self.fault == "repeat-xp" and not first: self.current.user.managerExp += 50
             if self.fault == "repeat-item" and not first: self.current.items[0].amount += 290
+            if self.fault == "mastery-stones" and not first: self.current.balance.freeBalance += 10
+            if self.fault == "mastery-point": self.current.characterMusics[0].masteryPoint += 1
+            if self.fault == "hidden-mission": self.current.missions[0].progress += 1
             if self.fault == "wrong-card-xp": self.current.cards[0].totalExp += 1
             if self.fault == "extra-reward" and not first: result.reward.clearRewards.add(resourceType=15, amountI64=50)
             if self.fault == "missing-deleted": result.commonResponse.ClearField("deletedData")
@@ -286,7 +272,7 @@ def test_request_rejects_invalid_saved_deck_numbers(game, number):
 
 
 @pytest.mark.parametrize("fault", ("paid", "story", "fan", "deck", "enhance-time", "unknown", "repeat-xp",
-    "repeat-item", "wrong-card-xp", "extra-reward", "missing-deleted", "extra-common", "trace-score",
+    "repeat-item", "mastery-stones", "mastery-point", "hidden-mission", "wrong-card-xp", "extra-reward", "missing-deleted", "extra-common", "trace-score",
     "unattributed-zero-skill", "unattributed-passive", "unattributed-active", "identity", "chart", "clear-count", "rerolled-cache"))
 def test_main_live_qa_rejects_incorrect_projection_trace_or_lost_exact_cache(game, fault):
     schema, master, _tables, _before, _first, _final, transport = game

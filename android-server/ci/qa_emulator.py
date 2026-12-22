@@ -1048,7 +1048,7 @@ def enable_main_live_through_ui(qa, *, max_scrolls=8):
     """Find the actual checkbox through bounded, observed main-view scrolling."""
     if type(max_scrolls) is not int or not 0 <= max_scrolls <= 8:
         raise ValueError("Main-live UI scroll bound differs")
-    label = "첫 메인 라이브 실험 기능 사용"
+    label = "메인 라이브 실험 기능 사용"
     navigation = {}
     for attempt in range(max_scrolls+1):
         hierarchy = qa.capture("48-main-live-find-"+str(attempt))

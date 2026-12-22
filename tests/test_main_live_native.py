@@ -1,107 +1,167 @@
-"""Optional real native settlement smoke; no captured account or forced outcome.
+"""Optional checks with the real calculator; no captured account or forced outcome.
 
-IDOLY_LIVE_LIBRARY and IDOLY_LIVE_MASTER_DIR select locally built C ABI v1
-and the audited canonical master bundle. Ordinary unit tests need neither.
+IDOLY_LIVE_LIBRARY names a locally built C ABI v1 library and
+IDOLY_LIVE_MASTER_DIR the ``master-json`` of the current server data.
 """
-import os
 import base64
 import copy
+import hashlib
+import os
 from pathlib import Path
+import platform
 from unittest.mock import patch
 
-from google.protobuf import message_factory
 import pytest
 
+from idoly_local import live_prepare, main_live_rules
+from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gameplay import seed_starter_profile
 from idoly_local.live_engine import NativeLiveEngine
-from idoly_local.live_input import prepare_main_live
+from idoly_local.live_input import _LATEST_MASTER_VERSION, prepare_main_live
 from idoly_local.main_live import MainLives
-from idoly_local.schema import Schema
+from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import State
+from feature_kit import schema as real_schema
+from main_live_kit import performer
+
+START = "/api.Quest/Start"
+SEED = 123456
+# Linux x86_64 results of the library before its adapter learned input version 2.
+VERSION_ONE = {
+    "qt-main-1-001-01": "1205d011b5be6e21b01077186f242800e6c5321070e014966f37177d349886b8",
+    "qt-main-1-001-02": "fa0ac3b8f6c4c5eea55ebc9ce01c6e0445decb7c38c52dcb54f640d44c700f52",
+    "qt-main-1-001-03": "52023114b066b098149ae68cac046e6fc6a5fe36e9df72ade218d9992226dc39"}
 
 
-@pytest.mark.parametrize('is_skip', [False, True])
-def test_actual_native_first_live_and_transactional_retry(tmp_path, is_skip):
-    library, master = os.environ.get('IDOLY_LIVE_LIBRARY'), os.environ.get('IDOLY_LIVE_MASTER_DIR')
+@pytest.fixture
+def native(tmp_path):
+    library, master = os.environ.get("IDOLY_LIVE_LIBRARY"), os.environ.get("IDOLY_LIVE_MASTER_DIR")
     if not library or not master:
-        pytest.skip('Optional native live library and audited master bundle are not configured')
-    schema = Schema.from_descriptor_set(Path(__file__).resolve().parents[1] / 'data/protocol/idolypride-6.1.1.pb')
-    state = State(tmp_path / 'state.db')
-    seed_starter_profile(state, schema, 'player', Path(master))
-    provider = MainLives(schema, state, 'player', Path(master), NativeLiveEngine(Path(library)), True)
-    request = schema.request_type('/api.Quest/Start')(questId='qt-main-1-001-01', deckNumber=1,
-        playCount=1, buddyDeckName='Local deck', isSkip=is_skip).SerializeToString()
-    with patch('idoly_local.main_live.secrets.randbits', return_value=123456):
-        first = provider.handle('/api.Quest/Start', request, '1')
-    response = schema.response_type('/api.Quest/Start').FromString(first)
-    # This is the previously independently checked stock live-v5 calculation,
-    # not a score substituted by the Python provider.
+        pytest.skip("Optional native live library and current master-json are not configured")
+    if (Path(master) / "!version.txt").read_text().strip() != _LATEST_MASTER_VERSION:
+        pytest.skip("Main lives need the current server data")
+    schema, state = real_schema(), State(tmp_path / "state.db")
+    seed_starter_profile(state, schema, "player", Path(master))
+    return FeatureRoutes(schema, state, "player", Path(master)).context, NativeLiveEngine(Path(library))
+
+
+def provider(context, engine=None):
+    return MainLives(context.schema, context.state, "player", context.master_dir, engine, True, features=context)
+
+
+def play(context, engine, identity, is_skip=False, quest="qt-main-1-001-01"):
+    raw = context.schema.request_type(START)(questId=quest, deckNumber=1, playCount=1, buddyDeckName="Local deck",
+                                             isSkip=is_skip).SerializeToString()
+    with patch("idoly_local.main_live.secrets.randbits", return_value=SEED):
+        return provider(context, engine).handle(START, raw, identity)
+
+
+def parse(context, raw):
+    return type(context.schema.response_type(START)().result).FromString(raw)
+
+
+@pytest.mark.parametrize("is_skip", [False, True])
+def test_actual_native_first_live_and_transactional_retry(native, is_skip):
+    context, engine = native
+    first = play(context, engine, "1", is_skip)
+    response = context.schema.response_type(START).FromString(first)
+    # The stock calculation of the unchanged rules, not a score that Python supplies.
     assert response.result.cleared and response.result.userInfos[0].userResult.score == 4781
     assert len(response.result.charts) == 183 and len(response.reward.clearRewards) == 4
-    assert [r.exp for r in response.reward.rewardCards] == [40] * 5
-    assert provider.handle('/api.Quest/Start', request, '1') == first
-    with patch('idoly_local.main_live.secrets.randbits', return_value=123456):
-        replay = schema.response_type('/api.Quest/Start').FromString(provider.handle('/api.Quest/Start', request, '2'))
+    assert [row.exp for row in response.reward.rewardCards] == [40] * 5
+    assert play(context, engine, "1", is_skip) == first
+    replay = context.schema.response_type(START).FromString(play(context, engine, "2", is_skip))
     assert replay.result.cleared and not replay.reward.clearRewards and not replay.reward.rewardCards
-    snapshot = schema.response_type('/api.User/Get').FromString(state.snapshot('player')[0])
-    assert snapshot.user.managerExp == 50 and snapshot.user.managerLevel == 2
-    assert snapshot.areas[0].clearQuestCount == 1
-    assert len([row for row in snapshot.cards if row.totalExp == 40]) == 5
-    restarted = MainLives(schema, State(state.path), 'player', Path(master), enabled=True)
-    assert restarted.handle('/api.Quest/Start', request, '1') == first
+    snapshot = context.read()
+    assert (snapshot.user.managerExp, snapshot.user.managerLevel, snapshot.areas[0].clearQuestCount) == (50, 2, 1)
+    assert sum(card.totalExp == 40 for card in snapshot.cards) == 5
+    assert play(context, None, "1", is_skip) == first
 
-    # A test-only negative control changes the *prepared calculator input*,
-    # never inventory or production behavior, to prove Go-computed failure is
-    # not converted into a successful Python settlement.
-    state2 = State(tmp_path / 'failure.db')
-    seed_starter_profile(state2, schema, 'failure', Path(master))
-    actual = NativeLiveEngine(Path(library))
+
+def test_a_calculated_failure_is_not_turned_into_a_success(native):
+    context, engine = native
     class ZeroAttributes:
         def simulate(self, prepared):
-            prepared = copy.deepcopy(prepared)
-            cls = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName('api.LiveUserInfo'))
-            user = cls.FromString(base64.b64decode(prepared['proto']['UserInfo'][0]))
-            for card in user.userDeck.cards:
-                card.vocal = card.dance = card.visual = 0
-            prepared['proto']['UserInfo'][0] = base64.b64encode(user.SerializeToString()).decode('ascii')
-            return actual.simulate(prepared)
-    failing = MainLives(schema, state2, 'failure', Path(master), ZeroAttributes(), True)
-    before = state2.snapshot('failure')
-    with patch('idoly_local.main_live.secrets.randbits', return_value=123456):
-        failed_raw = failing.handle('/api.Quest/Start', request, '1')
-    failed = schema.response_type('/api.Quest/Start').FromString(failed_raw)
+            return engine.simulate(edit_unit(context, prepared, vocal=0, dance=0, visual=0))
+    before = context.state.snapshot("player")
+    failed = context.schema.response_type(START).FromString(play(context, ZeroAttributes(), "1"))
     assert not failed.result.cleared and failed.result.userInfos[0].userResult.score == 0
-    assert not failed.reward.clearRewards and not failed.reward.rewardCards
-    assert state2.snapshot('failure') == before
+    assert not failed.reward.ListFields() and context.state.snapshot("player") == before
 
 
-@pytest.mark.parametrize('quest_id,goal', [
-    ('qt-main-1-001-01', 3000), ('qt-main-1-001-02', 5400), ('qt-main-1-001-03', 10000),
-])
-def test_actual_native_first_area_preparation_is_computed_without_profile_writes(tmp_path, quest_id, goal):
-    """Exercise the real producer/ABI, not battle authorization or forced wins.
+def edit_unit(context, prepared, **values):
+    """A test-only change of the prepared input; the inventory never changes."""
+    prepared, user = copy.deepcopy(prepared), performer(context.schema, prepared)
+    for card in user.userDeck.cards:
+        for name, value in values.items():
+            setattr(card, name, value)
+    prepared["proto"]["UserInfo"] = [base64.b64encode(user.SerializeToString()).decode("ascii")]
+    return prepared
 
-    A fresh starter may fail a later stage. That is a valid computed result;
-    sequential settlement/authorization is independently tested with a fixture.
-    """
-    library, master = os.environ.get('IDOLY_LIVE_LIBRARY'), os.environ.get('IDOLY_LIVE_MASTER_DIR')
-    if not library or not master:
-        pytest.skip('Optional native live library and audited master bundle are not configured')
-    schema = Schema.from_descriptor_set(Path(__file__).resolve().parents[1] / 'data/protocol/idolypride-6.1.1.pb')
-    state = State(tmp_path / 'state.db')
-    raw = seed_starter_profile(state, schema, 'player', Path(master))
-    snapshot = schema.response_type('/api.User/Get').FromString(raw)
-    prepared = prepare_main_live(schema, Path(master), snapshot, quest_id, 1, 123456)
-    engine = NativeLiveEngine(Path(library))
-    output = engine.simulate(prepared)
-    result = schema.response_type('/api.Quest/Start')().result.FromString(output)
-    assert len(result.userInfos) == 1 and result.charts and result.HasField('preChart')
-    player = result.userInfos[0]
-    assert player.userId == snapshot.userPublic.publicUserId
-    assert len(player.userDeck.cards) == len(player.userResult.cardResults) == 5
-    assert sum(row.totalScore for row in player.userResult.cardResults) == player.userResult.score
-    assert result.cleared == (player.userResult.score >= goal)
-    assert engine.simulate(prepared) == output
-    assert snapshot.SerializeToString() == raw and state.snapshot('player')[0] == raw
-    with state.connect() as db:
-        assert db.execute('SELECT COUNT(*) FROM main_live_attempts').fetchone()[0] == 0
+
+def test_every_supported_quest_is_calculated_without_an_account_write(native):
+    context, engine = native
+    raw, snapshot = context.state.snapshot("player")[0], context.read()
+    for area in context.catalog.main_areas()[:6]:
+        for identity in area["questIds"]:
+            live = main_live_rules.resolve(context, identity)
+            prepared = live_prepare.prepare(context, snapshot, live, 1, SEED).prepared
+            output = engine.simulate(prepared)
+            result = parse(context, output)
+            player = result.userInfos[0]
+            assert len(player.userDeck.cards) == 5 and result.charts and result.HasField("preChart")
+            assert sum(row.totalScore for row in player.userResult.cardResults) == player.userResult.score
+            assert result.cleared == (player.userResult.score >= live.clear_score)
+            assert engine.simulate(prepared) == output
+    assert context.state.snapshot("player")[0] == raw
+
+
+@pytest.mark.skipif(platform.machine() != "x86_64", reason="Other processors may round a score differently")
+def test_version_one_input_still_gives_the_same_bytes(native):
+    context, engine = native
+    snapshot = context.read()
+    snapshot.userPublic.publicUserId = "local-test"
+    for quest, digest in VERSION_ONE.items():
+        prepared = prepare_main_live(context.schema, context.master_dir, snapshot, quest, 1, SEED)
+        output = engine.simulate(prepared)
+        assert prepared["input_version"] == 1 and hashlib.sha256(output).hexdigest() == digest
+        assert engine.simulate({**prepared, "input_version": 2}) == output
+
+
+def test_score_bonuses_need_version_two_and_change_only_scores(native):
+    context, engine = native
+    live = main_live_rules.resolve(context, "qt-main-1-001-01")
+    plain = live_prepare.prepare(context, context.read(), live, 1, SEED).prepared
+    def score(bonuses, version=2):
+        prepared = {**plain, "input_version": version, "cards": [{**row, "bonuses": bonuses} for row in plain["cards"]]}
+        return parse(context, engine.simulate(prepared)).userInfos[0].userResult.score
+    base = score({})
+    # The starter unit has beats and active skills, but no special skill yet.
+    assert base == score({"22": 500}) == 4781 and all(score({kind: 500}) > base for kind in ("18", "20"))
+    for bonuses, version in (({"18": 500}, 1), ({}, 1), ({"1": 5}, 2), ({"24": 5}, 2), ({"18": -1}, 2), ({"18": 1 << 40}, 2)):
+        with pytest.raises(RpcFailure) as failure:
+            score(bonuses, version)
+        assert failure.value.code == RpcCode.INVALID_ARGUMENT
+
+
+@pytest.mark.parametrize("level", (20, 30, 40))
+def test_grown_units_play_the_open_area_better(native, level):
+    context, engine = native
+    def grow(tx):
+        unit = {row.cardId for row in tx.snapshot.deckPositions}
+        for card in tx.snapshot.cards:
+            if card.cardId in unit:
+                context.cards.normalize_starter(card)
+                card.totalExp = context.cards.levels[level]
+                context.cards.apply(card, 0)
+    context.mutate("/api.Card/Enhance", b"", grow)
+    prepared = []
+    class Recorder:
+        def simulate(self, value):
+            prepared.append(value)
+            return engine.simulate(value)
+    response = context.schema.response_type(START).FromString(play(context, Recorder(), "1", quest="qt-main-1-001-03"))
+    assert response.result.cleared and response.result.userInfos[0].userResult.score > 40000
+    assert [card.level for card in response.result.userInfos[0].userDeck.cards] == [level] * 5
+    # Live abilities open at level 30 and are the first bonuses of a local account.
+    assert (prepared[0]["input_version"] == 2) == any("bonuses" in row for row in prepared[0]["cards"])

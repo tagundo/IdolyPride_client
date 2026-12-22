@@ -162,8 +162,8 @@
     <string name="master_transfer_finished">このセッションのマスターファイル · 完了 %1$d件 · 最終転送 %2$s</string>
     <string name="latest_game_exception">最近のゲーム例外: %1$s</string>
     <string name="master_transfer_failed">マスターファイル転送エラー · %1$s / %2$s</string>
-    <string name="experimental_main_live">初回メインライブの実験機能を使用</string>
-    <string name="experimental_main_live_notice">最初のクエストのみ対応しています。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。</string>
+    <string name="experimental_main_live">メインライブの実験機能を使用</string>
+    <string name="experimental_main_live_notice">メインエリア1〜6のスコアライブに対応しています。フォトを装備したユニットは開始できません。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。</string>
     <string name="download_missing_resources">未保存のゲームリソースをダウンロード</string>
     <string name="download_missing_resources_notice">ゲームが要求したファイルのみダウンロードし、この端末に保存します。無効にすると保存済みファイルのみ提供します。</string>
     <string name="media_mode">鑑賞用の全解放</string>

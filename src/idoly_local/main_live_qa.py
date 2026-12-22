@@ -1,6 +1,6 @@
 """Opt-in first-main-live QA over a native caller's authenticated transport.
 
-The oracle reads public reward/chart/experience tables and uses only the
+The oracle reads public reward/chart/experience/mastery tables and uses only the
 separately verified pure card projection. It never imports the live provider,
 edits a private database, grants test resources, or chooses an engine seed.
 """
@@ -12,7 +12,8 @@ from pathlib import Path
 
 from google.protobuf.message import DecodeError
 
-from .card_progression import prepare_enhancement
+from .card_projection import CardProjector
+from .restored_masters import MasterCatalog
 from .state import unpack_response
 
 
@@ -21,7 +22,7 @@ _START = "/api.Quest/Start"
 _QUEST = "qt-main-1-001-01"
 _AREA = "area-main-001"
 _IDS = ("9000000000000000301", "9000000000000000302")
-_REWARDS = ((1, "item-card_enhance", 290), (8, "", 500), (15, "", 50), (3, "ac-1-visual-02", 1))
+_REWARDS = ((1, "item-card_enhance", 290), (3, "ac-1-visual-02", 1), (8, "", 500), (15, "", 50))
 
 
 def _require(condition, message):
@@ -66,8 +67,8 @@ def _oracle(master_dir):
     _require(quest.get("areaId") == _AREA and area.get("type") == 1 and _QUEST in area.get("questIds", [])
              and len(set(area["questIds"])) == len(area["questIds"]), "first-main quest/area references differ")
     resources = by_id("Reward", quest.get("clearRewardId")).get("resources", [])
-    rewards = tuple((_number(row.get("resourceType")), row.get("resourceId", ""), _number(row.get("amount")))
-                    for row in resources)
+    rewards = tuple(sorted((_number(row.get("resourceType")), row.get("resourceId", ""), _number(row.get("amount")))
+                           for row in resources))
     _require(rewards == _REWARDS and _number(quest.get("clearScore")) == 3000
              and _number(quest.get("rewardManagerExp")) == 50 and _number(quest.get("rewardCardExp")) == 40,
              "independent first-clear reward/experience/goal oracle differs")
@@ -81,7 +82,10 @@ def _oracle(master_dir):
     charts = sorted(((_number(row["number"]), _number(row.get("type"))) for row in chart_rows if row.get("type")))
     _require(len(charts) == 183 and sum(kind == 1 for _, kind in charts) * 5 == 855,
              "public first-main chart/beat oracle differs from 183/855")
-    tables.update(quest=quest, area=area, rewards=rewards, charts=charts)
+    catalog = MasterCatalog(directory)
+    for name in ("MusicMasteryLevel", "MusicMasteryReward", "MusicMasteryRewardSet"):
+        tables[name] = catalog.rows(name, required=True)
+    tables.update(quest=quest, area=area, rewards=rewards, charts=charts, cards=CardProjector(catalog))
     return tables
 
 
@@ -173,7 +177,51 @@ def _manager_level(tables, experience):
     return max(eligible)
 
 
-def _clear_projection(schema, before, response, positions, tables, master_dir, *, first):
+def _raise_card(cards, card, amount, manager_level, assist_level):
+    """Add experience up to the level cap, with the stored fields of an official card."""
+    cards.normalize_starter(card)
+    total = min(card.totalExp + amount, cards.levels[cards.level_cap(card, manager_level)])
+    gain, card.totalExp = total - card.totalExp, total
+    cards.apply(card, assist_level)
+    return gain
+
+
+def _mastery(expected, updated, answer, positions, tables):
+    """One point for every idol of the unit, and ten stones for each level it reaches."""
+    owners = {row["id"]: row["characterId"] for row in tables["Card"]}
+    music, stones = tables["quest"]["musicId"], 0
+    levels = lambda points: max(row["level"] for row in tables["MusicMasteryLevel"] if row["requiredMasteryPoint"] <= points)
+    for owner in dict.fromkeys(owners[row.cardId] for row in positions):
+        saved = [row for row in expected.characterMusics if (row.characterId, row.musicId) == (owner, music)]
+        _require(len(saved) <= 1, "ambiguous song mastery")
+        row = saved[0] if saved else expected.characterMusics.add(characterId=owner, musicId=music)
+        before = levels(row.masteryPoint)
+        row.masteryPoint += 1
+        row.masteryLevel = levels(row.masteryPoint)
+        updated.characterMusics.add().CopyFrom(row)
+        sets = [rule["musicMasteryRewardSetId"] for rule in tables["MusicMasteryReward"]
+                if (rule["musicId"], rule["characterId"]) == (music, owner)]
+        for entry in tables["MusicMasteryRewardSet"]:
+            if entry["id"] in sets and before < entry["level"] <= row.masteryLevel:
+                _require(entry["rewardId"] == "rd_auto;stone;;10", "public song mastery reward differs")
+                answer.reward.musicMasteryRewards.add(resourceType=15, amount=10)
+                stones += 10
+    if stones:
+        expected.balance.freeBalance += stones
+        updated.balance.CopyFrom(expected.balance)
+
+
+def _other_features(expected, updated, response):
+    """Missions and the gift notice have their own checks; here reply and account must only agree."""
+    for name, key in (("missions", "missionId"), ("notifications", "notificationType")):
+        rows = getattr(expected, name)
+        saved = {getattr(row, key): row for row in rows}
+        for row in getattr(response.commonResponse.updatedData, name):
+            (saved[getattr(row, key)] if getattr(row, key) in saved else rows.add()).CopyFrom(row)
+            getattr(updated, name).add().CopyFrom(row)
+
+
+def _clear_projection(schema, before, response, positions, tables, *, first):
     score = _result(response, before, positions, tables)
     expected = type(before)()
     expected.CopyFrom(before)
@@ -186,32 +234,6 @@ def _clear_projection(schema, before, response, positions, tables, master_dir, *
         answer.rankPatterns.add(rankType=rank, thresholdScore=goal)
     updated = answer.commonResponse.updatedData
     if first:
-        _require(before.user.managerLevel == _manager_level(tables, before.user.managerExp),
-                 "pre-clear manager level/experience disagree")
-        expected.user.managerExp += _number(tables["quest"]["rewardManagerExp"])
-        expected.user.managerLevel = _manager_level(tables, expected.user.managerExp)
-        updated.user.CopyFrom(expected.user)
-        manager = [row for row in tables["ManagerLevel"] if row["level"] == expected.user.managerLevel]
-        _require(len(manager) == 1, "post-clear manager card cap is ambiguous")
-        levels = {_number(row["level"]): _number(row["requiredExp"]) for row in tables["CardLevel"]}
-        _require(len(levels) == len(tables["CardLevel"]), "ambiguous public card level thresholds")
-        for position in positions:
-            card = _one(expected.cards, "cardId", position.cardId)
-            rarity = [row for row in tables["CardRarity"] if row.get("rarity") == card.rarity]
-            _require(len(rarity) == 1, "card rarity cap is ambiguous")
-            cap = min(_number(manager[0]["maxCardLevel"]), _number(rarity[0]["levelLimit"]))
-            _require(cap in levels and card.totalExp <= levels[cap], "card experience exceeds its public cap")
-            total = min(card.totalExp + _number(tables["quest"]["rewardCardExp"]), levels[cap])
-            target = max(level for level, threshold in levels.items() if level <= cap and threshold <= total)
-            plan = prepare_enhancement(schema, Path(master_dir), card, target,
-                manager_level=expected.user.managerLevel, normalize_starter_rarity=card.rarity == 3)
-            gain = total - card.totalExp
-            projected = plan.card
-            projected.totalExp = total
-            card.CopyFrom(projected)
-            updated.cards.add().CopyFrom(card)
-            answer.reward.rewardCards.add(cardId=card.cardId, exp=gain,
-                isExpTruncated=gain < _number(tables["quest"]["rewardCardExp"]))
         for kind, identity, amount in tables["rewards"]:
             if kind == 1:
                 selected = [row for row in expected.items if row.itemId == identity and not row.expiredTime]
@@ -239,9 +261,29 @@ def _clear_projection(schema, before, response, positions, tables, master_dir, *
                 previous = row.amount
                 row.amount += amount
                 updated.accessories.add().CopyFrom(row)
-            after_amount = row.freeBalance if kind == 15 else row.amount
             answer.reward.clearRewards.add(resourceType=kind, resourceId=identity, amountI64=amount,
-                beforeAmount=previous, afterAmount=after_amount, isNew=previous == 0)
+                beforeAmount=previous, afterAmount=previous + amount, isNew=kind in (1, 3) and previous == 0)
+        user, cards = expected.user, tables["cards"]
+        _require(user.managerLevel == _manager_level(tables, user.managerExp),
+                 "pre-clear manager level/experience disagree")
+        user.managerExp += _number(tables["quest"]["rewardManagerExp"])
+        user.managerLevel = _manager_level(tables, user.managerExp)
+        del user.questMainAreaLastClearCharacterIds[:]
+        for position in positions:
+            card = _one(expected.cards, "cardId", position.cardId)
+            user.questMainAreaLastClearCharacterIds.append(cards.master(card.cardId)["characterId"])
+            gain = _raise_card(cards, card, _number(tables["quest"]["rewardCardExp"]), user.managerLevel,
+                               user.cardSupportLevel)
+            updated.cards.add().CopyFrom(card)
+            answer.reward.rewardCards.add(cardId=card.cardId, exp=gain,
+                isExpTruncated=gain < _number(tables["quest"]["rewardCardExp"]))
+        assist = cards.assist_level(expected.cards)
+        if assist > max(user.cardSupportLevel, 1):
+            _require(not any(card.supported for card in expected.cards), "requires a unit without assisted cards")
+            user.cardSupportLevel = assist
+        updated.user.CopyFrom(user)
+    _mastery(expected, updated, answer, positions, tables)
+    _other_features(expected, updated, response)
     quest = _one(expected.quests, "questId", _QUEST, required=False)
     area = _one(expected.areas, "areaId", _AREA, required=False)
     _require(not first or quest is None or not quest.lastClearedTime, "requires a dedicated profile before its first main clear")
@@ -365,11 +407,11 @@ def run_main_live_checks(schema, invoke, master_dir, label="native", *, is_skip=
              and all(not row.clearQuestCount for row in before.areas if row.areaId == _AREA),
              "requires the dedicated QA profile before any ordinary main clear")
     first = invoke(_START, request, _IDS[0])
-    earned, first_time, first_score, gains = _clear_projection(schema, before, first, positions, tables, master_dir, first=True)
+    earned, first_time, first_score, gains = _clear_projection(schema, before, first, positions, tables, first=True)
     _require(_bytes(_user(schema, invoke)) == _bytes(earned), "first clear changed unauthorized snapshot fields or resource/EXP deltas")
     _cached(schema, invoke, request, earned, _IDS[:1], (_digest(first),))
     replay = invoke(_START, request, _IDS[1])
-    final, replay_time, replay_score, replay_gains = _clear_projection(schema, earned, replay, positions, tables, master_dir, first=False)
+    final, replay_time, replay_score, replay_gains = _clear_projection(schema, earned, replay, positions, tables, first=False)
     _require(not replay_gains and _bytes(_user(schema, invoke)) == _bytes(final),
              "new request ID paid rewards/EXP again or changed unrelated progress")
     hashes = (_digest(first), _digest(replay))
@@ -382,5 +424,5 @@ def run_main_live_checks(schema, invoke, master_dir, label="native", *, is_skip=
             "clear_reward_once": True, "manager_exp_once": True, "card_exp_once": True,
             "new_id_no_reward_exp": True, "same_id_cached_exact": True, "exact_snapshot_projection": True,
             "score_trace_conserved": True, "local_identity_saved_unit": True, "no_unsupported_rewards": True,
-            "original_deck_preserved": True, "enhance_item_delta": 290, "gold_delta": 500,
-            "free_stone_delta": 50, "accessory_delta": 1, "manager_exp_delta": 50, "card_exp_deltas": gains}
+            "original_deck_preserved": True, "mastery_points_per_idol": 2, "enhance_item_delta": 290, "gold_delta": 500,
+            "free_stone_delta": 50, "mastery_stone_delta": 50, "accessory_delta": 1, "manager_exp_delta": 50, "card_exp_deltas": gains}
