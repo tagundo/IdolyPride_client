@@ -45,7 +45,7 @@ def test_a_plain_unit_keeps_input_version_one_and_the_stored_values(game):
     prepared, player = unit.prepared, performer(game.schema, unit.prepared)
     assert prepared["input_version"] == 1 and prepared["seed"] == 7 and prepared["music_id"] == "music-1"
     assert not any("bonuses" in row for row in prepared["cards"])
-    assert prepared["cards"][1] == {"index": 2, "character_id": "char-b", "group_id": "group-1", "type": 2, "attribute": 1,
+    assert prepared["cards"][1] == {"index": 2, "character_id": "char-b", "group_id": "group-1", "type": 2, "attribute": 2,
                                     "light_fans": 102, "middle_fans": 0, "heavy_fans": 0}
     assert [(card.index, card.cardId, card.level, card.rarity, card.displayCharacterId, card.displayCostumeId)
             for card in player.userDeck.cards] == [
@@ -55,6 +55,27 @@ def test_a_plain_unit_keeps_input_version_one_and_the_stored_values(game):
     assert unit.shown == tuple("char-" + name for name in "abcde")
     chart = lambda name: {decode(game.schema, "master.MusicChartPattern", raw).id for raw in prepared["proto"][name]}
     assert chart("Chart") == {"chart-1-002"} and chart("ReferenceChart") == {"chart-1-001"}
+
+
+def test_each_card_type_reaches_the_engine_as_the_attribute_that_skills_aim_at(game):
+    """The client's lists start with vocal, but AttributeType starts with dance."""
+    main = {"card-a-3": "vocal", "card-b-3": "dance", "card-c-3": "visual"}
+    for row in game.rows["Card"]:
+        for name in ("vocal", "dance", "visual"):
+            row[name + "RatioPermil"] = 400 if main.get(row["id"], "vocal") == name else 300
+    rewrite(game, "Card")
+    grow(game, 1)
+    numbers = game.schema.pool.FindEnumTypeByName("enums.AttributeType").values_by_name
+    expected = [numbers["AttributeType_" + main.get(f"card-{name}-3", "vocal").capitalize()].number for name in "abcde"]
+    assert expected == [2, 1, 3, 2, 2]
+    assert [row["attribute"] for row in prepare(game).prepared["cards"]] == expected
+
+
+@pytest.mark.parametrize("vocal,dance,visual,attribute", ((334, 333, 333, 2), (400, 400, 200, 1), (400, 200, 400, 3),
+                                                          (200, 400, 400, 3), (300, 300, 300, 3)))
+def test_an_equal_main_stat_falls_to_the_later_type_like_in_the_client(vocal, dance, visual, attribute):
+    master = {"vocalRatioPermil": vocal, "danceRatioPermil": dance, "visualRatioPermil": visual}
+    assert live_prepare._attribute(master) == attribute
 
 
 def test_learned_and_trained_skills_count_only_at_the_level_that_the_card_reaches(game):

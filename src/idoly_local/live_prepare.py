@@ -26,6 +26,7 @@ _PARAMETERS = ("dance", "vocal", "visual", "stamina", "mental", "technique")
 _SCORE_BONUSES = range(17, 24)
 _ACCESSORY_BOOST = 25
 _SUPPORTED_ABILITIES = frozenset((*range(1, 13), *_SCORE_BONUSES, _ACCESSORY_BOOST))
+_DANCE, _VOCAL, _VISUAL = 1, 2, 3  # AttributeType, in the order of ParameterType and unlike the client's lists.
 _CARD_SKILL = 1
 _CONVERSION = "ef-status_effect_change-"
 
@@ -122,9 +123,14 @@ def performing_stats(values, bonuses):
 
 
 def _attribute(master):
-    """Vocal, dance or visual (1 to 3): the highest ratio, the first one on a tie."""
-    ratios = [_number(master.get(name + "RatioPermil"), name + " ratio") for name in ("vocal", "dance", "visual")]
-    return ratios.index(max(ratios)) + 1
+    """AttributeType of the main stat, by which skills aim at vocal, dance or visual idols.
+
+    Follows Card.GetMainParameterType (0x4df0f40) and its ToAttributeType
+    (0x503df10): vocal must beat both others, and dance must beat visual.
+    """
+    vocal, dance, visual = (_number(master.get(name + "RatioPermil"), name + " ratio")
+                            for name in ("vocal", "dance", "visual"))
+    return _VOCAL if vocal > max(dance, visual) else _DANCE if dance > visual else _VISUAL
 
 
 def _learned_effects(catalog, learned):

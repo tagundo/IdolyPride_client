@@ -16,7 +16,7 @@
 | [live_engine.py](../src/idoly_local/live_engine.py) | C ABI 호출 |
 | [quest.py](../src/idoly_local/quest.py) | 퀘스트 목록. 플레이 가능 여부는 `main_live_rules.access`를 사용 |
 
-`live_input.py`·`live_accessories.py`·`live_assets.py`는 서버 데이터 핀이 해시를 고정한 이전 구현입니다. 실행 경로는 `live_input`의 마스터 변환과 `live_assets`의 외형 규칙만 사용합니다. 이 세 파일은 고치지 않습니다.
+`live_input.py`·`live_accessories.py`·`live_assets.py`는 서버 데이터 핀이 해시를 고정한 이전 구현입니다. 실행 경로는 `live_input`의 마스터 변환과 `live_assets`의 외형 규칙만 사용합니다. 이 세 파일은 고치지 않습니다. `live_input.prepare_main_live`에는 보컬과 댄스 번호가 뒤바뀐 오류가 남아 있습니다. 이전 엔진 결과를 재현하는 검사에만 쓰고 플레이에는 쓰지 않습니다.
 
 ## 입력 준비
 
@@ -30,6 +30,7 @@ result_bytes = engine.simulate(unit.prepared)
 
 - 카드는 저장된 경험치·레어리티·랭크로 다시 계산한 값과 비교합니다. 다르면 라이브를 거절합니다. 희귀도 경험치가 없는 예전 로컬 스타터만 사본에서 보완합니다.
 - 스킬은 습득한 것만, 카드 레벨이 요구 레벨에 닿는 훈련 레벨로 넣습니다.
+- 카드 속성은 원본 `AttributeType`(댄스 1, 보컬 2, 비주얼 3)입니다. `Card.GetMainParameterType`(0x4df0f40)처럼 보컬이 나머지 둘보다 크면 보컬, 아니면 댄스가 비주얼보다 크면 댄스, 그 밖에는 비주얼입니다. "보컬 타입 아이돌"처럼 속성을 고르는 스킬이 이 값을 씁니다.
 - 기준 차트는 같은 곡의 `chart-<곡>-001`입니다. 다른 곡의 차트로 대신하지 않습니다.
 - 외형은 저장한 의상과 원본 기본값을 따릅니다. 계산에 쓰는 아이돌과 팬 수는 언제나 원래 카드의 아이돌입니다.
 

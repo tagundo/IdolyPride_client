@@ -16,6 +16,7 @@ import pytest
 from idoly_local import live_prepare, main_live_rules
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gameplay import seed_starter_profile
+from idoly_local.grants import CARD, Resource
 from idoly_local.live_engine import NativeLiveEngine
 from idoly_local.live_input import _LATEST_MASTER_VERSION, prepare_main_live
 from idoly_local.main_live import MainLives
@@ -114,6 +115,35 @@ def test_every_supported_quest_is_calculated_without_an_account_write(native):
             assert result.cleared == (player.userResult.score >= live.clear_score)
             assert engine.simulate(prepared) == output
     assert context.state.snapshot("player")[0] == raw
+
+
+def test_a_skill_for_one_type_of_idol_reaches_only_the_cards_of_that_type(native):
+    """The shipped names and ratios say who should be hit; the calculator says who was."""
+    context, engine = native
+    casters = {"card-chs-05-flow-00": "vocal", "card-mei-05-casl-04": "dance", "card-rei-05-newy-00": "visual"}
+    def change(tx):
+        context.grants.grant(tx, [Resource(CARD, identity, 1) for identity in casters])
+        for row, identity in zip([row for row in tx.snapshot.deckPositions if row.number == 1], casters):
+            row.cardId, row.costumeId, row.hairId = identity, "", ""
+    context.mutate("/api.Home/Login", b"", change)
+    live = main_live_rules.resolve(context, "qt-main-1-001-01")
+    unit = live_prepare.prepare(context, context.read(), live, 1, SEED)
+    ratios = [{name: context.cards.master(card.cardId)[name + "RatioPermil"] for name in ("vocal", "dance", "visual")}
+              for card in unit.cards]
+    types = {lane: max(ratio, key=ratio.get) for lane, ratio in enumerate(ratios, 1)}
+    assert [types[lane] for lane in (1, 2, 3)] == list(casters.values())
+    raises = {name: context.schema.pool.FindEnumTypeByName("enums.StatusEffectType").values_by_name[
+        "StatusEffectType_" + name.capitalize() + "Up"].number for name in casters.values()}
+    reached = {}
+    for chart in parse(context, engine.simulate(unit.prepared)).charts:
+        for status in chart.cardStatuses:
+            for effect in status.effects:
+                for reason in effect.statusReasons:
+                    # The first skill of each caster raises the stat of its own type.
+                    name = types[reason.cardIndex]
+                    if reason.cardIndex <= 3 and reason.skillIndex == 1 and effect.statusType == raises[name]:
+                        reached.setdefault(name, set()).add(types[status.cardIndex])
+    assert reached == {name: {name} for name in casters.values()}
 
 
 @pytest.mark.skipif(platform.machine() != "x86_64", reason="Other processors may round a score differently")
