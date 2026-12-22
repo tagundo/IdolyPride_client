@@ -1,6 +1,6 @@
 {
   "/api.Accessory/Enhance": "any rank of the six ordinary families, one per request, after area 6; missing ranks are made on the way at the original price; copies in a unit are used only with material types 2 and 3; needs x-app-request-id",
-  "/api.Accessory/LimitBreak": "next phase only, up to 20, after area 83; no restored feature pays Spirit Risers; needs x-app-request-id",
+  "/api.Accessory/LimitBreak": "next phase only, up to 20, after area 83, for Spirit Risers and coins; needs x-app-request-id",
   "/api.Accessory/Sell": "copies outside the units, at the original price; accessories of one idol cannot be sold; needs x-app-request-id",
   "/api.Card/ReleaseSupport": "one assist slot per request after area 8, up to 250; assist points or free stones, never paid ones; needs x-app-request-id",
   "/api.Card/RemoveSupport": "twelve hours after the card was set; powder for skill levels that the own card level does not allow comes back; needs x-app-request-id",

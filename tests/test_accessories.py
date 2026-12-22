@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from feature_kit import NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters
+from feature_kit import UNKNOWN, Kit, assert_reply_covers_changes, masters
 from idoly_local.accessories import Accessories, _Units
 from idoly_local.feature_context import Feature
 from idoly_local.restored_master_data import MASTER_VERSION

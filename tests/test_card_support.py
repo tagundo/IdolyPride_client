@@ -7,7 +7,6 @@ import pytest
 
 from feature_kit import HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local.card_support import CardSupport
-from idoly_local.feature_context import Feature
 from idoly_local.restored_master_data import MASTER_VERSION
 from idoly_local.rpc import RpcCode
 
@@ -547,3 +546,37 @@ def test_real_requests_pay_back_what_the_screen_showed(original, identity, level
     assert shown[PIECE] == cards.levels[level] and client.renewal(card(kit, identity)) == {}
     if (level, ranks) == (230, 15):
         assert shown[RANK_PIECE] == 950 and shown[SKILL_POWDER] == 347_500 + 455_000 + 965_000
+
+
+def test_locally_provided_official_accounts_keep_and_use_their_slots(tmp_path):
+    """Set both variables to directories that stay outside the repository."""
+    root, captures = os.environ.get("IDOLY_TEST_MASTER_DIR"), os.environ.get("IDOLY_OFFICIAL_USER_GET_DIR")
+    if not root or not captures:
+        pytest.skip("Set IDOLY_TEST_MASTER_DIR and IDOLY_OFFICIAL_USER_GET_DIR to check official accounts")
+    assisted = 0
+    for number, path in enumerate(sorted(Path(captures).glob("*.bin"))):
+        raw = path.read_bytes()
+        saved = schema().response_type(USER).FromString(raw)
+        kit = Kit(tmp_path / str(number), now=max(saved.user.lastLoginTime, NOON))
+        kit.state.save_snapshot("player", raw, schema().fingerprint, starter_version=0)
+        kit.master = Path(root)
+        kit.reopen()
+        kit.mutate(lambda tx: None, path=LOGIN)
+        after = kit.snapshot()
+        assert (after.user, list(after.cards), list(after.cardSupports)) == (
+            saved.user, list(saved.cards), list(saved.cardSupports))
+        assert after.user.cardSupportMaxNumber == 3 + after.user.cardSupportReleaseCount
+        client = Client(kit.context)
+        for slot in saved.cardSupports:
+            assisted += 1
+            before, shown = kit.snapshot(), client.removal(card(kit, slot.cardId))
+            assert returned(act(kit, REMOVE, number=slot.number), before, kit.snapshot()) == shown
+            assert not card(kit, slot.cardId).supported
+            act(kit, SET, number=slot.number, cardId=slot.cardId)
+            assert card(kit, slot.cardId) == next(row for row in saved.cards if row.cardId == slot.cardId)
+        if saved.cardSupports:  # The fresh accounts have not cleared area 8.
+            best = max(kit.snapshot().cards, key=lambda row: row.totalExp)
+            before, shown = kit.snapshot(), client.renewal(best)
+            assert returned(act(kit, RESET, cardId=best.cardId), before, kit.snapshot()) == shown
+            assert kit.snapshot().user.cardSupportLevel == saved.user.cardSupportLevel
+    assert assisted
