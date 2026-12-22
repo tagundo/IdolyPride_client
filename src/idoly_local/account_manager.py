@@ -34,8 +34,7 @@ from .state import (ACCOUNT_SCHEMA, State, decode_feature, unpack_response, _ACC
 
 MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_ACCOUNT_JSON = 96 * 1024 * 1024
-# Leaves room for the account itself. About 0.5 MB for a photo, so some 1,700 of them.
-MAX_PICTURES = 896 * 1024 * 1024
+MAX_PICTURES = photo_store.MAX_PICTURES  # photo_create.py stops shooting before an album passes it.
 _PICTURES_KEPT = 2 * 2000  # A picture and a thumbnail for every photo of the largest album.
 _PICTURE_LIST = "pictures.json"
 _PICTURE_LIST_BYTES = 2 * 1024 * 1024
@@ -282,8 +281,7 @@ def _picture_names(schema, bundle):
     if photo_store.field_numbers(schema) is None:
         return set()
     snapshot = schema.response_type("/api.User/Get").FromString(bundle["tables"]["snapshots"][0]["response"])
-    photos = {photo.assetId for photo in snapshot.photos if photo.imageType == photo_store.USER_IMAGE}
-    return {name for photo in photos for name in photo_store.names(photo) if photo_store.valid_name(name)}
+    return photo_store.picture_names(snapshot.photos)
 
 
 def _picture_rows(archive):
@@ -578,9 +576,7 @@ class AccountManager:
             yield name, raw
 
     def _picture_bytes(self, mode, bundle):
-        folder = self._folder(mode, bundle["profile"])
-        found = map(folder.find, _picture_names(self._schema(), bundle))
-        return sum(path.stat().st_size for path in found if path is not None)
+        return self._folder(mode, bundle["profile"]).size(_picture_names(self._schema(), bundle))
 
     @staticmethod
     def _write_pictures(archive, pictures):

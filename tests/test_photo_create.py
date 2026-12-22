@@ -11,9 +11,11 @@ import pytest
 from feature_kit import NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, schema
 from photo_kit import jpeg, photo_kit, pictures, upload
 
-from idoly_local import photo_create
+from idoly_local import account_manager, photo_create
+from idoly_local.account_manager import AccountError, AccountManager
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.photo_create import MAX_PHOTOS, QUALITIES, RARITY_WEIGHTS, STATED_QUALITY, PhotoCreation
+from idoly_local.photo_store import SHOOTING_RESERVE
 from idoly_local.restored_master_data import MASTER_VERSION
 from idoly_local.restored_masters import MasterCatalog
 from idoly_local.rpc import RpcCode, RpcFailure
@@ -324,6 +326,41 @@ def test_a_full_album_is_refused_before_the_scene_and_before_the_photo(kit, monk
     kit.refused(RpcCode.RESOURCE_EXHAUSTED, kit.rpc, CREATE, request_id="1", **LIVE, createShootingParams=shots(images[:2]))
     assert len(kit.rpc(CREATE, request_id="1", **LIVE, createShootingParams=shots(images[:1])).photos) == 1
     assert MAX_PHOTOS > 1600, "More than the largest original album"
+
+
+def test_shooting_stops_while_the_pictures_still_fit_into_an_account_zip(kit, monkeypatch):
+    """An album that is too large for a ZIP could never be backed up again, and no route deletes a photo."""
+    assert SHOOTING_RESERVE >= 20 * 1024 * 1024, "More than the twenty shots of a scene usually take"
+    folder = kit.runtime.photo_pictures.folder
+    one = 2 * len(jpeg())
+    shoot(kit, FILM, FILM)
+    (folder.path / "of-another-account.jpg").write_bytes(b"x" * 10 * one)  # Its photo is not in this account.
+
+    def limits(size, reserve):
+        monkeypatch.setattr(photo_create, "MAX_PICTURES", size)
+        monkeypatch.setattr(photo_create, "SHOOTING_RESERVE", reserve)
+        monkeypatch.setattr(account_manager, "MAX_PICTURES", size)
+
+    limits(4 * one, 2 * one)
+    images = reserve(kit)
+    upload(kit, *images[:3])
+    limits(4 * one - 1, 2 * one)
+    for path, scene in ((CHECK, LIVE), (POSE_CHECK, POSE)):
+        kit.refused(RpcCode.RESOURCE_EXHAUSTED, kit.rpc, path, **scene)
+    assert kit.rpc(LIST).musics, "The window itself still opens"
+    limits(4 * one, 2 * one)
+    rows = lambda count: {**LIVE, "createShootingParams": shots(images[:count])}
+    kit.refused(RpcCode.RESOURCE_EXHAUSTED, kit.rpc, CREATE, request_id="8", **rows(3))  # Larger than expected.
+    kit.rpc(CREATE, request_id="8", **rows(2))
+    manager = AccountManager(kit.master.parent, schema=kit.schema)
+    account = lambda: next(row for row in manager.command("accounts_status", {})["status"]["accounts"]
+                           if row["profile"] == "player")
+    export = lambda: manager.command("accounts_export", {"mode": "normal", "profile": "player",
+                                                         "expected_revision": account()["revision"]})
+    assert export()["bytes"] > 4 * one, "The full album is still exportable"
+    limits(4 * one - 1, 0)
+    with pytest.raises(AccountError, match="^account_pictures_too_large$"):
+        export()
 
 
 def test_an_error_while_saving_leaves_the_account_and_the_uploads(kit, monkeypatch):

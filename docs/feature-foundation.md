@@ -539,6 +539,8 @@ names one of these inputs and fails when such a test is skipped for another reas
   table stops account management for the whole server, so a feature must not add one.
 - An account ZIP holds at most 64 MiB of account data, 20,000 rows and 64 MiB of unpacked live replies.
 - The ZIP itself may have 1 GiB, 896 MiB of it for the pictures of photos: roughly 1,700 of them at 0.5 MB each.
+  `MAX_PICTURES` in `photo_store.py` says so. `photo_create.py` refuses a scene before an album reaches it, because no
+  route deletes a photo and an account with more pictures could never be exported again.
   `MAX_ARCHIVE` in `account_manager.py` says so, and `ios_host.py` reads it there. The apps repeat the number in
   `AccountTransfers.java`, `android_server_runtime.py`, `macos-server/engine.py`, `ios-unified/native/IdolySettings.m` and
   the text `accounts_too_large` of the four `strings.xml`. `tests/test_photo_account_zip.py` compares them all, because an

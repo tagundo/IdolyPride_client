@@ -24,7 +24,7 @@ from .media_panorama import MediaPanorama, prepare_media_panorama
 from .media_scenes import prepare_media_scenes
 from .panorama_rules import UNLOCK_CONDITION as PANORAMA_CONDITION
 from .photo_shooting import RESERVED_IMAGE_COUNT, PhotoSceneAccess, PhotoShootings, reserve_photo_image_ids
-from .photo_store import THUMBNAIL, USER_IMAGE, picture_urls
+from .photo_store import MAX_PICTURES, SHOOTING_RESERVE, THUMBNAIL, USER_IMAGE, names, picture_names, picture_urls
 from .rpc import RpcCode, RpcFailure
 
 _LIST, _PANORAMA_LIST = "/api.Photo/ListShooting", "/api.PhotoPanorama/List"
@@ -272,10 +272,23 @@ class PhotoCreation(Feature):
     def _finished(tx, kind):
         return any(row.tutorialType == kind and row.step >= 1 for row in tx.snapshot.tutorials)
 
+    @staticmethod
+    def _room(tx, pictures, shots, size, images=()):
+        """Refuse photos that the album, or a ZIP of this account, could not hold any more.
+
+        An album that no ZIP can hold would end every further backup, and no route here deletes a photo.
+        """
+        photos = tx.snapshot.photos
+        if len(photos) + shots > MAX_PHOTOS:
+            _fail("the album is full", RpcCode.RESOURCE_EXHAUSTED)
+        wanted = picture_names(photos).union(*map(names, images))
+        if pictures.folder.size(wanted) + size > MAX_PICTURES:
+            _fail("the pictures would no longer fit into an account ZIP", RpcCode.RESOURCE_EXHAUSTED)
+
     def _prepare(self, tx, pictures, slot):
         """What the client must hold before it opens a scene."""
-        if tx.path not in _LISTS and len(tx.snapshot.photos) + RESERVED_IMAGE_COUNT > MAX_PHOTOS:
-            _fail("the album is full", RpcCode.RESOURCE_EXHAUSTED)
+        if tx.path not in _LISTS:
+            self._room(tx, pictures, RESERVED_IMAGE_COUNT, SHOOTING_RESERVE)
         if tx.path != _PANORAMA_LIST:
             self._reserve(tx, pictures, slot)
         if self.context.media_mode:
@@ -355,8 +368,7 @@ class PhotoCreation(Feature):
             _fail("a shot does not use a reserved picture id")
         if not all(pictures.complete(image) for image in images):
             _fail("a picture has not been uploaded")
-        if len(snapshot.photos) + len(shots) > MAX_PHOTOS:
-            _fail("the album is full", RpcCode.RESOURCE_EXHAUSTED)
+        self._room(tx, pictures, len(shots), 0, images)
         if tutorial:
             if not self._unlocked(tx, _LOCKS[tx.path]):
                 _fail("this kind of shooting is not open yet")

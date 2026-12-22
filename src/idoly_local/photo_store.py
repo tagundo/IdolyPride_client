@@ -21,6 +21,10 @@ import time
 ROUTE = "/client/photo-images"
 ADDRESS = "http://127.0.0.1:8080" + ROUTE  # The one address that the game client accepts for a picture.
 MAX_IMAGE, MAX_THUMBNAIL = 8 * 1024 * 1024, 1024 * 1024
+# All pictures of one account. An account ZIP has room for them beside the account itself, and an album that
+# grew past it could never be backed up again. About 0.5 MB for a photo, so some 1,700 of them.
+MAX_PICTURES = 896 * 1024 * 1024
+SHOOTING_RESERVE = 40 * 1024 * 1024  # Kept free for the shots of the next scene: 2 MiB for each of the twenty.
 THUMBNAIL = "_t"
 USER_IMAGE = 2  # PhotoImageType: a picture that the player took.
 _USER = "/api.User/Get"
@@ -37,6 +41,12 @@ def valid_name(name) -> bool:
 def names(identity: str) -> tuple[str, str]:
     """The names of a picture and of its thumbnail."""
     return identity, identity + THUMBNAIL
+
+
+def picture_names(photos) -> set[str]:
+    """The names of all pictures that belong to these photos of an account."""
+    taken = {photo.assetId for photo in photos if photo.imageType == USER_IMAGE}
+    return {name for identity in taken for name in names(identity) if valid_name(name)}
 
 
 def limit(name: str) -> int:
@@ -132,6 +142,10 @@ class PictureFolder:
         except FileNotFoundError:
             return None
         return raw if raw is None or len(raw) <= limit(name) else None
+
+    def size(self, wanted) -> int:
+        """How many bytes the pictures with these names take, as far as they are on this device."""
+        return sum(path.stat().st_size for path in map(self.find, wanted) if path is not None)
 
     def finish(self, identities) -> None:
         """Move the uploads of these photos to their final place; safe to repeat."""
