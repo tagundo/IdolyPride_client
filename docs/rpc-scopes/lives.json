@@ -1,8 +1,10 @@
 {
   "/api.Quest/GetLatestClearLiveResult": "the stored result of the player's own latest clear while it is among the newest 32 lives; error 3019 for everything else",
+  "/api.Quest/ListDaily": "with the live switch: the visible daily areas, free plays and units for bulk play; without it a locked list with saved results; no expired special areas",
   "/api.Quest/ListLatestClear": "the player's own latest clear while its result is still kept; no other managers",
   "/api.Quest/ListMain": "saved progress and original conditions of all 125 areas, with the opponents of the 24 battles; the list does not know the live switch",
   "/api.Quest/OutputLiveResultDetailLog": "acknowledged for a known quest; the view log goes nowhere",
-  "/api.Quest/Start": "main live switch, off by default; the 915 score lives and 24 NPC battles of all main areas with a saved unit; local live-v6 scores, opponent strength and fan gain; no auto play or borrowed idols; needs x-app-request-id",
-  "/api.Quest/Top": "main areas as in Quest/ListMain; daily, high-score and tower parts are locked; no VENUS season"
+  "/api.Quest/Start": "main live switch, off by default; all main lives with 24 NPC battles, and the daily lives with free plays and passes; a saved unit; local live-v6 scores, opponent strength, fan gain and film draw; no high-score or tower lives, auto play or borrowed idols; needs x-app-request-id",
+  "/api.Quest/StartBulkDaily": "main live switch, off by default; every free play of today with the unit of the last ordinary clear, one calculation for each area; never uses passes; needs x-app-request-id",
+  "/api.Quest/Top": "main areas as in Quest/ListMain and daily areas as in Quest/ListDaily; high-score and tower parts are locked; no VENUS season"
 }
