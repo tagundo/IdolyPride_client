@@ -137,11 +137,11 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Friend/ListApplying,google.protobuf.Empty,api.FriendListApplyingResponse,restricted_local_handler,social,social,always empty; there are no other managers
 /api.Friend/Reject,api.FriendRejectRequest,api.FriendRejectResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Friend/Search,google.protobuf.Empty,api.FriendSearchResponse,restricted_local_handler,social,social,always empty; there are no other managers
-/api.Gacha/Draw,api.GachaDrawRequest,api.GachaDrawResponse,restricted_local_handler,gacha,,"three ticket gachas, 1 to 10 draws; local odds; needs x-app-request-id"
+/api.Gacha/Draw,api.GachaDrawRequest,api.GachaDrawResponse,restricted_local_handler,gacha,,"three ticket gachas, the 72-hour beginner gacha and six memorial gachas; free stones or tickets, local odds and most pools; no paid stones, points or guarantee; needs x-app-request-id"
 /api.Gacha/Exchange,api.GachaExchangeRequest,api.GachaExchangeResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Gacha/History,api.GachaHistoryRequest,api.GachaHistoryResponse,restricted_local_handler,gacha,,"own draws of the last 30 days, up to 100 for each gacha type"
-/api.Gacha/List,google.protobuf.Empty,api.GachaListResponse,restricted_local_handler,gacha,,"three undated ticket gachas, each only while one of its tickets is owned"
-/api.Gacha/Probability,api.GachaProbabilityRequest,api.GachaProbabilityResponse,restricted_local_handler,gacha,,three ticket gachas; local odds from the same table as the draw
+/api.Gacha/List,google.protobuf.Empty,api.GachaListResponse,restricted_local_handler,gacha,,"ticket gachas while their ticket is owned, the beginner gacha for 72 hours, the memorial gachas while the patched Condition pack is served"
+/api.Gacha/Probability,api.GachaProbabilityRequest,api.GachaProbabilityResponse,restricted_local_handler,gacha,,the ten local gachas; local odds from the same table as the draw
 /api.Gacha/ReceiveFreePremiumGachaTicket,api.GachaReceiveFreePremiumGachaTicketRequest,api.GachaReceiveFreePremiumGachaTicketResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Gacha/SelectCard,api.GachaSelectCardRequest,api.GachaSelectCardResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Gift/List,api.GiftListRequest,api.GiftListResponse,restricted_local_handler,gifts,social,pages of 100 with the original sorting and filters; the media account sees an empty box
