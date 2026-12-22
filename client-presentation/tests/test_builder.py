@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 from pathlib import Path
+import re
 import struct
 import sys
 import time
@@ -98,6 +99,24 @@ def test_current_native_sources_fit_the_release_bounds():
     assert prefixes == len(aliases) and 0 < hooks <= prefixes
     for name in tool.native_source_paths():
         assert (tool.ROOT / name).stat().st_size <= tool.source_limit(name), name
+
+
+def test_real_tree_native_profile_counts_match_profile_and_hook_tables():
+    """The shipped sources, not a fixture: growth or drift must fail here first."""
+    native = tool.ROOT / "client-presentation/native"
+    aliases = json.loads((native / "profile.json").read_bytes())["aliases"]
+    bridge = (native / "bridge.cpp").read_text(encoding="utf-8")
+    # Count the installed table rows between each macro's #define and #undef,
+    # independently of the whole-file scan inside native_profile_counts.
+    rows = []
+    for macro in ("SHARED_HOOK", "HOOK"):
+        table = re.findall(r"^#define " + macro + r"\([^\n]*\n(.*?)^#undef " + macro + r"$", bridge, re.M | re.S)
+        assert len(table) == 1
+        names = re.findall(r"(?<!\w)" + macro + r"\((\w+),", table[0])
+        assert names
+        rows += names
+    assert len(rows) == len(set(rows)) and set(rows) <= aliases.keys()
+    assert tool.native_profile_counts() == (len(aliases), len(rows))
 
 
 def test_native_receipt_requires_exact_commit_sources_artifact_and_profile(frozen_fixture, tmp_path, monkeypatch):
