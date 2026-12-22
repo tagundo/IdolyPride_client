@@ -208,15 +208,20 @@ class Kit:
         token, _profile = self.state.login("player")
         metadata = [("x-auth-token", token)] + ([("x-app-request-id", request_id)] if request_id else [])
         body = codec.encode(self.schema.request_type(path)(**fields).SerializeToString())
-        return self.schema.response_type(path).FromString(app.handle(path, body, _Context(metadata)))
+        self.error_metadata = ()
+        return self.schema.response_type(path).FromString(app.handle(path, body, _Context(self, metadata)))
 
 
 class _Context:
-    def __init__(self, metadata):
-        self._metadata = metadata
+    def __init__(self, kit, metadata):
+        self._kit, self._metadata = kit, metadata
 
     def invocation_metadata(self):
         return self._metadata
+
+    def set_trailing_metadata(self, metadata):
+        """Kept as ``kit.error_metadata``: what a ClientRefusal tells the game."""
+        self._kit.error_metadata = tuple(metadata)
 
     def abort(self, code, details):
         raise RpcFailure(RpcCode(code), details)

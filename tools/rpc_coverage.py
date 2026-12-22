@@ -53,6 +53,9 @@ class _Call:
     def invocation_metadata(self):
         return self._metadata
 
+    def set_trailing_metadata(self, metadata):
+        """What a refusal tells the game; the table does not record it."""
+
     def abort(self, code, details):
         from idoly_local.rpc import RpcCode, RpcFailure
         raise RpcFailure(RpcCode(code), details)

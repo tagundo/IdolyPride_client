@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from google.protobuf.message import DecodeError
 from . import codec
+from .client_errors import ClientRefusal
 from .rpc import RpcCode
 from .state import State
 from .catalog import FixtureStore
@@ -382,6 +383,8 @@ class Application:
                 except Exception:
                     # Advisory diagnostics cannot replace the original error.
                     pass
+            if isinstance(failure, ClientRefusal):
+                context.set_trailing_metadata(failure.metadata)
             context.abort(failure.code, failure.details)
         except ValueError:
             context.abort(RpcCode.FAILED_PRECONDITION, "Local profile or master catalog is not ready for this action")

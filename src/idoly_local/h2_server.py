@@ -237,7 +237,8 @@ class _Connection:
         try:
             self.h2.send_headers(sid, [(":status", "200"), ("content-type", "application/grpc"),
                 ("grpc-status", str(int(failure.code))),
-                ("grpc-message", quote(failure.details[:2048], safe=""))], end_stream=True)
+                ("grpc-message", quote(failure.details[:2048], safe="")),
+                *_metadata_headers(self.streams[sid].context.trailing_metadata)], end_stream=True)
         except (StreamClosedError, H2Error):
             pass
         stream = self.streams[sid]

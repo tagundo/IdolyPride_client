@@ -17,6 +17,7 @@ from h2.events import DataReceived, ResponseReceived, StreamEnded, TrailersRecei
 from h2.settings import SettingCodes
 
 from idoly_local import codec
+from idoly_local.client_errors import ClientError, ClientRefusal
 from idoly_local.h2_server import MAX_MESSAGE, create_server
 from idoly_local.rpc import RpcCode
 
@@ -31,6 +32,10 @@ class EchoApplication:
         self.calls.append((path, tuple(context.invocation_metadata())))
         if path == "/api.Test/Denied":
             context.abort(RpcCode.UNAUTHENTICATED, "로그인이 필요합니다")
+        if path == "/api.Test/Refused":
+            context.set_trailing_metadata(ClientRefusal(RpcCode.FAILED_PRECONDITION, "", ClientError.MARKET_ITEM_EXPIRED,
+                                                        action="home", message="상품이 바뀌었습니다").metadata)
+            context.abort(RpcCode.FAILED_PRECONDITION, "stale")
         if path == "/api.Test/Broken":
             raise ValueError("private input must not reach response or logs")
         if path == "/api.Test/Slow":
@@ -124,6 +129,18 @@ class H2TransportTests(unittest.TestCase):
         self.assertEqual(broken.exception.code(), grpc.StatusCode.INTERNAL)
         self.assertNotIn("private input", broken.exception.details())
         self.assertFalse(any("private input" in item for item in self.logs))
+
+    def test_a_refusal_carries_the_error_keys_of_the_client(self):
+        with self.assertRaises(grpc.RpcError) as refused:
+            self.rpc("/api.Test/Refused")(b"", timeout=3)
+        self.assertEqual((refused.exception.code(), refused.exception.details()),
+                         (grpc.StatusCode.FAILED_PRECONDITION, "stale"))
+        sent = {row.key: row.value for row in (*refused.exception.initial_metadata(), *refused.exception.trailing_metadata())}
+        self.assertEqual((sent["x-error-code"], sent["x-error-action"]), ("3013", "home"))
+        self.assertEqual(sent["x-error-message-bin"].decode(), "상품이 바뀌었습니다")
+        with self.assertRaises(grpc.RpcError) as denied:
+            self.rpc("/api.Test/Denied")(b"", timeout=3)
+        self.assertFalse([row for row in denied.exception.trailing_metadata() if row.key.startswith("x-error")])
 
     def test_unknown_or_streaming_method_is_unimplemented(self):
         self.application.schema = SimpleNamespace(methods={"/api.Health/Watch": SimpleNamespace(client_streaming=False, server_streaming=True)})
