@@ -110,7 +110,11 @@ void refresh_native_observation(bool=false){original_fault("observation");} // S
 void increment_counter(uint64_t& value){++value;}
 void progress(){++job.activity;}
 void publish(){}
-void diagnostic_event(const char*,const char*,uint64_t,uint64_t,bool){} // Synthetic diagnostic sink.
+std::vector<std::string> cleanup_steps;
+void diagnostic_event(const char* stage,const char* code,uint64_t=0,uint64_t=0,bool=false){
+    // Synthetic diagnostic sink; only the named pending cleanup joins are kept.
+    if(std::string(stage)=="cleanup_wait")cleanup_steps.push_back(code);
+}
 void stable_error(const char* value){std::snprintf(job.status.error,sizeof job.status.error,"%s",value);}
 void phase(const char* value){std::snprintf(job.status.phase,sizeof job.status.phase,"%s",value);events.push_back(std::string("phase:")+value);}
 bool busy_stage(){return job.stage!=Stage::idle;}
@@ -301,11 +305,18 @@ bool boundary(bool acknowledge=true){
     return result;
 }
 size_t position(const std::vector<std::string>& values,const std::string& value){auto i=std::find(values.begin(),values.end(),value);assert(i!=values.end());return size_t(i-values.begin());}
+bool cleanup_named(const char* step){
+    // The pending join is published by name and traced once, however often it is retried.
+    return std::string(job.status.cleanup)==step&&job.status.cleanup_since
+        &&std::count(cleanup_steps.begin(),cleanup_steps.end(),step)==1;
+}
+bool cleanup_cleared(){return std::string(job.status.cleanup)=="none"&&!job.status.cleanup_since;}
 void finish_and_restore(){
     assert(job.stage==Stage::finishing&&finished_calls==1);
     encoder_poll();assert(job.stage==Stage::retiring&&job.terminal_success);
     boundary();assert(job.scene_restored&&!native_engine_clock.active()&&game.restores==1&&game.paused&&game.time==.37);
     retire();assert(job.stage==Stage::idle&&finish_file_exists&&!job.rgba&&!job.encoder);
+    assert(cleanup_steps.empty()&&cleanup_cleared());
 }
 '''
 
@@ -390,8 +401,8 @@ int main(int argc,char**argv){
             assert(std::string(job.status.restoration_error)=="source_audio_restoration_timeout");return 0;
         }
         if(s=="post_verify_wait"){
-            assert(job.stage==Stage::retiring&&!job.restoration_verified&&post_root_drops==0);
-            boundary();retire();assert(job.stage==Stage::idle&&job.restoration_verified&&post_verify_calls==3);return 0;
+            assert(job.stage==Stage::retiring&&!job.restoration_verified&&post_root_drops==0&&cleanup_named("post_restore"));
+            boundary();retire();assert(job.stage==Stage::idle&&job.restoration_verified&&post_verify_calls==3&&cleanup_cleared());return 0;
         }
         if(s=="post_release_retry"){
             assert(job.stage==Stage::retiring&&job.post_verify_done&&job.post_verified&&!job.post_release_done&&post_root_drops==0);
@@ -618,7 +629,7 @@ int main(int argc,char**argv){
     if(s=="abandon_wait"){
         ++game.generation;game.source=false;game.time=9;game.abandon_waits=2;
         boundary();assert(!job.scene_restored&&!native_engine_clock.active()&&game.pending&&job.encoder);
-        retire();assert(job.stage==Stage::retiring&&job.encoder&&job.rgba);
+        retire();assert(job.stage==Stage::retiring&&job.encoder&&job.rgba&&cleanup_named("scene_restore_boundary"));
         boundary();assert(!job.scene_restored&&!native_engine_clock.active()&&game.pending);
         boundary();assert(job.scene_restored&&game.abandons==3&&game.restores==0&&game.time==9);
         retire();return 0;
@@ -706,9 +717,10 @@ int main(int argc,char**argv){
     }
     if(s=="async_cleanup"){
         encoder_poll();boundary();assert(job.scene_restored&&!native_engine_clock.active());
-        audio_retired=false;retire();assert(job.stage==Stage::retiring&&job.encoder&&job.rgba);
-        audio_retired=true;bundle_retired=false;retire();assert(job.stage==Stage::retiring&&!job.encoder&&job.rgba);
-        bundle_retired=true;retire();assert(job.stage==Stage::idle&&finish_file_exists);return 0;
+        audio_retired=false;retire();retire();assert(job.stage==Stage::retiring&&job.encoder&&job.rgba&&cleanup_named("audio_retire"));
+        audio_retired=true;destroy_waits=1;retire();assert(job.stage==Stage::retiring&&job.encoder&&job.rgba&&cleanup_named("encoder_destroy"));
+        bundle_retired=false;retire();retire();assert(job.stage==Stage::retiring&&!job.encoder&&job.rgba&&cleanup_named("audio_bundle_release"));
+        bundle_retired=true;retire();assert(job.stage==Stage::idle&&finish_file_exists&&cleanup_cleared());return 0;
     }
     finish_and_restore();
 }
@@ -727,6 +739,7 @@ def boundary_binary(tmp_path_factory):
     types += source.split("// BEGIN_MP4_NATIVE_FRAME_SCHEDULE", 1)[1].split("// END_MP4_NATIVE_FRAME_SCHEDULE", 1)[0]
     types += definition(source, "struct Job")
     functions = "\n".join(definition(source, name) for name in (
+        "inline void trace_code", "inline void cleanup_wait",
         "inline const char* native_scene_error", "inline void terminal(const char* error", "inline void export_observer_failed", "inline bool prepare_frame_output", "inline void capture_pass_did_execute", "inline void camera_did_render",
         "inline bool native_render_job_current", "inline uint64_t claim_native_prewarm_render", "inline void release_native_prewarm_render_claim", "inline void complete_native_prewarm_render", "inline uint64_t native_simulation_render_generation", "inline void complete_native_simulation_render", "inline void observe_source_handoff_failed", "inline void service_deferred_encoder_cancel",
         "inline void encoder_poll", "inline void restoration_failure", "inline bool service_post_restore", "inline void retire"))
