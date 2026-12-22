@@ -1,3 +1,6 @@
+// Modified for IdolyPride_client on 2026-12-22: new ruleset name.
+// source-manifest.json pins the upstream version of this file.
+
 // Package live simulates performances from an immutable, fully resolved input.
 // Persistence, authentication and reward settlement belong to the calling mode.
 package live
@@ -8,7 +11,9 @@ import (
 	"github.com/vertesan/solis-server/internal/proto/pmaster"
 )
 
-const RulesetVersion = "live-v5"
+// The name counts on from the upstream "live-v5", but belongs to this repository:
+// its critical rate and Beat Boost follow public official lives.
+const RulesetVersion = "live-v6"
 
 // CardData retains scoring identity independently of a visual replacement idol.
 type CardData struct {

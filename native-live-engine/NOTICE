@@ -1,6 +1,9 @@
-Contains AGPL-3.0 upstream live-v5 code and generated protocol definitions.
+Contains AGPL-3.0 code of the live engine live-v5 and generated protocol definitions.
 https://github.com/vertesan/solis-server commit 9b67c06939403d7035e1795745f791340a775868
-Original files are copied verbatim; LICENSE is preserved.
+Five Go files were modified in December 2026 for the ruleset live-v6 of this repository;
+compile.go also takes the parser of commit 0810dda26734d3f331c4765e7a14fbe01a1a877f.
+Each modified file says so in its first line, and source-manifest.json lists it with the
+hash of the original. All other original files are copied verbatim; LICENSE is preserved.
 C ABI adapter is independently written for this proof, AGPL-3.0-or-later.
 The iOS framework also links ios/process_guard.c, independently written, AGPL-3.0-or-later.
 Complete corresponding source, with the adapter, process guard and build files:

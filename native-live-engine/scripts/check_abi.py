@@ -113,7 +113,7 @@ def check_abi(library: Path) -> dict:
         ("malformed-json", b"{", {}),
         ("invalid-utf8-json", b"\xff", {}),
         ("wrong-json-type", b"[]", {}),
-        ("unknown-input-version", b'{"input_version":2}', {}),
+        ("unknown-input-version", b'{"input_version":9}', {}),
         ("unknown-json-field", b'{"input_version":1,"unknown_field":true}', {}),
         ("trailing-json-value", b'{"input_version":1}{}', {}),
         ("null-input", None, {}),

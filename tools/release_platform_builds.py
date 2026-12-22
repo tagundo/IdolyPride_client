@@ -25,6 +25,7 @@ REPO = "tagundo/IdolyPride_client"
 VERSION, BUILD_NUMBER = "0.3.37",54
 COMMON_SOURCE_FILES = tuple(["tools/release_interface_contract.py","tools/build_startup_translation_receipt.py","src/idoly_local/startup_receipt.py","src/idoly_local/app_runtime.py","src/idoly_local/diagnostics.py","src/idoly_local/resource_translation_runtime.py","src/idoly_local/account_manager.py","src/idoly_local/state.py","src/idoly_local/runtime_history.py","src/idoly_local/startup_checks.py","src/idoly_local/profile_directory.py","src/idoly_local/love_catalog.py","tools/release_account_contract.py","tools/release_event_contract.py","tools/build_server_payload.py","LICENSE","tools/prepare_love_server_data.py","tools/love_server_data_pin.py","data/love-server-data-pin.json","data/love-server-overlay.zip","data/love-reference.json","data/love-adv-proof.json","data/love-reference-NOTICE.txt"])
 GO_VERSION, NDK_VERSION = "1.27.3","26.3.11579264"
+LIVE_RULESET = json.loads((ROOT/"native-live-engine/source-manifest.json").read_text())["ruleset"]
 MIB,CHUNK = 1024*1024,128*1024
 PUBLIC_SOURCE = "cba4b5a272d4e7033ec5a18223f737c37a749d8f"
 BASE_SERVER_DATA = {"bytes":191343014,"sha256":"37dbf0fb9bac5d860991753d2e41ff0c269684bfca673ba41e1bcb897651c223"}
@@ -243,7 +244,7 @@ def build_go(target,work,guard,ndk=None):
     if ndk is not None:command += ["--ndk",ndk]
     run(command,work/("go-"+target+".log"),guard)
     report=read_json(output/"build-report.json")
-    need(report.get("target")==target and report.get("abi_version")==1 and report.get("ruleset")=="live-v5"
+    need(report.get("target")==target and report.get("abi_version")==1 and report.get("ruleset")==LIVE_RULESET
          and report.get("no_db_or_server_dependencies") is True and report.get("official_score_equivalence") is False,
          "live_engine_report_differs")
     name="libidoly_live.dylib" if target=="macos" else "libidoly_live.so"
@@ -366,7 +367,7 @@ def validate_android_qa(report):
     need(all(report.get(key) is True for key in QA_FLAGS),"Android_QA_preservation_or_engine_gate_missing")
     live=report.get("main_live")
     need(type(live) is dict and live.get("platform")=="Android native" and live.get("quest_id")=="qt-main-1-001-01"
-         and live.get("ruleset")=="live-v5" and live.get("chart_count")==183 and live.get("beat_count")==855,
+         and live.get("ruleset")==LIVE_RULESET and live.get("chart_count")==183 and live.get("beat_count")==855,
          "Android_live_engine_QA_differs")
     try:
         module("release_android_account_contract",ROOT/"tools/release_account_contract.py").validate_android(report)

@@ -17,21 +17,23 @@ from idoly_local import live_prepare, main_live_rules
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gameplay import seed_starter_profile
 from idoly_local.grants import CARD, Resource
-from idoly_local.live_engine import NativeLiveEngine
+from idoly_local.live_engine import RULESET, NativeLiveEngine
 from idoly_local.live_input import _LATEST_MASTER_VERSION, prepare_main_live
 from idoly_local.main_live import MainLives
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import State
 from feature_kit import schema as real_schema
-from main_live_kit import performer
+from main_live_kit import decode, performer
 
 START = "/api.Quest/Start"
 SEED = 123456
-# Linux x86_64 results of the library before its adapter learned input version 2.
-VERSION_ONE = {
-    "qt-main-1-001-01": "1205d011b5be6e21b01077186f242800e6c5321070e014966f37177d349886b8",
-    "qt-main-1-001-02": "fa0ac3b8f6c4c5eea55ebc9ce01c6e0445decb7c38c52dcb54f640d44c700f52",
-    "qt-main-1-001-03": "52023114b066b098149ae68cac046e6fc6a5fe36e9df72ade218d9992226dc39"}
+# Linux x86_64 results of the ruleset live-v6. Whatever changes them needs a new
+# ruleset name, because replies are stored under it.
+STOCK_SCORE = 4807
+LIVE_V6 = {
+    "qt-main-1-001-01": "80f8930515a655a262bbafe738032260c679df0fcfe6796925c61701fb4606c4",
+    "qt-main-1-001-02": "134106f229a886c56124a6295e2b0c6fb10b5b62dee661f939b616dfccb50d37",
+    "qt-main-1-001-03": "4858fa0d23cdd57496aa4665278a2af759b2403528002b37cdcb39d3468ba63a"}
 
 
 @pytest.fixture
@@ -66,8 +68,8 @@ def test_actual_native_first_live_and_transactional_retry(native, is_skip):
     context, engine = native
     first = play(context, engine, "1", is_skip)
     response = context.schema.response_type(START).FromString(first)
-    # The stock calculation of the unchanged rules, not a score that Python supplies.
-    assert response.result.cleared and response.result.userInfos[0].userResult.score == 4781
+    # The calculation of the shipped rules, not a score that Python supplies.
+    assert response.result.cleared and response.result.userInfos[0].userResult.score == STOCK_SCORE
     assert len(response.result.charts) == 183 and len(response.reward.clearRewards) == 4
     assert [row.exp for row in response.reward.rewardCards] == [40] * 5
     assert play(context, engine, "1", is_skip) == first
@@ -148,15 +150,16 @@ def test_a_skill_for_one_type_of_idol_reaches_only_the_cards_of_that_type(native
 
 
 @pytest.mark.skipif(platform.machine() != "x86_64", reason="Other processors may round a score differently")
-def test_version_one_input_still_gives_the_same_bytes(native):
+def test_every_input_version_gives_the_known_bytes_of_the_ruleset(native):
     context, engine = native
+    assert RULESET == "live-v6"
     snapshot = context.read()
     snapshot.userPublic.publicUserId = "local-test"
-    for quest, digest in VERSION_ONE.items():
+    for quest, digest in LIVE_V6.items():
         prepared = prepare_main_live(context.schema, context.master_dir, snapshot, quest, 1, SEED)
         output = engine.simulate(prepared)
         assert prepared["input_version"] == 1 and hashlib.sha256(output).hexdigest() == digest
-        assert engine.simulate({**prepared, "input_version": 2}) == output
+        assert engine.simulate({**prepared, "input_version": 2}) == engine.simulate({**prepared, "input_version": 3}) == output
 
 
 def test_score_bonuses_need_version_two_and_change_only_scores(native):
@@ -168,7 +171,7 @@ def test_score_bonuses_need_version_two_and_change_only_scores(native):
         return parse(context, engine.simulate(prepared)).userInfos[0].userResult.score
     base = score({})
     # The starter unit has beats and active skills, but no special skill yet.
-    assert base == score({"22": 500}) == 4781 and all(score({kind: 500}) > base for kind in ("18", "20"))
+    assert base == score({"22": 500}) == STOCK_SCORE and all(score({kind: 500}) > base for kind in ("18", "20"))
     for bonuses, version in (({"18": 500}, 1), ({}, 1), ({"1": 5}, 2), ({"24": 5}, 2), ({"18": -1}, 2), ({"18": 1 << 40}, 2)):
         with pytest.raises(RpcFailure) as failure:
             score(bonuses, version)
@@ -196,3 +199,28 @@ def test_grown_units_play_the_open_area_better(native, level):
     assert [card.level for card in response.result.userInfos[0].userDeck.cards] == [level] * 5
     # Live abilities open at level 30 and are the first bonuses of a local account.
     assert (prepared[0]["input_version"] == 2) == any("bonuses" in row for row in prepared[0]["cards"])
+
+
+def test_every_learnable_skill_of_the_master_can_be_calculated(native):
+    """Cards, photos and quest bonuses draw on these; one unreadable level would refuse a whole unit."""
+    context, engine = native
+    live = main_live_rules.resolve(context, "qt-main-1-001-01")
+    prepared = live_prepare.prepare(context, context.read(), live, 1, SEED).prepared
+    levels = [(row["id"], level["level"]) for row in context.catalog.rows("Skill", required=True) for level in row["levels"]]
+    assert len(levels) == 13053
+    unit, lanes, refused = performer(context.schema, prepared), 5, []
+    beat = [raw for raw in prepared["proto"]["Chart"] if decode(context.schema, "master.MusicChartPattern", raw).type == 1][:1]
+    def simulate(learned):
+        for index, card in enumerate(unit.userDeck.cards):
+            del card.skills[:]
+            for number, (identity, level) in enumerate(learned[index::lanes], 1):
+                card.skills.add(index=number, skillId=identity, skillLevel=level, possessionType=1)
+        proto = live_prepare._tables(context.schema, context.catalog, live, [unit], set(learned))
+        engine.simulate({**prepared, "proto": {**proto, "Chart": beat}})
+    for start in range(0, len(levels), 64 * lanes):
+        part = levels[start:start + 64 * lanes]
+        try:
+            simulate(part)
+        except RpcFailure as failure:
+            refused.append(failure.details)
+    assert not refused

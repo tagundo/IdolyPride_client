@@ -10,6 +10,7 @@ import pytest
 
 from idoly_local import main_live_qa
 from idoly_local import codec
+from idoly_local.live_engine import RULESET
 from idoly_local.schema import Schema
 from test_tutorial_continuation_qa import Device, qa
 
@@ -251,7 +252,7 @@ def stopped_database(tmp_path, monkeypatch):
     clock = (b"preserved lesson clock", schema.fingerprint)
     receipt = {"snapshot_sha256": digest(snapshot), "request_ids": list(IDS), "started_times": [1000, 1001],
                "request_sha256": "1" * 64, "schema_sha256": schema.fingerprint, "master_version": "test-master",
-               "ruleset": "live-v5", "first_response_sha256": digest(bodies[0]), "replay_response_sha256": digest(bodies[1])}
+               "ruleset": RULESET, "first_response_sha256": digest(bodies[0]), "replay_response_sha256": digest(bodies[1])}
     path = tmp_path / "state.db"
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE snapshots(profile TEXT,response BLOB,schema_sha256 TEXT)")
@@ -261,7 +262,7 @@ def stopped_database(tmp_path, monkeypatch):
         db.execute("INSERT INTO profile_lesson_progress VALUES(?,?,?)", ("sandbox", *clock))
         for index, identity in enumerate(IDS):
             db.execute("INSERT INTO main_live_attempts VALUES(?,?,?,?,?,?,?,?,?,?)", ("sandbox", identity,
-                receipt["request_sha256"], START, schema.fingerprint, receipt["master_version"], "live-v5",
+                receipt["request_sha256"], START, schema.fingerprint, receipt["master_version"], RULESET,
                 str(index + 1), receipt["started_times"][index], bodies[index]))
     spec = spec_from_file_location("main_live_stopped_database_qa", Path(__file__).with_name("qa_emulator.py"))
     real = module_from_spec(spec)

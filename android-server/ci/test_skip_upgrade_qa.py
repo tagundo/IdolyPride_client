@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import qa_skip_upgrade as probe
+from idoly_local.live_engine import RULESET
 from idoly_local.schema import Schema
 from idoly_local.state import State
 
@@ -37,12 +38,12 @@ def case(tmp_path, monkeypatch):
     receipt = {"request_ids": list(probe.IDS), "request_sha256": "a" * 64,
         "started_times": [12345, 12346], "first_response_sha256": probe.hashlib.sha256(body).hexdigest(),
         "replay_response_sha256": probe.hashlib.sha256(body).hexdigest(),
-        "schema_sha256": schema.fingerprint, "master_version": "master", "ruleset": "live-v5"}
+        "schema_sha256": schema.fingerprint, "master_version": "master", "ruleset": RULESET}
     with state.connect() as db:
         for index, identity in enumerate(probe.IDS):
             db.execute("INSERT INTO main_live_attempts VALUES(?,?,?,?,?,?,?,?,?,?)", (
                 "sandbox", identity, receipt["request_sha256"], probe.START, schema.fingerprint,
-                "master", "live-v5", str(index), receipt["started_times"][index], body))
+                "master", RULESET, str(index), receipt["started_times"][index], body))
     after = probe.protected_database(object())
     return schema, before, after, receipt
 

@@ -1,3 +1,6 @@
+// Modified for IdolyPride_client on 2026-12-22: beats pay for Beat Boost.
+// source-manifest.json pins the upstream version of this file.
+
 package live
 
 import (
@@ -150,6 +153,7 @@ func Simulate(ctx context.Context, input *Input) (*papi.LiveResult, error) {
 					continue
 				}
 				score := e.beatScore(a, e.event.critical[a.index])
+				e.payBeatBoost(a)
 				e.addScore(a, score)
 				if e.event.critical[a.index] {
 					e.sides[a.side].info.UserResult.CriticalCount++

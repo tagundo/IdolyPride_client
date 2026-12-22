@@ -75,6 +75,16 @@ runpy.run_path(script, run_name="__main__")
 
 
 class SourcePinTests(unittest.TestCase):
+    def test_every_changed_upstream_file_says_so_in_its_first_line_and_in_the_manifest(self):
+        rows = json.loads((ROOT / "source-manifest.json").read_text())["copied_files"]
+        self.assertEqual(sum(not row["verbatim"] for row in rows), 5)
+        for row in rows:
+            with self.subTest(file=row["file"]):
+                first = (ROOT / row["file"]).read_text().splitlines()[0]
+                self.assertEqual(first.startswith("// Modified for IdolyPride_client on "), not row["verbatim"])
+                self.assertEqual({"upstream_sha256", "changes"} <= row.keys(), not row["verbatim"])
+                self.assertNotEqual(row.get("upstream_sha256"), row["sha256"])
+
     def test_changed_guard_adapter_or_upstream_file_stops_the_build(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve() / "native-live-engine"

@@ -320,7 +320,7 @@ def main(argv=None):
         link_ios_framework(args.target, compiler, build_output, library.parent, env)
     raw = library.read_bytes()
     report = {"target": args.target, "go_version": version, "upstream_commit": manifest["upstream_commit"],
-              "abi_version": 1, "ruleset": "live-v5", "local_rules_only": True,
+              "abi_version": 1, "ruleset": manifest["ruleset"], "local_rules_only": True,
               "build_host": {"system": platform.system(), "machine": platform.machine()},
               "library_bytes": len(raw), "library_sha256": hashlib.sha256(raw).hexdigest(),
               "build_inputs": build_inputs(),

@@ -125,7 +125,7 @@ def exercise_skip(schema, invoke, master_dir):
         "deck_number": request.deckNumber, "is_skip": True, "request_ids": list(IDS), "request_sha256": digest(request),
         "first_response_sha256": response_hashes[0], "replay_response_sha256": response_hashes[1],
         "started_times": times, "master_version": (Path(master_dir) / "!version.txt").read_text().strip(),
-        "schema_sha256": schema.fingerprint, "ruleset": "live-v5", "snapshot_sha256": digest(current),
+        "schema_sha256": schema.fingerprint, "ruleset": live.RULESET, "snapshot_sha256": digest(current),
         "first_score": scores[0], "replay_score": scores[1], "chart_count": 183, "beat_count": 855,
         "first_clear_already_complete": True, "new_skip_ids_grant_no_rewards_or_exp": True,
         "exact_snapshot_projection": True, "score_trace_conserved": True}

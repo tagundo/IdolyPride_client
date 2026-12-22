@@ -1,7 +1,7 @@
 {
   "upstream_repository": "https://github.com/vertesan/solis-server",
   "upstream_commit": "9b67c06939403d7035e1795745f791340a775868",
-  "ruleset": "live-v5",
+  "ruleset": "live-v6",
   "ios_process_guard_sha256": "0e00c18e6cde0e82c5d5060b9a2575245d6165cb0fe10115b1940b16425e8257",
   "copied_files": [
     {
@@ -12,9 +12,12 @@
     },
     {
       "file": "internal/makino/live/compile.go",
-      "bytes": 17973,
-      "sha256": "68f8d70d3631b79d6ef9db286249979341f5ee0e12df352d7eee04757aa3129f",
-      "verbatim": true
+      "bytes": 19029,
+      "sha256": "6a818366fc6df3384d13f6d5302eae0a8ca2984fdef4a0dd1c342a126b4787d9",
+      "verbatim": false,
+      "upstream_sha256": "c247893db1201a032c3b33815c30e8a1540d045dc164822a2d47a054a8b3d931",
+      "upstream_commit": "0810dda26734d3f331c4765e7a14fbe01a1a877f",
+      "changes": "A value may end in a dot, as in one skill level of the master."
     },
     {
       "file": "internal/makino/live/descriptions.go",
@@ -30,15 +33,19 @@
     },
     {
       "file": "internal/makino/live/engine.go",
-      "bytes": 17448,
-      "sha256": "b73281d28cf4f4533cabc832aa86535b0d5daa38d8f31a532ef63c63e08ae74c",
-      "verbatim": true
+      "bytes": 17610,
+      "sha256": "2586ec9658dc3f575b3eb32c1e43a6af56063e5b4e4b4668bffb5cf16d1612c3",
+      "verbatim": false,
+      "upstream_sha256": "b73281d28cf4f4533cabc832aa86535b0d5daa38d8f31a532ef63c63e08ae74c",
+      "changes": "A beat pays the stamina of Beat Boost."
     },
     {
       "file": "internal/makino/live/input.go",
-      "bytes": 2500,
-      "sha256": "d6ecb088da2ddd47689922e683a2a668bcbda84bbbc2c569c2d61a124d92100f",
-      "verbatim": true
+      "bytes": 2781,
+      "sha256": "5278f745aae8b8e47f69f4a81663fdaa80e084a6b7210519042bb19bb7efb477",
+      "verbatim": false,
+      "upstream_sha256": "d6ecb088da2ddd47689922e683a2a668bcbda84bbbc2c569c2d61a124d92100f",
+      "changes": "Own ruleset name."
     },
     {
       "file": "internal/makino/live/migration.go",
@@ -54,9 +61,11 @@
     },
     {
       "file": "internal/makino/live/scoring.go",
-      "bytes": 13904,
-      "sha256": "fb5b421f307ee3320d7644f8482239031df4cc027883974c22a8006a1c511cfa",
-      "verbatim": true
+      "bytes": 15519,
+      "sha256": "69a81e66e5cf5e9d172cee5deca876c5adcb1f23e3f6b920c81ea101032f247e",
+      "verbatim": false,
+      "upstream_sha256": "fb5b421f307ee3320d7644f8482239031df4cc027883974c22a8006a1c511cfa",
+      "changes": "Capped critical rate; Beat Boost costs stamina and does nothing without it."
     },
     {
       "file": "internal/makino/live/selectors.go",
@@ -72,9 +81,11 @@
     },
     {
       "file": "internal/makino/live/status.go",
-      "bytes": 12432,
-      "sha256": "3f04375da6df3bcef7b524d527cea8eaf5780409d5bc7a2483c49dd35d8ae022",
-      "verbatim": true
+      "bytes": 12812,
+      "sha256": "1e8d58c42942181c3badb4687aa90eb97902281aa517cb705e9155e686aeee29",
+      "verbatim": false,
+      "upstream_sha256": "3f04375da6df3bcef7b524d527cea8eaf5780409d5bc7a2483c49dd35d8ae022",
+      "changes": "Beat Boost gives 150 permil for a stage and shows its cost."
     },
     {
       "file": "internal/makino/live/scoring.yaml",
@@ -136,5 +147,5 @@
     "google.golang.org/protobuf": "v1.36.12",
     "go.yaml.in/yaml/v3": "v3.0.5"
   },
-  "adapter_sha256": "7480964c6a08b1ad764789564eb00e49183aec93e513505cb1cee5804f43837c"
+  "adapter_sha256": "f5dc7b0de1800cd596b0d3867ff904d0ad0310b7be6226a316b7d862c610fda4"
 }

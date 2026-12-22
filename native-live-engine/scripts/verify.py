@@ -60,6 +60,7 @@ def main():
     from google.protobuf import message_factory
     from idoly_local.schema import Schema
 
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "source-manifest.json").read_text())
     schema = Schema.from_descriptor_set(args.project / "data/protocol/idolypride-6.1.1.pb")
     result_type = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName("api.LiveResult"))
     user_type = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName("api.LiveUserInfo"))
@@ -71,7 +72,7 @@ def main():
     result = result_type.FromString(raw)
     clean = result_type(); clean.CopyFrom(result); clean.DiscardUnknownFields()
     assert result.SerializeToString(deterministic=True) == clean.SerializeToString(deterministic=True)
-    assert result.userInfos[0].userResult.score == 4781 and result.cleared
+    assert result.userInfos[0].userResult.score == 4807 and result.cleared
     assert len(result.charts) == 183 and sum(len(row.beats) for row in result.charts) == 855
     assert not result.detailLogId and not result.isDisplayDetailAvailable
     assert all(len(row.cardStatuses) == 5 and len(row.userStatuses) == 1 for row in [result.preChart, *result.charts])
@@ -126,7 +127,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "stock-main-live-result.pb").write_bytes(raw)
     (args.output / "stock-input.json").write_text(json.dumps(request, separators=(",", ":")) + "\n")
-    report = {"abi_version": 1, "ruleset": "live-v5", "local_rules_only": True,
+    report = {"abi_version": 1, "ruleset": manifest["ruleset"], "local_rules_only": True,
         "official_score_equivalence_tested": False, "schema_sha256": schema.fingerprint,
         "library_sha256": hashlib.sha256(args.library.read_bytes()).hexdigest(),
         "result_sha256": hashlib.sha256(raw).hexdigest(), "result_bytes": len(raw),
