@@ -201,8 +201,8 @@ def test_only_what_the_masters_know_is_sold(tmp_path):
     assert list(shop(kit)) == [PRESENT]
     kit.refused(RpcCode.INVALID_ARGUMENT, kit.rpc, BUY, request_id="1", shopItemId=PACK)
     kit = Kit(tmp_path / "older")
-    for path in (LIST, ITEMS, BUY):
-        assert kit.routes.handle(path, b"", "1") is None
+    for path in (LIST, ITEMS, BUY):  # The page would fail on an empty list.
+        kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, path, request_id="1")
     reply = home(kit)
     assert not reply.shopIds and not reply.HasField("notiNormalShopItem")
 
@@ -390,11 +390,18 @@ def test_random_discounts_have_the_documented_odds(tmp_path):
     assert seen == [([0, 300, 500], [90, 5, 5])] * 6
 
 
-def test_the_market_leaves_out_unknown_items_and_stays_closed_without_any(tmp_path):
+def test_the_market_leaves_out_unknown_items_and_needs_at_least_one(tmp_path):
     kit = rich(tmp_path / "old", missing=["item-act_promotion_shorten", *accessories(1)])
     assert [row.number % 100 for row in market(kit).marketItems] == [1]
-    kit = rich(tmp_path / "none", missing=["item-card_enhance"])
-    assert kit.routes.handle(STOCK, b"", "1") is None
+    kit = rich(tmp_path / "none", missing=["item-act_promotion_shorten", "item-card_enhance", *accessories(1)])
+    assert "the market sells" in kit.refused(RpcCode.FAILED_PRECONDITION, market, kit).details
+
+
+def test_a_payload_without_the_tables_answers_nothing(tmp_path):
+    kit = Kit(tmp_path, tables={"Item": None, "PhotoPose": None})
+    for path in (LIST, STOCK, BOOTHS):
+        assert kit.routes.handle(path, b"", "1") is None
+    assert not home(kit).exchangeBoothIds
 
 
 def test_unreadable_documents_are_refused(tmp_path):

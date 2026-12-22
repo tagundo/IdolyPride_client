@@ -80,8 +80,10 @@ class Shops(Feature):
     home_snapshot = False
 
     def handle(self, path, plain, request_id):
-        if path not in (_SHOP_LIST, _SHOP_ITEMS, _SHOP_BUY) or not self._items():
+        if path not in (_SHOP_LIST, _SHOP_ITEMS, _SHOP_BUY) or not self.context.catalog.available("Item", "Reward"):
             return None
+        if not self._items():  # The page would fail on an empty list.
+            _fail("the masters know none of its items")
         if path == _SHOP_BUY:
             return self.context.mutate(path, plain, self._buy, request_id=request_id, receipt=True)
         request, response = self.context.request(path, plain), self.context.schema.response_type(path)()
@@ -110,7 +112,7 @@ class Shops(Feature):
             _left(counters, row, now_ms) for row in items if not row.consumption)
 
     def _items(self):
-        """What the installed masters know. Without any row the page would fail, so the shop stays closed."""
+        """The rows whose items the installed masters know."""
         known = self.context.catalog.ids("Item")
         return [row for row in catalog.SHOP_ITEMS if all(item in known for item in row.contents)]
 
@@ -147,7 +149,7 @@ class CoinMarket(Feature):
     rng = random.SystemRandom()
 
     def handle(self, path, plain, request_id):
-        if path not in (_MARKET, _MARKET_BUY, _MARKET_RESET) or not self._available():
+        if path not in (_MARKET, _MARKET_BUY, _MARKET_RESET) or not self.context.catalog.available("Item", "Accessory"):
             return None
         if path != _MARKET:
             return self.context.mutate(path, plain, self._buy if path == _MARKET_BUY else self._reset,
@@ -159,10 +161,6 @@ class CoinMarket(Feature):
         response.commonResponse.SetInParent()
         self._show(response, market, now_ms)
         return response.SerializeToString()
-
-    def _available(self):
-        """One known item is enough: the screen only fails without any."""
-        return "item-card_enhance" in self.context.catalog.ids("Item")
 
     @staticmethod
     def _current(market, now_ms):
@@ -204,6 +202,8 @@ class CoinMarket(Feature):
                 items.append({"slot": slot, "kind": kind, "price": price, "reward": self.rng.choice(rewards),
                               "discount": catalog.DISCOUNT_DAY_RATE if sale else self.rng.choices(
                                   list(catalog.DISCOUNTS), list(catalog.DISCOUNTS.values()))[0], "sold": False})
+        if not items:  # The screen would fail on an empty list.
+            _fail("the masters know nothing that the market sells")
         market = {"version": 1, "stock": market["stock"] + 1 if market is not None else 1,
                   "half_day": number(Period.HALF_DAY, tx.now_ms), "items": items,
                   "resets": market["resets"] if market is not None else {}}
@@ -222,8 +222,8 @@ class CoinMarket(Feature):
     def _buy(self, tx):
         market = tx.load("market")
         stock, slot = divmod(tx.request.number, _SLOTS)
-        item = next((item for item in market["items"] if item["slot"] == slot and not item["sold"]), None) if (
-            self._current(market, tx.now_ms) and market["stock"] == stock) else None
+        shown = market["items"] if self._current(market, tx.now_ms) and market["stock"] == stock else ()
+        item = next((item for item in shown if item["slot"] == slot and not item["sold"]), None)
         if item is None:
             self._expired(ClientError.MARKET_ITEM_EXPIRED, "this item is sold or its stock was replaced")
         grants = self.context.grants
