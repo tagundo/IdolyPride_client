@@ -25,7 +25,11 @@ def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
 class CardGrowth(Feature):
     """Owned cards grow by original costs; nothing here gives a material."""
 
+    media = True  # Only for Card.Enhance, which that account always had.
+
     def handle(self, path, plain, request_id):
+        if self.context.media_mode and path != "/api.Card/Enhance":
+            return None
         change = {"/api.Card/Enhance": self._enhance, "/api.Card/LimitBreak": self._limit_break,
                   "/api.Card/RankUp": self._rank_up}.get(path)
         if change is not None:
@@ -85,11 +89,12 @@ class CardGrowth(Feature):
         self._pay(tx, _LESSON_PIECE, cards.levels[target] - card.totalExp)
         card.lastEnhanceTime = max(card.lastEnhanceTime, tx.now_ms)
         grow_card(tx, card, total_exp=cards.levels[target])
-        # The one achievement that already worked, until Missions.settle follows card levels.
-        from .card_level_missions import advance_mission
-        mission = advance_mission(tx.snapshot, self.context.catalog, card.lastEnhanceTime)
-        if mission is not None:
-            tx.touch(mission)
+        if self.context.media_mode:
+            # missions.py is off there, so the one saved achievement still moves here.
+            from .card_level_missions import advance_mission
+            mission = advance_mission(tx.snapshot, self.context.catalog, card.lastEnhanceTime)
+            if mission is not None:
+                tx.touch(mission)
 
     def _limit_break(self, tx):
         cards, card, target = self.context.cards, self._card(tx), tx.request.rarity

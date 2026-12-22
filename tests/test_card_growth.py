@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
+from feature_kit import HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local import codec
 from idoly_local.application import Application
 from idoly_local.catalog import FixtureStore
@@ -316,7 +316,7 @@ def test_a_resent_target_is_free_and_repeats_everything_the_lost_reply_carried(t
     assert first.user.cardSupportLevel == 35 and {row.cardId for row in first.cards} == {"card-a-5", "card-new-5"}
     assert [row.storyId for row in first.stories] == ["st-card-a-1", "st-card-a-2"]
     saved = kit.dump()
-    kit.now += DAY
+    kit.now += HOUR  # Within the day: the next one resets the daily missions.
     again = kit.rpc(ENHANCE, cardId="card-a-5", level=35).commonResponse.updatedData
     assert kit.dump() == saved
     for name in ("user", "items", "stories"):
@@ -392,11 +392,19 @@ def test_growth_keeps_unknown_fields_the_other_account_and_a_restart(kit):
 
 
 @pytest.mark.parametrize("path", ALL)
-def test_a_malformed_request_is_invalid_and_the_media_account_never_grows(tmp_path, kit, path):
+def test_a_malformed_request_is_invalid_and_the_media_account_only_gains_levels(tmp_path, kit, path):
     kit.refused(RpcCode.INVALID_ARGUMENT, kit.routes.handle, path, b"\x0a\x80", "1")
     (tmp_path / "media").mkdir()
-    media = Kit(tmp_path / "media", media_mode=True)
-    assert media.routes.handle(path, b"", "1") is None
+    media = Kit(tmp_path / "media", media_mode=True, tables=tables(), edit=rich)
+    if path != ENHANCE:
+        assert media.routes.handle(path, b"", "1") is None
+        return
+    reply, paid = spend(media, ENHANCE, "item-card_enhance", cardId=CARD, level=5)
+    assert paid == 400 and card(media).level == 5
+    # Nothing else moves the achievement there; the ordinary account leaves it to missions.py.
+    assert [(row.progress, row.statusType) for row in reply.commonResponse.updatedData.missions] == [(5, 2)]
+    media.refused(RpcCode.INVALID_ARGUMENT, media.rpc, ENHANCE, cardId=CARD, level=61)
+    media.refused(RpcCode.INVALID_ARGUMENT, media.rpc, ENHANCE, cardId="card-new-5", level=2)
 
 
 def test_an_original_card_reaches_its_last_level_for_the_exact_original_cost(tmp_path):

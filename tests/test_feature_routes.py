@@ -44,7 +44,7 @@ def test_home_stays_untouched_without_a_feature_that_fills_it(kit):
 
 def test_only_features_that_allow_it_run_for_the_media_account(tmp_path):
     kit = Kit(tmp_path, media_mode=True)
-    assert [type(feature).__name__ for feature in kit.context.features] == ["Diary"]
+    assert [type(feature).__name__ for feature in kit.context.features] == ["CardGrowth", "Diary"]
     assert kit.routes.handle("/api.Home/Login", b"", None) is None
 
 

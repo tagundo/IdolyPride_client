@@ -1,4 +1,7 @@
-"""Persist the original card-level achievement without rewarding/list synthesis."""
+"""The media account persists the card-level achievement without rewarding/list synthesis.
+
+The ordinary account uses missions.py for it; tests/test_missions.py covers that.
+"""
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -81,6 +84,7 @@ def mission_game(game):
     provider, state, master, rows, token = game
     rows["Mission"] = [json.loads(EVIDENCE.read_text())["mission_master"]["card_level_achievement"]]
     (master / "Mission.json").write_text(json.dumps(rows["Mission"]))
+    provider.media_mode = True
     change(game, lambda snapshot: mission.initialize_mission(snapshot, provider.catalog, 1234))
     return game
 

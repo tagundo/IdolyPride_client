@@ -143,7 +143,7 @@ def answer(game, path, plain):
     provider, state, master, *_ = game
     if path != ENHANCE:
         return provider.handle(path, plain)
-    routes = FeatureRoutes(provider.schema, state, "player", master)
+    routes = FeatureRoutes(provider.schema, state, "player", master, media_mode=getattr(provider, "media_mode", False))
     routes.context.catalog.loaded = provider.catalog.loaded  # Tests change these rows in place.
     return routes.handle(path, plain, None)
 

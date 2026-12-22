@@ -2,8 +2,8 @@
 
 The ordinary account uses missions.py for every mission. This module keeps what
 older parts still call: ``gameplay`` seeds and checks the one achievement that a
-local starter begins with, ``tutorial_progression`` raises it, and the media
-account and payloads without mission conditions list their saved rows unchanged.
+local starter begins with, ``card_growth`` raises it for the media account, and
+that account and payloads without mission conditions list their saved rows.
 Original 6.1.1 captures show the achievement at progress 1 -> 2 and 41 -> 42
 alongside the enhancement of the owned card, and Progress -> Clear at a threshold.
 """

@@ -47,10 +47,10 @@ def accounts(game):
 
 
 @contextmanager
-def connected(game, fixture_directory, *, profile="player", token=None):
+def connected(game, fixture_directory, *, profile="player", token=None, **options):
     catalog, state, master, _rows, default_token = game
     application = Application(catalog.schema, state, FixtureStore(fixture_directory, catalog.schema),
-                              profile=profile, master_dir=master)
+                              profile=profile, master_dir=master, **options)
     server = create_server(application, port=0).start()
     try:
         with grpc.insecure_channel(f"127.0.0.1:{server.port}") as channel:
