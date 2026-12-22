@@ -6,12 +6,39 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import re
+import shlex
 import shutil
 import struct
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+C_ABI = ("IdolyLiveABIVersion", "IdolyLiveFree", "IdolyLiveSimulate")
+# Every app that contains the library ships these with it. The manifest names
+# the upstream commit and the hashes of the corresponding AGPL source.
+NOTICES = ("LICENSE", "NOTICE", "third-party-licenses/Go-LICENSE", "third-party-licenses/Protobuf-LICENSE",
+           "third-party-licenses/YAML-LICENSE", "third-party-licenses/YAML-NOTICE", "source-manifest.json")
+IOS_FRAMEWORK = "IdolyLive.framework"
+IOS_INSTALL_NAME = "@rpath/IdolyLive.framework/IdolyLive"
+# The device minimum is the unified app's own. arm64 Simulators begin at iOS 14.
+IOS_TARGETS = {
+    "ios": {"sdk": "iphoneos", "triple": "arm64-apple-ios13.0", "minimum_os": "13.0",
+            "platform": 2, "supported_platform": "iPhoneOS"},
+    "ios-simulator": {"sdk": "iphonesimulator", "triple": "arm64-apple-ios14.0-simulator", "minimum_os": "14.0",
+                      "platform": 7, "supported_platform": "iPhoneSimulator"},
+}
+IOS_DEPENDENCIES = {"/usr/lib/libSystem.B.dylib",
+                    "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"}
+# ios/process_guard.c answers these for the Go runtime inside the framework.
+IOS_GUARDED_CALLS = {"chdir", "setrlimit", "sigaction"}
+# No engine goroutine needs signal-based preemption. The runtime reads this
+# linked default because iOS offers no environment that could carry GODEBUG.
+IOS_GODEBUG = "asyncpreemptoff=1"
+# The guard and the settings above were reviewed against this runtime's source.
+IOS_GO = "go version go1.27.3 "
+MAX_IOS_LIBRARY = 32 * 1024 * 1024
 
 
 def verify_sources():
@@ -33,6 +60,8 @@ def run(argv, env):
                             text=True, capture_output=True)
     if result.returncode:
         raise RuntimeError((result.stderr or result.stdout).strip())
+    if result.stderr.strip():  # Keep linker and signing warnings in the build log.
+        print(result.stderr.rstrip(), file=sys.stderr, flush=True)
     return result.stdout
 
 
@@ -45,6 +74,11 @@ def target_settings(target, ndk=None, *, system=None, machine=None):
             raise ValueError("macos requires a native Apple Silicon Darwin/arm64 host")
         return {"GOOS": "darwin", "GOARCH": "arm64", "CC": "clang", "CXX": "clang++",
                 "MACOSX_DEPLOYMENT_TARGET": "13.0"}, "libidoly_live.dylib"
+    if target in IOS_TARGETS:
+        system = platform.system() if system is None else system
+        if system != "Darwin":
+            raise ValueError(target + " requires a Darwin host with the Xcode iOS SDK")
+        return {"GOOS": "ios", "GOARCH": "arm64"}, IOS_FRAMEWORK + "/IdolyLive"
     if target in ("android", "android-x86_64"):
         if ndk is None:
             raise ValueError("--ndk is required for Android")
@@ -66,6 +100,114 @@ def check_macos_library(raw):
             or struct.unpack_from("<I", raw, 4)[0] != 0x0100000C
             or struct.unpack_from("<I", raw, 12)[0] != 6):
         raise ValueError("macos output must be a thin ARM64 Mach-O dynamic library")
+
+
+def inspect_macho(raw):
+    """Read the load commands and symbols of one thin little-endian 64-bit image."""
+    def string(start, end):
+        stop = raw.find(b"\0", start, end)
+        if not 0 <= start < stop:
+            raise ValueError("Mach-O string is not terminated")
+        return raw[start:stop].decode("utf-8")
+    if len(raw) < 32 or raw[:4] != b"\xcf\xfa\xed\xfe":
+        raise ValueError("Expected a thin 64-bit Mach-O image")
+    cpu, _subtype, kind, count, size = struct.unpack_from("<5I", raw, 4)
+    result = {"cpu": cpu, "filetype": kind, "builds": [], "install_names": [], "dependencies": [],
+              "rpaths": [], "exports": [], "imports": [], "signed": False}
+    offset, end = 32, 32 + size
+    if not count or end > len(raw):
+        raise ValueError("Mach-O load commands are incomplete")
+    for _ in range(count):
+        if offset + 8 > end:
+            raise ValueError("Mach-O load commands are incomplete")
+        command, length = struct.unpack_from("<II", raw, offset)
+        named = command in (0xC, 0xD, 0x80000018, 0x8000001F, 0x80000023, 0x8000001C)
+        if length < (24 if command in (0x2, 0x32) else 16 if named else 8) or length % 8 or offset + length > end:
+            raise ValueError("Mach-O load command size is invalid")
+        if command == 0x32:  # LC_BUILD_VERSION
+            build, minimum, sdk = struct.unpack_from("<3I", raw, offset + 8)
+            result["builds"].append({"platform": build, "minimum_os": minimum, "sdk": sdk})
+        elif named:  # LC_LOAD_DYLIB and its variants, LC_ID_DYLIB, LC_RPATH
+            name = string(offset + struct.unpack_from("<I", raw, offset + 8)[0], offset + length)
+            result["install_names" if command == 0xD else "rpaths" if command == 0x8000001C
+                   else "dependencies"].append(name)
+        elif command == 0x1D:  # LC_CODE_SIGNATURE
+            result["signed"] = True
+        elif command == 0x2:  # LC_SYMTAB
+            table, symbols, strings, string_size = struct.unpack_from("<4I", raw, offset + 8)
+            if table + symbols * 16 > len(raw) or strings + string_size > len(raw):
+                raise ValueError("Mach-O symbol table is incomplete")
+            for index in range(symbols):
+                name, flags = struct.unpack_from("<IB", raw, table + index * 16)
+                # External only: skip debugging, private-extern and local rows.
+                if not flags & 0x01 or flags & 0xF0:
+                    continue
+                text = string(strings + name, strings + string_size).removeprefix("_")
+                result["exports" if flags & 0x0E else "imports"].append(text)
+        offset += length
+    if offset != end:
+        raise ValueError("Mach-O load commands are incomplete")
+    return result
+
+
+def check_ios_library(raw, target):
+    """Check the actual iOS image, never the SDK or file name it was built with."""
+    expected, image = IOS_TARGETS[target], inspect_macho(raw)
+    def need(value, message):
+        if not value:
+            raise ValueError(target + " output " + message)
+    need(len(raw) <= MAX_IOS_LIBRARY, "exceeds its size limit")
+    need(image["cpu"] == 0x0100000C and image["filetype"] == 6, "must be a thin ARM64 Mach-O dynamic library")
+    need([build["platform"] for build in image["builds"]] == [expected["platform"]],
+         "was built for another Apple platform")
+    major, minor = map(int, expected["minimum_os"].split("."))
+    need(image["builds"][0]["minimum_os"] == major << 16 | minor << 8,
+         "must have minimum iOS " + expected["minimum_os"])
+    need(image["install_names"] == [IOS_INSTALL_NAME], "must use install name " + IOS_INSTALL_NAME)
+    need(set(image["dependencies"]) == IOS_DEPENDENCIES and not image["rpaths"],
+         "has unexpected dependencies: " + ", ".join(image["dependencies"] + image["rpaths"]))
+    need(sorted(image["exports"]) == sorted(C_ABI), "must export only the C ABI: " + ", ".join(image["exports"][:16]))
+    unguarded = IOS_GUARDED_CALLS & set(image["imports"])
+    need(not unguarded, "does not use the process guard: " + ", ".join(sorted(unguarded)))
+    need(IOS_GODEBUG.encode() in raw, "is missing the linked runtime default " + IOS_GODEBUG)
+    need(image["signed"], "is not signed")
+    sdk = image["builds"][0]["sdk"]
+    return {"architecture": "arm64", "platform": expected["supported_platform"],
+            "ios_minimum_version": expected["minimum_os"], "ios_sdk_version": f"{sdk >> 16}.{sdk >> 8 & 0xFF}",
+            "install_name": IOS_INSTALL_NAME, "system_dependencies": sorted(image["dependencies"]),
+            "exports": sorted(image["exports"]), "guarded_calls": sorted(IOS_GUARDED_CALLS),
+            "linked_godebug": IOS_GODEBUG}
+
+
+def ios_compiler(target, env):
+    """Ask the selected Xcode for the compiler and SDK of one iOS platform."""
+    sdk = IOS_TARGETS[target]["sdk"]
+    compiler = run(["xcrun", "--sdk", sdk, "--find", "clang"], env).strip()
+    root = run(["xcrun", "--sdk", sdk, "--show-sdk-path"], env).strip()
+    return [compiler, "-target", IOS_TARGETS[target]["triple"], "-isysroot", root]
+
+
+def link_ios_framework(target, compiler, archive, framework, env):
+    """Wrap Go's c-archive, the only iOS build mode, in a signed framework.
+
+    Loose dynamic libraries are neither accepted by the unified app's package
+    audit nor signed by every sideloading tool; a flat framework is both. The
+    header keeps room for tools that convert or sign the app, such as PlayCover.
+    """
+    if framework.exists():
+        shutil.rmtree(framework)
+    framework.mkdir()
+    run([*compiler, "-dynamiclib", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fvisibility=hidden",
+         ROOT / "ios/process_guard.c", "-Wl,-force_load," + str(archive), "-framework", "CoreFoundation",
+         "-Wl,-install_name," + IOS_INSTALL_NAME, "-Wl,-headerpad_max_install_names", "-Wl,-S", "-Wl,-x",
+         *("-Wl,-exported_symbol,_" + name for name in C_ABI), "-o", framework / "IdolyLive"], env)
+    (framework / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "local.idoly.live-engine", "CFBundleName": "IdolyLive",
+        "CFBundleExecutable": "IdolyLive", "CFBundlePackageType": "FMWK", "CFBundleVersion": "1",
+        "CFBundleShortVersionString": "1.0", "MinimumOSVersion": IOS_TARGETS[target]["minimum_os"],
+        "CFBundleSupportedPlatforms": [IOS_TARGETS[target]["supported_platform"]]}))
+    run(["codesign", "--force", "--sign", "-", "--timestamp=none", framework], env)
+    run(["codesign", "--verify", "--strict", "--verbose=2", framework], env)
 
 
 def check_android_library(raw, target):
@@ -98,7 +240,7 @@ def main(argv=None):
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--go", default=os.environ.get("IDOLY_GO_BINARY", "go"),
                         help="Go compiler path or name; beware unrelated /usr/bin/go programs")
-    parser.add_argument("--target", choices=("linux", "android", "android-x86_64", "macos"), default="linux")
+    parser.add_argument("--target", choices=("linux", "android", "android-x86_64", "macos", *IOS_TARGETS), default="linux")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--ndk", type=Path)
@@ -135,16 +277,23 @@ def main(argv=None):
         parser.error("Selected program is not a usable Go compiler; pass --go /path/to/bin/go. " + str(error))
     if not re.fullmatch(r"go version go\d+\.\d+(?:\.\d+)? \S+", version):
         parser.error("Selected program is not the Go compiler; /usr/bin/go may be a board-game program")
+    if args.target in IOS_TARGETS and not version.startswith(IOS_GO):
+        parser.error("iOS targets require Go 1.27.3, the runtime that ios/process_guard.c was reviewed against")
     env.update(target_env)
     output.mkdir(parents=True, exist_ok=True)
     library = output / library_name
-    linker_flags = "-s -w"
+    linker_flags, build_mode, build_output = "-s -w", "c-shared", library
     if args.target in ("android", "android-x86_64"):
         linker_flags += " -extldflags=-Wl,-z,max-page-size=16384"
     elif args.target == "macos":
         linker_flags += " -extldflags=-Wl,-install_name,@rpath/libidoly_live.dylib"
-    run([go, "build", "-mod=readonly", "-buildvcs=false", "-trimpath", "-buildmode=c-shared",
-         "-ldflags=" + linker_flags, "-o", library, "./cmd/livebridge"], env)
+    elif args.target in IOS_TARGETS:
+        compiler = ios_compiler(args.target, env)
+        env["CC"] = env["CXX"] = shlex.join(compiler)
+        linker_flags += " -X=runtime.godebugDefault=" + IOS_GODEBUG
+        build_mode, build_output = "c-archive", output / "libidoly_live.a"
+    run([go, "build", "-mod=readonly", "-buildvcs=false", "-trimpath", "-buildmode=" + build_mode,
+         "-ldflags=" + linker_flags, "-o", build_output, "./cmd/livebridge"], env)
     dependencies = run([go, "list", "-mod=readonly", "-deps", "./cmd/livebridge"], env).splitlines()
     forbidden = [name for name in dependencies if any(value in name for value in
                  ("mongo", "grpc", "gofiber", "sqlcipher", "/db/", "/server/"))]
@@ -157,6 +306,8 @@ def main(argv=None):
             raise ValueError("macos dynamic library must use a relocatable @rpath install name")
         run(["codesign", "--force", "--sign", "-", "--timestamp=none", library], env)
         run(["codesign", "--verify", "--strict", "--verbose=2", library], env)
+    if args.target in IOS_TARGETS:
+        link_ios_framework(args.target, compiler, build_output, library.parent, env)
     raw = library.read_bytes()
     report = {"target": args.target, "go_version": version, "upstream_commit": manifest["upstream_commit"],
               "abi_version": 1, "ruleset": "live-v5", "local_rules_only": True,
@@ -176,6 +327,11 @@ def main(argv=None):
                       install_name="@rpath/libidoly_live.dylib",
                       ad_hoc_codesign_verified=True, library_execution_tested=False,
                       full_simulation_tested=False)
+    if args.target in IOS_TARGETS:
+        report.update(check_ios_library(raw, args.target), framework=IOS_FRAMEWORK,
+                      process_guard_sha256=hashlib.sha256((ROOT / "ios/process_guard.c").read_bytes()).hexdigest(),
+                      ad_hoc_codesign_verified=True, library_execution_tested=False,
+                      device_execution_tested=False, full_simulation_tested=False)
     (output / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({key: value for key, value in report.items() if key != "dependencies"}))
 
