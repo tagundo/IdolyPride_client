@@ -10,29 +10,37 @@ after area 6 are stored as finished too, and titles whose condition has become k
 
 The second round is split by topic. Every module and route below already exists as an empty stub,
 is listed for iOS, and has its place in `FEATURES`. An engineer fills only the files of one row,
-their own tests, and one page in `docs/`.
+their tests, and one page in `docs/`. A test file belongs to the topic that owns the module it tests,
+so `tests/test_quest*.py` belong to `lives`; the last column names those that the file name does not show.
 
 | Topic | Files | Also |
 | --- | --- | --- |
-| `engine` Live engine, photos and live bonuses in units | `native-live-engine/`, `live_prepare.py`, `live_engine.py` | the ruleset name, `tools/release_platform_builds.py`, `macos-server/tests/test_engine.py`, the three ruleset files in `android-server/ci/` |
-| `lives` Main lives 7 to 125, battles, fans, replays, then daily lives and bulk play | `main_live.py`, `main_live_rules.py`, `quest.py`, `live_opponents.py`, `live_replays.py`, `daily_live.py` | `main_live_qa.py` |
+| `engine` Live engine, photos and live bonuses in units | `native-live-engine/`, `live_prepare.py`, `live_engine.py` | the ruleset name, `tools/release_platform_builds.py`, `macos-server/tests/test_engine.py`, and in `android-server/ci/` `qa_skip_upgrade.py`, `test_skip_upgrade_qa.py`, `test_native_main_live_qa.py` |
+| `lives` Main lives 7 to 125, battles, fans, replays, then daily lives and bulk play | `main_live.py`, `main_live_rules.py`, `quest.py`, `live_opponents.py`, `live_replays.py`, `daily_live.py` | `main_live_qa.py`, `live_rejection_diagnostics.py` and its test |
 | `shops` Shop, coin market, booths | `shops.py`, `shop_catalog.py` | `NOTICE` entry for the booth list |
 | `gacha` Stone and ticket banners | `gacha.py`, `client_master_patch.py` | |
 | `messages` New conversations | `message_arrivals.py`, `messages.py`, `tutorial_messages.py` | `lesson_qa.py`, `tutorial_qa.py`, `android-server/ci/qa_emulator.py` |
 | `growth` Level assist, card reset, accessories | `card_support.py`, `accessories.py`, `card_growth.py` | |
 | `company` Salary, VENUS rank; birthday and fish game if time allows | `salary.py`, `venus_rank.py`, `birthday.py`, `fish_heaven.py` | |
-| `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py` |
+| `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py`, the photo test in `tests/test_event_application.py` |
 | `client` Photo upload and Korean labels in the game | `client-presentation/`, `ios_presentation.py` | the pin and gateway tools in `tools/`, `ios-unified/presentation_candidate.py` |
 
 - `lives` and daily lives share their code, so one owner does them in that order. Both changes of the
   game client add rows to the same pinned profile, so `client` has one owner as well.
   `tests/main_live_kit.py` belongs to `lives`; `engine` reads it.
+- `live_rejection_diagnostics.py` turns the exact refusal texts of `main_live.py`, `main_live_rules.py` and
+  `live_prepare.py` into log reasons; a text it does not know is logged as "unclassified". `engine` reports
+  every refusal text that it adds, changes or removes in `live_prepare.py`, and `lives` brings the table up to date.
+- The ruleset name has one source, `native-live-engine/source-manifest.json`. A new name is an edit of the
+  `engine` files only: `live_engine.RULESET` repeats it, a test compares the two, and the packaging tests and
+  `build-server-apps.yml` read it from there. `live_input.py` is pinned and keeps its own older name.
 - Do not edit the foundation files for one feature: `application.py`, `feature_context.py`,
   `feature_routes.py`, `restored_masters.py`, `restored_master_data.py`, `conditions.py`, `periods.py`,
-  `card_projection.py`, `grants.py`, `client_errors.py`, `tutorial_gates.py`, `missions.py`, `gifts.py`,
-  `h2_server.py`, `ios_host.py`, `tests/feature_kit.py`, `tests/test_feature_routes.py`. Report a gap instead.
-- Three topics add one line each to `app_runtime.py`, in different places: `gacha` after
-  `select_sorted_master_tag`, `photos` beside `phone_subtitles`, `lives` the log text about areas 1 to 6.
+  `card_projection.py`, `grants.py`, `client_errors.py`, `runtime_facts.py`, `tutorial_gates.py`, `missions.py`,
+  `gifts.py`, `h2_server.py`, `ios_host.py`, `tests/feature_kit.py`, `tests/test_feature_routes.py`. Report a gap instead.
+- Three topics change `app_runtime.py`, each in one place: `gacha` after `select_sorted_master_tag` and
+  `photos` beside `phone_subtitles`, both as shown under [Facts of the running server](#facts-of-the-running-server),
+  and `lives` the log text about areas 1 to 6.
 - Never edit a file listed in `SOURCE_COMPONENTS` of `tools/latest_server_data_pin.py` or
   `COMPONENTS` of `tools/korean_server_data_pin.py`. Both `load_pin()` checks must pass.
 - `card_level_missions.py` must stay importable: the pinned `gameplay.py` imports
@@ -40,8 +48,14 @@ their own tests, and one page in `docs/`.
   `missions.py` is off, still raises and lists its one achievement there.
 - `social.py` keeps its empty `Gift` lists. The media account still needs them, and
   `gifts.py` answers first for the ordinary account.
-- Only the integrator edits `README.md`, `docs/gameplay-status.md`, the text of
+- Only the integrator edits `README.md`, `docs/gameplay-status.md`, `docs/client-setup.md`, the text of
   `docs/original-client-baseline.md`, this page and the owner guides `docs/restoration-round-*.md`.
+- The apps tell the player that only areas 1 to 6 work and that a unit with photos cannot start. Both end with
+  `engine` and `lives`, so the integrator rewrites the notice after merging them, in all eight places:
+  `experimental_main_live_notice` in the four `android-server/app/src/main/res/values*/strings.xml`,
+  `macos-server/App.swift`, `macos-server/cross/appkit_ui.c`, `ios-unified/web/index.html` and, with the same
+  Korean text as key, both translations in `ios-unified/web/app.js`. The same goes for `ios-unified/README.md`
+  and `macos-server/README.md`. To find them: `grep -rnE '영역 1~6|areas 1 to 6|エリア1〜6'`.
 
 ### Merging without the problems of round 1
 
@@ -168,6 +182,7 @@ action repairs an account that is already past an area, because `settle` runs th
 | `catalog`, `conditions`, `cards`, `grants` | The shared services below. |
 | `now_ms()` | Unix milliseconds. Inside a transaction use `tx.now_ms`. |
 | `live_engine` | The engine while the live switch is on, otherwise None. |
+| `runtime` | What only the running server knows, see [below](#facts-of-the-running-server). |
 | `schema`, `state`, `profile`, `master_dir`, `media_mode`, `features` | Plain attributes. |
 
 `mutate` turns a malformed request into INVALID_ARGUMENT and any `ValueError`
@@ -180,6 +195,28 @@ identity with another body is refused. The newest 256 replies are kept per
 account. `ruleset="live-v5"` marks a live: it always has a receipt, `change` must
 set `tx.seed`, and the newest 32 replies are kept, compressed. A stored live reply
 survives a ruleset rename, but not another master version. The current name is `live_engine.RULESET`.
+
+### Facts of the running server
+
+A feature is built with the account alone. What `app_runtime.py` decides or owns reaches it through
+`context.runtime`, one `RuntimeFacts` object (`runtime_facts.py`) for each start. `start` creates it before the
+master tag is chosen and passes it to `Application`. No topic uses a module global for this, because
+a global would leak between accounts and between tests.
+
+| Field | Set by | Read by | While it is empty |
+| --- | --- | --- | --- |
+| `reopened_conditions`, a frozenset of condition identities | `gacha`, right after `select_sorted_master_tag` and not for the media account | `gacha.py`: a banner is open when its `viewConditionId` is in it, or satisfied | List, Draw and Home do not know the memorial banners |
+| `photo_pictures`, the picture files, or None | `photos`, beside `phone_subtitles` | `photo_create.py`: the files of a shot, and whether the game client has asked for the route | No photo can be created and no photo tutorial is named |
+
+```python
+# app_runtime.py; `reopen_conditions` and `PictureFiles` belong to their topics
+if not media_mode:
+    master_tag = reopen_conditions(master_tag, archive / "assets" / "master", facts)
+facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(root, state, schema, profile, media_mode)
+```
+
+The command line server, `tools/rpc_coverage.py` and most tests keep the empty fields. A test passes its own:
+`Kit(tmp_path, runtime=RuntimeFacts(reopened_conditions=frozenset({"cd-..."})))`.
 
 ### The transaction `tx`
 
@@ -245,7 +282,9 @@ document can still be exported and replaced.
 
 The rows of the last three lines stay hidden until a feature names the event in `emits`, because
 nothing could move them. A daily play sends `live_clear` with its number of plays. The market needs no
-event: its missions (types 31 and 32), like 7, 50, 51 and 64, occur only in event missions, which stay hidden.
+event: its missions (types 31 and 32), like types 50 and 64, occur only in event missions, which stay hidden.
+Types 7 (daily clears in an area) and 51 (accessory limit break) also occur in one and four missions of the
+office, category 3. `missions.py` leaves the office out; whoever restores it needs a source for both.
 
 Only actions that the snapshot cannot show later are events. `emit` rejects an
 unknown name, a missing field and a count below one.
@@ -296,6 +335,11 @@ or a missing identity has no known answer and never satisfies a condition, even 
 `conditions.unsupported(condition_id)` lists the reasons. This reproduces the official
 mission lists of two captures: 55 of 55 rows, and 55 of 56 where the last row needs an idol
 obtained later in that session.
+
+A `term` may lie before 1970: three conversations and one shelf banner of the original masters have negative
+times. Only zero means unbounded, so these are over, as in the client. A test with the original masters makes
+sure that no condition raises, because an exception in `settle` refuses the login. Judging all 986 conversations
+with a condition takes about 6 ms on a computer.
 
 Two differences from the client need care. The client takes an empty identity, an empty list and an
 empty setting as true; here only the empty identity is. And an empty `unlockConditionId` of a
@@ -426,11 +470,21 @@ this device only.
 | Request | Answer |
 | --- | --- |
 | `GET /client/photo-images` | 200 and a small JSON object. The library asks once after both of its hooks are installed. Only then may `PhotoCreation.tutorials` name the photo tutorials. |
-| `POST /client/photo-images/<id>` and `<id>_t` | JPEG with `Content-Type: image/jpeg` and `Content-Length`; at most 8 MiB, the thumbnail 1 MiB. `<id>` must be one of the account's `user.nextPhotoImageIds`. The same bytes again: 200. Other bytes: replaced until the photo exists, then 409. Never an empty body. |
+| `POST /client/photo-images/<id>` and `<id>_t` | JPEG with `Content-Type: image/jpeg` and `Content-Length`; at most 8 MiB, the thumbnail 1 MiB. The answer depends on `<id>`, see below, and never has an empty body. |
 | `GET /client/photo-images/<name>` | the bytes, or 404 |
 
-`<name>` matches `[A-Za-z0-9_.~-]{1,128}`. The URL of a picture is this address and never changes its content,
-because the game caches by URL. `Photo.GetImageURL` returns it for every owned photo of type 2 and 3 and never
+| `<id>` of a POST | Answer |
+| --- | --- |
+| reserved, in the account's `user.nextPhotoImageIds` | 200; a later upload replaces an earlier one |
+| used, the `assetId` of a photo of the account with `imageType` 2 | 200 for the bytes that are already stored, so that a repeated upload succeeds; 409 for other bytes, and for an imported photo whose picture is not here |
+| any other | 404 |
+
+A create RPC moves the id from the list into the new photo in one transaction, so a repeated upload always finds it
+in one of the first two rows. A broken body is answered with 400, a missing `Content-Length` with 411, a too
+large one with 413 and another type with 415. The library treats every status except 200 as a failed upload.
+
+`<name>` matches `[A-Za-z0-9_.~-]{1,128}`. The URL of a picture is this address. Its content never changes once the
+photo exists, because the game caches by URL. `Photo.GetImageURL` returns it for every owned photo of type 2 and 3 and never
 fails a batch. The five RPCs that create a photo check that both files of every shot exist before the first
 change. Pictures are files, not table rows: a new account table would stop account management in older apps.
 The account ZIP holds at most 64 MiB, so `photos` gives pictures their own size rule and a clear refusal.
@@ -438,7 +492,8 @@ The account ZIP holds at most 64 MiB, so `photos` gives pictures their own size 
 the media account reaches the scenes today and needs `media = True` to save there.
 
 **Banners.** The server may list a banner whose period is over only while the patched Condition pack is served.
-`client_master_patch.py` holds the one list of reopened conditions for both sides.
+`client_master_patch.py` holds the one list of reopened conditions for both sides, and puts it into
+`context.runtime.reopened_conditions` only when the patched tag is really used.
 
 **Home.** Each topic fills its own fields: `shops` the shop and booth identities and the free-item badge,
 `gacha` `gachaInfos`, `company` `payslip`, the VENUS notice and `eventInfo.generalEventInfos`.
@@ -470,7 +525,7 @@ names one of these inputs and fails when such a test is skipped for another reas
 ## Limits
 
 - The iOS app allows 160 modules (`MAX_PROJECT_MODULES` in `ios-unified/prepare_runtime.py`), 10 MiB of
-  source and 2 MiB per file; 138 modules are in use. A new module must be added to `project_modules` in
+  source and 2 MiB per file; 139 modules are in use. A new module must be added to `project_modules` in
   `ios-unified/runtime_inputs.json` and to `STARTUP_FAILURE_FILES` in `ios_host.py` and
   `ios-unified/probe/smoke_probe.py` (a test compares them), must be imported from the server, and must
   not end in `_qa`, `_capture` or `_build`. Android packs every module by itself.
