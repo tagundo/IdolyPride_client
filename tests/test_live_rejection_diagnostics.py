@@ -20,6 +20,7 @@ from main_live_kit import QUEST, START, current, dump, game
 
 CANARY = "PRIVATE-token-user-card-name-seed-987654321\nunsafe=1"
 MODE = "Experimental main live: only one ordinary play with a saved deck is supported"
+CLOSED = "/api.Friend/CancelAll"  # Friends are other players, so no round opens this.
 
 
 @pytest.fixture
@@ -220,11 +221,11 @@ def test_native_detail_callback_failure_and_other_rpc_logs_remain_safe(game, tmp
         assert error.value.code() == grpc.StatusCode.UNIMPLEMENTED
         assert error.value.details() == 'Native live engine: ' + CANARY
         with pytest.raises(grpc.RpcError) as other:
-            invoke('/api.Quest/ListLatestClear')
+            invoke(CLOSED)
         assert other.value.code() == grpc.StatusCode.UNIMPLEMENTED
     assert dump(game) == before
     assert any('live_rejection=native_unsupported' in line for line in logs)
-    assert 'RPC /api.Quest/ListLatestClear -> UNIMPLEMENTED' in logs
+    assert 'RPC ' + CLOSED + ' -> UNIMPLEMENTED' in logs
     assert all(CANARY not in line and 'PRIVATE-metadata-token' not in line for line in logs)
 
 
