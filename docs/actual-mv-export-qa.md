@@ -111,7 +111,9 @@ runs the game on a GitHub `ubuntu-24.04-arm` runner inside a disposable
 (`redroid/redroid:11.0.0-latest`, pinned by digest). Android 11 is the default because
 redroid's graphics allocator has no YUV formats, so the Codec2 AVC encoder of the
 newer images (`15.0.0_64only-250627`, `14.0.0_64only-240527`, dispatch only) cannot
-start and an export there always ends in `platform_encoder_failure`. The game's arm64 code runs natively, so no ARM
+start and an export there always ends in `platform_encoder_failure`. Android 11 needs
+a host CPU that also runs 32-bit code. Some GitHub ARM runners no longer do; the host
+gate then stops the job and says so, and a re-run usually gets another runner. The game's arm64 code runs natively, so no ARM
 translation library is present. The runner has no KVM or render node, so the
 guest uses redroid's software GPU (ANGLE on SwiftShader). The container gets a
 fresh `/data`, adb is published only on `127.0.0.1:15555`, and the job loads

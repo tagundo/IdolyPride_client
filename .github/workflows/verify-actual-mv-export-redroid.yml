@@ -275,6 +275,16 @@ jobs:
             "/boot/config-$(uname -r)" >> "$H" 2>&1 || true
           test "$(uname -m)" = aarch64
           test "$(getconf PAGESIZE)" = 4096
+          # Newer ARM runners (CPU part 0xd84) are 64-bit only. Android 11's init runs a 32-bit
+          # self-test and powers off when it cannot start, so stop here and name the reason.
+          if setarch linux32 true 2>/dev/null; then echo 'aarch32=present' >> "$H"; else
+            echo 'aarch32=absent' >> "$H"
+            if [ "$REDROID_TAG" = 11.0.0-latest ]; then
+              cat "$H"
+              echo '::error::This runner CPU cannot run 32-bit ARM code, which the Android 11 image needs to boot. Re-run the failed job for another runner.'
+              exit 1
+            fi
+          fi
           # Must precede docker run; the image's own init mounts binderfs itself.
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
           grep -w binder /proc/filesystems | tee -a "$H"
