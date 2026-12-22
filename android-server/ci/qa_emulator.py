@@ -324,6 +324,9 @@ def assert_initial_inventory(user, master_dir):
         release = one("CardLevelRelease", lambda row: row.get("id") == card["cardLevelReleaseId"] and row.get("level") == 1)
         expected = type(observed)(cardId=observed.cardId, level=1, baseLevel=1, rarity=card["initialRarity"],
                                   mental=setting["cardDefaultMental"], technique=setting["cardDefaultTechnique"], displayType=1)
+        if observed.rarityTotalExp:
+            # The first Home.Login completes these two facts that the seed leaves out.
+            expected.rarityTotalExp, expected.displayType = int(rarity["requiredExp"]), 0
         for name in ("vocal", "dance", "visual", "stamina"):
             base = int(parameter["staminaValue"] if name == "stamina" else parameter["value"])
             # Both integer floors are observable in the client parameter calculation.
