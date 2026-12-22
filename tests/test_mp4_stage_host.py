@@ -32,6 +32,11 @@ def function(source, name):
     raise AssertionError('Unclosed shipping function: ' + name)
 
 
+def region(source, name):
+    start = source.index('// BEGIN_' + name + '\n')
+    return source[start:source.index('// END_' + name + '\n', start)]
+
+
 PREFIX = r'''
 #include "mp4_stage_state.hpp"
 #include "mp4_playback_state.hpp"
@@ -999,7 +1004,23 @@ std::atomic<bool>mp4_stage_lease_active{true},mp4_stage_foreign_dirty{false},rea
 bool main_thread=true,withdraw_inside=false,throw_original=false;int originals[6]{},scope_calls=0,owner_queries=0,ends=0,receipts=0,revokes=0,old_writes=0;
 int native_source=1;void*source=&native_source;
 bool game_call(){return main_thread;}
+// ACTUAL_OBSERVERS
 void mp4_stage_withdraw_interception()noexcept;
+// The mutation lease has its own harness (mp4_particle_native). Here it only
+// records that each forwarded Simulate is bracketed once, unowned, by its writer.
+int mutation_begins=0,mutation_ends=0,mutation_failures=0,handoffs=0;
+bool simulate_writer(Mp4ParticleOperationWriterRole role,Mp4ParticleOperationWriterPhase phase){
+ const auto*top=mp4_particle_operation_writer_top;return top&&!top->previous&&top->role==role&&top->phase==phase&&mp4_particle_operation_writers==1;}
+bool mp4_particle_mutation_begin(void*object,bool game_object,Mp4ParticleMutationTicket&ticket,bool=false){
+ assert(object==source&&!game_object&&!ticket.active&&!mp4_particle_simulate_mutation_origin);
+ assert(simulate_writer(Mp4ParticleOperationWriterRole::particle_simulate,Mp4ParticleOperationWriterPhase::before_original));
+ ++mutation_begins;ticket.active=true;return true;}
+bool mp4_particle_mutation_end(Mp4ParticleMutationTicket&ticket,bool completed)noexcept{
+ assert(ticket.active&&simulate_writer(Mp4ParticleOperationWriterRole::particle_simulate,Mp4ParticleOperationWriterPhase::returned));
+ ++mutation_ends;if(!completed)++mutation_failures;ticket.active=false;return completed;}
+void mp4_particle_mutation_handoff()noexcept{++handoffs;}
+bool observers_closed(){return mp4_source_callbacks_idle()&&!mp4_particle_operation_writers&&!mp4_particle_operation_writer_top
+ &&!mp4_particle_operation_writer_depth&&!mp4_particle_operation_rw_exhausted.load()&&mutation_begins==mutation_ends&&handoffs==0;}
 struct Particle{
  void revoke_grants(){++revokes;}
  bool allow_simulate(void*,float,bool,bool,bool){++scope_calls;return false;}
@@ -1022,10 +1043,13 @@ bool mp4_stage_owner(void*){++owner_queries;return false;}
 bool mp4_stage_initialization_target(void*,float,bool,void**){++owner_queries;return false;}
 template<class T>bool mp4_actor_field(void*,size_t,T&out){out=source;return true;}
 void finish(){if(withdraw_inside)mp4_stage_withdraw_interception();if(throw_original)throw std::runtime_error("original");}
-void ps_original(void*self,float t,bool c,bool r,bool f,Method*){assert(self==source&&t==.25f&&c&&!r&&f);++originals[0];finish();}
-void live_original(void*self,void*ps,float t,Method*){assert(self==source&&ps==source&&t==.25f);++originals[1];finish();}
+void ps_original(void*self,float t,bool c,bool r,bool f,Method*){assert(self==source&&t==.25f&&c&&!r&&f);
+ assert(simulate_writer(Mp4ParticleOperationWriterRole::particle_simulate,Mp4ParticleOperationWriterPhase::in_original)&&mutation_begins==mutation_ends+1);++originals[0];finish();}
+void live_original(void*self,void*ps,float t,Method*){assert(self==source&&ps==source&&t==.25f);
+ assert(simulate_writer(Mp4ParticleOperationWriterRole::live_particle_simulate,Mp4ParticleOperationWriterPhase::in_original));++originals[1];finish();}
 void pc_original(void*self,float t,bool r,Method*){assert(self==source&&t==.25f&&r);++originals[2];finish();}
-void psy_original(void*self,Mp4RenderContext,void*,Method*){assert(self==source);++originals[3];finish();}
+void psy_original(void*self,Mp4RenderContext,void*,Method*){assert(self==source);
+ assert(mp4_source_callback_bank.in_flight[size_t(Mp4SourceCallbackKind::psyllium)]==1);++originals[3];finish();}
 void eq_original(void*self,Method*){assert(self==source);++originals[4];finish();}
 void vlb_original(void*self,void*,void*,void*,Method*){assert(self==source);++originals[5];finish();}
 auto mp4_particle_simulate_original=&ps_original;auto mp4_live_particle_simulate_original=&live_original;auto mp4_particle_control_simulate_original=&pc_original;
@@ -1059,11 +1083,19 @@ int main(int argc,char**argv){
   allow_owned=true;withdraw_inside=true;throw_original=mode=="eq_throw";bool caught=false;
   try{if(mode=="vlb_unwind")mp4_vlb_draw_hook(source,source,source,source,nullptr);else if(mode=="psy_unwind")mp4_psyllium_execute_hook(source,{},source,nullptr);else mp4_equipment_late_hook(source,nullptr);}catch(const std::runtime_error&){caught=true;}
   assert(!mp4_stage_lease_active&&revokes==3&&ends==1&&old_writes==0&&caught==throw_original);
-  assert(originals[mode=="vlb_unwind"?5:mode=="psy_unwind"?3:4]==1);return 0;
+  assert(originals[mode=="vlb_unwind"?5:mode=="psy_unwind"?3:4]==1&&observers_closed());return 0;
+ }
+ if(mode=="particle_throw"){
+  mp4_stage_withdraw_interception();throw_original=true;int caught=0;
+  try{mp4_particle_simulate_hook(source,.25f,true,false,true,nullptr);}catch(const std::runtime_error&){++caught;}
+  try{mp4_live_particle_simulate_hook(source,source,.25f,nullptr);}catch(const std::runtime_error&){++caught;}
+  assert(caught==2&&originals[0]==1&&originals[1]==1&&scope_calls==0);
+  assert(mutation_begins==1&&mutation_failures==1&&observers_closed());return 0;
  }
  if(mode=="withdrawn")mp4_stage_withdraw_interception();
  invoke_all();for(int n:originals)assert(n==1);
  assert(scope_calls==0&&owner_queries==0&&ends==0);
+ assert(mutation_begins==1&&mutation_failures==0&&observers_closed());
  assert(mp4_stage_foreign_dirty.load()==(mode=="foreign_active"));
  assert(mp4_stage_host.configured); // Snapshot/resource ownership remains retained.
  return 0;
@@ -1076,15 +1108,19 @@ def stage_withdraw_binary(tmp_path_factory):
     if not compiler:pytest.skip('C++ compiler required')
     source=(ROOT/'client-presentation/native/bridge.cpp').read_text()
     if 'bool mp4_stage_hooks_intercept('not in source:pytest.skip('Logical Stage withdrawal not merged yet')
-    names=('mp4_stage_hooks_intercept','mp4_stage_withdraw_interception','mp4_stage_invalidate','mp4_particle_simulate_hook','mp4_live_particle_simulate_hook','mp4_particle_control_simulate_hook','mp4_psyllium_execute_hook','mp4_equipment_late_hook','mp4_vlb_draw_hook')
+    observers='\n'.join((
+        region(source,'MP4_SOURCE_PRODUCER_CALLBACK_OBSERVERS'),region(source,'MP4_PARTICLE_OPERATION_RW_HOST'),
+        re.search(r'^using Mp4ParticleSimulate=.*;$',source,re.M).group(0),
+        source[source.index('struct Mp4ParticleSimulateMutationOrigin {'):source.index('bool mp4_particle_mutation_touch()')]))
+    names=('mp4_stage_hooks_intercept','mp4_stage_withdraw_interception','mp4_stage_invalidate','mp4_particle_simulate_observed','mp4_particle_simulate_hook','mp4_live_particle_simulate_hook','mp4_particle_control_simulate_hook','mp4_psyllium_execute_hook','mp4_equipment_late_hook','mp4_vlb_draw_hook')
     bodies='\n'.join(function(source,name)for name in names)
     directory=tmp_path_factory.mktemp('stage-logical-withdraw');cpp=directory/'withdraw.cpp';binary=directory/'withdraw'
-    cpp.write_text(STAGE_WITHDRAW_PREFIX+bodies+STAGE_WITHDRAW_MAIN)
+    cpp.write_text(STAGE_WITHDRAW_PREFIX.replace('// ACTUAL_OBSERVERS',observers)+bodies+STAGE_WITHDRAW_MAIN)
     result=subprocess.run([compiler,'-std=c++17','-O2','-Wall','-Wextra','-Werror','-I',str(ROOT/'client-presentation/native'),str(cpp),'-o',str(binary)],capture_output=True,text=True,timeout=40)
     assert result.returncode==0,result.stdout+result.stderr
     return binary
 
-@pytest.mark.parametrize('mode',['withdrawn','foreign_active','foreign_inactive','selected_invalidate','foreign_invalidate','eq_unwind','vlb_unwind','eq_throw','psy_unwind'])
+@pytest.mark.parametrize('mode',['withdrawn','foreign_active','foreign_inactive','selected_invalidate','foreign_invalidate','eq_unwind','vlb_unwind','eq_throw','psy_unwind','particle_throw'])
 def test_shipping_stage_logical_interception_withdrawal(stage_withdraw_binary,mode):
     result=subprocess.run([str(stage_withdraw_binary),mode],capture_output=True,text=True,timeout=5)
     assert result.returncode==0,result.stdout+result.stderr
