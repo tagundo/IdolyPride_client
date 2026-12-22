@@ -17,7 +17,7 @@ from .social import _validate_enums
 
 _LIST, _DRAW, _HISTORY, _PROBABILITY = (
     "/api.Gacha/" + name for name in ("List", "Draw", "History", "Probability"))
-_ITEM_GACHA = 2
+_TICKET_GACHA, _ITEM_GACHA = 1, 2  # GachaType Normal and Item: the ticket and the piece banners.
 WHOLE = 100_000  # The client divides by 1,000 to show a percentage.
 # Banner identity: chance of each initial rarity, in thousandths of a percent.
 RATES = {
@@ -40,7 +40,8 @@ def check_gacha(document):
     for row in document["history"]:
         if (type(row) is not dict or set(row) != {"type", "gacha", "card", "time"}
                 or any(type(row[key]) is not str or not row[key] for key in ("gacha", "card"))
-                or any(type(row[key]) is not int or not 0 < row[key] < 1 << 63 for key in ("type", "time"))):
+                or type(row["type"]) is not int or row["type"] not in (_TICKET_GACHA, _ITEM_GACHA)
+                or type(row["time"]) is not int or not 0 < row["time"] < 1 << 63):
             raise ValueError("Invalid gacha history row")
 
 

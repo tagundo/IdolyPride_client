@@ -53,7 +53,9 @@ def fans(amount):
 def test_a_local_starter_gets_the_original_gift_exactly_once(tmp_path):
     kit = with_starter(tmp_path)
     reply = kit.rpc(LOGIN)
-    assert [(row.notificationType, row.valid) for row in reply.commonResponse.updatedData.notifications] == [(3, True)]
+    # The same login lights the login-bonus badge, type 2.
+    assert [(row.notificationType, row.valid) for row in reply.commonResponse.updatedData.notifications] == [
+        (2, True), (3, True)]
     listed = kit.rpc(LIST, desc=True)
     assert shown(listed) == [(15, "", 3000), (1, "item-week", 10), (1, "item-gacha_ticket-r5", 1)]
     assert {(row.postedTime, row.limitTime, row.message) for row in listed.gifts} == {(NOON, 0, "")}
@@ -75,7 +77,8 @@ def test_a_local_starter_gets_the_original_gift_exactly_once(tmp_path):
 def test_an_imported_account_never_gets_the_starter_gift(tmp_path, version):
     kit = with_starter(tmp_path, starter_version=version)
     kit.rpc(LOGIN)
-    assert kit.context.document("gifts") is None and not badge(kit) and not kit.snapshot().notifications
+    assert kit.context.document("gifts") is None and not badge(kit)
+    assert [row.notificationType for row in kit.snapshot().notifications] == [2]  # Only the login bonus.
 
 
 def test_a_title_is_posted_when_its_condition_first_holds(tmp_path):
@@ -240,6 +243,7 @@ BOX = {"version": 1, "starter": True, "list": [gift("a")], "history": []}
     {"version": 2}, {"starter": 1}, {"extra": 1}, {"list": {}}, {"history": None}, {"history": [gift("a")]},
     *({"list": rows} for rows in ([1], [{"id": "a"}], [gift("")], [gift("a", amount=0)], [gift("a", kind=True)],
                                   [gift("a", resource=1)], [gift("a", limit=-1)], [gift("a", posted=1 << 63)],
+                                  [gift("a", 7)], [gift("a", 1 << 40)],
                                   [gift("a"), gift("a")]))])
 def test_an_unreadable_box_is_refused(damage):
     check_gifts(BOX)

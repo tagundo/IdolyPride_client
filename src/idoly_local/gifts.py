@@ -10,7 +10,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from .feature_context import Feature
-from .grants import ACCESSORY, CARD, EMBLEM, GOLD, STONE, Resource, write_results
+from .grants import ACCESSORY, CARD, EMBLEM, GOLD, KINDS, STONE, Resource, write_results
 from .rpc import RpcCode, RpcFailure
 from .social import _validate_enums
 
@@ -30,8 +30,9 @@ def _check_rows(rows, time):
     for row in rows:
         if (type(row) is not dict or set(row) != {"id", "kind", "resource", "amount", "posted", time}
                 or type(row["id"]) is not str or not row["id"] or type(row["resource"]) is not str
+                or type(row["kind"]) is not int or row["kind"] not in KINDS
                 or any(type(row[key]) is not int or not low <= row[key] <= _MAX
-                       for key, low in (("kind", 1), ("amount", 1), ("posted", 1), (time, 0)))):
+                       for key, low in (("amount", 1), ("posted", 1), (time, 0)))):
             raise ValueError("Invalid gift row")
 
 
@@ -147,9 +148,11 @@ class Gifts(Feature):
 
     def settle(self, tx):
         """Post what became due, drop expired gifts and keep the notification right."""
+        if _LIST not in self.context.schema.methods:
+            return  # The minimal schema has neither gifts nor notifications.
         box = tx.load("gifts") or _empty()
         due, starter = list(self._titles(tx, box)), box["starter"]
-        if not starter and (tx.starter_version or 0) > 0 and _STARTER in self.context.catalog.ids("Reward"):
+        if not starter and (tx.starter_version or 0) > 0 and _STARTER in self.context.catalog.rewards():
             due, starter = [*self.context.grants.resources(_STARTER), *due], True
         rows = _open(box, tx.now_ms)
         # Identities rise inside one batch, so the list keeps the order of the reward.

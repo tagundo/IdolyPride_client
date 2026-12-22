@@ -209,6 +209,18 @@ def test_the_announced_odds_are_the_ones_that_are_drawn(tmp_path, banner):
                 for entry in row.probabilityInfos} == {(2, 1, row.probability // 2, False)}
 
 
+def test_card_odds_are_rounded_down_so_they_never_exceed_their_rarity(tmp_path):
+    rows = tables()
+    third = [{**row, "id": row["id"].replace("card-b-", "card-c-"), "characterId": "char-c"}
+             for row in rows["Card"] if row["id"] in {f"card-b-{series}" for _rarity, series in SERIES}]
+    kit = Kit(tmp_path, tables={**rows, "Card": rows["Card"] + third})
+    groups = kit.rpc(PROBABILITY, gachaId=PIECE).rarityProbabilityInfos
+    # A third of 3,500 and of 81,500 is not whole; rounding to nearest would show 3,501 and 81,501.
+    assert [[entry.probability for entry in row.probabilityInfos] for row in groups] == [
+        [1_166] * 3, [5_000] * 3, [27_166] * 3]
+    assert all(sum(entry.probability for entry in row.probabilityInfos) <= row.probability for row in groups)
+
+
 def test_the_local_odds_and_an_unknown_banner(tmp_path):
     kit = with_items(tmp_path)
     rows = kit.rpc(PROBABILITY, gachaId=PIECE).rarityProbabilityInfos
@@ -278,7 +290,7 @@ SAVED = {"version": 1, "history": [ROW]}
 @pytest.mark.parametrize("damage", [
     {"version": 2}, {"extra": 1}, {"history": {}}, *({"history": [row]} for row in (
         1, {}, {**ROW, "x": 1}, {**ROW, "card": ""}, {**ROW, "gacha": 1}, {**ROW, "time": "1"}, {**ROW, "type": True},
-        {**ROW, "time": 0}))])
+        {**ROW, "time": 0}, {**ROW, "type": 3}, {**ROW, "type": 1 << 40}))])
 def test_an_unreadable_history_is_refused(damage):
     check_gacha(SAVED)
     with pytest.raises(ValueError):
