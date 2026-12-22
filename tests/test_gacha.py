@@ -10,7 +10,6 @@ from idoly_local import gacha
 from idoly_local.client_errors import ClientError, ClientRefusal
 from idoly_local.client_master_patch import REOPENED
 from idoly_local.conditions import jst_day_end
-from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gacha import RATES, WHOLE, Gacha, check_gacha
 from idoly_local.rpc import RpcCode
 from idoly_local.runtime_facts import RuntimeFacts
@@ -327,12 +326,12 @@ def stone_tables():
     return rows
 
 
-def with_stones(tmp_path, free, paid=0, tickets=0, reopened=REOPENED, **options):
+def with_stones(tmp_path, free, paid=0, tickets=0, reopened=REOPENED, new=False):
     def fill(snapshot):
         snapshot.balance.freeBalance, snapshot.balance.paidBalance = free, paid
         if tickets:
             snapshot.items.add(itemId="item-gacha_ticket", amount=tickets)
-        if options.get("new"):
+        if new:
             snapshot.user.tutorialClearedTime = NOON
     return Kit(tmp_path, tables=stone_tables(), edit=fill, runtime=RuntimeFacts(reopened_conditions=reopened))
 
@@ -378,6 +377,7 @@ def test_stones_pay_one_or_ten_cards_and_a_retry_pays_nothing(tmp_path):
     assert (paid.resourceType, paid.resourceId, paid.amount, paid.beforeAmount, paid.afterAmount) == (
         15, "", 2700, 3300, 600)
     assert len(reply.rewards) == 10 and (reply.button.todayCount, reply.button.totalCount) == (1, 1)
+    kit.reopen()
     after = kit.dump()
     assert kit.rpc(DRAW, request_id="1", gachaButtonId=button, execCount=1) == reply and kit.dump() == after
     assert len(kit.rpc(DRAW, request_id="2", gachaButtonId="btn-01-" + BIRTHDAY, execCount=1).rewards) == 1
@@ -425,7 +425,7 @@ def test_the_beginner_banner_announces_and_draws_its_two_cards_more_often(tmp_pa
     feature(kit).rng = Die()
     reply = kit.rpc(DRAW, request_id="1", gachaButtonId="btn-01-" + BEGINNER, execCount=1)
     assert [row.resourceId for row in reply.rewards] == ["card-kkr-05-seik-00"]
-    assert [(cards, weight) for cards, weight in asked[:2]] == [
+    assert asked[:2] == [
         (("card-chs-05-seik-00", "card-kkr-05-seik-00"), 1_500), (("card-a-05-idol-00", "card-b-05-idol-00"), 2_000)]
     assert sum(weight for _cards, weight in asked) == WHOLE
 
@@ -447,9 +447,7 @@ def original(tmp_path):
     if not folder:
         pytest.skip("Set IDOLY_TEST_MASTER_DIR to check the original pools")
     kit = Kit(tmp_path)
-    routes = FeatureRoutes(kit.schema, kit.state, "player", Path(folder), clock=lambda: NOON,
-                           runtime=RuntimeFacts(reopened_conditions=REOPENED))
-    kit.master, kit.runtime = Path(folder), routes.context.runtime
+    kit.master, kit.runtime = Path(folder), RuntimeFacts(reopened_conditions=REOPENED)
     kit.reopen()
     return kit
 
