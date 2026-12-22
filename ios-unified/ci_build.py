@@ -103,6 +103,16 @@ def prepare_presentation_bridge(inputs, work, output):
     return library, plan
 
 
+def build_live_engine(target, work, output, go):
+    """Build this checkout's optional live engine for one unified-app target."""
+    folder = work / ("live-engine-" + target)
+    run(sys.executable, "-B", HERE.parent / "native-live-engine/scripts/build.py",
+        "--target", {"device": "ios", "simulator": "ios-simulator"}[target], "--go", go,
+        "--output", folder, "--cache", work / "live-engine-cache")
+    (output / (target + "-live-engine-build.json")).write_bytes((folder / "build-report.json").read_bytes())
+    return folder / "IdolyLive.framework"
+
+
 def candidate_filename(source_commit):
     if not re.fullmatch("[0-9a-f]{40}", source_commit):
         raise ValueError("Exact candidate source commit required")
@@ -127,6 +137,9 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--go", default=os.environ.get("IDOLY_GO_BINARY", "go"), help="Go 1.27.3 for the live engine")
+    parser.add_argument("--without-live-engine", action="store_true",
+                        help="Explicitly package no live engine; the app then refuses only live starts")
     args = parser.parse_args()
     if sys.platform != "darwin" or not re.fullmatch("[0-9a-f]{40}", args.source_commit):
         raise ValueError("Real macOS Xcode host and exact source commit required")
@@ -136,6 +149,8 @@ def main():
     work.mkdir(parents=True)
     output.mkdir(parents=True)
     python = sys.executable
+    # Fail before the long preparation when Go or the engine source is unusable.
+    engine = [] if args.without_live_engine else ["--live-engine", build_live_engine("device", work, output, args.go)]
     server_data,server_data_proof=prepare_server_data(inputs,work,output)
     runtime_inputs=json.loads((HERE/"runtime_inputs.json").read_text())
     payload_pin=_tool_module("korean_server_data_pin").output_pin()
@@ -226,7 +241,7 @@ def main():
         "--native-framework", framework, *common, "--output", ipa,
         "--base-ipa", inputs / "base.ipa", "--patched-unity", unity, "--source-commit", args.source_commit,
         "--stock-ipa", inputs / "stock.ipa", "--presentation-library", presentation_library,
-        "--presentation-plan", presentation_plan)
+        "--presentation-plan", presentation_plan, *engine)
     (output / "Unity-load-patch.json").write_bytes(unity.with_suffix(".json").read_bytes())
 
     arch = {"aarch64": "arm64"}.get(platform.machine(), platform.machine())
@@ -234,10 +249,13 @@ def main():
         raise ValueError("Unsupported real Simulator host architecture")
     simruntime = prepare("simulator", arch)
     simframework = compile_native(simruntime, "simulator", arch)
+    # The engine has no Intel Simulator build; such a probe checks its absence.
+    simengine = (["--live-engine", build_live_engine("simulator", work, output, args.go)]
+                 if engine and arch == "arm64" else [])
     prepared, probe = work / "Prepared.app", work / "Probe.app"
     run(python, "-B", HERE / "package_unified.py", "--stage-only", "--target", "simulator",
         "--runtime-root", simruntime, "--native-framework", simframework, *common,
-        "--base-ipa", inputs / "base.ipa", "--output", prepared)
+        "--base-ipa", inputs / "base.ipa", "--output", prepared, *simengine)
     run(python, "-B", HERE / "verify_client_languages.py", "--prepared-app", prepared,
         "--work", work / "client-language-check", "--report", output / "client-language-runtime-check.json")
     run(python, "-B", HERE / "build_probe.py", "--prepared-app", prepared, "--output", probe, "--arch", arch,
@@ -268,6 +286,8 @@ def main():
         "The current-source bridge and static Unity gateways replace the older bridge in the translated base IPA.\n"
         "Shared resource reads use the verified server object store; device symlink and media playback validation is pending.\n"
         "The real iOS server framework compiled and a disposable Simulator core probe passed.\n"
+        + ("The optional live calculation engine is included and off by default; its AGPL notices are in LocalServer/licenses.\n"
+           if engine else "This build has no live calculation engine; only starting a live is refused.\n") +
         "Physical iPhone/iPad game playback and PlayCover execution remain unverified.\n"
         "The Simulator probe is excluded from the device IPA.\n"
     )
