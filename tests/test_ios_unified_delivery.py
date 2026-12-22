@@ -629,7 +629,7 @@ def test_committed_language_producer_and_delivery_have_the_same_finite_closure()
     assignment = next(node for node in builder.body if isinstance(node, ast.Assign)
                       and any(isinstance(target, ast.Name) and target.id == "names" for target in node.targets))
     actual = ast.literal_eval(assignment.value)
-    assert type(actual) is tuple and len(actual) == 12
+    assert type(actual) is tuple and len(actual) == 13
     assert actual == delivery.LANGUAGE_PRODUCER_SOURCES
 
 

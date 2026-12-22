@@ -1,6 +1,7 @@
 """Scoped local downloads retain the original Android result-processing flow."""
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -109,7 +110,15 @@ def test_hook_and_fields_are_android_only_and_version_pinned():
     assert "resource_can_reach_original(self, method)" in body
     assert "game_call" not in body and "image_base" not in body
     assert "HOOK(resource_can_reach,resource_can_reach_hook,resource_can_reach_original)" in bridge
-    # The installer pauses after its first hook so fonts can be captured during
-    # initial graphics readiness. A new network hook must not precede it.
+    # The installer pauses after the font hook so fonts can be captured during
+    # initial graphics readiness. Only the MV source observers, which must see
+    # the first bundle loads, precede it; a new network hook must not.
     hooks = bridge.split("Hook hooks[] = {", 1)[1].split("};", 1)[0]
-    assert hooks.lstrip().startswith("HOOK(font_awake,font_awake_hook,font_awake_original)")
+    order = re.findall(r"\bHOOK\((\w+),", hooks)
+    assert order[:17] == [
+        "mp4_scene_shader_loaded", "mp4_scene_shader_unloaded", "mp4_scene_shader_bundle_unload", "mp4_scene_shader_load",
+        "mp4_shader_memory_sync", "mp4_shader_memory_async", "mp4_shader_file_async", "mp4_shader_bundle_result",
+        "mp4_control_create", "mp4_animation_root_factory", "mp4_animation_clips_factory", "mp4_animation_infinite_factory",
+        "mp4_animation_clip_factory", "mp4_animation_interval_add", "mp4_source_timeline_factory",
+        "font_awake", "resource_can_reach"]
+    assert "HOOK(font_awake,font_awake_hook,font_awake_original)" in hooks
