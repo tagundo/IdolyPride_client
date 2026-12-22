@@ -160,9 +160,12 @@ at -496, so nothing is covered at any aspect ratio. Text wraps and shrinks from
 seconds with the revision in use; the server then normally repeats one header
 line. The library does this itself on Android as well, because the unified
 package keeps the Java classes of its pinned base client. A failed or invalid
-reply keeps the previous catalog. On Android the three hooks are optional: when
-one cannot be installed, all three are removed and everything else stays active.
-Any exception in the added work ends the subtitles of that call only.
+reply keeps the previous catalog. An older server refuses this request and saves
+every refusal in its short failure history, so each refusal doubles the wait, up
+to 256 seconds; the first good reply restores two seconds. On Android the three
+hooks are optional: when one cannot be installed, all three are removed and
+everything else stays active. Any exception in the added work ends the subtitles
+of that call only.
 
 `tools/audit_phone_subtitles.py` derives all 17 functions and 11 field offsets of
 each platform from the original clients, and compares or rewrites both profiles.

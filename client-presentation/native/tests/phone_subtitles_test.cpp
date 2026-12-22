@@ -88,6 +88,18 @@ std::string document(const char *revision,const std::string &counts,const std::s
 const std::string first=document("00000000000000a1","2 5",
     "@sud_vo_phone_tel-a\n0 {user} 씨!\n1500 둘째\v줄\n3000 \n4000 끝\n@sud_vo_phone_tel-b\n500 다른 통화\n");
 
+// Each number of ticks between two requests, starting with the first tick.
+void request_pace() {
+    phone::Pace pace;
+    const auto next=[&](bool refused) {
+        unsigned ticks=1;while (!pace.due()) ++ticks;
+        pace.done(refused);return ticks;
+    };
+    assert(next(false)==1 && next(false)==1 && next(true)==1);
+    for (unsigned wait:{2u,4u,8u,16u,32u,64u,128u,128u}) assert(next(true)==wait);
+    assert(next(false)==128 && next(true)==1 && next(true)==2 && next(false)==4 && next(false)==1);
+}
+
 // The original second async step: it plays the voice and drops its closure.
 void talk(phone::Overlay &overlay,uint32_t id,Object &played) {
     put<int32_t>(step,0,0);put<void *>(step,0x28,&voice);
@@ -234,7 +246,7 @@ int main(int count,char **values) {
         }
         return 0;
     }
-    catalog_rules();one_call();close_and_reopen();unrelated_and_missing();every_failure();
+    catalog_rules();request_pace();one_call();close_and_reopen();unrelated_and_missing();every_failure();
     catalog.release();for (auto *value:pool) delete value;
     std::puts("PASS");
 }

@@ -749,15 +749,18 @@ void sound_voice_soundable_hook(void *self,bool value,Method *method) {
 namespace phone = idoly::presentation::phone_subtitles;
 pthread_mutex_t phone_mutex=PTHREAD_MUTEX_INITIALIZER;
 phone::Catalog phone_catalog;
+phone::Pace phone_pace;
 phone::Calls phone_calls;
 phone::Overlay phone_overlay;
 VoidMethod phone_talk_step_original,phone_view_frame_original,phone_view_finish_original;
 const void *(*phone_class_image)(void *);
 void *(*phone_class_named)(const void *,const char *,const char *);
 #include "loopback_http.hpp"
-// The server repeats only the header while this revision is current. A failed
-// or rejected reply keeps the previous lines.
+// Called every two seconds by one thread. The server repeats only the header
+// while this revision is current. A failed or rejected reply keeps the previous
+// lines.
 void poll_phone_subtitles() {
+    if (!phone_pace.due()) return;
     constexpr size_t document_size=phone::max_document+1, response_size=document_size+4096;
     char path[64];
     pthread_mutex_lock(&phone_mutex);
@@ -765,11 +768,12 @@ void poll_phone_subtitles() {
     pthread_mutex_unlock(&phone_mutex);
     char *document=static_cast<char *>(malloc(document_size+response_size));
     if (!document) return;
+    char *response=document+document_size;*response=0;
     phone::Catalog next;
-    if (exchange_http("GET",path,nullptr,document,document_size,document+document_size,response_size,phone::max_document)
-            && next.load(document,std::strlen(document))) {
-        pthread_mutex_lock(&phone_mutex);phone_catalog.take(next);pthread_mutex_unlock(&phone_mutex);
-    }
+    const bool loaded=exchange_http("GET",path,nullptr,document,document_size,response,response_size,phone::max_document)
+        && next.load(document,std::strlen(document));
+    if (loaded) { pthread_mutex_lock(&phone_mutex);phone_catalog.take(next);pthread_mutex_unlock(&phone_mutex); }
+    phone_pace.done(!loaded && *response); // An untouched buffer means that nothing answered.
     next.release();free(document);
 }
 bool phone_line(const char *clip,double seconds,uint64_t *shown,char *output) {

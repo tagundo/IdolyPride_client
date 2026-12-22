@@ -90,14 +90,18 @@ def transport(tmp_path_factory):
     if compiler is None:
         pytest.skip("A host C++ compiler is unavailable")
     program = tmp_path_factory.mktemp("transport") / "loopback-http"
+    bridge = (ROOT / "client-presentation/native/bridge.cpp").read_text()
+    start = bridge.index("void poll_phone_subtitles() {")
+    (program.parent / "phone_poll.inc").write_text(bridge[start:bridge.index("\n}\n", start) + 3])
     subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
-                    str(ROOT / "client-presentation/native/tests/loopback_http_test.cpp"), "-o", str(program)],
+                    "-I", str(program.parent), str(ROOT / "client-presentation/native/tests/loopback_http_test.cpp"), "-o", str(program)],
                    check=True, capture_output=True, timeout=60)
 
     def get(port, target, limit=MAX_BYTES):
         result = subprocess.run([str(program), str(port), target, str(limit)], capture_output=True, timeout=10)
         assert result.returncode in (0, 1), result.stderr
         return result.stdout if result.returncode == 0 else None
+    get.program = program
     return get
 
 
@@ -112,6 +116,47 @@ def test_native_transport_downloads_the_document_from_the_real_server(server, tr
     assert transport(port, "/client/phone-subtitles?revision=" + "0" * 16, len(document)) == document
     assert transport(port, "/client/phone-subtitles?revision=" + "0" * 16, len(document) - 1) is None
     assert transport(port, "/client/phone-subtitles?revision=" + subtitles.revision).endswith(b" 0 0\n")
+
+
+def test_native_client_asks_a_server_without_subtitles_less_and_less_often(tmp_path, transport):
+    failed = []
+    server = create_asset_server("127.0.0.1", 0, tmp_path,
+        http_request_callback=lambda row: failed.append(row) if row["phase"] == "failed" else None)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = subprocess.Popen([str(transport.program), str(server.server_address[1])],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def run(ticks):
+        client.stdin.write(f"{ticks}\n")
+        client.stdin.flush()
+        requests, revision = client.stdout.readline().split()
+        return int(requests), revision
+
+    try:
+        assert run(1800) == (20, "0" * 16)  # One hour. An older server keeps 128 records.
+        assert len(failed) == 20
+        server.phone_subtitles = subtitles = PhoneSubtitles(CLIPS)
+        assert run(118) == (0, "0" * 16)
+        assert run(5) == (5, subtitles.revision)  # The first good reply restores every tick.
+
+        class Broken:
+            accepts = staticmethod(lambda target: True)
+            reply = staticmethod(lambda target: b"broken\n")
+        server.phone_subtitles = Broken
+        assert run(7) == (3, subtitles.revision)
+        server.phone_subtitles = PhoneSubtitles()
+        assert run(8) == (1, server.phone_subtitles.revision)
+        server.shutdown()
+        server.server_close()
+        assert run(20) == (20, server.phone_subtitles.revision)  # Nothing answers, so nothing is recorded.
+        assert len(failed) == 20
+    finally:
+        client.stdin.close()
+        assert client.wait(timeout=10) == 0
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 @pytest.mark.parametrize("reply, body", [

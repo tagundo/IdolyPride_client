@@ -135,6 +135,17 @@ public:
     }
 };
 
+// Decides on every two-second tick whether to ask the server for the catalog.
+// An older server refuses this request and records every refusal, so the wait
+// then doubles up to about four minutes. No answer at all records nothing.
+class Pace {
+    static constexpr unsigned longest_ = 128;
+    unsigned ticks_ = 1, left_ = 0;
+public:
+    bool due() { return left_==0 || --left_==0; }
+    void done(bool refused) { left_=ticks_=!refused?1:ticks_<longest_?ticks_*2:longest_; }
+};
+
 struct Calls {
     uint32_t (*weak_new)(void *, bool) = nullptr;
     void *(*weak_get)(uint32_t) = nullptr;
