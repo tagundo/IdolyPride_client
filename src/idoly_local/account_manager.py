@@ -22,8 +22,9 @@ import time
 import uuid
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED, BadZipFile
 
-from .state import (ACCOUNT_SCHEMA, State, unpack_response, _ACCOUNT_SCHEMAS, _ACCOUNT_TABLES,
-                    _RESPONSE_MAX_BYTES, _ROW_MAX_BYTES)
+from .rpc import RpcFailure
+from .state import (ACCOUNT_SCHEMA, State, decode_feature, unpack_response, _ACCOUNT_MAX_BYTES, _ACCOUNT_SCHEMAS,
+                    _ACCOUNT_TABLES, _RESPONSE_MAX_BYTES, _ROW_MAX_BYTES)
 
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_ACCOUNT_JSON = 96 * 1024 * 1024
@@ -396,12 +397,17 @@ class AccountManager:
                 from .love import validate_progress
                 for row in tables["profile_love_progress"]:
                     validate_progress(row["response"], row["love_id"])
+            unpacked = 0
             for table in ("preference_receipts", "main_live_attempts"):
                 for row in tables[table]:
                     State.live_request_id(row["request_id"])
                     response = row["response"]
                     if table == "main_live_attempts":
+                        # The account limit counts stored bytes, and a crafted
+                        # row can unpack to a thousand times its size.
                         response = unpack_response(response)
+                        unpacked += len(response)
+                        _need(unpacked <= _ACCOUNT_MAX_BYTES, "account_extent_bound")
                     schema.response_type(row["path"]).FromString(response)
                     if table == "main_live_attempts":
                         seed = row["seed"]
@@ -412,6 +418,25 @@ class AccountManager:
             raise
         except Exception:
             raise AccountError("account_protobuf_invalid") from None
+
+    @staticmethod
+    def _readable_features(bundle):
+        """Refuse feature documents that this version could not load after an import.
+
+        Only an incoming archive is checked. An account that a newer version
+        left here must still be exportable and replaceable, or it could not be
+        backed up before a restore.
+        """
+        rows = bundle["tables"]["profile_feature_state"]
+        if not rows:
+            return
+        from .feature_context import check_document
+        from .feature_routes import FEATURES
+        for row in rows:
+            try:
+                check_document(FEATURES, row["feature"], decode_feature(row["response"]))
+            except (ValueError, RpcFailure):
+                raise AccountError("account_feature_state_invalid") from None
 
     def _summary(self, mode, bundle, revision):
         identity = bundle["tables"]["profiles"][0]
@@ -560,6 +585,7 @@ class AccountManager:
                 # explicitly start with empty rows for the tables it lacks.
                 bundle = State.upgrade_account(bundle)
                 self._validate(bundle)
+                self._readable_features(bundle)
                 after = os.fstat(stream.fileno())
                 _need((before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
                     after.st_size, after.st_mtime_ns, after.st_ctime_ns), "account_file_changed")

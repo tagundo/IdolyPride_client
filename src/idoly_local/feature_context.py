@@ -7,6 +7,7 @@ docs/feature-foundation.md for the rules that every feature follows.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import hashlib
 from types import MappingProxyType
@@ -63,10 +64,14 @@ class Feature:
 
     ``media`` admits the feature to the separate media account as well.
     ``observes`` names RPCs that other handlers answer; see ``observe``.
+    ``documents`` maps each feature document this class owns to a function that
+    raises ValueError for a document this version cannot read. It runs whenever
+    the document is loaded, stored or imported with an account archive.
     """
 
     media = False
     observes: frozenset[str] = frozenset()
+    documents: Mapping[str, Callable[[dict], None]] = MappingProxyType({})
 
     def __init__(self, context: FeatureContext):
         self.context = context
@@ -90,6 +95,13 @@ class Feature:
         This is a second transaction, so it may only record what a later call
         would find again.
         """
+
+
+def check_document(features, name: str, document: dict) -> None:
+    """Raise ValueError when the feature that owns a document cannot read it."""
+    for feature in features:
+        if name in feature.documents:
+            feature.documents[name](document)
 
 
 class FeatureTransaction:
@@ -127,15 +139,21 @@ class FeatureTransaction:
         del rows[index]
 
     def load(self, feature: str) -> dict | None:
-        """Read a feature document; the caller validates its fields."""
+        """Read a feature document that its owner in ``documents`` accepts."""
         raw = self._documents.get(feature)
         if raw is None:
             raw = self._view.feature(feature)
-        return None if raw is None else decode_feature(raw)
+        if raw is None:
+            return None
+        document = decode_feature(raw)
+        check_document(self.context.features, feature, document)
+        return document
 
     def store(self, feature: str, document: dict) -> None:
         """Replace a feature document when the transaction commits."""
-        self._documents[feature] = encode_feature(document)
+        raw = encode_feature(document)
+        check_document(self.context.features, feature, document)
+        self._documents[feature] = raw
 
     @property
     def lesson(self) -> bytes | None:
@@ -223,9 +241,12 @@ class FeatureContext:
     def document(self, feature: str) -> dict | None:
         """Read a feature document for a reply that changes nothing."""
         try:
-            return self.state.feature_state(self.profile, feature, self.schema.fingerprint)
+            document = self.state.feature_state(self.profile, feature, self.schema.fingerprint)
+            if document is not None:
+                check_document(self.features, feature, document)
         except ValueError:
             raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Local feature state is not readable") from None
+        return document
 
     def mutate(self, path: str, plain: bytes, change, *, request_id: str | None = None, receipt: bool = False,
                ruleset: str | None = None) -> bytes:

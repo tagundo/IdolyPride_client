@@ -272,8 +272,10 @@ def test_feature_documents_are_strict_bounded_json_objects(value):
 
 
 def test_feature_documents_are_canonical_unicode():
+    assert decode_feature(b'{"a": "\\ud83d\\ude00", "b": 1e3}') == {"a": "\U0001f600", "b": 1000.0}
     raw = encode_feature({"b": "소라", "a": [1, None, True]})
     assert raw == '{"a":[1,null,true],"b":"소라"}'.encode() and json.loads(raw) == decode_feature(raw)
-    for bad in (b"", b"{", b'{"a":1,"a":2}', b'{"a":Infinity}', b"\xff", bytearray(b"{}")):
+    for bad in (b"", b"{", b"[]", b'{"a":1,"a":2}', b'{"a":Infinity}', b'{"a":NaN}', b'{"a":1e999}', b'{"a":[-1e999]}',
+                b'{"a":"\\ud800"}', b'{"\\udfff":1}', b"[" * 200000, b"\xff", bytearray(b"{}")):
         with pytest.raises(ValueError, match="feature_state_invalid"):
             decode_feature(bad)

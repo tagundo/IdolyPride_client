@@ -88,7 +88,7 @@ def populated(state, schema, profile, label="Manager"):
             str((1<<64)-1), 1794810000000, b"\x08\x01"+UNKNOWN))
         db.execute("INSERT INTO profile_love_progress VALUES (?,?,?,?,?)", (profile, "love-23-0514",
             love_progress_bytes(), schema.fingerprint, "c"*64))
-        db.execute("INSERT INTO profile_feature_state VALUES (?,?,?,?)", (profile, "gifts", FEATURE, schema.fingerprint))
+        db.execute("INSERT INTO profile_feature_state VALUES (?,?,?,?)", (profile, "sample", FEATURE, schema.fingerprint))
     return payload
 
 
@@ -634,6 +634,54 @@ def test_an_account_with_compressed_live_replies_exports_and_imports(manager,sch
     copied = state.account_snapshot("copy")[0]["tables"]["main_live_attempts"]
     assert copied == [{**row, "profile": "copy"} for row in stored]
     assert state.main_live_attempt("copy", "10")["response"] == reply
+
+
+def test_a_feature_document_of_another_version_is_refused_before_an_import(manager,schema,monkeypatch):
+    from idoly_local import feature_routes
+    from idoly_local.feature_context import Feature
+    create(manager); create(manager, "target")
+    state = manager._state("normal")
+    good = exported(manager)
+    with state.connect() as db:
+        db.execute("UPDATE profile_feature_state SET response=? WHERE profile='target'", (b'{"version":2}',))
+        db.execute("INSERT INTO profile_feature_state VALUES ('sandbox','unknown_to_this_version',?,?)",
+                   (b'{"version":9}', schema.fingerprint))
+
+    def version_one(document):
+        if document.get("version") != 1:
+            raise ValueError("unknown version")
+
+    class Owner(Feature):
+        documents = {"sample": version_one}
+    monkeypatch.setattr(feature_routes, "FEATURES", (*feature_routes.FEATURES, Owner))
+    importing(manager, preview(manager, exported(manager))["token"], "copy")
+    # The unreadable account can still be saved, but not brought back here.
+    newer = exported(manager, "target")
+    before, (session, _) = state.account_snapshot("sandbox"), state.login("sandbox")
+    with pytest.raises(AccountError,match="account_feature_state_invalid"):
+        preview(manager, newer)
+    assert state.account_snapshot("sandbox") == before and state.authenticated(session,"sandbox")
+    importing(manager, preview(manager, good)["token"], "target", replace=True,
+              revision=state.account_snapshot("target")[1])
+    assert state.feature_state("target", "sample", schema.fingerprint)["version"] == 1
+
+
+def test_compressed_replies_cannot_unpack_past_the_account_limit(manager,schema,tmp_path,monkeypatch):
+    from idoly_local.state import LiveReceipt, FeatureChange
+    create(manager)
+    state = manager._state("normal")
+    reply = schema.response_type("/api.Quest/Start")(value=1).SerializeToString()+UNKNOWN*100000
+    for number in range(1, 5):
+        state.mutate_feature("sandbox", schema.fingerprint, lambda view: FeatureChange(reply, seed=1, started_time=1),
+                             receipt=LiveReceipt("/api.Quest/Start", str(number), "e"*64, "master", "live-v5"))
+    export = exported(manager)
+    assert Path(export["path"]).stat().st_size < 20000
+    unpacked, unpack = [], accounts.unpack_response
+    monkeypatch.setattr(accounts, "unpack_response", lambda raw: unpacked.append(1) or unpack(raw))
+    monkeypatch.setattr(accounts, "_ACCOUNT_MAX_BYTES", len(reply)*2)
+    with pytest.raises(AccountError,match="account_extent_bound"):
+        preview(manager, export)
+    assert len(unpacked) == 3  # The rows after the one that passed the limit were never unpacked.
 
 
 def test_schema_one_cannot_smuggle_a_later_table(manager,tmp_path):

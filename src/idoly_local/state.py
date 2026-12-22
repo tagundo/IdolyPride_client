@@ -107,20 +107,17 @@ def _feature_object(pairs):
     return result
 
 
-def _feature_constant(_value):
-    raise ValueError("feature_state_invalid")
-
-
 def decode_feature(raw: bytes) -> dict:
     """Parse one strict feature document. Each feature validates its own fields."""
     if type(raw) is not bytes or not 0 < len(raw) <= _ROW_MAX_BYTES["profile_feature_state"]:
         raise ValueError("feature_state_invalid")
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_feature_object, parse_constant=_feature_constant)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_feature_object)
+        # JSON can spell values that could never be saved again, such as NaN,
+        # 1e999 or half of a surrogate pair.
+        encode_feature(value)
     except (ValueError, RecursionError):
         raise ValueError("feature_state_invalid") from None
-    if type(value) is not dict:
-        raise ValueError("feature_state_invalid")
     return value
 
 
