@@ -58,7 +58,7 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 | `Auth.Login` | 로컬 프로필·세션 발급 |
 | `Master.Rule`, `Master.GetHelpCategory` | 로그인 전에도 준비한 fixture 제공; 없으면 `UNIMPLEMENTED` |
 | `Master.Get` | 준비한 MasterTag 응답, 또는 fixture; 둘 다 없으면 `UNIMPLEMENTED` |
-| `User.Get` | 요청 해시별 fixture → 일반 fixture → SQLite snapshot; 모두 없으면 `UNIMPLEMENTED` |
+| `User.Get` | 가져온 계정과 모시코이 진행이 있는 계정은 SQLite snapshot만; 그 밖에는 요청 해시별 fixture → 일반 fixture → snapshot; 모두 없으면 `UNIMPLEMENTED` |
 | `Home.*`, `Tutorial.Init/Progress/Skip/StartQuest`, `Deck.Save/Delete`, `Quest.Top/ListMain/ListAsset` | fixture 우선, 없으면 구현한 로컬 상태·목록 처리 |
 | `Profile.Top` | fixture 우선; 없으면 저장된 계층 포인트와 홈의 마스터 규칙으로 계급 조회, 순위 0·빈 로컬 친구 목록, 상태 변경 없음 |
 | `Profile.UpdateName` | fixture 우선; 없으면 이름만 원자적으로 저장하고 `commonResponse.updatedData.user` 반환; UTF-16 1–10단위·로컬 한 줄 입력 정책, 공식 금칙어 제외 |

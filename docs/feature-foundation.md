@@ -27,7 +27,9 @@ With only the stubs in place the server answers exactly as before.
 - `social.py` keeps its empty `Gift` lists. The media account still needs them, and
   `gifts.py` answers first for the ordinary account.
 - Only the integrator edits `README.md`, `docs/gameplay-status.md`,
-  `docs/original-client-baseline.md` and the RPC coverage CSV.
+  `docs/original-client-baseline.md` and the RPC coverage CSV. When an RPC is answered for the
+  first time or by another module, run `tools/rpc_coverage.py`, write its `scope_limit` and correct
+  the counts in `docs/original-client-baseline.md`; `tests/test_rpc_coverage.py` fails until then.
 
 ## A feature
 
