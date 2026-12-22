@@ -36,6 +36,9 @@ _ACCOUNT_TABLES_V2 = _ACCOUNT_TABLES_V1 + (
 _ACCOUNT_TABLES = _ACCOUNT_TABLES_V2 + (
     ("profile_feature_state", ("profile", "feature", "response", "schema_sha256"), ("profile", "feature")),
 )
+# Kept only on this device: login sessions, and the open outing of the media
+# gallery, which its account row deletes by cascade.
+_LOCAL_TABLES = frozenset(("sessions", "media_excursion_state"))
 ACCOUNT_SCHEMA = 3
 _ACCOUNT_SCHEMAS = {1: _ACCOUNT_TABLES_V1, 2: _ACCOUNT_TABLES_V2, ACCOUNT_SCHEMA: _ACCOUNT_TABLES}
 _ACCOUNT_MAX_BYTES = 64 * 1024 * 1024
@@ -845,9 +848,10 @@ class State:
 
     @staticmethod
     def _account_rows(db, profile: str) -> dict | None:
-        expected = {row[0] for row in _ACCOUNT_TABLES} | {"sessions"}
+        owned = {row[0] for row in _ACCOUNT_TABLES}
         present = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-        if present != expected:
+        # A table that this version does not know may hold account data.
+        if not owned <= present <= owned | _LOCAL_TABLES:
             raise ValueError("account_database_schema_differs")
         for table, columns, _primary in _ACCOUNT_TABLES:
             if tuple(row[1] for row in db.execute("PRAGMA table_info(" + table + ")")) != columns:
