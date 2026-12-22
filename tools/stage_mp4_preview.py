@@ -29,7 +29,7 @@ REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-mp4-preview.yml"
 CODEC_WORKFLOW = ".github/workflows/verify-mp4-codecs.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
-VERSION = "2026.11.23.10"
+VERSION = "2026.12.22.1"
 APK = "IdolyPride-Unified-" + VERSION + "-prototype.apk"
 APK_REPORT = APK.removesuffix(".apk") + ".provenance.json"
 VERIFICATION = "MP4-PREVIEW-VERIFICATION.json"
@@ -37,6 +37,7 @@ ANDROID_VERIFICATION = "ANDROID-MP4-PREVIEW-VERIFICATION.json"
 MIB = 1024 * 1024
 MAX_FILE = 768 * MIB
 CODEC_WAIT = 2400
+GUIDE = "docs/restoration-round-1.md"
 MP4_NATIVE = {"client-presentation/native/" + name for name in (
     "mp4_encoder_api.h", "mp4_android_encoder.hpp", "mp4_game_adapter.hpp", "mp4_game_bindings.hpp", "mp4_runtime.hpp",
     "mp4_session_api.h", "mp4_queue.hpp", "mp4_queue_runtime.hpp", "mp4_queue_cleanup.hpp", "mp4_selection_capture.hpp",
@@ -69,6 +70,17 @@ MP4_JAVA = {"android-server/app/src/main/java/game/qualiarts/idolypride/localser
             "src/idoly_local/mp4_audio_broker.py", "src/idoly_local/mp4_audio_bundle.py", "src/idoly_local/mp4_export_library.py", "src/idoly_local/mp4_titles.py",
             "tools/refresh_korean_translation_bundle.py", "data/latest-korean-translations-pin.json",
             "tools/korean_server_data_pin.py", "data/korean-master-data-pin.json"}
+
+
+def update_notes(source):
+    """What an owner must read before installing; the guide has the details."""
+    return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
+            "내보내기에서 오류가 나면 안내의 2번을 따르세요. "
+            "이 버전이 한 번 연 데이터는 이전 앱에서 계정 목록, 내보내기, 가져오기, 복원을 할 수 없고, "
+            "영역 1을 끝낸 계정은 이전 앱의 홈에 들어가지 못합니다. 앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
+            "새 기능, 켜는 방법, 로컬 규칙과 기기에서 확인할 것은 [1차 복원 안내](https://github.com/" + REPO
+            + "/blob/" + source + "/" + GUIDE + ")에 있습니다. 메인 라이브는 기본으로 꺼져 있습니다. "
+            "휴대전화, iPad, PlayCover에서는 아직 확인하지 않았습니다.\n\n")
 
 
 def need(value, message):
@@ -302,7 +314,7 @@ def ios_files(folder, source):
                 need(hashlib.file_digest(incoming, "sha256").hexdigest() == members[row.filename], "ipa_member_bytes_differ")
         app = "Payload/IDOLY PRIDE.app/"
         info = plistlib.loads(archive.read(app + "Info.plist"))
-        need(info.get("CFBundleVersion") == "2026.1123.10", "ipa_preview_version_differs")
+        need(info.get("CFBundleVersion") == "2026.1222.1", "ipa_preview_version_differs")
         need(members[app + "Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer"] == native["post_sign_binary_sha256"]
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")
@@ -709,7 +721,7 @@ def stage_from_producer(source, work, *, producer, android_only=False):
                 matches = [asset for asset in release["assets"] if asset["name"] == path.name]
             need(len(matches) == 1, "uploaded_asset_missing_or_duplicate")
             proof["verified_assets"].append(verify_asset(matches[0], path, work)); save()
-        body = ("Offline MP4 APK and IPA preview built from `" + source + "`.\n\n"
+        body = (update_notes(source) + "Offline MP4 APK and IPA preview built from `" + source + "`.\n\n"
                 "Persistent MV export queue with reordering, retry and per-job saving. Android background rendering is experimental and off by default; iOS pauses and resumes when returning.\n\n"
                 "Export frame rate, codec, bitrate mode and output size are saved automatically. Bitrate supports a numeric recommendation and custom Mbps; width and height can be entered separately. Existing queue jobs keep the options captured when registered.\n\n"
                 "MV target discovery includes explicit-size and already-created targets; odd source sizes are normalized for the encoder. Paused Android MVs are revalidated after returning to the game. Korean ADV, display text and master translations retain the pinned 11ecceb source; untranslated event banners retain their originals.\n\n"
@@ -717,7 +729,7 @@ def stage_from_producer(source, work, *, producer, android_only=False):
                 "Actual game MV rendering, device export fidelity and PlayCover execution remain unverified.\n\n"
                 "Every asset was downloaded in full and SHA-256 verified. See MP4-PREVIEW-VERIFICATION.json and SHA256SUMS.\n")
         if android_only:
-            body = (android_producer_marker(producer_identity) + "\n\nAndroid-only MP4 preview built from `" + source + "`.\n\n"
+            body = (android_producer_marker(producer_identity) + "\n\n" + update_notes(source) + "Android-only MP4 preview built from `" + source + "`.\n\n"
                     "APK signatures, current-source preservation/provenance and pinned Korean data were verified. "
                     "Both current-source synthetic codec jobs passed. The IPA is not part of this draft.\n\n"
                     "Core runtime/device execution and actual game MV export have not been verified by this staging job.\n\n"

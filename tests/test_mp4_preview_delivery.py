@@ -439,6 +439,9 @@ def test_stage_reads_back_six_assets_and_keeps_tag_source_in_final_draft_patch(t
     assert len(state["patches"]) == 1 and len([item for item in state["writes"] if item.startswith("upload:")]) == 6
     assert state["patches"][0]["tag_name"] == delivery.tag(SOURCE)
     assert state["patches"][0]["target_commitish"] == SOURCE
+    # An owner reads this before installing over real accounts.
+    assert state["patches"][0]["body"].startswith("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.**")
+    assert SOURCE + "/" + delivery.GUIDE in state["patches"][0]["body"] and (delivery.ROOT / delivery.GUIDE).is_file()
 
 
 def test_valid_untagged_url_is_captured_after_last_patch_without_repair(tmp_path, monkeypatch):
