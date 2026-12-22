@@ -23,7 +23,7 @@
 
 #define CHECK(value) do { if (!(value)) { \
     fprintf(stderr, "FAILED line %d: %s (errno %d)\n", __LINE__, #value, errno); exit(1); } } while (0)
-enum { WORKERS = 8, CALLS = 200, MAX_INPUT = 16 * 1024 * 1024 };
+enum { WORKERS = 8, CALLS = 200, INPUT_LIMIT = 16 * 1024 * 1024 };
 
 static uint32_t (*abi_version)(void);
 static int (*simulate)(const void *, size_t, void **, size_t *, void **, size_t *);
@@ -147,10 +147,10 @@ int main(int argc, char **argv) {
         refuse(invalid[index], strlen(invalid[index]));
     refuse(NULL, 0);
     refuse(NULL, 1);
-    char *oversized = malloc(MAX_INPUT + 1);
+    char *oversized = malloc(INPUT_LIMIT + 1);
     CHECK(oversized != NULL);
-    memset(oversized, ' ', MAX_INPUT + 1);
-    refuse(oversized, MAX_INPUT + 1);
+    memset(oversized, ' ', INPUT_LIMIT + 1);
+    refuse(oversized, INPUT_LIMIT + 1);
     free(oversized);
     release(NULL);
     void *slot = NULL;
