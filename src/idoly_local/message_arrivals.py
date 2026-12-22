@@ -220,13 +220,12 @@ class MessageArrivals(Feature):
             return None
 
     def _receive(self, tx):
-        arrived = self._shown.arrived(tx.snapshot)
-        rows = {row.messageId: row for row in tx.snapshot.messages if row.messageStatusType >= SCHEDULED}
+        rows = {row.messageId: row for row in tx.snapshot.messages
+                if row.messageStatusType >= SCHEDULED and row.messageId in self._source.talks}
+        if self._shown.arrived(tx.snapshot) is None:
+            rows.pop(self._opening, None)  # As long as nothing else has arrived, the tutorial answers for it.
         wanted = [rows.get(identity) for identity in dict.fromkeys(tx.request.messageIds)]
-        if (not wanted or any(row is None or row.messageId not in self._source.talks for row in wanted)
-                or all(row.messageStatusType == FINISHED for row in wanted)):
-            raise _Elsewhere
-        if arrived is None and any(row.messageId == self._opening for row in wanted):
+        if not wanted or None in wanted:
             raise _Elsewhere
         schedules = {row.messageId: row.scheduledTime for row in tx.snapshot.messageSchedules}
         for row in wanted:

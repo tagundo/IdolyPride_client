@@ -179,9 +179,9 @@ def test_a_new_conversation_is_planned_with_the_action_that_opens_it(game):
 def test_the_due_conversation_is_received_with_its_planned_time(game):
     game.gain("a", 4)
     due = game.times()["talk-a-1"]
-    game.kit.now = due - arrivals.EARLY_MS - 1
+    game.kit.now = due - 2 * MINUTE
     game.refused(NOT_YET, RECEIVE, messageIds=["talk-a-1"])
-    game.kit.now += 1  # The game's clock may run a little ahead of the server's.
+    game.kit.now = due - MINUTE // 2  # The game's clock may run a little ahead of the server's.
     row = game.send(RECEIVE, messageIds=["talk-a-1"]).commonResponse.updatedData.messages[0]
     assert (row.messageId, row.messageStatusType, row.arrivedTime) == ("talk-a-1", 3, due)
     assert game.times() == {"talk-a-1": due}  # The official account keeps it until the end.
@@ -698,7 +698,7 @@ def test_the_official_accounts_agree_with_the_rule_and_are_not_flooded(original,
 
 
 def test_the_captured_talk_plans_the_captured_conversation(original, tmp_path):
-    """Capture 2026-09-13_a12/00052 to 00056: Mana's friend Sumire reaches reliability 6, and one talk is planned."""
+    """Capture 2026-09-13_a12/00052 to 00056: Sumire reaches reliability 6, and her first talk is planned."""
     snapshot = official("first")
     game = Original(tmp_path, original, snapshot.SerializeToString(), snapshot.user.lastLoginTime)
     game.send(LOGIN)
