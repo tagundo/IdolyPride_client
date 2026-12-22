@@ -16,7 +16,15 @@ GPU_CASES = ("complete_release", "unknown_queue_producer", "unverified_source",
              "stale_epoch", "active_or_duplicate_draw", "gpu_wait",
              "retire_once_after_retry", "cleanup_without_old_source_lookup",
              "stale_final_fence", "submit_failure", "execute_did_not_return",
-             "aligned_atomic_read", "wrong_thread", "foreign_source", "unknown_gpu_work")
+             "aligned_atomic_read", "wrong_thread", "foreign_source", "unknown_gpu_work",
+             "render_hold_activity")
+
+
+def render_hold_activity(bridge):
+    start = bridge.index("struct Mp4RenderHoldState {")
+    state = bridge[start:bridge.index("struct Mp4RenderHoldReader {", start)]
+    start = bridge.index("void mp4_render_hold_gpu_activity()noexcept{")
+    return state + bridge[start:bridge.index("\n}", start) + 2]
 
 
 @pytest.fixture(scope="module", params=("android", "ios"))
@@ -31,7 +39,8 @@ def gpu_host(tmp_path_factory, request):
     fixture = (ROOT / "tests/mp4_gpu_host_harness.cpp").read_text()
     folder = tmp_path_factory.mktemp("gpu-host-" + request.param)
     source, binary = folder / "host.cpp", folder / "host"
-    source.write_text(fixture.replace("// SHIPPING_GPU_FENCE_HOST", actual))
+    source.write_text(fixture.replace("// SHIPPING_RENDER_HOLD_ACTIVITY", render_hold_activity(bridge))
+                      .replace("// SHIPPING_GPU_FENCE_HOST", actual))
     command = [compiler, "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                "-Wno-misleading-indentation", "-fsanitize=address,undefined",
                "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]

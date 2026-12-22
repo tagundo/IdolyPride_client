@@ -57,6 +57,7 @@ std::atomic<bool>mp4_native_clock_source_ready{true};
 struct{const char*native_sha256="engine";}mp4_native_profile;
 struct alignas(16) Blob{uint8_t bytes[128]{};}command_class,command,ctor_method,dispose_method,create_method;
 bool game_call(){return on_thread;}
+// SHIPPING_RENDER_HOLD_ACTIVITY
 bool mp4_prefix(const mp4game::Binding&){return code_verified;}
 bool mp4_hook_was_statically_verified(const mp4game::Binding&){return false;}
 bool mp4_mapped(uintptr_t,size_t,bool){return map_allowed;}
@@ -90,6 +91,10 @@ int main(int argc,char**argv){assert(argc==2);setup();int c=std::atoi(argv[1]);a
  else if(c==15){assert(mp4_gpu_preflight(4,9)==R::ok);assert(!mp4_gpu_fence_host.configured);on_thread=false;assert(mp4_gpu_preflight(4,9)==R::stale);assert(mp4_gpu_begin_draw(s)==R::stale);}
  else if(c==16){assert(mp4_gpu_begin_draw(s)==R::ok);assert(mp4_gpu_end_draw(s));auto foreign=ticket(22);foreign.source_generation++;assert(mp4_gpu_begin_draw(foreign)==R::stale);assert(mp4_gpu_fence::retires==0);}
  else if(c==17){assert(mp4_gpu_begin_draw(s)==R::ok);assert(mp4_gpu_end_draw(s));mp4_gpu_unknown_work(9);assert(!mp4_gpu_release(9));}
+ else if(c==18){auto&hold=mp4_render_hold_state;hold.gpu_receipt=5;
+  assert(mp4_gpu_begin_draw(s)==R::ok&&mp4_gpu_end_draw(s));assert(!hold.activity&&hold.gpu_receipt==5);
+  hold.active=true;assert(mp4_gpu_begin_draw(ticket(21))==R::ok&&mp4_gpu_end_draw(ticket(21)));assert(hold.activity==1&&!hold.gpu_receipt);
+  hold.activity=~uint64_t(0);assert(mp4_gpu_begin_draw(ticket(22))==R::ok);assert(hold.untracked.load()&&hold.activity==~uint64_t(0));}
  else return 2;
  return 0;
 }

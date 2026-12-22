@@ -15,7 +15,12 @@ def auxiliary(tmp_path_factory,request):
     if not compiler:pytest.skip('Host C++ compiler required')
     bridge=(ROOT/'client-presentation/native/bridge.cpp').read_text()
     actual=bridge.split('// BEGIN_MP4_GPU_AUXILIARY_HOST',1)[1].split('// END_MP4_GPU_AUXILIARY_HOST',1)[0]
+    start=bridge.index('struct Mp4RenderHoldState {')
+    hold=bridge[start:bridge.index('struct Mp4RenderHoldReader {',start)]
+    start=bridge.index('void mp4_render_hold_gpu_activity()noexcept{')
+    hold+=bridge[start:bridge.index('\n}',start)+2]
     prefix=r'''
+#include <atomic>
 #include <cassert>
 #include <cstdint>
 #include <stdexcept>
@@ -24,6 +29,7 @@ enum class Mp4SceneResult{ok,waiting,stale,unsupported,invalid};
 bool thread_ok=true,recipe_ok=true,source_ok=true,configure_ok=true,gl_wait=false,dispatch_ok=true,proof_throws=false,dispatch_throws=false;
 int configs=0,source_checks=0,dispatches=0,failed=0,retires=0,copy_calls=0;
 bool game_call(){return thread_ok;}
+// SHIPPING_RENDER_HOLD_ACTIVITY
 namespace mp4_gpu_fence{
 enum class Result{ready,waiting,quarantined};
 Result completed=Result::waiting;
@@ -70,7 +76,9 @@ int main(int argc,char**argv){
   auto&v=mp4_gpu_fence_host;mp4_gpu_host_configure_for(v,7,mode=="render_foreign"?10:9,0);
   v.sequence=1;v.draw=mode=="render_inflight";
  }
+ auto&hold=mp4_render_hold_state;hold.active=mode=="render_hold_activity";hold.gpu_receipt=5;
  R first=mp4_gpu_auxiliary_begin(7,9,11,&ticket);
+ assert(hold.active?hold.activity==1&&!hold.gpu_receipt:!hold.activity&&hold.gpu_receipt==5);
  if(mode=="foreign_thread"||mode=="missing_recipe"||mode=="unknown_recipe"||mode=="render_foreign"){
   assert(first==R::stale&&!ticket&&!copy_calls);return 0;
  }
@@ -119,14 +127,14 @@ int main(int argc,char**argv){
 }
 '''
     folder=tmp_path_factory.mktemp('gpu-aux-'+request.param);source=folder/'test.cpp';binary=folder/'test'
-    source.write_text(prefix+actual+driver)
+    source.write_text(prefix.replace('// SHIPPING_RENDER_HOLD_ACTIVITY',hold)+actual+driver)
     cmd=[compiler,'-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-pie','-no-pie']
     if request.param=='ios':cmd+=['-DIDOLY_DARWIN_BRIDGE']
     result=subprocess.run(cmd+[str(source),'-o',str(binary)],capture_output=True,text=True,timeout=30)
     assert result.returncode==0,result.stdout+result.stderr
     return binary
 
-@pytest.mark.parametrize('mode',['normal','null_ticket','foreign_thread','missing_recipe','unknown_recipe','configure_failure','gl_wait','render_inflight','render_pending','render_foreign','duplicate_begin','wrong_complete','copy_exception','proof_lost','proof_exception','dispatch_exception','dispatch_unreturned','sequential','reuse'])
+@pytest.mark.parametrize('mode',['normal','null_ticket','foreign_thread','missing_recipe','unknown_recipe','configure_failure','gl_wait','render_inflight','render_pending','render_foreign','duplicate_begin','wrong_complete','copy_exception','proof_lost','proof_exception','dispatch_exception','dispatch_unreturned','sequential','reuse','render_hold_activity'])
 def test_actual_auxiliary_owner_tickets_fence_and_retirement(auxiliary,mode):
     result=subprocess.run([str(auxiliary),mode],capture_output=True,text=True,timeout=5)
     assert result.returncode==0,result.stdout+result.stderr
