@@ -61,7 +61,9 @@ An exception in `settle` refuses the whole action, a login included.
 
 `observe` is a second transaction after a reply that is already saved. When it fails, also
 because the database is locked or full, that is only logged and the player still gets the reply.
-So it may only record what a later call would find again.
+So it may only record what a later call would find again, with `context.note(name, change)`: that
+replaces one feature document and settles nothing else, because nobody receives a reply that
+could carry the changed rows.
 
 A typical action:
 
@@ -99,6 +101,7 @@ action repairs an account that is already past an area, because `settle` runs th
 | --- | --- |
 | `mutate(path, plain, change, *, request_id=None, receipt=False, ruleset=None) -> bytes` | Runs `change(tx)`, then every `settle`, commits everything together and returns the reply. |
 | `read()` / `document(name)` | Current snapshot / feature document for a reply that changes nothing. |
+| `note(name, change)` | Saves `change(document or None)` for `observe`; no feature settles. |
 | `request(path, plain)` | Parsed request, or INVALID_ARGUMENT. |
 | `catalog`, `conditions`, `cards`, `grants` | The shared services below. |
 | `now_ms()` | Unix milliseconds. Inside a transaction use `tx.now_ms`. |
@@ -164,7 +167,7 @@ document can still be exported and replaced.
 | Star-ups, by pieces or by duplicates | `card_rarity_up(card_id, levels)`, from `grow_card` |
 | Skill level-ups | `skill_level_up(card_id, levels)`, from item 1 |
 | Live clears | `live_clear(quest_id, count)`, from item 2 |
-| Profile setting | `profile_set()`, from `Missions.observe` of the profile RPCs |
+| Profile setting | `profileSet` in the `missions` document, noted by `Missions.observe` after the profile RPCs |
 | Login days | `on_login`; `totalCount.loginCount` |
 | Manager level, card level reached | `user.managerLevel`, `cards[].level` |
 | Main-area clears | `quests[].lastClearedTime`, `areas[].clearQuestCount` |

@@ -50,6 +50,10 @@ def check_missions(document):
         raise ValueError("unknown mission document")
 
 
+def _empty():
+    return {"version": 1, "day": 0, "dailyLevel": 0, "week": 0, "weeklyLevel": 0, "profileSet": False}
+
+
 class _Mission(NamedTuple):
     """One original mission; ``rewards`` maps each threshold, ascending, to its reward."""
 
@@ -238,17 +242,12 @@ class Missions(Feature):
             return
         document = self.context.document(_DOCUMENT)
         if document is None or not document["profileSet"]:
-            self.context.mutate(path, b"", lambda tx: tx.emit("profile_set"))
+            self.context.note(_DOCUMENT, lambda saved: {**(saved or _empty()), "profileSet": True})
 
     def settle(self, tx):
         if not self._index.missions:
             return
         document = self._levels(tx)
-        if any(event.name == "profile_set" for event in tx.events):
-            # The player never sees the reply of ``observe``. Only take a note,
-            # so that the next reply brings the row together with its message.
-            tx.store(_DOCUMENT, {**document, "profileSet": True})
-            return
         rows = _rows(tx.snapshot)
         self._reset(tx, rows)
         counted = {kind: sum(event.values[field] for event in tx.events if event.name == name)
@@ -272,8 +271,7 @@ class Missions(Feature):
     def _levels(self, tx) -> dict:
         """Keep the manager level of the first visit of this day and this week."""
         document = tx.load(_DOCUMENT)
-        now = dict(document or {"version": 1, "day": 0, "dailyLevel": 0, "week": 0, "weeklyLevel": 0,
-                                "profileSet": False})
+        now = dict(document or _empty())
         for period, number, level in (("day", jst_day(tx.now_ms), "dailyLevel"),
                                       ("week", jst_week(tx.now_ms), "weeklyLevel")):
             if now[period] < number:

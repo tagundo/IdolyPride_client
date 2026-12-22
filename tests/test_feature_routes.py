@@ -10,18 +10,20 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit
+from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters
+import test_gifts
+import test_lesson_areas
+import test_missions
 from idoly_local import feature_routes, gameplay, state as state_module
 from idoly_local.feature_context import EVENTS, Feature, Login
 from idoly_local.gameplay import Gameplay
 from idoly_local.grants import GOLD, Resource
 from idoly_local.lessons import LessonClock, OrdinaryLessons
-from idoly_local.missions import Missions
+from idoly_local.missions import Missions, check_missions
 from idoly_local.rpc import RpcCode
 from idoly_local.state import State
 
 PATH = "/api.Card/Enhance"
-RESTORED = ()
 
 
 @pytest.fixture
@@ -34,16 +36,10 @@ def use(kit, *features):
     kit.context.features = tuple(kind(kit.context) for kind in features)
 
 
-def test_every_unfinished_feature_passes_its_requests_on(kit):
-    before = kit.dump()
-    for path in RESTORED:
-        assert path in kit.schema.methods
-        assert kit.routes.handle(path, b"", "1") is None, path
+def test_home_stays_untouched_without_a_feature_that_fills_it(kit):
     raw = kit.schema.response_type("/api.Home/Enter")(currentMainAreaId="area").SerializeToString() + UNKNOWN
     use(kit, *(type(feature) for feature in kit.context.features if type(feature).fill_home is Feature.fill_home))
     assert kit.routes.fill_home(raw) is raw
-    kit.routes.observe("/api.Profile/UpdateMessage")
-    assert kit.dump() == before
 
 
 def test_only_features_that_allow_it_run_for_the_media_account(tmp_path):
@@ -277,7 +273,7 @@ def test_the_application_asks_features_first_and_fills_home_last(kit):
             home.hasReceivableGift = snapshot.user.name == "Tester"
 
         def observe(self, path):
-            self.context.mutate(path, b"", lambda tx: tx.store("seen", {"path": path}))
+            self.context.note("seen", lambda saved: {"path": path})
     app = kit.application()
     assert app.gameplay.catalog is app.features.context.catalog
     assert app.lessons.features is app.story_reads.features is app.home_talks.features is app.features.context
@@ -288,12 +284,54 @@ def test_the_application_asks_features_first_and_fills_home_last(kit):
     assert kit.send(app, "/api.Home/Enter").hasReceivableGift is True
 
 
+def test_a_profile_edit_before_the_first_login_changes_only_the_profile(tmp_path):
+    """Nobody gets a second reply, so what is due waits for one that the player sees."""
+    kit = Kit(tmp_path, edit=test_lesson_areas.wallet, tables={
+        **test_missions.tables(), **test_lesson_areas.tables(), "Reward": [*masters()["Reward"], test_gifts.STARTER],
+        "LoginBonus": None})  # None leaves the embedded original table.
+    app = kit.application()
+    kit.send(app, "/api.Home/Enter")  # Starts the lesson clock of the first area.
+    def clear(raw):
+        snapshot = kit.schema.response_type(USER).FromString(raw)
+        snapshot.areas.add(areaId="area-main-001", clearQuestCount=2, lastClearedTime=kit.now)
+        return snapshot.SerializeToString()
+    kit.state.mutate_snapshot("player", kit.schema.fingerprint, clear)  # As an older version saved it.
+    kit.now += HOUR
+    before, clock = kit.snapshot(), kit.state.lesson_progress("player")
+    expected = type(before).FromString(before.SerializeToString())
+    expected.user.name = "Renamed"
+    assert kit.send(app, "/api.Profile/UpdateName", name="Renamed").commonResponse.updatedData.user == expected.user
+    assert kit.snapshot() == expected and kit.state.lesson_progress("player") == clock
+    assert app.features.context.document("missions")["profileSet"]
+    assert app.features.context.document("gifts") is app.features.context.document("login_bonus") is None
+    reply = kit.send(app, "/api.Home/Login")
+    assert {row.notificationType for row in reply.commonResponse.updatedData.notifications} == {2, 3}
+    assert "ms-n-profile" in {row.missionId for row in reply.commonResponse.updatedData.missions}
+    assert kit.snapshot().points[0].amount > expected.points[0].amount  # The lesson time of the cleared area.
+    assert_reply_covers_changes(expected, kit.snapshot(), reply)
+
+
+def test_a_note_replaces_one_document_and_nothing_else(kit):
+    class Owner(Feature):
+        documents = {"seen": check_missions}
+
+        def settle(self, tx):
+            raise AssertionError("not an action")
+    use(kit, Owner)
+    good = {"version": 1, "day": 1, "dailyLevel": 1, "week": 1, "weeklyLevel": 1, "profileSet": False}
+    snapshot = kit.state.snapshot("player")
+    kit.context.note("seen", lambda saved: good if saved is None else pytest.fail("not empty"))
+    kit.context.note("seen", lambda saved: {**saved, "day": 2})
+    assert kit.context.document("seen") == {**good, "day": 2} and kit.state.snapshot("player") == snapshot
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.context.note, "seen", lambda saved: {**saved, "day": -1})
+
+
 def test_failed_bookkeeping_never_hides_a_saved_reply(kit, caplog):
     class Broken(Feature):
         observes = frozenset({PATH})
 
         def observe(self, path):
-            self.context.mutate(path, b"", lambda tx: tx.load(3))
+            self.context.note("seen", lambda saved: {"path": path})
 
         def on_login(self, tx, login):
             raise AssertionError("not a login")
@@ -311,7 +349,7 @@ def test_a_locked_database_after_the_reply_never_hides_the_reply(kit, caplog, mo
         def observe(self, path):
             with closing(sqlite3.connect(kit.state.path, isolation_level=None)) as other:
                 other.execute("BEGIN IMMEDIATE")
-                self.context.mutate(path, b"", lambda tx: tx.store("seen", {}))
+                self.context.note("seen", lambda saved: {})
     app = kit.application()
     app.features.context.features = (Probe(app.features.context),)
     monkeypatch.setattr(state_module, "_BUSY_SECONDS", 0)

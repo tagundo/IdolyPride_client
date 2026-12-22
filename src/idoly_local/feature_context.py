@@ -33,7 +33,6 @@ EVENTS = MappingProxyType({
     "card_rarity_up": ("card_id", "levels"),
     "skill_level_up": ("card_id", "levels"),
     "live_clear": ("quest_id", "count"),
-    "profile_set": (),
 })
 
 
@@ -92,8 +91,8 @@ class Feature:
     def observe(self, path: str) -> None:
         """Follow an RPC from ``observes`` that has already been answered and saved.
 
-        This is a second transaction, so it may only record what a later call
-        would find again.
+        Nobody receives a reply here, so it may only record what a later call
+        would find again, with ``FeatureContext.note``.
         """
 
 
@@ -247,6 +246,23 @@ class FeatureContext:
         except ValueError:
             raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Local feature state is not readable") from None
         return document
+
+    def note(self, feature: str, change) -> None:
+        """Replace one feature document by ``change(document or None)``, for ``observe``.
+
+        No other feature settles: the client would never get the rows that it
+        changed, and later replies would take them for already sent.
+        """
+        def run(view):
+            raw = view.feature(feature)
+            document = change(decode_feature(raw) if raw is not None else None)
+            check_document(self.features, feature, document)
+            return FeatureChange(b"", features={feature: encode_feature(document)})
+
+        try:
+            self.state.mutate_feature(self.profile, self.schema.fingerprint, run)
+        except ValueError as error:
+            raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Local feature state cannot be updated") from error
 
     def mutate(self, path: str, plain: bytes, change, *, request_id: str | None = None, receipt: bool = False,
                ruleset: str | None = None) -> bytes:
