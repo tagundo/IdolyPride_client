@@ -609,6 +609,22 @@ def server_gate_observation(value):
     return clean
 
 
+def validate_live_engine(value):
+    """The packaged engine answers one call; a package without it says so."""
+    keys = ("reply_ok", "included", "state", "verified", "sigpipe_still_ignored", "working_directory_unchanged")
+    observed = {key: value.get(key) for key in keys} if type(value) is dict else {}
+    included = observed.get("included")
+    if (type(included) is not bool or observed["verified"] is not included
+            or observed["state"] != ("loaded" if included else "failed")
+            or any(observed[key] is not True for key in ("reply_ok", "sigpipe_still_ignored", "working_directory_unchanged"))):
+        error = ProbeError("live_engine_check_failed")
+        reason = value.get("reason") if type(value) is dict else None
+        error.native_detail = (json.dumps(observed, default=str, sort_keys=True)
+                               + (" " + reason if type(reason) is str else ""))[:2000]
+        raise error
+    return observed
+
+
 def validate_report(value):
     require(type(value) is dict and type(value.get("schema")) is int and value["schema"] == 1,
             "probe_schema_differs")
@@ -854,8 +870,9 @@ def validate_report(value):
             and type(after_runtime) is dict and after_runtime.get("running") is True
             and after_runtime.get("grpc_address") == "127.0.0.1:50051"
             and after_runtime.get("asset_url") == "http://127.0.0.1:8080", "server_stopped_after_menu_close")
+    live_engine = validate_live_engine(value.get("live_engine"))
     # Copy only public, explicitly checked fields into the audit.
-    return {"schema": 1, "original_called": 1, "main_thread": True,
+    return {"schema": 1, "original_called": 1, "main_thread": True, "live_engine": live_engine,
             "application_argument_matches": True, "command_completion_main_thread": True,
             "crypto_completion_main_thread": True,
             "native_crypto": {"ok": True, "nist_encrypt": True, "nist_decrypt": True,
@@ -3380,6 +3397,7 @@ def run_probe(app, audit, *, device_type=None, runtime=None, timeout=MAX_PROBE_S
         require(info.get("CFBundleIdentifier") == BUNDLE_ID
                 and info.get("CFBundleSupportedPlatforms") == ["iPhoneSimulator"], "fake_unity_probe_app_required")
         report["bundle_id"] = BUNDLE_ID
+        engine_included = (app / "Frameworks/IdolyLive.framework/IdolyLive").is_file()
         stage = "public_schema"
         schema, report["descriptor_sha256"] = load_schema(app)
         stage = "language_canaries"
@@ -3448,6 +3466,7 @@ def run_probe(app, audit, *, device_type=None, runtime=None, timeout=MAX_PROBE_S
             report["launch_ack_checkpoint"] = failure_checkpoint(container)
         stage = "startup_gate_report"
         report["native_probe"] = wait_report(container, remaining, expected_language="ko", run_index=0, account_fixture=account_harness, ui_driver=ui_driver, simulator_udid=created, process_sampler=owned_sampler)
+        require(report["native_probe"]["live_engine"]["included"] is engine_included, "live_engine_package_differs")
         report["official_prompt_ui_test"] = report["native_probe"]["menu_lifetime"]["official_prompt"]["ui_test"]
         summaries = [validate_language_relaunch_report(report["native_probe"],"ko",run_index=0)]
         compare_language_canaries(summaries[0],"ko",canaries,report["language_canaries_sha256"])
@@ -3480,6 +3499,7 @@ def run_probe(app, audit, *, device_type=None, runtime=None, timeout=MAX_PROBE_S
                 report.setdefault("language_launch_ack_timeouts",[]).append(language)
             stage = "language_report_" + language
             native = wait_report(container,remaining,expected_language=language,run_index=run_index,process_sampler=owned_sampler)
+            require(native["live_engine"]["included"] is engine_included, "live_engine_package_differs")
             summary = validate_language_relaunch_report(native,language,run_index=run_index)
             compare_language_canaries(summary,language,canaries,report["language_canaries_sha256"])
             summaries.append(summary)

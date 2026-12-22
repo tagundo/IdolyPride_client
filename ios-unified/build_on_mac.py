@@ -24,6 +24,13 @@ def main():
     for tool in ("xcrun", "xcodebuild", "git", "gh"):
         if not shutil.which(tool):
             raise ValueError(tool + "가 필요합니다. 전체 Xcode와 GitHub CLI를 설치해 주세요.")
+    engine = HERE.parent / "native-live-engine"
+    # A newer Go downloads and runs exactly this toolchain.
+    toolchain = {"GOTOOLCHAIN": "go1.27.3"}
+    go = subprocess.run(["go", "version"], cwd=engine, capture_output=True, text=True,
+                        env={**os.environ, **toolchain}) if shutil.which("go") else None
+    if go is None or not go.stdout.startswith("go version go1.27.3 "):
+        raise ValueError("라이브 계산 엔진 빌드에 Go 1.27.3이 필요합니다. brew install go 로 준비할 수 있습니다.")
     capture("xcrun", "--sdk", "iphoneos", "--show-sdk-path")
     capture("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
     translated = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True)
@@ -50,7 +57,7 @@ def main():
     root = base / (datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + source[:12])
     root.mkdir()
     print("빌드 폴더: " + str(root), flush=True)
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": "python",
+    env = {**os.environ, **toolchain, "PYTHONDONTWRITEBYTECODE": "1", "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": "python",
            "PYTHONPATH": str(HERE.parent / "src")}
     for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG", "GIT_CURL_VERBOSE"):
         env.pop(key, None)

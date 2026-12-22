@@ -106,6 +106,19 @@ def test_enabled_mode_loads_one_explicit_library_and_restarts_without_snapshot_c
     assert loaded == [path, path]
 
 
+def test_host_supplied_engine_is_passed_through_without_loading_native_code(runtime_bundle, monkeypatch):
+    bundle, engine = runtime_bundle, object()
+    monkeypatch.setitem(sys.modules, 'idoly_local.live_engine', SimpleNamespace(
+        NativeLiveEngine=lambda path: pytest.fail('a deferred engine was loaded at startup')))
+    runtime = app_runtime.start(bundle.root, profile='player', grpc_port=0, asset_port=0,
+                                experimental_main_live=True, live_engine=engine)
+    try:
+        assert runtime.status()['running'] and runtime.status()['experimental_main_live'] is True
+        assert bundle.created[-1].live_options == {'experimental_main_live': True, 'live_engine': engine}
+    finally:
+        runtime.stop()
+
+
 @pytest.mark.parametrize('value', [None, 0, 1, 'true', [], {}])
 def test_runtime_rejects_non_boolean_opt_in_before_ports_files_or_native_loading(tmp_path, monkeypatch, value):
     loaded = []
