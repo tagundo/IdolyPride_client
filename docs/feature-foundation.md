@@ -187,7 +187,7 @@ These original tables are not in the installed payload and are embedded in
 ActivityAbility, CardDuplicateExp, CardDuplicateReward, CardEvolution,
 CardEvolutionLevel, CardEvolutionLevelRelease, CardRank, FunctionLock, LiveAbility,
 LoginBonus, LoginBonusText, MusicMasteryLevel, MusicMasteryReward,
-MusicMasteryRewardSet, PhotoAllInOne, StaffLevel, and only the three ticket banners
+MusicMasteryRewardSet, PhotoAllInOne, StaffLevel, Telephone, and only the three ticket banners
 of Gacha and GachaButton. A shipped table always wins. An older payload fails
 closed; `catalog.available("LoginBonus")` lets a feature stay off there.
 
