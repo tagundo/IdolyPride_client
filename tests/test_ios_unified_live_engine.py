@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import stat
 import sys
 from zipfile import ZipFile
 
@@ -185,6 +186,36 @@ def _replace(name, raw, *, keep_report):
 def test_delivery_rejects_a_changed_or_incomplete_engine(tmp_path, options, code):
     with pytest.raises(delivery.DeliveryError, match="live_engine_.*" + code):
         delivered(tmp_path, **options)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_engine_build_leaves_no_read_only_folder_that_blocks_deleting_a_build(tmp_path, monkeypatch, fails):
+    ci = load("live_engine_ci_cache", "ios-unified/ci_build.py")
+
+    def run(*command):
+        command = [str(value) for value in command]
+        module = Path(command[command.index("--cache") + 1]) / "modcache/golang.org/toolchain@v0.0.1/bin"
+        module.mkdir(parents=True)
+        (module / "go").write_bytes(b"go")
+        (module / "go").chmod(0o555)
+        for folder in (module, *module.parents[:3]):
+            folder.chmod(0o555)
+        if fails:
+            raise ci.subprocess.CalledProcessError(1, command)
+        folder = Path(command[command.index("--output") + 1])
+        folder.mkdir()
+        (folder / "build-report.json").write_text("{}")
+
+    monkeypatch.setattr(ci, "run", run)
+    work, output = tmp_path / "work", tmp_path / "output"; work.mkdir(); output.mkdir()
+    if fails:
+        with pytest.raises(ci.subprocess.CalledProcessError):
+            ci.build_live_engine("device", work, output, "go")
+    else:
+        ci.build_live_engine("device", work, output, "go")
+    folders = [path for path in (work / "live-engine-cache").rglob("*") if path.is_dir()]
+    assert len(folders) == 4 and all(path.stat().st_mode & stat.S_IRWXU == stat.S_IRWXU for path in folders)
+    assert (folders[-1] / "go").stat().st_mode & 0o777 == 0o555  # The cached files stay as Go left them.
 
 
 def test_unified_build_compiles_the_engine_first_and_passes_it_to_both_apps(tmp_path, monkeypatch):

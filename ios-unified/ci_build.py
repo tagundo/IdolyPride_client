@@ -105,10 +105,16 @@ def prepare_presentation_bridge(inputs, work, output):
 
 def build_live_engine(target, work, output, go):
     """Build this checkout's optional live engine for one unified-app target."""
-    folder = work / ("live-engine-" + target)
-    run(sys.executable, "-B", HERE.parent / "native-live-engine/scripts/build.py",
-        "--target", {"device": "ios", "simulator": "ios-simulator"}[target], "--go", go,
-        "--output", folder, "--cache", work / "live-engine-cache")
+    folder, cache = work / ("live-engine-" + target), work / "live-engine-cache"
+    try:
+        run(sys.executable, "-B", HERE.parent / "native-live-engine/scripts/build.py",
+            "--target", {"device": "ios", "simulator": "ios-simulator"}[target], "--go", go,
+            "--output", folder, "--cache", cache)
+    finally:
+        # Go leaves read-only folders here, which a plain rm -rf of an old local
+        # build cannot delete. -modcacherw does not cover a downloaded toolchain.
+        for directory, _folders, _files in os.walk(cache):
+            os.chmod(directory, 0o755)
     (output / (target + "-live-engine-build.json")).write_bytes((folder / "build-report.json").read_bytes())
     return folder / "IdolyLive.framework"
 
