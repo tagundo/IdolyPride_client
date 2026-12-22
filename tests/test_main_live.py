@@ -1,366 +1,304 @@
-"""First-live settlement tests use independent card fixtures and real 6.1.1 wire types.
+"""Settlement of one main live: rewards, growth, mastery, retries and refusals.
 
-A small fake calculator isolates transaction/economy assertions from scoring;
-separate optional integration tests exercise the actual native calculator.
+``main_live_kit.game`` runs the real rules on small masters and only scripts the
+scores; the optional native tests use the actual calculator and masters.
 """
 from concurrent.futures import ThreadPoolExecutor
-import json
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from idoly_local import main_live as module
+from idoly_local.main_live import MainLives
 from idoly_local.rpc import RpcCode, RpcFailure
-from idoly_local.schema import Schema
-from idoly_local.state import State
-from test_card_progression import synthetic_fixture
-
-USER = '/api.User/Get'
-START = '/api.Quest/Start'
-QUEST = 'qt-main-1-001-01'
-UNKNOWN = b'\x80\x4b\x7b'
-NOW = 1794234000000
+from feature_kit import DAY, UNKNOWN, assert_reply_covers_changes
+from main_live_kit import (NOW, QUEST, QUESTS, START, call, change, current, dump, game, grow, performer, provider, restart,
+                           rewrite)
 
 
-@pytest.fixture(scope='module')
-def schema():
-    path = Path(__file__).resolve().parents[1] / 'data/protocol/idolypride-6.1.1.pb'
-    if not path.is_file():
-        pytest.skip('Recovered 6.1.1 descriptor is not installed')
-    return Schema.from_descriptor_set(path)
+def refused(game, code, identity="1", **values):
+    """The request fails with ``code`` and leaves every byte of the database alone."""
+    before, calls = dump(game), len(game.engine.calls)
+    with pytest.raises(RpcFailure) as failure:
+        call(game, identity, **values)
+    assert failure.value.code == code, failure.value
+    assert dump(game) == before and game.state.main_live_attempt("player", identity) is None
+    return failure.value.details, len(game.engine.calls) - calls
 
 
-class Calculator:
-    def __init__(self, schema):
-        self.schema, self.score, self.calls = schema, 5000, []
-        self.mutation = None
-
-    def simulate(self, prepared):
-        self.calls.append(prepared)
-        result = self.schema.response_type(START)().result
-        result.cleared = self.score >= prepared['clear_score']
-        result.preChart.SetInParent()
-        result.charts.add(number=1)
-        player = result.userInfos.add(index=1, userId=prepared['public_id'], name=prepared['name'])
-        for index, card_id in enumerate(prepared['cards'], 1):
-            player.userDeck.cards.add(index=index, cardId=card_id)
-            player.userResult.cardResults.add(cardId=card_id, totalScore=self.score // 5 + (self.score % 5 if index == 1 else 0))
-        player.userResult.score = self.score
-        if self.mutation:
-            self.mutation(result)
-        return result.SerializeToString()
-
-
-@pytest.fixture
-def game(schema, tmp_path, monkeypatch):
-    _, master, rows, card = synthetic_fixture(tmp_path, schema)
-    rows['Setting'][0].update(goldLimit='99999999999', itemLimit='99999999999',
-                             freeStoneLimit='9999999', accessoryLimit='99999999')
-    rows.update({
-        'Quest': [{'id': QUEST, 'areaId': 'area-main-001', 'clearScore': '3000', 'liveSkipType': 2,
-                   'rewardManagerExp': 50, 'rewardCardExp': 40, 'clearRewardId': 'rd-main-quest-001-01',
-                   'musicId': 'music-hsm-006', 'musicChartPatternId': 'chart-hsm-006-002',
-                   'stageId': 'stage-live-house-00-00'},
-                  {'id': 'qt-main-1-001-02', 'areaId': 'area-main-001', 'clearScore': '5400', 'liveSkipType': 2,
-                   'rewardManagerExp': 65, 'rewardCardExp': 57, 'clearRewardId': 'rd-main-quest-001-02',
-                   'musicId': 'music-sun-001', 'musicChartPatternId': 'chart-sun-001-002',
-                   'stageId': 'stage-live-house-00-00'},
-                  {'id': 'qt-main-1-001-03', 'areaId': 'area-main-001', 'clearScore': '10000', 'liveSkipType': 2,
-                   'rewardManagerExp': 85, 'rewardCardExp': 74, 'clearRewardId': 'rd-main-quest-001-03',
-                   'musicId': 'music-moon-004', 'musicChartPatternId': 'chart-moon-004-002',
-                   'stageId': 'stage-live-house-00-00'}],
-        'Area': [{'id': 'area-main-001', 'type': 1,
-                  'questIds': [QUEST, 'qt-main-1-001-02', 'qt-main-1-001-03']}],
-        'Stage': [{'id': 'stage-live-house-00-00'}],
-        'Music': [{'id': identity} for identity in ('music-hsm-006', 'music-sun-001', 'music-moon-004')],
-        'Reward': [{'id': 'rd-main-quest-001-01', 'resources': [
-            {'resourceType': 1, 'resourceId': 'item-card_enhance', 'amount': 290},
-            {'resourceType': 8, 'amount': 500}, {'resourceType': 15, 'amount': 50},
-            {'resourceType': 3, 'resourceId': 'ac-1-visual-02', 'amount': 1}]},
-            {'id': 'rd-main-quest-001-02', 'resources': [
-                {'resourceType': 1, 'resourceId': 'item-card_enhance', 'amount': 590},
-                {'resourceType': 8, 'amount': 500}, {'resourceType': 15, 'amount': 50},
-                {'resourceType': 3, 'resourceId': 'ac-1-vocal-02', 'amount': 1}]},
-            {'id': 'rd-main-quest-001-03', 'resources': [
-                {'resourceType': 1, 'resourceId': 'item-card_enhance', 'amount': 890},
-                {'resourceType': 8, 'amount': 500}, {'resourceType': 15, 'amount': 50},
-                {'resourceType': 1, 'resourceId': 'item-photo_shooting-01', 'amount': 1}]}],
-        'Accessory': [{'id': 'ac-1-visual-02'}, {'id': 'ac-1-vocal-02'}],
-    })
-    rows['Item'].append({'id': 'item-photo_shooting-01'})
-    rows['ManagerLevel'][2]['maxCardLevel'] = 12
-    rows['ManagerLevel'].append({'level': 4, 'requiredExp': '200', 'maxCardLevel': 12})
-    base = dict(rows['Card'][0])
-    rows['Card'] = [{**base, 'id': f'card-{i}', 'characterId': f'char-{i}'} for i in range(1, 6)]
-    for table, values in rows.items():
-        (master / (table + '.json')).write_text(json.dumps(values))
-    (master / '!version.txt').write_text('independent-master')
-    state = State(tmp_path / 'state.db')
-    identity = state.ensure_profile('player')
-    snapshot = schema.response_type(USER)()
-    snapshot.user.name, snapshot.user.managerLevel = 'Local manager', 1
-    snapshot.user.cardSupportLevel = 7
-    snapshot.userPublic.serverUserId, snapshot.userPublic.publicUserId = identity['server_id'], identity['public_id']
-    snapshot.decks.add(number=1, name='Saved unit')
-    for i in range(1, 6):
-        owned = snapshot.cards.add()
-        owned.CopyFrom(card)
-        owned.cardId = f'card-{i}'
-        owned.MergeFromString(UNKNOWN)
-        snapshot.deckPositions.add(number=1, position=i, cardId=owned.cardId)
-        snapshot.characters.add(characterId=f'char-{i}', lightFanAmount=100 + i)
-    snapshot.items.add(itemId='item-card_enhance', amount=100)
-    snapshot.items.add(itemId='unrelated', amount=42)
-    snapshot.points.add(pointType=1, amount=7)
-    snapshot.balance.freeBalance, snapshot.balance.paidBalance = 100, 17
-    snapshot.totalCount.pointGoldAmount = 8
-    snapshot.areas.add(areaId='area-main-001')
-    snapshot.tutorials.add(tutorialType=1, step=150)
-    snapshot.MergeFromString(UNKNOWN)
-    state.save_snapshot('player', snapshot.SerializeToString(), schema.fingerprint, starter_version=4)
-    state.save_snapshot('other', b'other-preserved', schema.fingerprint)
-    state.mutate_snapshot('player', schema.fingerprint, lambda raw: raw, setting_info=b'opaque-settings')
-    state.mutate_lesson_snapshot('player', schema.fingerprint, lambda raw, _: (raw, b'opaque-clock'))
-    token, _ = state.login('player')
-    calculator = Calculator(schema)
-    def prepare(_schema, _master, current, quest_id, number, seed):
-        positions = sorted((p for p in current.deckPositions if p.number == number), key=lambda p: p.position)
-        if [p.position for p in positions] != list(range(1, 6)):
-            raise RpcFailure(RpcCode.FAILED_PRECONDITION, 'incomplete unit')
-        if any(p.photoIds or p.part1AccessoryId or p.part2AccessoryId for p in positions):
-            raise RpcFailure(RpcCode.UNIMPLEMENTED, 'bonuses not supported')
-        return {'public_id': current.userPublic.publicUserId, 'name': current.user.name,
-                'cards': [p.cardId for p in positions], 'seed': seed,
-                'clear_score': int(next(row for row in rows['Quest'] if row['id'] == quest_id)['clearScore'])}
-    monkeypatch.setattr(module, 'prepare_main_live', prepare)
-    monkeypatch.setattr(module.time, 'time_ns', lambda: NOW * 1000000)
-    provider = module.MainLives(schema, state, 'player', master, calculator, enabled=True)
-    return SimpleNamespace(provider=provider, state=state, schema=schema, master=master,
-                           rows=rows, engine=calculator, token=token)
-
-
-def call(game, identity='1', **kwargs):
-    args = dict(questId=QUEST, deckNumber=1, playCount=1, buddyDeckName='Saved unit')
-    args.update(kwargs)
-    raw = game.schema.request_type(START)(**args).SerializeToString()
-    return game.schema.response_type(START).FromString(game.provider.handle(START, raw, identity))
-
-
-def current(game):
-    return game.schema.response_type(USER).FromString(game.state.snapshot('player')[0])
-
-
-def change(game, callback):
-    def edit(raw):
-        value = game.schema.response_type(USER).FromString(raw)
-        callback(value)
-        return value.SerializeToString()
-    game.state.mutate_snapshot('player', game.schema.fingerprint, edit)
-
-
-def dump(game):
-    with game.state.connect() as db:
-        return tuple(db.iterdump())
-
-
-def rewrite(game, table):
-    (game.master / (table + '.json')).write_text(json.dumps(game.rows[table]))
-    game.provider.catalog.loaded.clear()
-
-
-def test_first_clear_returns_computed_result_and_exact_local_deltas(game):
+def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(game):
     before = current(game)
-    response = call(game)
-    snapshot = current(game)
-    assert response.questId == QUEST and response.result.userInfos[0].userResult.score == 5000
-    assert response.result.cleared and response.rankType == response.rankPlus == response.highestRank == 0
-    assert [(r.rankType, r.thresholdScore) for r in response.rankPatterns] == [(3, 3600), (2, 3000), (1, 0)]
-    assert [(r.resourceType, r.resourceId, r.amountI64, r.beforeAmount, r.afterAmount) for r in response.reward.clearRewards] == [
-        (1, 'item-card_enhance', 290, 100, 390), (8, '', 500, 7, 507),
-        (15, '', 50, 100, 150), (3, 'ac-1-visual-02', 1, 0, 1)]
-    assert (snapshot.user.managerExp, snapshot.user.managerLevel) == (50, 2)
-    assert snapshot.balance.freeBalance == 150 and snapshot.balance.paidBalance == 17
-    assert snapshot.totalCount.pointGoldAmount == 508
-    assert len(response.reward.rewardCards) == 5
-    assert all((r.exp, r.funAmount, r.isExpTruncated) == (40, 0, False) for r in response.reward.rewardCards)
-    assert all((c.level, c.totalExp, c.vocal, c.lastEnhanceTime) == (2, 40, 132, 456) for c in snapshot.cards)
-    assert snapshot.quests[0].lastClearedTime == snapshot.areas[0].lastClearedTime == NOW
-    assert snapshot.quests[0].highestScore == response.highestScore == 5000
-    assert snapshot.areas[0].clearQuestCount == snapshot.areas[0].dailyClearCount == 1
-    assert [c.SerializeToString() for c in snapshot.characters] == [c.SerializeToString() for c in before.characters]
-    assert snapshot.tutorials == before.tutorials and snapshot.user.cardSupportLevel == 7
-    assert UNKNOWN in game.state.snapshot('player')[0] and all(UNKNOWN in c.SerializeToString() for c in snapshot.cards)
-    assert game.state.settings('player') == (b'opaque-settings', game.schema.fingerprint)
-    assert game.state.lesson_progress('player') == (b'opaque-clock', game.schema.fingerprint)
-    assert game.state.snapshot('other')[0] == b'other-preserved'
-    assert game.state.authenticated(game.token, 'player')
+    reply, after = call(game), current(game)
+    assert reply.questId == QUEST and reply.result.cleared and reply.result.userInfos[0].userResult.score == 5000
+    assert reply.rankType == reply.rankPlus == reply.highestRank == 0 and reply.highestScore == 5000
+    assert [(row.rankType, row.thresholdScore) for row in reply.rankPatterns] == [(3, 3600), (2, 3000), (1, 0)]
+    # By resource type, as in the official replies: the accessory comes last in the master.
+    assert [(row.resourceType, row.resourceId, row.amountI64, row.beforeAmount, row.afterAmount, row.isNew)
+            for row in reply.reward.clearRewards] == [
+        (1, "item-card_enhance", 290, 100, 390, False), (3, "ac-vocal", 1, 0, 1, True),
+        (8, "", 500, 7, 507, False), (15, "", 50, 100, 150, False)]
+    assert (after.user.managerExp, after.user.managerLevel) == (10, 2)
+    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [(40, 0, False)] * 5
+    assert [(card.level, card.totalExp, card.vocal, card.lastEnhanceTime) for card in after.cards] == [(2, 40, 132, 456)] * 5
+    assert after.user.cardSupportLevel == 2  # The fifth best base level, raised by the card growth.
+    assert after.totalCount.pointGoldAmount == 508 and after.balance.paidBalance == 17
+    assert (after.quests[0].lastClearedTime, after.quests[0].highestScoreTime, after.quests[0].dailyClearCount) == (NOW, NOW, 1)
+    assert (after.areas[0].clearQuestCount, after.areas[0].dailyClearCount, after.areas[0].lastClearedTime) == (1, 1, NOW)
+    # Every clear names the idols on stage, not only the clear that finishes an area.
+    assert list(after.user.questMainAreaLastClearCharacterIds) == ["char-" + name for name in "abcde"]
+    assert_reply_covers_changes(before, after, reply)
+    assert after.characters == before.characters and after.tutorials == before.tutorials  # No fan rule is known.
+    assert not reply.HasField("hierarchyChangeInfo") and not reply.result.detailLogId
+    assert UNKNOWN in game.state.snapshot("player")[0] and all(UNKNOWN in card.SerializeToString() for card in after.cards)
+    assert game.state.settings("player") == (b"opaque-settings", game.schema.fingerprint)
+    assert game.state.snapshot("other")[0] == game.kit.state.snapshot("other")[0]
 
 
-def test_same_id_is_exact_cached_response_and_new_id_replay_has_no_rewards_or_xp(game):
+def box(game):
+    return [(row["kind"], row["resource"], row["amount"], row["posted"], row["limit"])
+            for row in (game.kit.context.document("gifts") or {"list": ()})["list"]]
+
+
+def test_mastery_rises_for_each_idol_on_every_clear_and_sends_each_level_once(game):
+    first = call(game)
+    # Idol e has no reward row for this song. As officially, the stones wait in the gift box for 14 days.
+    assert [(row.resourceType, row.amount) for row in first.reward.musicMasteryRewards] == [(15, 10)] * 4
+    assert box(game) == [(15, "", 10, NOW, NOW + 14 * DAY)] * 4
+    assert first.commonResponse.updatedData.balance.freeBalance == current(game).balance.freeBalance == 150
+    assert [(row.notificationType, row.valid) for row in first.commonResponse.updatedData.notifications] == [(3, True)]
+    game.kit.now += 1
+    for number in range(2, 5):
+        reply = call(game, str(number))
+        assert not reply.reward.clearRewards and not reply.reward.rewardCards
+    assert [(row.resourceType, row.amount) for row in reply.reward.musicMasteryRewards] == [(15, 10)] * 4
+    assert box(game)[4:] == [(15, "", 10, NOW + 1, NOW + 1 + 14 * DAY)] * 4
+    after = current(game)
+    assert after.balance.freeBalance == 150 and not reply.commonResponse.updatedData.HasField("balance")
+    assert [(row.characterId, row.musicId, row.masteryPoint, row.masteryLevel) for row in after.characterMusics] == [
+        ("char-" + name, "music-1", 4, 3) for name in "abcde"]
+    call(game, "5")
+    assert len(box(game)) == 8 and current(game).characterMusics[0].masteryPoint == 5
+    names = [row["id"] for row in game.kit.context.document("gifts")["list"]]
+    assert game.kit.rpc("/api.Gift/Receive", request_id="9", giftIds=names).results[0].amountI64 == 80
+
+
+@pytest.mark.parametrize("limit,paid", ((1000, 40), (175, 25), (150, 0)))
+def test_the_media_account_has_no_gift_box_and_gets_the_stones_that_fit(game, limit, paid):
+    game.rows["Setting"][0]["freeStoneLimit"] = str(limit)
+    game.kit.media_mode = True
+    rewrite(game, "Setting")
+    reply = call(game)
+    assert [(row.resourceType, row.amount) for row in reply.reward.musicMasteryRewards] == [(15, paid)] * bool(paid)
+    assert current(game).balance.freeBalance == 150 + paid and not box(game)
+    assert {row.masteryLevel for row in current(game).characterMusics} == {2}
+
+
+@pytest.mark.parametrize("setting,value,index,paid", (
+    ("itemLimit", 300, 0, 200), ("accessoryLimit", 0, 1, 0), ("goldLimit", 500, 2, 493), ("freeStoneLimit", 149, 3, 49),
+    ("freeStoneLimit", 99, 3, 0)))
+def test_a_full_balance_cuts_the_first_clear_reward_and_never_the_clear(game, setting, value, index, paid):
+    game.rows["Setting"][0][setting] = str(value)
+    rewrite(game, "Setting")
+    before = current(game)
+    reply, after = call(game), current(game)
+    full = [(1, "item-card_enhance", 290, 100), (3, "ac-vocal", 1, 0), (8, "", 500, 7), (15, "", 50, 100)]
+    kind, identity, _amount, saved = full[index]
+    full[index] = (kind, identity, paid, saved)
+    assert [(row.resourceType, row.resourceId, row.amountI64, row.beforeAmount) for row in reply.reward.clearRewards] == full
+    assert [row.isTruncate for row in reply.reward.clearRewards] == [number == index for number in range(4)]
+    assert all(row.afterAmount == row.beforeAmount + row.amountI64 for row in reply.reward.clearRewards)
+    assert after.areas[0].clearQuestCount == 1 and after.user.managerExp == 10
+    assert (after.items[0].amount, sum(row.amount for row in after.accessories), after.points[0].amount,
+            after.balance.freeBalance) == tuple(row[2] + row[3] for row in full)
+    assert_reply_covers_changes(before, after, reply)
+
+
+def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game):
+    def edit(snapshot):
+        game.kit.context.cards.apply(snapshot.cards.add(cardId="card-a-5", rarityTotalExp=110, obtainedTime=1), 0)
+        game.kit.context.cards.apply(snapshot.cards.add(cardId="card-new-5", rarityTotalExp=110, obtainedTime=1), 0)
+        snapshot.characters.add(characterId="char-new")
+        snapshot.deckPositions[1].cardId = "card-a-5"
+    change(game, edit)
+    reply = call(game)
+    shown = [card.displayCharacterId for card in reply.result.userInfos[0].userDeck.cards]
+    assert shown == ["char-a", "char-b", "char-c", "char-d", "char-e"]  # Idol b is free and first in order.
+    assert [row["character_id"] for row in game.engine.calls[0]["cards"]][:2] == ["char-a", "char-a"]
+    after = current(game)
+    assert [(row.characterId, row.masteryPoint) for row in after.characterMusics] == [
+        ("char-" + name, 1) for name in "acde"]
+    assert list(after.user.questMainAreaLastClearCharacterIds) == shown
+
+
+def test_an_exact_retry_is_the_stored_reply_and_a_new_identity_replays_without_rewards(game):
     first = call(game).SerializeToString()
     after = dump(game)
     game.engine.score = 6000
     assert call(game).SerializeToString() == first and dump(game) == after and len(game.engine.calls) == 1
-    replay = call(game, '2')
-    snapshot = current(game)
+    replay, snapshot = call(game, "2"), current(game)
     assert len(game.engine.calls) == 2 and replay.highestScore == 6000
     assert not replay.reward.clearRewards and not replay.reward.rewardCards
-    assert snapshot.user.managerExp == 50 and all(c.totalExp == 40 for c in snapshot.cards)
-    assert snapshot.balance.freeBalance == 150 and snapshot.items[0].amount == 390
-    assert snapshot.areas[0].clearQuestCount == 1 and snapshot.areas[0].dailyClearCount == 2
-    restarted = module.MainLives(game.schema, State(game.state.path), 'player', game.master, None, True)
-    request = game.schema.request_type(START)(questId=QUEST, deckNumber=1, playCount=1, buddyDeckName='Saved unit')
-    assert restarted.handle(START, request.SerializeToString(), '1') == first
+    assert snapshot.user.managerExp == 10 and all(card.totalExp == 40 for card in snapshot.cards)
+    assert snapshot.items[0].amount == 390 and snapshot.accessories[0].amount == 1
+    assert (snapshot.areas[0].clearQuestCount, snapshot.areas[0].dailyClearCount) == (1, 2)
+    restart(game)
+    assert call(game).SerializeToString() == first
 
 
-def test_parallel_first_clear_new_ids_reward_once_and_same_id_calculates_once(game):
+def test_a_stored_reply_survives_a_renamed_ruleset_and_a_quest_that_is_no_longer_supported(game, monkeypatch):
+    first = call(game).SerializeToString()
+    game.rows["Quest"][0]["clearScore"] = "0"
+    rewrite(game, "Quest")
+    monkeypatch.setattr("idoly_local.main_live.RULESET", "live-v6")
+    before = dump(game)
+    assert call(game).SerializeToString() == first and dump(game) == before
+    assert refused(game, RpcCode.UNIMPLEMENTED, "2") == (
+        "Experimental main live: this quest uses a rule that is not restored", 0)
+
+
+def test_parallel_clears_pay_once_and_a_repeated_identity_calculates_once(game):
     with ThreadPoolExecutor(max_workers=4) as executor:
-        results = list(executor.map(lambda i: call(game, str(i)), (1, 1, 2, 3)))
+        results = list(executor.map(lambda number: call(game, str(number)), (1, 1, 2, 3)))
     assert len(game.engine.calls) == 3
-    assert sum(bool(r.reward.clearRewards) for r in [results[0], results[2], results[3]]) == 1
-    assert current(game).user.managerExp == 50 and current(game).areas[0].clearQuestCount == 1
+    assert sum(bool(reply.reward.clearRewards) for reply in (results[0], results[2], results[3])) == 1
+    snapshot = current(game)
+    assert snapshot.user.managerExp == 10 and snapshot.areas[0].clearQuestCount == 1
+    assert {row.masteryPoint for row in snapshot.characterMusics} == {3}
 
 
-def test_failed_calculation_is_real_failure_without_state_reward_or_xp_and_can_retry_new_id(game):
+def test_a_failed_live_is_a_real_failure_that_changes_nothing_but_its_receipt(game):
     game.engine.score = 0
-    before = game.state.snapshot('player')
-    response = call(game)
-    assert not response.result.cleared and not response.reward.clearRewards and not response.reward.rewardCards
-    assert game.state.snapshot('player') == before and len(game.engine.calls) == 1
+    before = game.state.snapshot("player")
+    reply = call(game)
+    assert not reply.result.cleared and reply.HasField("reward") and not reply.reward.ListFields()
+    assert reply.commonResponse.HasField("updatedData") and not reply.commonResponse.updatedData.ListFields()
+    assert game.state.snapshot("player") == before and len(game.engine.calls) == 1
     game.engine.score = 5000
     assert not call(game).result.cleared and len(game.engine.calls) == 1
-    assert call(game, '2').result.cleared and current(game).user.managerExp == 50
+    assert call(game, "2").result.cleared and current(game).user.managerExp == 10
 
 
-def test_failure_preserves_even_noncanonical_unknown_field_wire_order(game):
-    game.state.mutate_snapshot('player', game.schema.fingerprint, lambda raw: UNKNOWN + raw)
-    before = game.state.snapshot('player')
+def test_a_failure_keeps_even_the_order_of_unknown_fields(game):
+    game.state.mutate_snapshot("player", game.schema.fingerprint, lambda raw: UNKNOWN + raw)
+    before = game.state.snapshot("player")
     game.engine.score = 0
     call(game)
-    assert game.state.snapshot('player') == before
+    assert game.state.snapshot("player") == before
 
 
-def test_completing_imported_area_updates_only_real_clear_character_references(game):
-    def previously_cleared(snapshot):
-        snapshot.areas[0].clearQuestCount = 2
-        snapshot.quests.add(questId='qt-main-1-001-02', lastClearedTime=NOW - 1000)
-        snapshot.quests.add(questId='qt-main-1-001-03', lastClearedTime=NOW - 1000)
-    change(game, previously_cleared)
-    response = call(game)
-    assert current(game).areas[0].clearQuestCount == 3
-    assert list(current(game).user.questMainAreaLastClearCharacterIds) == [f'char-{i}' for i in range(1, 6)]
-    assert response.commonResponse.updatedData.user == current(game).user
-
-
-def test_new_day_replay_resets_daily_counts_and_preserves_first_clear_receipt(game, monkeypatch):
+def test_daily_counts_restart_on_the_next_jst_day(game):
     call(game)
-    monkeypatch.setattr(module.time, 'time_ns', lambda: (NOW + 86400000) * 1000000)
-    response = call(game, '2')
+    game.kit.now += DAY
+    call(game, "2")
     snapshot = current(game)
     assert snapshot.areas[0].dailyClearCount == snapshot.quests[0].dailyClearCount == 1
-    assert snapshot.areas[0].clearQuestCount == 1 and snapshot.user.managerExp == 50
-    assert not response.reward.clearRewards and not response.reward.rewardCards
+    assert snapshot.areas[0].clearQuestCount == 1 and snapshot.user.managerExp == 10
 
 
-def test_partial_card_xp_and_manager_cap_truncate_without_spending_items(game):
-    change(game, lambda s: [setattr(c, 'totalExp', 15) for c in s.cards])
-    response = call(game)
-    assert all((c.level, c.totalExp) == (2, 55) for c in current(game).cards)
-    assert all(r.exp == 40 and not r.isExpTruncated for r in response.reward.rewardCards)
-    assert current(game).items[0].amount == 390
+def test_card_experience_keeps_its_remainder_and_stops_at_the_cap_of_the_new_manager_level(game):
+    change(game, lambda snapshot: [setattr(card, "totalExp", 15) for card in snapshot.cards])
+    assert [row.exp for row in call(game).reward.rewardCards] == [40] * 5
+    assert {(card.level, card.totalExp) for card in current(game).cards} == {(2, 55)}
+    # The clear reaches manager level 2, so its cap counts and not the one of level 1.
+    game.rows["ManagerLevel"][1]["maxCardLevel"] = 3
+    rewrite(game, "ManagerLevel")
+    grow(game, 2)
+    change(game, lambda snapshot: (setattr(snapshot.user, "managerExp", 0), setattr(snapshot.user, "managerLevel", 1),
+                                   snapshot.quests.pop(), snapshot.areas.pop(),
+                                   [setattr(card, "totalExp", 70) for card in snapshot.cards]))
+    reply = call(game, "2")
+    assert [(row.exp, row.isExpTruncated) for row in reply.reward.rewardCards] == [(30, True)] * 5
+    assert {(card.level, card.totalExp) for card in current(game).cards} == {(3, 100)}
 
 
-def test_card_experience_cap_uses_post_reward_manager_level(game):
-    game.rows['ManagerLevel'][1]['maxCardLevel'] = 2
-    rewrite(game, 'ManagerLevel')
-    change(game, lambda s: [setattr(c, 'totalExp', 15) for c in s.cards])
-    response = call(game)
-    assert all((c.level, c.totalExp) == (2, 40) for c in current(game).cards)
-    assert all(r.exp == 25 and r.isExpTruncated for r in response.reward.rewardCards)
+def test_a_historical_starter_without_rarity_experience_can_play_and_grow(game):
+    change(game, lambda snapshot: [setattr(card, "rarityTotalExp", 0) for card in snapshot.cards])
+    assert call(game).reward.rewardCards[0].exp == 40
+    assert {(card.level, card.rarity, card.rarityTotalExp) for card in current(game).cards} == {(2, 3, 35)}
 
 
-@pytest.mark.parametrize('kwargs,code', [
-    ({'questId': ''}, RpcCode.INVALID_ARGUMENT), ({'deckNumber': 0}, RpcCode.INVALID_ARGUMENT),
-    ({'playCount': 0}, RpcCode.INVALID_ARGUMENT), ({'questId': 'other'}, RpcCode.UNIMPLEMENTED),
-    ({'playCount': 2}, RpcCode.UNIMPLEMENTED),
-    ({'isAuto': True}, RpcCode.UNIMPLEMENTED), ({'useDailyTicket': True}, RpcCode.UNIMPLEMENTED),
-    ({'userBuddyDeckPositions': [{'cardId': 'borrowed'}]}, RpcCode.UNIMPLEMENTED),
-    ({'buddyDeckName': 'Borrowed'}, RpcCode.UNIMPLEMENTED),
-])
-@pytest.mark.parametrize('is_skip', [False, True])
-def test_unsupported_requests_never_calculate_or_write(game, kwargs, code, is_skip):
-    before = dump(game)
-    with pytest.raises(RpcFailure) as error:
-        call(game, isSkip=is_skip, **kwargs)
-    assert error.value.code == code and dump(game) == before and not game.engine.calls
+def test_missions_hear_about_the_clear_and_the_cards_that_it_levels(game, monkeypatch):
+    seen = []
+    monkeypatch.setattr(type(game.kit.context.features[-1]), "settle", lambda self, tx: seen.extend(
+        (event.name, *event.values.values()) for event in tx.events))
+    call(game)
+    assert seen == [("card_level_up", f"card-{name}-3", 1) for name in "abcde"] + [("live_clear", QUEST, 1)]
 
 
-@pytest.mark.parametrize('mutation', ['item-limit', 'gold-limit', 'stone-limit', 'accessory-limit',
-    'reward-pin', 'bad-manager', 'ambiguous-item', 'area-count', 'release-boundary', 'negative-xp', 'clock-rollback'])
-def test_invalid_settlement_rolls_back_snapshot_and_attempt_receipt(game, mutation):
-    if mutation.endswith('-limit'):
-        field = {'item-limit': 'itemLimit', 'gold-limit': 'goldLimit', 'stone-limit': 'freeStoneLimit',
-                 'accessory-limit': 'accessoryLimit'}[mutation]
-        game.rows['Setting'][0][field] = '1'
-        rewrite(game, 'Setting')
-        if mutation == 'accessory-limit':
-            change(game, lambda s: s.accessories.add(accessoryId='ac-1-visual-02', amount=1))
-    elif mutation == 'reward-pin':
-        game.rows['Reward'][0]['resources'][0]['amount'] = 291
-        rewrite(game, 'Reward')
-    elif mutation == 'bad-manager':
-        change(game, lambda s: setattr(s.user, 'managerLevel', 3))
-    elif mutation == 'ambiguous-item':
-        change(game, lambda s: s.items.add(itemId='item-card_enhance', amount=1))
-    elif mutation == 'area-count':
-        change(game, lambda s: setattr(s.areas[0], 'clearQuestCount', 1))
-    elif mutation == 'release-boundary':
-        game.rows['CardLevelRelease'][1]['level'] = 2
-        rewrite(game, 'CardLevelRelease')
-    elif mutation == 'negative-xp':
-        change(game, lambda s: setattr(s.cards[0], 'totalExp', -1))
+@pytest.mark.parametrize("values,code", [
+    ({"questId": ""}, RpcCode.INVALID_ARGUMENT), ({"deckNumber": 0}, RpcCode.INVALID_ARGUMENT),
+    ({"playCount": 0}, RpcCode.INVALID_ARGUMENT), ({"deckNumber": 9}, RpcCode.INVALID_ARGUMENT),
+    ({"questId": "other"}, RpcCode.UNIMPLEMENTED), ({"questId": "contest-1"}, RpcCode.UNIMPLEMENTED),
+    ({"questId": "qt-main-1-007-01"}, RpcCode.UNIMPLEMENTED), ({"playCount": 2}, RpcCode.UNIMPLEMENTED),
+    ({"isAuto": True}, RpcCode.UNIMPLEMENTED), ({"useDailyTicket": True}, RpcCode.UNIMPLEMENTED),
+    ({"userBuddyDeckPositions": [{"cardId": "borrowed"}]}, RpcCode.UNIMPLEMENTED),
+    ({"buddyDeckName": "Borrowed"}, RpcCode.UNIMPLEMENTED)])
+@pytest.mark.parametrize("is_skip", (False, True))
+def test_unsupported_requests_never_calculate_or_write(game, values, code, is_skip):
+    assert refused(game, code, isSkip=is_skip, **values)[1] == 0
+
+
+@pytest.mark.parametrize("damage,calculated", [
+    ("manager-level", 1), ("two-item-rows", 1), ("two-mastery-rows", 1), ("reward", 0), ("area-count", 0),
+    ("card-experience", 0), ("clock", 0), ("score-clock", 0), ("two-quest-rows", 0)])
+def test_a_live_that_cannot_be_settled_leaves_no_trace(game, damage, calculated):
+    edits = {
+        "manager-level": lambda s: setattr(s.user, "managerLevel", 3),
+        "two-item-rows": lambda s: s.items.add(itemId="item-card_enhance", amount=1),
+        "two-mastery-rows": lambda s: [s.characterMusics.add(characterId="char-a", musicId="music-1") for _ in "ab"],
+        "area-count": lambda s: s.areas.add(areaId="area-main-001", clearQuestCount=1),
+        "card-experience": lambda s: setattr(s.cards[0], "totalExp", 40),
+        "clock": lambda s: s.areas.add(areaId="area-main-001", lastClearedTime=NOW + 1),
+        "score-clock": lambda s: s.quests.add(questId=QUEST, highestScoreTime=NOW + 1),
+        "two-quest-rows": lambda s: [s.quests.add(questId=QUEST) for _ in "ab"]}
+    if damage == "reward":
+        del game.rows["Reward"][0]
+        rewrite(game, "Reward")
     else:
-        change(game, lambda s: setattr(s.areas[0], 'lastClearedTime', NOW + 1))
-    before = dump(game)
-    with pytest.raises(RpcFailure):
-        call(game)
-    assert dump(game) == before and game.state.main_live_attempt('player', '1') is None
+        change(game, edits[damage])
+    assert refused(game, RpcCode.FAILED_PRECONDITION)[1] == calculated
 
 
-@pytest.mark.parametrize('mutation', [
-    lambda r: setattr(r, 'cleared', False),
-    lambda r: setattr(r.userInfos[0], 'userId', 'foreign'),
-    lambda r: setattr(r.userInfos[0].userResult.cardResults[0], 'totalScore', 999),
-    lambda r: r.ClearField('charts'),
-    lambda r: r.ClearField('preChart'),
+@pytest.mark.parametrize("mutation", [
+    lambda result: setattr(result, "cleared", False),
+    lambda result: setattr(result.userInfos[0], "userId", "foreign"),
+    lambda result: setattr(result.userInfos[0].userDeck.cards[0], "cardId", "card-new-5"),
+    lambda result: setattr(result.userInfos[0].userResult.cardResults[0], "totalScore", 999),
+    lambda result: result.userInfos[0].userResult.cardResults.pop(),
+    lambda result: result.ClearField("charts"),
+    lambda result: result.ClearField("preChart"),
 ])
-def test_inconsistent_engine_result_is_not_settled(game, mutation):
+def test_an_inconsistent_engine_result_is_not_settled(game, mutation):
     game.engine.mutation = mutation
-    before = dump(game)
-    with pytest.raises(RpcFailure) as error:
-        call(game)
-    assert error.value.code == RpcCode.INTERNAL and dump(game) == before
+    assert refused(game, RpcCode.INTERNAL)[1] == 1
 
 
-def test_default_disabled_and_missing_engine_do_not_fake_a_live(game):
-    disabled = module.MainLives(game.schema, game.state, 'player', game.master)
-    before = dump(game)
-    assert disabled.handle(START, b'bad', None) is None
-    assert game.provider.handle('/api.Tutorial/StartQuest', b'', '1') is None
-    game.provider.engine = None
-    with pytest.raises(RpcFailure) as error:
-        call(game)
-    assert error.value.code == RpcCode.FAILED_PRECONDITION and dump(game) == before
+def test_the_disabled_default_and_a_missing_engine_do_not_fake_a_live(game):
+    kit = game.kit
+    disabled = MainLives(kit.schema, kit.state, "player", kit.master, features=kit.context)
+    assert disabled.handle(START, b"bad", None) is None
+    assert game.provider.handle("/api.Tutorial/StartQuest", b"", "1") is None
+    game.provider = provider(game)
+    refused(game, RpcCode.FAILED_PRECONDITION)
 
 
-def test_request_id_body_conflict_and_malformed_request_are_atomic(game):
+def test_a_reused_identity_and_malformed_requests_are_refused_without_a_write(game):
     call(game)
     before = dump(game)
-    with pytest.raises(RpcFailure) as error:
-        call(game, buddyDeckName='')
-    assert error.value.code == RpcCode.INVALID_ARGUMENT and dump(game) == before
-    for identity, raw in [('01', b''), ('2', b'\x0a\x04x')]:
-        with pytest.raises(RpcFailure) as error:
+    for values in ({"buddyDeckName": ""}, {"questId": QUESTS[1]}):
+        with pytest.raises(RpcFailure) as failure:
+            call(game, **values)
+        assert failure.value.code == RpcCode.INVALID_ARGUMENT and dump(game) == before
+    good = game.schema.request_type(START)(questId=QUEST, deckNumber=1, playCount=1).SerializeToString()
+    for identity, raw in (("01", good), (None, good), ("2", b"\x0a\x04x")):
+        with pytest.raises(RpcFailure) as failure:
             game.provider.handle(START, raw, identity)
-        assert error.value.code == RpcCode.INVALID_ARGUMENT and dump(game) == before
+        assert failure.value.code == RpcCode.INVALID_ARGUMENT and dump(game) == before
+
+
+def test_the_engine_gets_the_saved_unit_and_a_new_seed_for_each_play(game):
+    call(game)
+    call(game, "2")
+    first, second = (performer(game.schema, prepared) for prepared in game.engine.calls)
+    assert (first.userId, first.name, first.userDeck.deckName) == ("public-id", "Local manager", "Saved unit")
+    assert [card.level for card in first.userDeck.cards] == [1] * 5 and second.userDeck.cards[0].level == 2
+    assert game.engine.calls[0]["seed"] != game.engine.calls[1]["seed"]
+    assert game.state.main_live_attempt("player", "1")["seed"] == str(game.engine.calls[0]["seed"])

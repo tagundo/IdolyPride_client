@@ -501,27 +501,53 @@ def test_live_switch_is_off_by_default_and_applies_at_the_next_launch_without_lo
     assert not any("엔진이 이 앱에 포함되지 않아" in str(event) for event in h.bridge.events)
 
 
-def test_untouched_live_switch_leaves_a_preference_file_that_older_apps_accept(harness):
+def test_live_switch_never_reaches_the_preference_file_that_older_apps_read(harness):
     h = harness; start(h); path = h.data / "ios-host.json"
     # Every key that apps built before the switch know; they refuse to start with another one.
     known = {"schema", "media_mode", "download_missing_resources", "language", "interface_language"}
     saved = lambda: json.loads(path.read_text())
     assert saved().keys() <= known
     assert command(h, "save_options", media_mode=False)["ok"] and saved().keys() <= known
-    assert command(h, "save_interface_language", interface_language="ja")["ok"] and saved().keys() <= known
-    assert saved()["media_mode"] is False and saved()["interface_language"] == "ja"
-    assert command(h, "save_options", experimental_main_live=True)["ok"]
-    assert command(h, "save_interface_language", interface_language="en")["ok"]
-    assert saved()["experimental_main_live"] is True
+    assert not (h.data / host.LIVE_FILE).exists()
+    assert command(h, "save_options", experimental_main_live=True)["ok"] and saved().keys() <= known
+    assert command(h, "save_interface_language", interface_language="en")["ok"] and saved().keys() <= known
+    assert saved()["media_mode"] is False and saved()["interface_language"] == "en"
+    assert h.subject.status()["options"]["experimental_main_live"] is True
+    # An older app rewrites its own file and leaves the switch for the next new app.
+    path.write_text(json.dumps({**saved(), "language": "ja"}))
+    options = h.subject.status()["options"]
+    assert options["experimental_main_live"] is True and options["language"] == "ja"
     assert command(h, "save_options", experimental_main_live=False)["result"]["options"]["experimental_main_live"] is False
-    assert saved().keys() <= known and saved()["interface_language"] == "en"
+    assert json.loads((h.data / host.LIVE_FILE).read_text()) == {"schema": 1, "experimental_main_live": False}
+
+
+@pytest.mark.parametrize("raw", ["{", "[]", "{}", '{"schema":1}', '{"schema":2,"experimental_main_live":true}',
+    '{"schema":1,"experimental_main_live":1}', '{"schema":1,"experimental_main_live":true,"other":1}'])
+def test_unreadable_live_switch_means_off_and_can_be_saved_again(harness, raw):
+    h = harness; h.data.mkdir(parents=True); (h.data / host.LIVE_FILE).write_text(raw)
+    result = start(h)
+    assert result["running"] and result["options"]["experimental_main_live"] is False
+    assert result["invalid_options_file"] is False and "experimental_main_live" not in h.calls[0]
+    assert command(h, "save_options", experimental_main_live=True)["result"]["options"]["experimental_main_live"] is True
+
+
+@pytest.mark.parametrize("name", ["ios-host.json", "client-live.json"])
+def test_a_failed_save_changes_neither_the_live_switch_nor_the_other_options(harness, monkeypatch, name):
+    h = harness; start(h); before = h.subject.status()["options"]
+    real_replace = os.replace
+    def failed(source, destination):
+        if destination == h.data / name: raise OSError("simulated full disk")
+        return real_replace(source, destination)
+    monkeypatch.setattr(os, "replace", failed)
+    assert not command(h, "save_options", language="en", experimental_main_live=True)["ok"]
+    assert h.subject.status()["options"] == before
 
 
 @pytest.mark.parametrize("value", [1, "true", None])
 def test_live_switch_rejects_non_boolean_values(harness, value):
     h = harness; start(h); before = (h.data / "ios-host.json").read_bytes()
     assert not command(h, "save_options", experimental_main_live=value)["ok"]
-    assert (h.data / "ios-host.json").read_bytes() == before
+    assert (h.data / "ios-host.json").read_bytes() == before and not (h.data / host.LIVE_FILE).exists()
 
 
 @pytest.mark.parametrize("contents,included,state,label", [
@@ -540,8 +566,7 @@ def test_missing_or_unloadable_engine_keeps_the_real_server_running_and_refuses_
         descriptor.file[0].service.add(name="Quest").method.add(name="Start", input_type=".api.Empty",
                                                                 output_type=".api.Empty")
         path.write_bytes(descriptor.SerializeToString())
-        options = json.loads((root / "ios-host.json").read_text())
-        (root / "ios-host.json").write_text(json.dumps({**options, "experimental_main_live": True}))
+        (root / host.LIVE_FILE).write_text(json.dumps({"schema": 1, "experimental_main_live": True}))
     h.subject._installer = install_with_live
     class Application:
         def __init__(self, schema, *_args, **options): self.schema, self.engine = schema, options["live_engine"]
@@ -866,6 +891,18 @@ def test_startup_factory_failure_is_distinct_from_payload_preparation(harness):
     assert result["state"] == "failed" and saved["stage"] == "runtime"
     assert saved["error_type"] == "KeyError" and saved["error_code"] == "internal_error"
     assert "private-account-identifier" not in json.dumps(saved)
+
+
+def test_every_shipped_module_can_appear_in_a_startup_report(monkeypatch):
+    """A new module is added to runtime_inputs.json, and then here and in the probe."""
+    listed = json.loads((Path(__file__).parents[1] / "ios-unified/runtime_inputs.json").read_text())["project_modules"]
+    assert host.STARTUP_FAILURE_FILES == {name.removeprefix("idoly_local").removeprefix(".") + ".py" if "." in name
+                                          else "__init__.py" for name in listed}
+    from idoly_local import restored_masters
+    monkeypatch.setitem(restored_masters.TABLES, "CardRank", (1, 1, "0", ""))
+    try: restored_masters.decode_table("CardRank")
+    except Exception as error: observed = host._startup_failure(error, "runtime")
+    assert [row["function"] for row in observed["frames"] if row["file"] == "restored_masters.py"] == ["decode_table", "_fail"]
 
 
 @pytest.mark.parametrize("number,retained", [(13, True), (0, True), (4096, True), (-1, False), (4097, False), (True, False), (None, False)])

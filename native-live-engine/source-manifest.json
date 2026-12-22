@@ -136,5 +136,5 @@
     "google.golang.org/protobuf": "v1.36.12",
     "go.yaml.in/yaml/v3": "v3.0.5"
   },
-  "adapter_sha256": "e843147ee298565ca0531cfb7d0fc9b02ee91550b987d1c967dee428dcd044bf"
+  "adapter_sha256": "7480964c6a08b1ad764789564eb00e49183aec93e513505cb1cee5804f43837c"
 }

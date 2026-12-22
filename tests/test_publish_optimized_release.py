@@ -405,6 +405,9 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
                                   android_clients=[{"name": publisher.release_name(name), "source_name": name, "bytes": 1, "sha256": HASH}
                                                    for name in publisher.ANDROID_LANGUAGE_CLIENTS.values()])
     assert body.startswith("# 아이프라 로컬 " + RELEASE_VERSION)
+    tables = len(publisher.module("account_contract", publisher.ROOT / "tools/release_account_contract.py").TABLES)
+    assert f"계정 {tables}개 테이블" in (publisher.ROOT / "README.md").read_text()
+    assert f"{tables}개 계정 테이블" in (publisher.ROOT / "ios-unified/delivery.py").read_text()
     assert "서버 내부 버전 " + publisher.VERSION in body and publisher.IPA_VERSION in body
     for name in publisher.EXPECTED_RELEASE_ASSETS:
         assert publisher.asset_download_url(name) in body
@@ -413,12 +416,21 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     assert "한국어 Android 게임 · 글자 비율을 수정한 새 빌드" in body
     assert "KO/JA/EN 게임 APK 모두 현재 소스로 제작" in body
     assert "파일을 그대로 재사용" not in body and "v0.3.31" not in body
-    assert "접힌 도움말" in body and "체크 목록" in body and "감상 계정은 지원 이벤트 전체가 기본 활성화" in body
+    # An update cannot be undone, so the export comes before every download and every new feature.
+    export, one_way = body.index("계정 ZIP을 먼저 내보내세요"), body.index("이전 앱으로 온전히 돌아갈 수 없습니다")
+    assert export < one_way < body.index("이번 변경") < body.index("| 파일 |")
+    assert "새 버전에서 만든 ZIP도 가져올 수 없습니다" in body and "메인 영역 1을 끝내지 않은 계정만" in body
+    assert "일반 계정과 감상 계정을 각각 내보냅니다" in body and "게임을 시작하기 전에 새 버전에서 바로 ZIP" in body
+    assert "/blob/" + SOURCE + "/docs/restoration-round-1.md)" in body
+    assert (publisher.ROOT / "docs/restoration-round-1.md").is_file()
+    for name in ("카드 성장", "메인 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠", "실험 기능이며 기본값은 꺼짐"):
+        assert name in body
+    assert "아직 확인하지 않았습니다" in body and "공식 계정 가져오기는 현재 작동하지 않습니다" in body
     assert "별도 Mac 서버와 동시에 실행하지 마세요" in body
     assert "통합 IPA는 게임 시작 전 한국어·일본어·영어" in body
     assert "원하는 언어판 하나로 교체 설치" in body
     assert "Mac / PlayCover: 같은 통합 IPA 하나" in body
-    assert "5개 Assets" in body and "8개 테이블" in body
+    assert "5개 Assets" in body and f"계정 {tables}개 테이블" in body and f"계정의 {tables}개 상태 테이블" in body
     assert "카드 504 / 의상 1011 / 헤어 1231" in body
     assert "Android revision 1097 / 모델 진입점 125" in body
     assert "iOS revision 1169 / 모델 진입점 125" in body

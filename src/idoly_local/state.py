@@ -5,12 +5,16 @@ from __future__ import annotations
 import hashlib
 import base64
 import json
+import os
 import re
 import secrets
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+import zlib
+from collections.abc import Mapping
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -26,12 +30,32 @@ _ACCOUNT_TABLES_V1 = (
     ("main_live_attempts", ("profile", "request_id", "request_sha256", "path", "schema_sha256", "master_version",
                             "ruleset", "seed", "started_time", "response"), ("profile", "request_id")),
 )
-_ACCOUNT_TABLES = _ACCOUNT_TABLES_V1 + (
+_ACCOUNT_TABLES_V2 = _ACCOUNT_TABLES_V1 + (
     ("profile_love_progress", ("profile", "love_id", "response", "schema_sha256", "ruleset_sha256"),
      ("profile", "love_id")),
 )
+_ACCOUNT_TABLES = _ACCOUNT_TABLES_V2 + (
+    ("profile_feature_state", ("profile", "feature", "response", "schema_sha256"), ("profile", "feature")),
+)
+# Kept only on this device: login sessions, and the open outing of the media
+# gallery, which its account row deletes by cascade.
+_LOCAL_TABLES = frozenset(("sessions", "media_excursion_state"))
+ACCOUNT_SCHEMA = 3
+_ACCOUNT_SCHEMAS = {1: _ACCOUNT_TABLES_V1, 2: _ACCOUNT_TABLES_V2, ACCOUNT_SCHEMA: _ACCOUNT_TABLES}
 _ACCOUNT_MAX_BYTES = 64 * 1024 * 1024
 _ACCOUNT_MAX_ROWS = 20000
+_RESPONSE_MAX_BYTES = 32 * 1024 * 1024
+_BUSY_SECONDS = 10
+_ROW_MAX_BYTES = {"profile_love_progress": 128 * 1024, "profile_feature_state": 1024 * 1024}
+
+# Retry replies kept per profile. An older request is executed as a new one.
+PREFERENCE_RECEIPTS_KEPT = 256
+LIVE_ATTEMPTS_KEPT = 32
+_RETAINED = (("preference_receipts", PREFERENCE_RECEIPTS_KEPT), ("main_live_attempts", LIVE_ATTEMPTS_KEPT))
+# Protobuf forbids field number zero, so no reply stored by an older version
+# can begin with this marker.
+_PACKED = b"\x00idoly-zlib-1\x00"
+_FEATURE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
 def _portable_value(value):
@@ -40,14 +64,127 @@ def _portable_value(value):
     raise ValueError("Account values must be SQLite scalar values")
 
 
+def pack_response(raw: bytes) -> bytes:
+    """Compress a large stored reply; ``unpack_response`` restores exact bytes."""
+    packed = _PACKED + zlib.compress(raw, 6)
+    return packed if len(packed) < len(raw) or raw.startswith(_PACKED) else raw
+
+
+def unpack_response(value) -> bytes:
+    """Read a stored reply, including plain rows written by older versions."""
+    raw = bytes(value)
+    if not raw.startswith(_PACKED):
+        return raw
+    inflater = zlib.decompressobj()
+    try:
+        result = inflater.decompress(raw[len(_PACKED):], _RESPONSE_MAX_BYTES + 1)
+    except zlib.error:
+        raise ValueError("stored_response_invalid") from None
+    if not inflater.eof or inflater.unused_data or len(result) > _RESPONSE_MAX_BYTES:
+        raise ValueError("stored_response_invalid")
+    return result
+
+
+def encode_feature(value: dict) -> bytes:
+    """Return the canonical bytes of one feature document."""
+    if type(value) is not dict:
+        raise ValueError("feature_state_invalid")
+    try:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                         allow_nan=False).encode("utf-8")
+    except TypeError:
+        raise ValueError("feature_state_invalid") from None
+    if len(raw) > _ROW_MAX_BYTES["profile_feature_state"]:
+        raise ValueError("feature_state_bound")
+    # JSON would silently turn integer keys into text and tuples into lists.
+    if json.loads(raw) != value:
+        raise ValueError("feature_state_invalid")
+    return raw
+
+
+def _feature_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("feature_state_invalid")
+    return result
+
+
+def decode_feature(raw: bytes) -> dict:
+    """Parse one strict feature document. Each feature validates its own fields."""
+    if type(raw) is not bytes or not 0 < len(raw) <= _ROW_MAX_BYTES["profile_feature_state"]:
+        raise ValueError("feature_state_invalid")
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_feature_object)
+        # JSON can spell values that could never be saved again, such as NaN,
+        # 1e999 or half of a surrogate pair.
+        encode_feature(value)
+    except (ValueError, RecursionError):
+        raise ValueError("feature_state_invalid") from None
+    return value
+
+
 class AttemptConflict(ValueError):
     """A request identity was already used for different live input."""
+
+
+@dataclass(frozen=True)
+class Receipt:
+    """One client request whose stored reply is replayed instead of repeated."""
+
+    path: str
+    request_id: str
+    request_sha256: str
+
+
+@dataclass(frozen=True)
+class LiveReceipt(Receipt):
+    """A live request; its larger reply is kept with the seed and start time."""
+
+    master_version: str
+    ruleset: str
+
+
+@dataclass(frozen=True)
+class FeatureChange:
+    """Everything one action commits together. ``None`` leaves a part unchanged."""
+
+    response: bytes
+    snapshot: bytes | None = None
+    lesson: bytes | None = None
+    settings: bytes | None = None
+    features: Mapping[str, bytes] = field(default_factory=dict)
+    seed: int | None = None
+    started_time: int | None = None
+
+
+class FeatureView:
+    """Stored rows of one profile, readable only while its transaction is open."""
+
+    def __init__(self, db, profile, schema_sha256, snapshot, starter_version):
+        self._db, self._profile, self._schema_sha256 = db, profile, schema_sha256
+        self.snapshot, self.starter_version = snapshot, starter_version
+
+    def _read(self, sql, *keys):
+        row = self._db.execute(sql, (self._profile, *keys)).fetchone()
+        if row is None:
+            return None
+        if row["schema_sha256"] != self._schema_sha256:
+            raise ValueError("Local feature state uses a different schema")
+        return bytes(row["response"])
+
+    def lesson(self) -> bytes | None:
+        return self._read("SELECT response,schema_sha256 FROM profile_lesson_progress WHERE profile=?")
+
+    def feature(self, name: str) -> bytes | None:
+        return self._read("SELECT response,schema_sha256 FROM profile_feature_state "
+                          "WHERE profile=? AND feature=?", name)
 
 
 class State:
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._keep_older_copy()
         with self.connect() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -110,12 +247,68 @@ class State:
                     ruleset_sha256 TEXT NOT NULL,
                     PRIMARY KEY(profile, love_id)
                 );
+                CREATE TABLE IF NOT EXISTS profile_feature_state (
+                    profile TEXT NOT NULL REFERENCES profiles(name),
+                    feature TEXT NOT NULL,
+                    response BLOB NOT NULL,
+                    schema_sha256 TEXT NOT NULL,
+                    PRIMARY KEY(profile, feature)
+                );
             """)
+            # Older versions never removed retry replies, which could push an
+            # account past its export limit before the next action trims it.
+            # They also imported lives out of play order, so trust the clock.
+            for table, kept in _RETAINED:
+                newest = "started_time DESC,rowid DESC" if table == "main_live_attempts" else "rowid DESC"
+                for row in db.execute("SELECT profile FROM " + table + " GROUP BY profile HAVING COUNT(*)>?",
+                                      (kept,)).fetchall():
+                    self._retain(db, row["profile"], table, kept, newest)
         path.chmod(0o600)
+
+    def _keep_older_copy(self):
+        """Copy a database once as an older app left it, before this version changes it.
+
+        That change cannot be undone, and an older app may be unable to export
+        its accounts at all. Nothing in the app reads the copy. Without room
+        for it the database stays as it is and does not open.
+        """
+        folder = self.path.parent / "account-management"
+        target = folder / f"before-schema-{ACCOUNT_SCHEMA}-{self.path.name}"
+        if not self.path.is_file() or target.exists():
+            return
+
+        def older(db):
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return ("profiles" in tables and not {row[0] for row in _ACCOUNT_TABLES} <= tables
+                    and db.execute("SELECT 1 FROM profiles").fetchone() is not None)
+
+        with closing(sqlite3.connect(self.path, timeout=_BUSY_SECONDS)) as source:
+            if not older(source):
+                return
+            folder.mkdir(mode=0o700, exist_ok=True)
+            temporary = folder / f".{uuid.uuid4().hex}.tmp"
+            try:
+                with closing(sqlite3.connect(temporary)) as copy:
+                    source.backup(copy)
+                    complete = older(copy)  # Another thread may have updated the database meanwhile.
+                if complete:
+                    temporary.chmod(0o600)
+                    with temporary.open("rb+") as saved:
+                        os.fsync(saved.fileno())
+                    os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _retain(db, profile, table, kept, newest="rowid DESC"):
+        # After an action, insertion order decides: a wall clock moved back must
+        # not discard the reply that was just stored.
+        db.execute("DELETE FROM " + table + " WHERE profile=? AND rowid NOT IN (SELECT rowid FROM " + table
+                   + " WHERE profile=? ORDER BY " + newest + " LIMIT ?)", (profile, profile, kept))
 
     @contextmanager
     def connect(self):
-        connection = sqlite3.connect(self.path, timeout=10)
+        connection = sqlite3.connect(self.path, timeout=_BUSY_SECONDS)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
         try:
@@ -190,6 +383,7 @@ class State:
             db.execute("DELETE FROM main_live_attempts WHERE profile=?", (profile,))
             db.execute("DELETE FROM preference_receipts WHERE profile=?", (profile,))
             db.execute("DELETE FROM profile_love_progress WHERE profile=?", (profile,))
+            db.execute("DELETE FROM profile_feature_state WHERE profile=?", (profile,))
 
     def snapshot(self, profile: str) -> tuple[bytes, str] | None:
         with self.connect() as db:
@@ -222,7 +416,121 @@ class State:
         with self.connect() as db:
             row = db.execute("SELECT * FROM main_live_attempts WHERE profile=? AND request_id=?",
                              (profile, request_id)).fetchone()
-            return dict(row) if row is not None else None
+            return {**dict(row), "response": unpack_response(row["response"])} if row is not None else None
+
+    def feature_state(self, profile: str, feature: str, schema_sha256: str) -> dict | None:
+        """Read one feature document outside a transaction, for display only."""
+        with self.connect() as db:
+            row = db.execute("SELECT response,schema_sha256 FROM profile_feature_state WHERE profile=? AND feature=?",
+                             (profile, feature)).fetchone()
+        if row is None:
+            return None
+        if row["schema_sha256"] != schema_sha256:
+            raise ValueError("Local feature state uses a different schema")
+        return decode_feature(bytes(row["response"]))
+
+    @staticmethod
+    def _stored_reply(db, profile, schema_sha256, receipt) -> bytes | None:
+        live = isinstance(receipt, LiveReceipt)
+        if live:
+            row = db.execute("SELECT * FROM main_live_attempts WHERE profile=? AND request_id=?",
+                             (profile, receipt.request_id)).fetchone()
+        else:
+            row = db.execute("SELECT * FROM preference_receipts WHERE profile=? AND path=? AND request_id=?",
+                             (profile, receipt.path, receipt.request_id)).fetchone()
+        if row is None:
+            return None
+        if row["request_sha256"] != receipt.request_sha256 or row["path"] != receipt.path:
+            raise AttemptConflict("Request identity was reused for different input")
+        if row["schema_sha256"] != schema_sha256 or live and row["master_version"] != receipt.master_version:
+            raise ValueError("The stored reply uses a different schema or master")
+        # The ruleset only labels how a new live is computed. A settled live
+        # keeps its reply after the ruleset changes.
+        return unpack_response(row["response"]) if live else bytes(row["response"])
+
+    def _store_reply(self, db, profile, schema_sha256, receipt, change):
+        if isinstance(receipt, LiveReceipt):
+            db.execute("INSERT INTO main_live_attempts VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                profile, receipt.request_id, receipt.request_sha256, receipt.path, schema_sha256,
+                receipt.master_version, receipt.ruleset, str(change.seed), change.started_time,
+                pack_response(change.response)))
+            self._retain(db, profile, "main_live_attempts", LIVE_ATTEMPTS_KEPT)
+        else:
+            db.execute("INSERT INTO preference_receipts VALUES (?,?,?,?,?,?)", (
+                profile, receipt.path, receipt.request_id, receipt.request_sha256, schema_sha256, change.response))
+            self._retain(db, profile, "preference_receipts", PREFERENCE_RECEIPTS_KEPT)
+
+    @staticmethod
+    def _check_change(change, receipt):
+        if (not isinstance(change, FeatureChange) or type(change.response) is not bytes
+                or any(value is not None and type(value) is not bytes
+                       for value in (change.snapshot, change.lesson, change.settings))
+                or any(value is not None and len(value) > _RESPONSE_MAX_BYTES
+                       for value in (change.response, change.snapshot, change.lesson, change.settings))):
+            raise ValueError("A feature action must return its response and changed protobuf bytes")
+        for name, raw in change.features.items():
+            if type(name) is not str or _FEATURE.fullmatch(name) is None:
+                raise ValueError("feature_name_invalid")
+            decode_feature(raw)
+        live = isinstance(receipt, LiveReceipt)
+        if (live and (type(change.seed) is not int or not 0 <= change.seed <= (1 << 64) - 1
+                      or type(change.started_time) is not int or not 0 < change.started_time <= (1 << 63) - 1)
+                or not live and (change.seed is not None or change.started_time is not None)):
+            raise ValueError("A live action must return its seed and start time")
+
+    def mutate_feature(self, profile: str, schema_sha256: str, callback, *, receipt: Receipt | None = None) -> bytes:
+        """Commit one action over every account table it touches, or nothing.
+
+        ``callback(view)`` reads the stored rows and returns a FeatureChange.
+        State commits the snapshot, lesson clock, settings, feature documents
+        and the retry receipt in one transaction, and returns the response.
+        With a receipt, an exact retry returns the stored response without
+        running the callback, and a reused identity with a different body
+        raises AttemptConflict. Unchanged rows are not rewritten.
+        """
+        if type(schema_sha256) is not str or not schema_sha256 or not callable(callback):
+            raise ValueError("Feature schema fingerprint and callback are required")
+        if receipt is not None:
+            self.live_request_id(receipt.request_id)
+            if (type(receipt.request_sha256) is not str
+                    or re.fullmatch(r"[0-9a-f]{64}", receipt.request_sha256) is None
+                    or type(receipt.path) is not str
+                    or re.fullmatch(r"/api\.[A-Za-z][A-Za-z0-9]*/[A-Za-z][A-Za-z0-9]*", receipt.path) is None
+                    or isinstance(receipt, LiveReceipt) and any(
+                        type(value) is not str or not value for value in (receipt.master_version, receipt.ruleset))):
+                raise ValueError("A complete request receipt is required")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT s.response,s.schema_sha256,o.version FROM snapshots AS s "
+                             "LEFT JOIN starter_profiles AS o ON o.profile=s.profile WHERE s.profile=?",
+                             (profile,)).fetchone()
+            if row is None or row["schema_sha256"] != schema_sha256:
+                raise ValueError("Local profile has no snapshot for this schema")
+            if receipt is not None:
+                stored = self._stored_reply(db, profile, schema_sha256, receipt)
+                if stored is not None:
+                    return stored
+            original = bytes(row["response"])
+            view = FeatureView(db, profile, schema_sha256, original,
+                               int(row["version"]) if row["version"] is not None else None)
+            change = callback(view)
+            self._check_change(change, receipt)
+            if change.snapshot is not None and change.snapshot != original:
+                db.execute("UPDATE snapshots SET response=? WHERE profile=?", (change.snapshot, profile))
+            for table, value in (("profile_lesson_progress", change.lesson), ("profile_settings", change.settings)):
+                if value is not None:
+                    db.execute("INSERT INTO " + table + " VALUES (?,?,?) ON CONFLICT(profile) DO UPDATE SET "
+                               "response=excluded.response,schema_sha256=excluded.schema_sha256 "
+                               "WHERE " + table + ".response IS NOT excluded.response "
+                               "OR " + table + ".schema_sha256 IS NOT excluded.schema_sha256",
+                               (profile, value, schema_sha256))
+            for name, value in change.features.items():
+                if view.feature(name) != value:
+                    db.execute("INSERT INTO profile_feature_state VALUES (?,?,?,?) ON CONFLICT(profile,feature) "
+                               "DO UPDATE SET response=excluded.response", (profile, name, value, schema_sha256))
+            if receipt is not None:
+                self._store_reply(db, profile, schema_sha256, receipt, change)
+        return change.response
 
     def mutate_main_live_snapshot(self, profile: str, schema_sha256: str, request_id: str,
                                   request_sha256: str, path: str, master_version: str,
@@ -232,8 +540,9 @@ class State:
         The callback runs only on a cache miss and returns
         ``(snapshot_bytes, response_bytes, uint64_seed, unix_milliseconds)``.
         It owns all protobuf, engine and reward validation. A cache hit returns
-        the original response even if later actions changed the snapshot. An
-        explicit snapshot import clears receipts; ordinary mutations never do.
+        the original response even if later actions changed the snapshot or the
+        ruleset name. Only the newest receipts are kept, and an explicit
+        snapshot import clears them.
         """
         self.live_request_id(request_id)
         if (not isinstance(request_sha256, str)
@@ -242,37 +551,18 @@ class State:
         if any(not isinstance(value, str) or not value
                for value in (schema_sha256, path, master_version, ruleset)) or not callable(callback):
             raise ValueError("Live attempt context and callback are required")
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT response,schema_sha256 FROM snapshots WHERE profile=?",
-                             (profile,)).fetchone()
-            if row is None or row["schema_sha256"] != schema_sha256:
-                raise ValueError("Local profile has no snapshot for this schema")
-            old = db.execute("SELECT * FROM main_live_attempts WHERE profile=? AND request_id=?",
-                             (profile, request_id)).fetchone()
-            if old is not None:
-                if old["request_sha256"] != request_sha256 or old["path"] != path:
-                    raise AttemptConflict("Live request identity was reused for different input")
-                if any(old[key] != value for key, value in (
-                        ("schema_sha256", schema_sha256), ("master_version", master_version),
-                        ("ruleset", ruleset))):
-                    raise ValueError("Cached live attempt uses a different ruleset or master")
-                return bytes(old["response"])
-            original = bytes(row["response"])
-            result = callback(original)
+
+        def settle(view):
+            result = callback(view.snapshot)
             if not isinstance(result, tuple) or len(result) != 4:
                 raise ValueError("Live mutation must return snapshot, response, seed and time")
-            payload, response, seed, started_time = result
-            if (not isinstance(payload, bytes) or not isinstance(response, bytes)
-                    or type(seed) is not int or not 0 <= seed <= (1 << 64) - 1
-                    or type(started_time) is not int or not 0 < started_time <= (1 << 63) - 1):
+            snapshot, response, seed, started_time = result
+            if type(snapshot) is not bytes:
                 raise ValueError("Invalid live mutation receipt")
-            if payload != original:
-                db.execute("UPDATE snapshots SET response=? WHERE profile=?", (payload, profile))
-            db.execute("INSERT INTO main_live_attempts VALUES (?,?,?,?,?,?,?,?,?,?)", (
-                profile, request_id, request_sha256, path, schema_sha256,
-                master_version, ruleset, str(seed), started_time, response))
-        return response
+            return FeatureChange(response, snapshot=snapshot, seed=seed, started_time=started_time)
+
+        return self.mutate_feature(profile, schema_sha256, settle, receipt=LiveReceipt(
+            path, request_id, request_sha256, master_version, ruleset))
 
     def mutate_preference_snapshot(self, profile: str, schema_sha256: str, request_id: str,
                                    request_sha256: str, path: str, callback) -> bytes:
@@ -291,32 +581,15 @@ class State:
                 or re.fullmatch(r"/api\.[A-Za-z][A-Za-z0-9]*/[A-Za-z][A-Za-z0-9]*", path) is None
                 or not callable(callback)):
             raise ValueError("Preference request context and callback are required")
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT response,schema_sha256 FROM snapshots WHERE profile=?",
-                             (profile,)).fetchone()
-            if row is None or row["schema_sha256"] != schema_sha256:
-                raise ValueError("Local profile has no snapshot for this schema")
-            old = db.execute(
-                "SELECT request_sha256,schema_sha256,response FROM preference_receipts "
-                "WHERE profile=? AND path=? AND request_id=?", (profile, path, request_id)).fetchone()
-            if old is not None:
-                if old["request_sha256"] != request_sha256:
-                    raise AttemptConflict("Preference request identity was reused for different input")
-                if old["schema_sha256"] != schema_sha256:
-                    raise ValueError("Cached preference response uses a different schema")
-                return bytes(old["response"])
-            original = bytes(row["response"])
-            result = callback(original)
+
+        def settle(view):
+            result = callback(view.snapshot)
             if (not isinstance(result, tuple) or len(result) != 2
                     or not all(isinstance(value, bytes) for value in result)):
                 raise ValueError("Preference mutation must return snapshot and response bytes")
-            payload, response = result
-            if payload != original:
-                db.execute("UPDATE snapshots SET response=? WHERE profile=?", (payload, profile))
-            db.execute("INSERT INTO preference_receipts VALUES (?,?,?,?,?,?)",
-                       (profile, path, request_id, request_sha256, schema_sha256, response))
-        return response
+            return FeatureChange(result[1], snapshot=result[0])
+
+        return self.mutate_feature(profile, schema_sha256, settle, receipt=Receipt(path, request_id, request_sha256))
 
     def mutate_lesson_snapshot(self, profile: str, schema_sha256: str, callback) -> tuple[bytes, bytes]:
         """Update a snapshot and its local lesson clock in one transaction.
@@ -530,14 +803,14 @@ class State:
     def validate_account(bundle: dict) -> None:
         """Validate the fixed local schema, never accepting table/column SQL."""
         if (type(bundle) is not dict or set(bundle) != {"schema", "profile", "tables"}
-                or type(bundle["schema"]) is not int or bundle["schema"] not in (1, 2)
+                or type(bundle["schema"]) is not int or bundle["schema"] not in _ACCOUNT_SCHEMAS
                 or type(bundle["profile"]) is not str or not bundle["profile"]
                 or len(bundle["profile"].encode("utf-8")) > 256
                 or type(bundle["tables"]) is not dict
-                or set(bundle["tables"]) != {row[0] for row in (_ACCOUNT_TABLES_V1 if bundle["schema"] == 1 else _ACCOUNT_TABLES)}):
+                or set(bundle["tables"]) != {row[0] for row in _ACCOUNT_SCHEMAS[bundle["schema"]]}):
             raise ValueError("account_bundle_schema_invalid")
         total, count = 0, 0
-        for table, columns, primary in (_ACCOUNT_TABLES_V1 if bundle["schema"] == 1 else _ACCOUNT_TABLES):
+        for table, columns, primary in _ACCOUNT_SCHEMAS[bundle["schema"]]:
             rows = bundle["tables"][table]
             if type(rows) is not list or len(rows) > _ACCOUNT_MAX_ROWS:
                 raise ValueError("account_rows_bound")
@@ -552,9 +825,14 @@ class State:
                     raise ValueError("account_profile_binding_invalid")
                 for key, value in row.items():
                     if key == "response":
-                        if (type(value) is not bytes or len(value) > (128*1024 if table == "profile_love_progress" else 32*1024*1024)
-                                or table == "profile_love_progress" and not value):
+                        if (type(value) is not bytes or len(value) > _ROW_MAX_BYTES.get(table, _RESPONSE_MAX_BYTES)
+                                or table in _ROW_MAX_BYTES and not value):
                             raise ValueError("account_blob_invalid")
+                        if table == "profile_feature_state":
+                            try:
+                                decode_feature(value)
+                            except ValueError:
+                                raise ValueError("account_feature_state_invalid") from None
                         total += len(value)
                     elif key in ("version", "started_time"):
                         if type(value) is not int or not 0 <= value < (1 << 63):
@@ -566,6 +844,8 @@ class State:
                         if key in ("schema_sha256", "request_sha256", "ruleset_sha256") and re.fullmatch(r"[0-9a-f]{64}", value) is None:
                             raise ValueError("account_fingerprint_invalid")
                         if key == "love_id": State._love_id(value)
+                        if key == "feature" and _FEATURE.fullmatch(value) is None:
+                            raise ValueError("account_feature_name_invalid")
                         if key in ("server_id", "public_id") and (not value or len(value.encode("utf-8")) > 256):
                             raise ValueError("account_identity_invalid")
                 identity = tuple(row[key] for key in primary)
@@ -579,17 +859,33 @@ class State:
 
     @staticmethod
     def upgrade_account(bundle: dict) -> dict:
-        """Accept a verified v1 archive without inventing event progress."""
+        """Accept a verified older archive; tables it lacks start empty."""
         State.validate_account(bundle)
-        if bundle["schema"] == 2: return bundle
-        return {"schema": 2, "profile": bundle["profile"],
-                "tables": {**bundle["tables"], "profile_love_progress": []}}
+        if bundle["schema"] == ACCOUNT_SCHEMA: return bundle
+        return {"schema": ACCOUNT_SCHEMA, "profile": bundle["profile"],
+                "tables": {table: bundle["tables"].get(table, []) for table, _columns, _primary in _ACCOUNT_TABLES}}
+
+    @staticmethod
+    def retained_rows(table: str, rows: list) -> list:
+        """Drop retry replies beyond the kept count, preserving archive order.
+
+        Live attempts record their start time. An archive has no order for the
+        other receipts, so an oversized old archive keeps an arbitrary part.
+        """
+        kept = dict(_RETAINED).get(table)
+        if kept is None or len(rows) <= kept:
+            return rows
+        order = range(len(rows))
+        if table == "main_live_attempts":
+            order = sorted(order, key=lambda index: rows[index]["started_time"])
+        return [rows[index] for index in sorted(order[-kept:])]
 
     @staticmethod
     def _account_rows(db, profile: str) -> dict | None:
-        expected = {row[0] for row in _ACCOUNT_TABLES} | {"sessions"}
+        owned = {row[0] for row in _ACCOUNT_TABLES}
         present = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-        if present != expected:
+        # A table that this version does not know may hold account data.
+        if not owned <= present <= owned | _LOCAL_TABLES:
             raise ValueError("account_database_schema_differs")
         for table, columns, _primary in _ACCOUNT_TABLES:
             if tuple(row[1] for row in db.execute("PRAGMA table_info(" + table + ")")) != columns:
@@ -607,11 +903,11 @@ class State:
                 size, maximum = db.execute("SELECT COALESCE(SUM(length(response)),0),COALESCE(MAX(length(response)),0) FROM "
                                            + table + " WHERE profile=?", (profile,)).fetchone()
                 total_bytes += size
-                if maximum > (128*1024 if table == "profile_love_progress" else 32*1024*1024) or total_bytes > _ACCOUNT_MAX_BYTES:
+                if maximum > _ROW_MAX_BYTES.get(table, _RESPONSE_MAX_BYTES) or total_bytes > _ACCOUNT_MAX_BYTES:
                     raise ValueError("account_extent_bound")
             sql = "SELECT " + ",".join(columns) + " FROM " + table + " WHERE " + key + "=? ORDER BY " + ",".join(primary)
             tables[table] = [dict(row) for row in db.execute(sql, (profile,))]
-        result = {"schema": 2, "profile": profile, "tables": tables}
+        result = {"schema": ACCOUNT_SCHEMA, "profile": profile, "tables": tables}
         State.validate_account(result)
         return result
 
@@ -659,7 +955,11 @@ class State:
             for table, columns, _primary in _ACCOUNT_TABLES:
                 key = "name" if table == "profiles" else "profile"
                 sql = "INSERT INTO " + table + "(" + ",".join(columns) + ") VALUES (" + ",".join("?" for _ in columns) + ")"
-                for row in bundle["tables"][table]:
+                rows = self.retained_rows(table, bundle["tables"][table])
+                if table == "main_live_attempts":
+                    # Retention follows insertion order, so restore play order.
+                    rows = sorted(rows, key=lambda row: row["started_time"])
+                for row in rows:
                     db.execute(sql, tuple(profile if column == key else row[column] for column in columns))
             current = self._account_rows(db, profile)
             revision = self.account_revision(current)

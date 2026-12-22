@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 import time
 
+from .tutorial_qa import _counted_missions
+
 
 _USER = "/api.User/Get"
 _HOME = "/api.Home/Enter"
@@ -48,6 +50,17 @@ def _clock_digest(progress):
     for field in _AMOUNTS:
         clock.ClearField(field)
     return _digest(clock)
+
+
+def _without_counted_missions(value, counted):
+    """A snapshot or updatedData without the missions that gold and manager EXP also move."""
+    copy = type(value)()
+    copy.CopyFrom(value)
+    if "missions" in copy.DESCRIPTOR.fields_by_name:
+        kept = [row for row in value.missions if row.missionId not in counted]
+        copy.ClearField("missions")
+        copy.missions.extend(kept)
+    return copy
 
 
 def _policy(progress):
@@ -111,6 +124,8 @@ def run_ordinary_lesson_claim(schema, invoke, master_dir, *, label="native"):
     def rpc(path):
         return invoke(path, schema.request_type(path)())
 
+    counted = _counted_missions(master_dir)
+    rest = lambda value: _without_counted_missions(value, counted)
     before = rpc(_USER)
     starts = [row for row in before.tutorials if row.tutorialType == 1]
     _require(len(starts) == 1 and starts[0].step == 150 and before.user.tutorialClearedTime > 0,
@@ -151,7 +166,8 @@ def run_ordinary_lesson_claim(schema, invoke, master_dir, *, label="native"):
              == [(8, "", deltas[0]), (14, "", deltas[1]), (1, _ITEM, deltas[2])],
              "claim reward differs from the independent 5/8/3 base-step oracle")
     _require(not retry.rewards and retry.progress == claimed.progress
-             and retry.commonResponse == claimed.commonResponse,
+             and rest(retry.commonResponse.updatedData) == rest(claimed.commonResponse.updatedData)
+             and retry.commonResponse.deletedData == claimed.commonResponse.deletedData,
              "immediate retry paid twice, changed the clock, or echoed stale resource totals")
 
     after = rpc(_USER)
@@ -166,7 +182,8 @@ def run_ordinary_lesson_claim(schema, invoke, master_dir, *, label="native"):
     _require(bool(eligible), "manager EXP does not resolve through the bundled public level table")
     expected.user.managerLevel = max(eligible)
     expected.totalCount.pointGoldAmount += deltas[0]
-    _require(_digest(after) == _digest(expected), "claim changed unrelated state or applied incorrect resource deltas")
+    _require(_digest(rest(after)) == _digest(rest(expected)),
+             "claim changed unrelated state or applied incorrect resource deltas")
     actual_point, actual_pieces = _resources(after)
     updated = retry.commonResponse.updatedData
     _require(updated.user == after.user and updated.totalCount == after.totalCount

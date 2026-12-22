@@ -89,6 +89,15 @@ class SourcePinTests(unittest.TestCase):
                         build.verify_sources()
                     (root / name).write_bytes(raw)
 
+    def test_every_input_of_a_build_is_named_with_its_current_hash(self):
+        self.assertEqual(set(build.build_inputs()), {"source-manifest.json", "go.mod", "go.sum", "scripts/build.py"})
+        # The manifest pins the C ABI adapter and every other Go source of the module.
+        manifest = build.verify_sources()
+        pinned = {row["file"] for row in manifest["copied_files"]} | {"cmd/livebridge/bridge.go"}
+        sources = {path.relative_to(ROOT).as_posix() for path in ROOT.rglob("*.go")
+                   if path.relative_to(ROOT).parts[0] not in ("build", "dist", "cache")}
+        self.assertEqual(sources - pinned, set())
+
     def test_shipped_notice_leads_to_the_complete_corresponding_source(self):
         self.assertIn("NOTICE", build.NOTICES)
         self.assertIn("https://github.com/tagundo/IdolyPride_client folder native-live-engine/", (ROOT / "NOTICE").read_text())

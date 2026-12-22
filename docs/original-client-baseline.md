@@ -42,42 +42,48 @@ TLS 패킷을 수집해도 RPC 경로와 본문은 그대로 보이지 않습니
 
 ## 현재 서버 구현 범위
 
-최신 설치 파일과 검사 기록은 [v0.3.2 베타](https://github.com/tagundo/IdolyPride_client/releases/tag/local-server-v0.3.2)에 있습니다. v0.3.0과 같은 기본 처리 경로·정규화 스키마 지문 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`·데이터 ZIP을 사용하며 자동 편성 결과 저장과 첫 메인 SKIP 처리를 보완했습니다. 아래 프로필·카드 레벨 미션 기능은 [v0.3.0 베타](https://github.com/tagundo/IdolyPride_client/releases/tag/local-server-v0.3.0)에서 추가했습니다. v0.3.0의 실제 ARM64 서버 APK API·기존 데이터 보완·업데이트·재시작과 Mac 앱 실행 검사 기록은 유지하며, 실제 게임 화면 검증과 구분합니다. 저장소 접근 권한과 GitHub 로그인이 필요합니다.
+이 절은 **개발 소스** 기준입니다. 공개판 2026.11.17.2에는 카드 성장·미션·선물함·가챠·일기 등 [1차 복원](restoration-round-1.md)이 아직 들어 있지 않습니다. 정규화 스키마 지문은 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`입니다.
 
-| 분류 | 경로 수 | 의미 |
+428개 경로(unary 427개, streaming 1개)를 [RPC 분류 CSV](rpc-coverage-6.1.1.csv)에 나눕니다. `default_status`는 설정과 개인 자료가 없는 일반 계정의 상태이고, `module`은 일반 계정, `media_module`은 감상 계정에서 응답하는 모듈입니다. `scope_limit`에는 지원하는 범위와 빠진 것을 적습니다.
+
+| `default_status` | 경로 수 | 의미 |
 | --- | ---: | --- |
-| 원본 스키마 전체 | 428 | unary 427개 + streaming 1개 |
-| 기본 명시 처리 경로 | 54 | 제한된 자체 처리 52개 + 공개 fixture 전용 2개; 고정 기록·로컬 빈 목록 포함 |
-| 기본 자체 처리 경로 없음 | 373 unary | 가져온 사용자 fixture가 없는 조건; 공식 기능 구현으로 계산하지 않음 |
-| 미지원 streaming | 1 | `Health.Watch` |
-| 기본 OFF 실험 | 1 | 첫 메인 퀘스트에 한정된 `Quest.Start`; 일반 라이브 전체 구현 아님 |
+| `unsupported_by_default` | 299 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
+| `restricted_local_handler` | 88 | 제한된 범위를 로컬에서 처리 |
+| `needs_enabled_event` | 17 | 모시코이. 서버 설정에서 이벤트를 하나 이상 켜야 응답 |
+| `media_account_only` | 10 | 감상 계정에서만 응답. 사무소 교류, 외출, 360 LIVE |
+| `needs_private_capture` | 9 | 본인 계정에서 보존한 자료가 있어야 응답. 이미지 트레이닝 3개, VENUS 3개, 촬영 확인 3개. 촬영 확인은 감상 계정에서 바로 동작 |
+| `fixture_only` | 2 | 보존한 공개 약관·도움말만 |
+| `default_off_experiment` | 1 | `Quest.Start`. [메인 라이브 실험 기능](first-live-support.md)을 켠 경우에만 |
+| `recognized_but_unavailable` | 1 | `Photo.CreateShootings`. 새 사진 생성은 항상 거절 |
+| `unsupported_streaming` | 1 | `Health.Watch` |
 
-427개 unary를 등록했다는 것은 427개 기능이 구현됐다는 뜻이 아닙니다. 54개 경로도 공식 기능 54개를 완전히 재현했다는 뜻이 아닙니다. 전체 요청·응답 타입과 제한은 [RPC 분류 CSV](rpc-coverage-6.1.1.csv)에 기록했습니다. 미지원 경로도 인증 상황에 따라 먼저 `UNAUTHENTICATED` 등으로 중단될 수 있으므로 오류 이름만으로 기능 존재를 판단하지 않습니다.
+응답하는 경로의 수는 공식 기능을 그만큼 완전히 재현했다는 뜻이 아닙니다. 등록만 된 경로는 구현으로 세지 않습니다. 미지원 경로도 인증 상황에 따라 먼저 `UNAUTHENTICATED`로 멈출 수 있으므로 오류 이름만으로 기능 존재를 판단하지 않습니다.
 
-v0.3.1의 `Deck.Save`는 `Manual(1)`·`Auto(2)`에 더해 `ManualAuto(3)`·`QuestAuto(4)`의 클라이언트 선택 배치를 기존 검사·트랜잭션으로 저장합니다. 원본 6.1.1 Android의 선택 배치 직렬화·`QuestAuto(4)` 설정 경로를 대조했습니다. `ManualAuto(3)`의 정확한 UI 호출 위치와 실제 게임 자동 편성 버튼 동작은 미검증입니다. `Unknown(0)`·알 수 없는 모드·대여 버디 요청은 상태 변경 없이 거절하며 서버의 최적 편성 계산은 미구현입니다. 실제 ARM64 Cuttlefish의 이전 서버 APK에서 모드 3·4 오류를 재현하고 데이터를 지우지 않은 v0.3.1 업데이트·암호화 RPC 저장·재시작·기존 세션 보존을 확인했습니다. 상세 범위는 [자동 편성 저장 수정](gameplay-status.md#자동-편성-저장-수정-v031)에 기록합니다. 이 수정으로 처리 RPC 수가 늘어나지는 않습니다.
+CSV는 손으로 맞추지 않습니다. 다음 명령이 경로마다 빈 요청을 실제 `Application`에 보내 상태와 모듈을 다시 씁니다. `scope_limit`만 직접 적으며, 비어 있으면 실패합니다. `tests/test_rpc_coverage.py`가 표와 위의 개수를 검사합니다.
 
-v0.3.2는 원본 6.1.1의 `isSkip → ModifyLiveMode → IsStartWithHighlight` 경로와 첫 퀘스트의 `liveSkipType=Always(2)`·티켓 비용 0을 대조해 첫 메인 SKIP를 지원합니다. `useDailyTicket`은 별도 요청 조건이며 미지원입니다. 일반 실행과 같은 실제 계산·정산·멱등 응답 경로를 사용하고 기본 OFF·첫 퀘스트 1회 제한을 유지합니다. 타입 2는 완전 생략 타입 4와 달리 라이브 장면을 불러옵니다. 따라서 리소스·재생 전체 생략이나 고정 성공 결과를 제공하는 기능으로 보지 않습니다. 자동 반복·버디·포토·액세서리는 미지원입니다. 고정된 안전 사유 로그도 추가했습니다. Android의 기존 클리어 반복 SKIP·업데이트·재시작 검사는 기존 첫 보상을 보존했으며 새 첫 보상을 검사하지 않았습니다. 새 계정의 첫 성공·실패는 Linux 네이티브에서, Mac 앱·엔진은 일반 모드에서 검사하고 플랫폼별 40개 모듈을 소스와 대조했습니다. 실제 게임 화면 완료는 미검증이며 자세한 범위는 [첫 일반 라이브 안내](first-live-support.md)를 따릅니다.
+```sh
+uv run python tools/rpc_coverage.py --master-dir /path/to/master-json          # 다시 쓰기
+uv run python tools/rpc_coverage.py --master-dir /path/to/master-json --check  # 비교만
+```
 
-현재 소스에는 원본 프로필 화면의 계약을 확인한 세 경로도 추가했습니다. `Profile.Top`은 저장된 계층 포인트를 기존 홈과 같은 마스터 규칙으로 읽고, 전역 순위를 뜻하지 않는 순위 0과 현재 로컬의 빈 친구 목록을 반환합니다. 상태·보상은 바꾸지 않습니다. `Profile.UpdateName`은 이름만 원자적으로 저장하고 `commonResponse.updatedData.user`로 반환합니다. 원본 입력 UI의 UTF-16 10단위 제한을 적용하며, 줄바꿈·탭 거부는 로컬 입력 정책입니다. `Profile.UpdateMessage`는 기존 `profile.message`만 원자적으로 저장하고 `commonResponse.updatedData.profile`로 반환합니다. UTF-16 1–60단위·공백만인 입력과 탭 거부를 로컬 정책으로 적용하고, 수락한 CR/LF와 비어 있지 않은 공백·Unicode 정규화는 보존합니다. 공식 금칙어 검사·프로필 미션 진행·보상은 포함하지 않습니다. 세 경로의 인증·스키마·상태 보존과 변경 경로의 영속성은 자동 검증했으며 실제 프로필 UI의 동작은 아직 확인하지 않았습니다. `Profile.UpdateFavoriteCharacters`도 선택 순서를 보존해 즐겨찾기를 원자적으로 저장하고 빈 목록으로 지울 수 있습니다. 비어 있지 않은 선택은 캐릭터 마스터와 해당 로컬 계정의 보유 상태를 검사하며 중복·빈 ID를 거부합니다. 원본에서 확인하지 못한 고정 인원 제한을 만들지 않아 기존 5인 기본 설정도 그대로 저장할 수 있습니다. 다른 프로필 필드·미션·보상을 바꾸지 않으며 실제 화면 검증은 별도입니다.
+기능별 규칙은 [게임 상태 문서](gameplay-status.md)에 있습니다. 자동 편성 저장(v0.3.1)과 첫 메인 라이브 SKIP(v0.3.2)의 원본 대조·검사 기록도 그 문서에 남아 있습니다. 어느 경로도 실제 게임 화면 검증을 뜻하지 않습니다.
 
-미션은 `ms-normal-card_level_achievement` 한 개만 지원합니다. `Mission.List`는 실제 저장된 해당 행과 마스터의 정확한 현재 임계값을 검증해 읽기 전용으로 반환하며, 행이나 `Mission.json`이 없으면 `FAILED_PRECONDITION`입니다. 전체 활성 미션·빈 성공 목록을 생성하지 않습니다. `Card.Enhance`의 실제 레벨 증가가 보유 카드 최고 레벨을 높이면 카드·소비 아이템·해당 미션 진행도를 같은 트랜잭션에 저장하고 delta를 반환합니다. 같은 목표 재시도는 미션 시각·진행도를 바꾸지 않습니다. 임계값 도달 시 `Progress(1)→Clear(2)`는 명시적인 로컬 준비 완료 정책이며 공식 경계 동작과 같다고 검증하지 않았습니다. 수령·다음 단계·일일/주간 미션·보상은 구현하지 않았습니다.
-
-v0.3.0 앱 payload는 원본 암호화 팩 202개를 유지하면서 서버용 JSON에 `Mission`을 추가해 40개 테이블을 준비합니다. 새 로컬 starter는 origin 5로 한 행을 초기화하고, 명시적인 origin 4만 원자적으로 5로 이행합니다. 가져온 계정·출처가 불명확한 계정의 누락 행은 생성하지 않습니다. 기존 행의 임계값·수령 상태·미지 필드는 보존합니다. 이전 payload에 `Mission.json`이 없으면 기존 origin 4·홈·강화 동작을 유지하며, 스키마 지문이 다른 snapshot은 미션에 사용하지 않습니다. 원본·최소 스키마와 실제 마스터에 대한 자동 검증은 했지만 새 미션의 실제 게임 화면 검증은 아직 없습니다.
-
-우선 대조할 미구현 범위는 다음과 같습니다. 이것은 코드·스키마 기반 목록이며 원본에서 실제 호출되는 순서라는 뜻은 아닙니다.
+우선 대조할 미구현 범위는 다음과 같습니다. 코드·스키마 기반 목록이며 원본에서 실제 호출되는 순서라는 뜻은 아닙니다.
 
 | 범위 | 대표 경로 | 현재 공백 |
 | --- | --- | --- |
 | 신규 계정 초기화 | `Auth.Create` | 현재 로컬 인증은 `Login`만 처리. bootstrap의 사용자 생성 여부 우회가 원본 흐름의 공백을 숨길 수 있음 |
-| 일반 라이브 | `Quest.Start` | 첫 퀘스트 실험 외 전투·정산과 실제 재생 검증 |
-| 미션 | `Mission.Receive`, `Mission.Event` | 저장된 카드 레벨 미션 한 행의 조회·강화 진행 외 활성 목록·반복 기간·수령·보상 계약 |
-| 활동 | `Activity.StartPromotion` | 일반 레슨 이외 활동의 상태 전이 |
+| 라이브 | `Quest.Start` | 메인 영역 7 이후, NPC 대결, 포토를 장착한 유닛, 일괄·자동 플레이, 데일리·하이스코어·타워. 공식과 다른 점수 규칙(크리티컬 확률, 비트 부스트)과 팬 증가 |
+| 미션 | `Mission.Event` | 비기너 미션 외의 이벤트 미션 묶음. 포토·합성 등 미구현 기능에 걸린 미션 |
+| 활동 | `Activity.StartPromotion` | 일반 레슨과 시간 단축 이외 활동의 상태 전이 |
 | 촬영 | `Photo.CreateShootings` | 생성·소비·결과 계약 |
-| 육성 | `Card.LimitBreak`, `Accessory.Enhance` | 초기 카드 강화 이외의 재료 소비·능력치·반환 상태 |
-| 선물 | `Gift.Receive` | 현재 빈 목록 조회와 실제 수령 처리의 차이 |
-| 가챠·로그인 보너스 | `Gacha.List`, `LoginBonus.List` | 목록·일정·수령과 일일 상태 계약 |
+| 육성 | `Accessory.Enhance`, `Card.Reset`, `Card.SetSupport` | 액세서리 합성, 계약 갱신, 레벨 어시스트 설정 |
+| 가챠 | `Gacha.Draw` | 티켓 가챠 세 개 이외의 배너, 공식 확률 |
+| 상점·교환소 | `Shop.List`, `Exchange.List` | 구매, 메달·재료 교환 |
+| 메시지·전화 | `Message.Receive`, `Telephone.*` | 튜토리얼의 사쿠라 메시지 이후 새로 도착하는 메시지와 전화 |
 
-이 목록을 빈 성공 응답으로 채우지 않습니다. 원본의 요청·응답과 전후 상태, 마스터 참조·오류 조건을 확인한 뒤 저장·재시도·보상 중복 방지를 구현합니다. 기존 지원 범위는 [게임 상태 문서](gameplay-status.md)를 따릅니다.
+이 목록을 빈 성공 응답으로 채우지 않습니다. 원본의 요청·응답과 전후 상태, 마스터 참조·오류 조건을 확인한 뒤 저장·재시도·보상 중복 방지를 구현합니다.
 
 ## 에뮬레이터 선정과 원본 기준 실행 결과
 

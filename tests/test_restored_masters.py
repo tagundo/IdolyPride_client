@@ -1,0 +1,135 @@
+"""Embedded original tables are exact, versioned and never override a payload."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from idoly_local import restored_master_data as data
+from idoly_local.restored_masters import MasterCatalog, decode_table
+from idoly_local.rpc import RpcCode, RpcFailure
+from tools import build_restored_masters as tool
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def catalog(tmp_path, version=data.MASTER_VERSION, **tables):
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "!version.txt").write_text(version)
+    for name, raw in tables.items():
+        (tmp_path / (name + ".json")).write_text(raw)
+    return MasterCatalog(tmp_path)
+
+
+def test_every_embedded_table_matches_the_committed_provenance():
+    provenance = json.loads(tool.PROVENANCE.read_text())
+    assert provenance["master_version"] == data.MASTER_VERSION == tool.MASTER_VERSION
+    assert set(provenance["tables"]) == set(data.TABLES) == set(tool.TABLES)
+    for table, proof in provenance["tables"].items():
+        rows = decode_table(table)
+        raw = tool.canonical(rows)
+        assert (len(rows), len(raw), hashlib.sha256(raw).hexdigest()) == (
+            proof["rows"], proof["json_bytes"], proof["json_sha256"])
+        assert ("filter" in proof) == (proof["rows"] != proof["source_rows"]) == (table in tool.FILTERS)
+    pin = json.loads((ROOT / "data/latest-server-data-pin.json").read_text())["source_blob"]
+    assert provenance["source"] == {"bytes": pin["bytes"], "sha256": pin["sha256"]}
+
+
+def test_the_module_is_plain_data_within_the_mobile_source_limit():
+    raw = tool.MODULE.read_bytes()
+    assert len(raw) < 2 * 1024**2
+    assert all(isinstance(node, ast.Assign) for node in ast.parse(raw).body)
+
+
+def test_only_the_three_ticket_gachas_and_their_buttons_ship():
+    gachas = {row["id"]: row for row in decode_table("Gacha")}
+    buttons = {row["id"]: row for row in decode_table("GachaButton")}
+    assert set(gachas) == set(tool.TICKET_GACHAS)
+    assert {button for row in gachas.values() for button in row["buttonIds"]} == set(buttons)
+    assert {row["gachaId"] for row in buttons.values()} == set(gachas)
+
+
+def test_a_catalog_fills_absent_tables_only_for_the_same_master_version(tmp_path):
+    current = catalog(tmp_path / "current")
+    assert current.available("LoginBonus", "CardRank") and not current.available("Quest")
+    assert len(current.ids("LoginBonus", required=True)) == 161
+    assert current.ids("LoginBonus") is current.ids("LoginBonus")
+    assert current.rows("NoSuchTable") == []
+    old = catalog(tmp_path / "old", version="961e456499039e31248a818a911c8d95f92461f86aff4674ba07e29c32afcf60",
+                  CardRank="[]")
+    assert not old.available("LoginBonus") and old.available("CardRank")
+    with pytest.raises(RpcFailure) as failure:
+        old.rows("LoginBonus")
+    assert failure.value.code == RpcCode.FAILED_PRECONDITION
+    assert MasterCatalog(None).rows("LoginBonus") == [] and not MasterCatalog(None).available("LoginBonus")
+
+
+def test_a_shipped_table_always_wins_even_when_it_is_broken(tmp_path):
+    shipped = catalog(tmp_path, LoginBonus='[{"id":"shipped"}]', CardRank="broken", LiveAbility="[]")
+    assert list(shipped.ids("LoginBonus")) == ["shipped"]
+    assert shipped.rows("LiveAbility") == []
+    for table in ("CardRank", "LiveAbility"):
+        with pytest.raises(RpcFailure):
+            shipped.rows(table, required=True)
+
+
+@pytest.mark.parametrize("entry", [
+    lambda count, size, digest, text: (count + 1, size, digest, text),
+    lambda count, size, digest, text: (count, size - 1, digest, text),
+    lambda count, size, digest, text: (count, size, "0" * 64, text),
+    lambda count, size, digest, text: (count, size, digest, text[:-5]),
+    lambda count, size, digest, text: (count, size, digest, "not base85 \n"),
+])
+def test_a_damaged_embedded_table_fails_closed(monkeypatch, entry):
+    monkeypatch.setitem(data.TABLES, "CardRank", entry(*data.TABLES["CardRank"]))
+    with pytest.raises(RpcFailure, match="Damaged embedded master table"):
+        decode_table("CardRank")
+
+
+def reward(identity, *amounts):
+    return {"id": identity, "resources": [{"resourceType": 1, "resourceId": "item", "amount": row} for row in amounts]}
+
+
+def test_rewards_are_condensed_and_the_parsed_rows_are_not_kept(tmp_path):
+    rows = catalog(tmp_path, Reward=json.dumps([reward("a", 1, 2), reward("b", 2), reward("empty")]))
+    assert rows.rewards() == {"a": ((1, "item", 1), (1, "item", 2)), "b": ((1, "item", 2),), "empty": ()}
+    assert rows.rewards() is rows.rewards() and "Reward" not in rows.loaded
+    assert catalog(tmp_path / "older").rewards() == MasterCatalog(None).rewards() == {}
+
+
+@pytest.mark.parametrize("raw", ("{", "[1]", "{}", '["ab"]', '[{"id": "a"}]', '[{"id": "", "resources": []}]',
+                                 '[{"id": "a", "resources": [{"amount": 1, "resources": []}]}]',
+                                 '[{"resourceType": 1}]', json.dumps([reward("a", 1), reward("a", 2)])))
+def test_a_damaged_reward_table_fails_closed(tmp_path, raw):
+    rows = catalog(tmp_path, Reward=raw)
+    for _try in range(2):
+        with pytest.raises(RpcFailure) as failure:
+            rows.rewards()
+        assert failure.value.code == RpcCode.FAILED_PRECONDITION
+
+
+def test_the_generator_is_deterministic_and_records_its_filter():
+    tables = {table: [{"id": table, "text": "원본"}] for table in tool.TABLES}
+    tables["Gacha"] = [{"id": key} for key in (*tool.TICKET_GACHAS, "gacha-other")]
+    tables["GachaButton"] = [{"id": "button", "gachaId": key} for key in (*tool.TICKET_GACHAS, "gacha-other")]
+    packs = {table: {"file_name": "pack", "bytes": 1, "sha256": "0" * 64} for table in tool.TABLES}
+    first, second = (tool.build(tables, packs, {"bytes": 1, "sha256": "0" * 64}) for _ in range(2))
+    assert first == second
+    proof = json.loads(first[1])["tables"]
+    assert (proof["Gacha"]["source_rows"], proof["Gacha"]["rows"]) == (4, 3)
+    tables["Gacha"] = tables["Gacha"][1:]
+    with pytest.raises(ValueError, match="restored_filter_rows_missing"):
+        tool.build(tables, packs, {})
+
+
+def test_embedded_rows_equal_freshly_decoded_original_packs():
+    path = os.environ.get("IDOLY_LATEST_SERVER_DATA")
+    if not path:
+        pytest.skip("Set IDOLY_LATEST_SERVER_DATA to the pinned latest ServerData.zip")
+    pytest.importorskip("sqlcipher3")
+    tables, packs, source = tool.decode(Path(path))
+    for table in tool.TABLES:
+        assert decode_table(table) == tool.select(table, tables[table])
+    assert tool.build(tables, packs, source)[1] == tool.PROVENANCE.read_bytes()

@@ -1,10 +1,12 @@
-"""Complete or skip an audited public story once, preserving profile progress.
+"""Complete or skip an audited story once, preserving profile progress.
 
 6.1.1 sends isLast=!isSkip; both values are legitimate completion paths.
-Only the pinned 425-story public catalog is supported. Its 143 empty rewards
-and 282 exact free-Stone-30 rewards have no Message/Telephone ReadStory
-dependency in the pinned master. General story release and narrative schedules
-remain separate features. No captured account totals are copied.
+Three pinned scopes are supported. The 425-story public catalog has 143 empty
+rewards and 282 exact free-Stone-30 rewards. The 481 episodes of StoryPart (main,
+Hoshimi and unit stories) are open to everyone, and the 1,155 card stories follow
+the owned card; both pay 30 free stones. No Message or Telephone depends on the
+first two scopes. Other stories and narrative schedules remain separate features.
+No captured account totals are copied.
 """
 from __future__ import annotations
 
@@ -13,21 +15,25 @@ from pathlib import Path
 from google.protobuf.message import DecodeError
 
 from . import story_read_rules as rules
-from .gameplay import _Catalog
+from .feature_context import FeatureContext
 from .rpc import RpcCode, RpcFailure
 from .story_catalog import StoryCatalog
 from .tutorial_progression import _number
 
 
-_USER = "/api.User/Get"
 _READ = "/api.Story/Read"
 _EVENT = "/api.Story/ReadEvent"
 _EXTRA = "/api.Story/ReadExtra"
+_RELEASE = "/api.Story/ReleaseEpisode"
 _LIST_EVENT = "/api.Story/ListEvent"
 _LIST_EXTRA = "/api.Story/ListExtra"
 _HOME = "/api.Home/Enter"
 _STONE_REWARD = "rd_auto;stone;;30"
 _MAX_INT32 = (1 << 31) - 1
+# Scopes of the pinned master besides the listed ones. Another count means
+# another master, whose stories nobody has audited.
+PART_STORY_COUNT = 481
+CARD_STORY_COUNT = 1155
 
 
 def _fail(message, code=RpcCode.FAILED_PRECONDITION):
@@ -99,10 +105,11 @@ def _private_story_permissions(schema, fixtures, path):
 
 class StoryReads:
     def __init__(self, schema, state, profile, master_dir: Path | None = None, *,
-                 story_catalog=None, fixtures=None, extra_fixture=None, event_fixture=None):
+                 story_catalog=None, fixtures=None, extra_fixture=None, event_fixture=None, features=None):
         self.schema, self.state, self.profile = schema, state, profile
         self.master_dir = Path(master_dir) if master_dir is not None else None
-        self.catalog = _Catalog(self.master_dir)
+        self.features = features if features is not None else FeatureContext(schema, state, profile, self.master_dir)
+        self.catalog = self.features.catalog
         self.public = story_catalog if story_catalog is not None else StoryCatalog(schema, master_dir)
         self.fixtures, self.extra_fixture = fixtures, extra_fixture
         self.event_fixture = event_fixture
@@ -188,7 +195,56 @@ class StoryReads:
             _fail("Local extra story parent link is invalid")
         return master, part_id
 
-    def _resolve(self, path, request):
+    def _part_episodes(self):
+        """Every StoryPart episode with its part, by Story identity."""
+        result = {}
+        for part in self.catalog.ids("StoryPart", required=True).values():
+            for chapter in part.get("chapters", ()):
+                for episode in self._episodes(chapter):
+                    result[episode["storyId"]] = part, episode
+        if len(result) != PART_STORY_COUNT:
+            _fail("The story parts differ from their audited master")
+        return result
+
+    def _card_stories(self):
+        """The card that owns each card story."""
+        result = {row["storyId"]: card["id"] for card in self.catalog.ids("Card", required=True).values()
+                  for row in card.get("stories") or () if row.get("storyId")}
+        if len(result) != CARD_STORY_COUNT:
+            _fail("The card stories differ from their audited master")
+        return result
+
+    @staticmethod
+    def _part_allowed(tx, part, episode):
+        # Official story points would open an unreleased episode. The pinned
+        # master releases all of them.
+        return episode.get("isReleased") is True and all(
+            tx.context.conditions.satisfied(row.get(field, ""), tx.snapshot, tx.now_ms)
+            for row in (part, episode) for field in ("viewConditionId", "unlockConditionId"))
+
+    @staticmethod
+    def _card_allowed(tx, identity, card_id):
+        card = _one(tx.snapshot.cards, "cardId", card_id, label="card")
+        if card is None:
+            return False
+        return (_one(tx.snapshot.stories, "storyId", identity, label="profile progress") is not None
+                or identity in tx.context.cards.stories(card))
+
+    def _release(self, tx):
+        request = tx.request
+        part = self.catalog.ids("StoryPart", required=True).get(request.storyPartId, {})
+        episode = next((row for chapter in part.get("chapters", ())
+                        if (chapter.get("chapter"), chapter.get("route")) == (request.chapter, request.route)
+                        for row in self._episodes(chapter) if row["episode"] == request.episode), None)
+        if episode is None:
+            _fail("Unknown story part episode", RpcCode.INVALID_ARGUMENT)
+        if not self._part_allowed(tx, part, episode):
+            _fail("Releasing a story episode is not supported", RpcCode.UNIMPLEMENTED)
+        # Already open to everyone, so there is nothing to pay or to store.
+        tx.touch(*(row for row in tx.snapshot.stories if row.storyId == episode["storyId"]))
+
+    def _resolve(self, tx):
+        path, request = tx.path, tx.request
         if path == _EVENT:
             if not request.eventStoryId or request.episode <= 0:
                 _fail("An event identity and positive episode are required", RpcCode.INVALID_ARGUMENT)
@@ -206,6 +262,8 @@ class StoryReads:
         if not request.storyId:
             _fail("A Story identity is required", RpcCode.INVALID_ARGUMENT)
         identity = request.storyId
+        if identity not in rules.NO_REWARD_STORIES and identity not in rules.FREE_STONE_STORIES:
+            return self._resolve_open(tx, identity)
         # A direct Read must honor exactly the same public/profile eligibility;
         # it cannot bypass a locked parent by addressing the leaf Story ID.
         def allowed():
@@ -222,14 +280,26 @@ class StoryReads:
             return False
         return identity, allowed
 
+    def _resolve_open(self, tx, identity):
+        """Part episodes are open to everyone; card stories follow their card."""
+        self._reward(identity)
+        found = self._part_episodes().get(identity)
+        if found is not None:
+            return identity, lambda: self._part_allowed(tx, *found)
+        card = self._card_stories().get(identity)
+        if card is None:
+            _fail("This story read or reward rule is not implemented", RpcCode.UNIMPLEMENTED)
+        return identity, lambda: self._card_allowed(tx, identity, card)
+
     def _reward(self, identity):
         master = self.catalog.ids("Story", required=True).get(identity)
         if master is None:
             _fail("Unknown Story identity", RpcCode.INVALID_ARGUMENT)
         reward = master.get("rewardId", "")
-        if identity in rules.NO_REWARD_STORIES and reward == "":
-            return 0
-        if identity in rules.FREE_STONE_STORIES and reward == _STONE_REWARD:
+        if identity in rules.NO_REWARD_STORIES:
+            if reward == "":
+                return 0
+        elif reward == _STONE_REWARD:
             return 30
         _fail("This story read or reward rule is not implemented", RpcCode.UNIMPLEMENTED)
 
@@ -244,53 +314,39 @@ class StoryReads:
             _fail("Story reward would exceed the local free Stone limit")
         return before, after
 
-    def handle(self, path, plain):
-        if path not in (_READ, _EVENT, _EXTRA) or self.master_dir is None or path not in self.schema.methods:
+    def _read(self, tx):
+        self._version()
+        identity, allowed = self._resolve(tx)
+        reward = self._reward(identity)
+        if not allowed():
+            _fail("The requested story episode is not unlocked", RpcCode.PERMISSION_DENIED)
+        snapshot, result = tx.snapshot, tx.response
+        story = _one(snapshot.stories, "storyId", identity, label="profile progress")
+        if story is not None and (story.isInvalid or story.statusType not in (1, 2)):
+            _fail("The requested profile story is unavailable", RpcCode.PERMISSION_DENIED)
+        already_read = story is not None and story.statusType == 2
+        before_after = self._stone_total(snapshot, reward) if reward and not already_read else None
+        # All permission, master and wallet checks finish before mutation.
+        if not already_read:
+            if story is None:
+                story = snapshot.stories.add(storyId=identity)
+            story.statusType = 2
+            if before_after is not None:
+                before, after = before_after
+                snapshot.balance.freeBalance = after
+                result.rewards.add(resourceType=15, resourceId="", beforeAmount=before,
+                                   afterAmount=after, amountI64=reward)
+        tx.touch(story)
+        result.commonResponse.deletedData.SetInParent()
+        if reward:
+            # Repeated requests re-project the current wallet, not the old
+            # first-read total, and never emit another earned reward.
+            _number(snapshot.balance.freeBalance, "free Stone balance")
+            tx.touch(snapshot.balance)
+
+    def handle(self, path, plain, request_id=None):
+        if (path not in (_READ, _EVENT, _EXTRA, _RELEASE) or self.master_dir is None
+                or path not in self.schema.methods):
             return None
-        try:
-            request = self.schema.request_type(path).FromString(plain)
-        except DecodeError:
-            _fail("Malformed story read request", RpcCode.INVALID_ARGUMENT)
-        result = self.schema.response_type(path)()
-
-        def update(raw):
-            self._version()
-            identity, allowed = self._resolve(path, request)
-            reward = self._reward(identity)
-            if not allowed():
-                _fail("The requested story episode is not unlocked", RpcCode.PERMISSION_DENIED)
-            try:
-                snapshot = self.schema.response_type(_USER).FromString(raw)
-            except DecodeError:
-                _fail("Local profile snapshot is malformed")
-            if not snapshot.HasField("user"):
-                _fail("Local profile has no user state")
-            story = _one(snapshot.stories, "storyId", identity, label="profile progress")
-            if story is not None and (story.isInvalid or story.statusType not in (1, 2)):
-                _fail("The requested profile story is unavailable", RpcCode.PERMISSION_DENIED)
-            already_read = story is not None and story.statusType == 2
-            before_after = self._stone_total(snapshot, reward) if reward and not already_read else None
-            # All permission, master and wallet checks finish before mutation.
-            if not already_read:
-                if story is None:
-                    story = snapshot.stories.add(storyId=identity)
-                story.statusType = 2
-                if before_after is not None:
-                    before, after = before_after
-                    snapshot.balance.freeBalance = after
-                    result.rewards.add(resourceType=15, resourceId="", beforeAmount=before,
-                                       afterAmount=after, amountI64=reward)
-            result.commonResponse.updatedData.stories.add().CopyFrom(story)
-            result.commonResponse.deletedData.SetInParent()
-            if reward:
-                # Repeated requests re-project the current wallet, not the old
-                # first-read total, and never emit another earned reward.
-                _number(snapshot.balance.freeBalance, "free Stone balance")
-                result.commonResponse.updatedData.balance.CopyFrom(snapshot.balance)
-            return raw if already_read else snapshot.SerializeToString()
-
-        try:
-            self.state.mutate_snapshot(self.profile, self.schema.fingerprint, update)
-        except ValueError:
-            _fail("Local story progress cannot be updated with this schema")
-        return result.SerializeToString()
+        # The read row is the receipt, so a repeated request needs no identity.
+        return self.features.mutate(path, plain, self._release if path == _RELEASE else self._read)

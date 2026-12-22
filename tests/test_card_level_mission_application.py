@@ -1,4 +1,4 @@
-"""Mission reads and enhancement deltas share the authenticated encrypted route."""
+"""Mission reads and enhancement deltas of the media account share the authenticated encrypted route."""
 import grpc
 import pytest
 
@@ -13,7 +13,7 @@ def test_list_then_enhance_updates_persisted_achievement_once(mission_game, tmp_
     provider, state = game[:2]
     before = dump(state)
     request = provider.schema.request_type(ENHANCE)(cardId="card-a", level=2).SerializeToString()
-    with connected(game, tmp_path / "fixtures") as invoke:
+    with connected(game, tmp_path / "fixtures", media_mode=True, photo_scene_access=object()) as invoke:
         with pytest.raises(grpc.RpcError) as anonymous:
             invoke(PATH, authenticated=False)
         assert anonymous.value.code() == grpc.StatusCode.UNAUTHENTICATED

@@ -9,10 +9,14 @@ competitive seasons, ticket refills or profile mutations are synthesized here.
 from __future__ import annotations
 
 from pathlib import Path
+import time
 
 from google.protobuf.message import DecodeError
 
+from .conditions import Conditions
 from .gameplay import _Catalog
+from .live_prepare import deck_assets
+from .main_live_rules import access
 from .rpc import RpcCode, RpcFailure
 
 
@@ -47,11 +51,13 @@ class Quest:
     """Serve live catalogs/history and saved-unit resource references without battles."""
 
     def __init__(self, schema, state, profile: str, master_dir: Path | None = None, *, tutorial_replays=None,
-                 pvp=None):
+                 pvp=None, features=None):
         self.schema, self.state, self.profile = schema, state, profile
-        self.catalog = _Catalog(master_dir)
+        # The shared catalog avoids a second copy of the largest tables.
+        self.catalog = features.catalog if features is not None else _Catalog(master_dir)
         self.tutorial_replays = tutorial_replays
         self.pvp = pvp
+        self.features = features
 
     def _snapshot(self):
         saved = self.state.snapshot(self.profile)
@@ -326,8 +332,7 @@ class Quest:
         if path in _READ_CATALOGS:
             return self._read_catalog(path, snapshot)
         if path == _LIST_ASSET:
-            from .live_assets import project_live_assets
-            result = project_live_assets(self.schema, snapshot, request, self.catalog)
+            result = deck_assets(self.schema, snapshot, request, self.catalog)
             if self.tutorial_replays is not None:
                 self.tutorial_replays.append_assets(result, snapshot, request.questId)
             return result.SerializeToString()
@@ -354,7 +359,8 @@ class Quest:
         if path == _TOP:
             self._contest_catalog(result, areas, quests, quest_progress, rank_values, area_progress)
             self._other_top_catalogs(result, areas, quests, area_progress, quest_progress)
-        preceding_complete = True
+        now_ms = self.features.now_ms() if self.features is not None else time.time_ns() // 1_000_000
+        opened = access(self.catalog, Conditions(self.catalog), snapshot, now_ms)
         for group, group_areas in groups:
             output_group = output_groups.add(areaGroupId=group["id"])
             for area, area_quests in group_areas:
@@ -368,39 +374,9 @@ class Quest:
                         self._copy_result(info, quest_progress.get(quest["id"]), rank_values)
                     continue
                 progress = area_progress.get(area["id"])
-                clear_count = _integer(progress.clearQuestCount if progress else 0,
-                                       "main area clear count", maximum=len(area_quests))
-                cleared = []
+                _integer(progress.clearQuestCount if progress else 0, "main area clear count", maximum=len(area_quests))
+                output_area = output_group.areas.add(areaId=area["id"], unlocked=area["id"] in opened.areas)
                 for quest in area_quests:
-                    row = quest_progress.get(quest["id"])
-                    if row is not None and min(row.lastClearedTime, row.highestScore, row.highestRank) < 0:
-                        _invalid("Local quest progress contains negative values")
-                    cleared.append(bool(row and row.lastClearedTime))
-                # Main areas/quests are sequential. Persisted progress can
-                # establish availability, but an empty UserArea row cannot.
-                unlocked = preceding_complete or clear_count > 0 or any(cleared)
-                for name in ("viewConditionId", "unlockConditionId"):
-                    condition = area.get(name, "")
-                    if not isinstance(condition, str):
-                        _invalid("Invalid local area condition")
-                    if condition and not (clear_count > 0 or any(cleared)):
-                        unlocked = False
-                output_area = output_group.areas.add(areaId=area["id"], unlocked=unlocked)
-                preceding_quest_complete = True
-                for index, (quest, is_cleared) in enumerate(zip(area_quests, cleared)):
-                    row = quest_progress.get(quest["id"])
-                    info = output_area.quests.add(questId=quest["id"], cleared=is_cleared)
-                    self._copy_result(info, row, rank_values)
-                    # An unknown condition is not silently satisfied. Cleared
-                    # quests remain browseable; battle entry is separate.
-                    condition = quest.get("unlockConditionId", "")
-                    if not isinstance(condition, str):
-                        _invalid("Invalid local quest unlock condition")
-                    # The stored aggregate also establishes the main-live
-                    # frontier when individual historical UserQuest rows are
-                    # absent. It does not manufacture their clear flags.
-                    reached = index <= clear_count or preceding_quest_complete
-                    info.isPlayable = unlocked and (is_cleared or reached) and not condition
-                    preceding_quest_complete = preceding_quest_complete and is_cleared
-                preceding_complete = clear_count == len(area_quests) or all(cleared)
+                    info = output_area.quests.add(questId=quest["id"], isPlayable=quest["id"] in opened.offered)
+                    self._copy_result(info, quest_progress.get(quest["id"]), rank_values)
         return result.SerializeToString()

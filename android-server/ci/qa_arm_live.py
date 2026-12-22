@@ -24,7 +24,7 @@ from qa_target import verify_disposable_target
 from idoly_local import main_live_qa, tutorial_qa
 
 
-MODE_LABEL = "첫 메인 라이브 실험 기능 사용"
+MODE_LABEL = "메인 라이브 실험 기능 사용"
 SCOPE = "first_main_live_native_integration"
 DEFAULT_REQUEST_ID = "9000000000000000300"
 

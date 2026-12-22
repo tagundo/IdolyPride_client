@@ -26,6 +26,9 @@ MAX_EXPORT_FILES = 4
 DEFAULT_OPTIONS = {"schema": 1, "media_mode": True, "download_missing_resources": True,
                    "experimental_main_live": False, "interface_language": "system"}
 LIVE_ENGINE = "Frameworks/IdolyLive.framework/IdolyLive"
+# The live switch has its own file: apps built before it refuse to start with a
+# key in ios-host.json that they do not know, but ignore a file they do not know.
+HOST_FILE, LIVE_FILE = "ios-host.json", "client-live.json"
 
 
 STARTUP_FAILURE_FILE = "ios-startup-failure.json"
@@ -33,7 +36,7 @@ STARTUP_FAILURE_MAX = 16 * 1024
 STARTUP_FAILURE_STAGES = frozenset(("catalog", "resources", "storage", "runtime"))
 STARTUP_FAILURE_CODES = frozenset(("permission_denied", "missing_input", "address_in_use", "insufficient_space", "invalid_input", "internal_error"))
 STARTUP_FAILURE_TYPES = frozenset(("PermissionError", "FileNotFoundError", "OSError", "ValueError", "RuntimeError", "TypeError", "AttributeError", "ImportError", "ModuleNotFoundError", "KeyError", "IndexError", "LookupError", "UnicodeError", "UnicodeDecodeError", "OperationalError", "DatabaseError", "RpcFailure", "OtherError"))
-STARTUP_FAILURE_FILES = frozenset(('__init__.py', 'account_manager.py', 'app_runtime.py', 'appearance.py', 'application.py', 'assets.py', 'bundled_translations.py', 'card_level_missions.py', 'card_progression.py', 'catalog.py', 'codec.py', 'company.py', 'diagnostics.py', 'dream.py', 'dream_capture.py', 'event_settings.py', 'excursion.py', 'gameplay.py', 'h2_server.py', 'home_talk.py', 'initial_inventory.py', 'ios_client_data.py', 'ios_host.py', 'language_settings.py', 'latest_cohort_pins.py', 'lessons.py', 'live_accessories.py', 'live_assets.py', 'live_engine.py', 'live_input.py', 'live_rejection_diagnostics.py', 'love.py', 'love_catalog.py', 'love_compatibility_pins.py', 'main_live.py', 'master_sort.py', 'media_access.py', 'media_outfit_policy.py', 'media_panorama.py', 'media_profile.py', 'media_runtime.py', 'media_scenes.py', 'media_settings.py', 'media_stories.py', 'mp4_audio_broker.py', 'mp4_audio_bundle.py', 'octo_cache.py', 'octo_http.py', 'octo_manifest.py', 'octo_runtime.py', 'official_account.py', 'official_account_config.py', 'official_import.py', 'official_roots.py', 'official_transport.py', 'panorama_rules.py', 'photo_names.py', 'photo_preferences.py', 'photo_shooting.py', 'playback.py', 'preference_master_data.py', 'presentation.py', 'profile_directory.py', 'profile_emblems.py', 'profile_favorites.py', 'profile_layout.py', 'profile_messages.py', 'profile_names.py', 'profile_preferences.py', 'profile_top.py', 'public_cohort_support.py', 'public_payload.py', 'public_payload_transaction.py', 'pvp.py', 'quest.py', 'render_probe.py', 'resource_archive.py', 'resource_library.py', 'resource_routes.py', 'resource_translation.py', 'resource_translation_cache.py', 'resource_translation_runtime.py', 'rpc.py', 'runtime_history.py', 'schema.py', 'shared_resource_broker.py', 'shared_resource_store.py', 'shared_resource_views.py', 'social.py', 'startup_cache.py', 'startup_receipt.py', 'startup_checks.py', 'state.py', 'story_catalog.py', 'story_read_rules.py', 'story_reads.py', 'tutorial_messages.py', 'tutorial_progression.py', 'tutorial_replay.py', 'wardrobe_diagnostics.py'))
+STARTUP_FAILURE_FILES = frozenset(('__init__.py', 'account_manager.py', 'app_runtime.py', 'appearance.py', 'application.py', 'assets.py', 'bundled_translations.py', 'card_growth.py', 'card_level_missions.py', 'card_progression.py', 'card_projection.py', 'catalog.py', 'codec.py', 'company.py', 'conditions.py', 'diagnostics.py', 'diary.py', 'dream.py', 'dream_capture.py', 'event_settings.py', 'excursion.py', 'feature_context.py', 'feature_routes.py', 'gacha.py', 'gameplay.py', 'gifts.py', 'grants.py', 'h2_server.py', 'home_talk.py', 'initial_inventory.py', 'ios_client_data.py', 'ios_host.py', 'language_settings.py', 'latest_cohort_pins.py', 'lessons.py', 'live_accessories.py', 'live_assets.py', 'live_engine.py', 'live_input.py', 'live_prepare.py', 'live_rejection_diagnostics.py', 'login_bonus.py', 'love.py', 'love_catalog.py', 'love_compatibility_pins.py', 'main_live.py', 'main_live_rules.py', 'master_sort.py', 'media_access.py', 'media_collection.py', 'media_outfit_policy.py', 'media_panorama.py', 'media_profile.py', 'media_runtime.py', 'media_scenes.py', 'media_settings.py', 'media_stories.py', 'missions.py', 'mp4_audio_broker.py', 'mp4_audio_bundle.py', 'mp4_export_library.py', 'mp4_titles.py', 'octo_cache.py', 'octo_http.py', 'octo_manifest.py', 'octo_runtime.py', 'official_account.py', 'official_account_config.py', 'official_import.py', 'official_roots.py', 'official_transport.py', 'panorama_rules.py', 'photo_names.py', 'photo_preferences.py', 'photo_shooting.py', 'playback.py', 'preference_master_data.py', 'presentation.py', 'profile_directory.py', 'profile_emblems.py', 'profile_favorites.py', 'profile_layout.py', 'profile_messages.py', 'profile_names.py', 'profile_preferences.py', 'profile_top.py', 'public_cohort_support.py', 'public_payload.py', 'public_payload_transaction.py', 'pvp.py', 'quest.py', 'render_probe.py', 'resource_archive.py', 'resource_library.py', 'resource_routes.py', 'resource_translation.py', 'resource_translation_cache.py', 'resource_translation_runtime.py', 'restored_master_data.py', 'restored_masters.py', 'rpc.py', 'runtime_history.py', 'schema.py', 'shared_resource_broker.py', 'shared_resource_store.py', 'shared_resource_views.py', 'social.py', 'startup_cache.py', 'startup_checks.py', 'startup_receipt.py', 'state.py', 'story_catalog.py', 'story_read_rules.py', 'story_reads.py', 'tutorial_messages.py', 'tutorial_progression.py', 'tutorial_replay.py', 'wardrobe_diagnostics.py'))
 
 
 def _startup_function(value):
@@ -248,12 +251,33 @@ def _atomic_json(path, value, *, only_missing=False):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _live_switch(data):
+    """Read the saved live switch. An unreadable file means off, never a server that cannot start."""
+    try:
+        path = data / LIVE_FILE
+        _regular(path, maximum=MAX_SETTINGS_BYTES)
+        value = _decode(path.read_text("utf-8"), MAX_SETTINGS_BYTES)
+    except (OSError, ValueError, RecursionError):
+        return False
+    return (type(value) is dict and value.keys() == {"schema", "experimental_main_live"}
+            and type(value["schema"]) is int and value["schema"] == 1 and value["experimental_main_live"] is True)
+
+
 def _write_options(data, options, *, only_missing=False):
-    # Apps built before the live switch refuse to start with a key they do not
-    # know. Only a user who turned it on is affected by going back to one.
-    if not options["experimental_main_live"]:
-        options = {key: value for key, value in options.items() if key != "experimental_main_live"}
-    _atomic_json(data / "ios-host.json", options, only_missing=only_missing)
+    host = {key: value for key, value in options.items() if key != "experimental_main_live"}
+    if only_missing:
+        _atomic_json(data / HOST_FILE, host, only_missing=True)
+        return
+    live = {"schema": 1, "experimental_main_live": options["experimental_main_live"]}
+    changed = live["experimental_main_live"] is not _live_switch(data)
+    if changed:
+        _atomic_json(data / LIVE_FILE, live)
+    try:
+        _atomic_json(data / HOST_FILE, host)
+    except BaseException:
+        if changed:  # One command saves both files or neither.
+            _atomic_json(data / LIVE_FILE, {**live, "experimental_main_live": not live["experimental_main_live"]})
+        raise
 
 
 def _directory(value, *, create=False):
@@ -391,20 +415,19 @@ class _Host:
             return {**DEFAULT_OPTIONS, "language": "ko"}
         data = self._paths[1]
         try:
-            path = data / "ios-host.json"
+            path = data / HOST_FILE
             _regular(path, maximum=MAX_SETTINGS_BYTES)
             value = _decode(path.read_text("utf-8"), MAX_SETTINGS_BYTES)
             required = {"schema", "media_mode", "download_missing_resources"}
             if (not isinstance(value, dict) or not required <= value.keys()
-                    or value.keys() - required - {"language", "interface_language", "experimental_main_live"}
+                    or value.keys() - required - {"language", "interface_language"}
                     or type(value["schema"]) is not int or value["schema"] != 1):
                 raise ValueError("Invalid host preferences")
-            value.setdefault("experimental_main_live", False)
-            if any(type(value[k]) is not bool for k in
-                    ("media_mode", "download_missing_resources", "experimental_main_live")):
+            if any(type(value[k]) is not bool for k in ("media_mode", "download_missing_resources")):
                 raise ValueError("Invalid host preferences")
         except FileNotFoundError:
             value = dict(DEFAULT_OPTIONS)
+        value["experimental_main_live"] = _live_switch(data)
         value.setdefault("interface_language", "system")
         if value["interface_language"] not in ("system", "ko", "ja", "en"):
             raise ValueError("Invalid interface language")

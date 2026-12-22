@@ -79,7 +79,7 @@ def test_snapshot_capture_cannot_mix_in_progress_reward_and_user_bytes(tmp_path)
         pending = executor.submit(writer)
         for _ in range(35):
             bundle,revision = state.account_snapshot("player")
-            assert bundle["schema"] == 2 and len(bundle["tables"]) == 8
+            assert bundle["schema"] == 3 and len(bundle["tables"]) == 9
             raw = bundle["tables"]["snapshots"][0]["response"]
             record = bundle["tables"]["profile_love_progress"][0]
             assert int(raw) == json.loads(record["response"])["exp"]
@@ -107,7 +107,7 @@ def test_v1_bundle_shape_stays_strict_and_upgrade_never_invents_love(tmp_path):
     assert old_revision != revision and upgraded == current and legacy["schema"] == 1
     assert len(legacy["tables"]) == 7 and upgraded["tables"]["profile_love_progress"] == []
     state.replace_account("from-old",legacy)
-    assert state.account_snapshot("from-old")[0]["schema"] == 2
+    assert state.account_snapshot("from-old")[0]["schema"] == 3
     invalid = deepcopy(current);invalid["schema"] = 1
     with pytest.raises(ValueError,match="bundle_schema_invalid"): State.upgrade_account(invalid)
     invalid = deepcopy(legacy);invalid["schema"] = 2

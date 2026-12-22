@@ -1,11 +1,12 @@
 """Synthetic 360 LIVE lists/checks never create photos or alter an account."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 
 import pytest
 
-from idoly_local.media_panorama import MediaPanorama, prepare_media_panorama
+from idoly_local.media_panorama import LATEST_PANORAMA_RULES, MediaPanorama, prepare_media_panorama
 from idoly_local.panorama_rules import MASTER_PANORAMA_RULES, MASTER_VERSION, PANORAMA_RULES, UNLOCK_CONDITION
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.schema import Schema
@@ -207,12 +208,25 @@ def test_master_backed_melodies_requires_its_exact_single_stage_and_original_def
     assert dump(game[1]) == before
 
 
+def test_original_master_backs_all_sixteen_scenes_with_a_five_member_last_song():
+    master = os.environ.get("IDOLY_TEST_MASTER_DIR")
+    if not master:
+        pytest.skip("Set IDOLY_TEST_MASTER_DIR to the latest master-json directory")
+    scenes = prepare_media_panorama(Path(master))
+    rows = json.loads((Path(master) / "Music.json").read_text())
+    assert set(scenes) == {row["id"] for row in rows if row["is360LiveExist"]} and len(scenes) == 16
+    baton = scenes["music-hsm-018"]
+    assert (baton.asset_id, baton.stage_id, baton.order, baton.cast_count) == (
+        "hsm-018", "stage-live-dome-03-00", 16, 5)
+
+
 def test_actual_melodies_stage_cast_and_camera_are_master_backed_without_added_photo_masters():
     master = Path(__file__).resolve().parents[1] / "data/master-json"
     if not (master / "Music.json").is_file():
         pytest.skip("Original public master catalog is unavailable")
     scenes = prepare_media_panorama(master)
-    assert len(scenes) == 15
+    older = (master / "!version.txt").read_text().strip() == MASTER_VERSION
+    assert len(scenes) == (15 if older else 16)
     melodies = scenes["music-hsm-017"]
     assert melodies.stage_id == "stage-live-dome-03-00"
     assert melodies.asset_id == "hsm-017" and melodies.cast_count == 5
@@ -283,8 +297,13 @@ def test_malformed_requests_and_create_never_grant_or_consume_anything(game):
     assert dump(game[1]) == before
 
 
-def latest_panorama_fixture(game, monkeypatch):
+BATON = {"id": "music-hsm-018", "assetId": "asset-music-hsm-018", "is360LiveExist": True,
+         "displayCharacterAmount": 5, "selectableStageIds": ["stage-live-dome-03-00"], "releaseTime": "1794668400000"}
+
+
+def latest_panorama_fixture(game, monkeypatch, **baton):
     from test_media_access import approve_latest_fixture
+    rewrite(game, "Music", lambda rows: rows.append(BATON | baton))
     by_music = {row["id"]: row for row in game[3]["Music"]}
     rules = (*PANORAMA_RULES, *MASTER_PANORAMA_RULES)
     musics = []
@@ -304,9 +323,39 @@ def test_latest_audited_panorama_lists_and_checks_without_changing_account(game,
     before = dump(game[1])
     result = call(game, LIST)
     assert [(row.musicId, row.stageId, row.order) for row in result.musics] == [
-        (rule.music_id, rule.stage_id, rule.order) for rule in (*PANORAMA_RULES, *MASTER_PANORAMA_RULES)]
+        (rule.music_id, rule.stage_id, rule.order)
+        for rule in (*PANORAMA_RULES, *MASTER_PANORAMA_RULES, *LATEST_PANORAMA_RULES)]
+    assert [row.order for row in result.musics] == list(range(1, 17))
+    baton = result.musics[-1]
+    assert (baton.musicId, baton.assetId, baton.isUnlocked, baton.unlockConditionId, baton.viewConditionId) == (
+        "music-hsm-018", "asset-music-hsm-018", True, UNLOCK_CONDITION, "")
     call(game, CHECK, **cast(game))
+    five = cast(game, index=14) | {"photoMusicId": "music-hsm-018"}
+    assert len(five["characterIds"]) == 5
+    call(game, CHECK, **five)
+    with pytest.raises(RpcFailure) as error:
+        call(game, CHECK, **(five | {key: five[key][:4] for key in ("characterIds", "costumeIds", "hairIds")}))
+    assert error.value.code == RpcCode.INVALID_ARGUMENT
     assert dump(game[1]) == before
+
+
+@pytest.mark.parametrize("change", [
+    {"id": "another-music"}, {"is360LiveExist": False}, {"displayCharacterAmount": 0}, {"releaseTime": "0"},
+    {"selectableStageIds": ["stage-live-dome-03-00", "stage-live-dome-01-00"]},
+])
+def test_the_sixteenth_song_needs_its_exact_original_music_row(game, monkeypatch, change):
+    latest_panorama_fixture(game, monkeypatch, **change)
+    before = dump(game[1])
+    with pytest.raises(RpcFailure) as error:
+        prepare_media_panorama(game[2])
+    assert error.value.code == RpcCode.FAILED_PRECONDITION and dump(game[1]) == before
+
+
+def test_the_sixteenth_song_is_not_offered_for_the_older_master(game):
+    rewrite(game, "Music", lambda rows: rows.append(BATON))
+    assert len(call(game, LIST).musics) == 15
+    with pytest.raises(RpcFailure, match="no verified local panorama scene"):
+        call(game, CHECK, **(cast(game, index=14) | {"photoMusicId": "music-hsm-018"}))
 
 
 @pytest.mark.parametrize("damage", ["unapproved", "proof", "file", "projection", "other-version"])

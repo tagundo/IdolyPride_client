@@ -1,0 +1,198 @@
+"""Engine input of a grown and equipped unit, against values worked out by hand."""
+import pytest
+
+from idoly_local import live_prepare, main_live_rules
+from idoly_local.live_input import MASTER_VERSION, SCHEMA_SHA256
+from idoly_local.rpc import RpcCode, RpcFailure
+from main_live_kit import QUEST, change, current, decode, game, grow, performer, rewrite
+
+STATS = ("vocal", "dance", "visual", "stamina", "mental", "technique")
+
+
+def prepare(game, edit=None):
+    snapshot = current(game)
+    if edit is not None:
+        edit(snapshot)
+    before = snapshot.SerializeToString()
+    context = game.kit.context
+    unit = live_prepare.prepare(context, snapshot, main_live_rules.resolve(context, QUEST), 1, 7)
+    assert snapshot.SerializeToString() == before
+    return unit
+
+
+def stats(game, edit=None):
+    unit = prepare(game, edit)
+    return [tuple(getattr(card, name) for name in STATS) for card in performer(game.schema, unit.prepared).userDeck.cards]
+
+
+def refused(game, code, detail, edit=None):
+    with pytest.raises(RpcFailure) as failure:
+        prepare(game, edit)
+    assert failure.value.code == code and detail in failure.value.details
+
+
+def equip(position, part1="", part2=""):
+    def edit(snapshot):
+        for identity in ("ac-vocal", "ac-both", "ac-mental", "ac-only-b"):
+            snapshot.accessories.add(accessoryId=identity, amount=1)
+        row = snapshot.deckPositions[position - 1]
+        row.part1AccessoryId, row.part2AccessoryId = part1, part2
+    return edit
+
+
+def test_a_plain_unit_keeps_input_version_one_and_the_stored_values(game):
+    unit = prepare(game)
+    prepared, player = unit.prepared, performer(game.schema, unit.prepared)
+    assert prepared["input_version"] == 1 and prepared["seed"] == 7 and prepared["music_id"] == "music-1"
+    assert not any("bonuses" in row for row in prepared["cards"])
+    assert prepared["cards"][1] == {"index": 2, "character_id": "char-b", "group_id": "group-1", "type": 2, "attribute": 2,
+                                    "light_fans": 102, "middle_fans": 0, "heavy_fans": 0}
+    assert [(card.index, card.cardId, card.level, card.rarity, card.displayCharacterId, card.displayCostumeId)
+            for card in player.userDeck.cards] == [
+        (index, f"card-{name}-3", 1, 3, "char-" + name, f"cos-{name}-live") for index, name in enumerate("abcde", 1)]
+    assert stats(game) == [(110, 88, 77, 1101, 100, 100)] * 5
+    assert [card.cardId for card in unit.cards] == [f"card-{name}-3" for name in "abcde"]
+    assert unit.shown == tuple("char-" + name for name in "abcde")
+    chart = lambda name: {decode(game.schema, "master.MusicChartPattern", raw).id for raw in prepared["proto"][name]}
+    assert chart("Chart") == {"chart-1-002"} and chart("ReferenceChart") == {"chart-1-001"}
+
+
+def test_each_card_type_reaches_the_engine_as_the_attribute_that_skills_aim_at(game):
+    """The client's lists start with vocal, but AttributeType starts with dance."""
+    main = {"card-a-3": "vocal", "card-b-3": "dance", "card-c-3": "visual"}
+    for row in game.rows["Card"]:
+        for name in ("vocal", "dance", "visual"):
+            row[name + "RatioPermil"] = 400 if main.get(row["id"], "vocal") == name else 300
+    rewrite(game, "Card")
+    grow(game, 1)
+    numbers = game.schema.pool.FindEnumTypeByName("enums.AttributeType").values_by_name
+    expected = [numbers["AttributeType_" + main.get(f"card-{name}-3", "vocal").capitalize()].number for name in "abcde"]
+    assert expected == [2, 1, 3, 2, 2]
+    assert [row["attribute"] for row in prepare(game).prepared["cards"]] == expected
+
+
+@pytest.mark.parametrize("vocal,dance,visual,attribute", ((334, 333, 333, 2), (400, 400, 200, 1), (400, 200, 400, 3),
+                                                          (200, 400, 400, 3), (300, 300, 300, 3)))
+def test_an_equal_main_stat_falls_to_the_later_type_like_in_the_client(vocal, dance, visual, attribute):
+    master = {"vocalRatioPermil": vocal, "danceRatioPermil": dance, "visualRatioPermil": visual}
+    assert live_prepare._attribute(master) == attribute
+
+
+def test_learned_and_trained_skills_count_only_at_the_level_that_the_card_reaches(game):
+    grow(game, 30, skillLevel1=2)
+    skills = lambda: [(row.index, row.skillId, row.skillLevel, row.possessionType)
+                      for row in performer(game.schema, prepare(game).prepared).userDeck.cards[0].skills]
+    assert skills() == [(1, "skill-1", 1, 1), (2, "skill-2", 1, 1)]
+    grow(game, 40, skillLevel1=2)
+    assert skills() == [(1, "skill-1", 2, 1), (2, "skill-2", 1, 1)]
+    card = performer(game.schema, prepare(game).prepared).userDeck.cards[0]
+    assert (card.skillLevel1, card.skillLevel2, card.skillLevel3) == (2, 1, 0)
+
+
+def test_a_status_conversion_brings_an_effect_that_states_the_limit(game):
+    grow(game, 80, rarityTotalExp=210)
+    effects = [decode(game.schema, "master.SkillEfficacy", raw).id for raw in prepare(game).prepared["proto"]["SkillEfficacy"]]
+    assert effects == ["ef-dance_boost-1-target-self-10", "ef-score_get-1000-chart_dependence",
+                       "ef-status_effect_change-target-self-dance_up-dance_boost"]
+
+
+def test_live_abilities_of_all_owned_cards_raise_every_stat_and_reach_the_engine(game):
+    # Level 30: 1700 * 400 // 1000 = 680 vocal, times 1.1 for three stars = 748.
+    grow(game, 30)
+    assert stats(game) == [(755, 598, 523, 1138, 100, 100)] * 5  # +10 permil vocal from a, +5 stamina from b.
+    prepared = prepare(game).prepared
+    assert prepared["input_version"] == 2
+    assert [row["bonuses"] for row in prepared["cards"]] == [{"18": 20, "23": 15}] * 5
+    # A card outside the unit helps as well, and a trained ability counts from its required level.
+    def bench(snapshot):
+        card = snapshot.cards.add(cardId="card-new-5", rarityTotalExp=110, totalExp=game.kit.context.cards.levels[30])
+        game.kit.context.cards.apply(card, 0)
+        snapshot.cards[0].liveAbilityLevel = 2
+        game.kit.context.cards.apply(snapshot.cards[0], 0)
+    assert [row["bonuses"] for row in prepare(game, bench).prepared["cards"]] == [{"18": 20, "20": 30, "23": 15}] * 5
+    assert stats(game, bench)[0][0] == 755
+    grow(game, 40)
+    assert stats(game, bench)[0][0] == 2200 * 400 // 1000 * 1100 // 1000 * 1020 // 1000
+
+
+@pytest.mark.parametrize("position,part1,part2,expected", (
+    (1, "ac-vocal", "", (174, 88, 77, 1101, 100, 100)), (2, "ac-only-b", "", (110, 88, 86, 1101, 100, 100)),
+    (3, "ac-both", "ac-mental", (110, 88 * 1055 // 1000 + 101, 77, 1101, 107, 100))))
+def test_accessories_add_to_and_multiply_only_the_card_that_wears_them(game, position, part1, part2, expected):
+    result = stats(game, equip(position, part1, part2))
+    assert result.pop(position - 1) == expected and result == [(110, 88, 77, 1101, 100, 100)] * 4
+
+
+def test_an_accessory_ability_raises_accessories_by_its_permil(game):
+    grow(game, 30, "card-e-3")
+    assert stats(game, equip(1, "ac-vocal"))[0][0] == 110 + 64 * 1500 // 1000
+    assert stats(game, equip(3, "ac-both"))[2][1] == 88 * (1000 + 55 * 1500 // 1000) // 1000 + 101 * 1500 // 1000
+
+
+def test_staff_and_company_bonuses_apply_like_the_client_does(game):
+    def edit(snapshot):
+        for kind in range(1, 7):
+            snapshot.staffs.add(parameterType=kind, level=2 if kind in (1, 6) else 1)
+        snapshot.characters[3].companyBonusParameterInfos.add(bonusParameterType=2, bonusParameterUpPermil=50)
+    assert stats(game, edit) == [(110 * 1050 // 1000 if index == 3 else 110, 188, 77, 1101, 100, 200) for index in range(5)]
+
+
+def test_assisted_and_historical_cards_perform_with_their_displayed_level(game):
+    def edit(snapshot):
+        snapshot.user.cardSupportLevel = 12
+        card = snapshot.cards[0]
+        card.supported = True
+        game.kit.context.cards.apply(card, 12)
+        snapshot.cards[1].rarityTotalExp = 0  # Old local starters never stored it.
+    cards = performer(game.schema, prepare(game, edit).prepared).userDeck.cards
+    assert [(card.level, card.rarity) for card in cards][:3] == [(12, 3), (1, 3), (1, 3)]
+    assert (cards[0].vocal, cards[1].vocal) == (800 * 400 // 1000 * 1100 // 1000, 110)
+
+
+@pytest.mark.parametrize("edit,code,detail", (
+    (lambda s: s.deckPositions[0].photoIds.append("photo"), RpcCode.UNIMPLEMENTED, "photos in a live unit"),
+    (lambda s: setattr(s.cards[2], "vocal", 9999), RpcCode.FAILED_PRECONDITION, "do not match its growth"),
+    (lambda s: setattr(s.cards[2], "level", 5), RpcCode.FAILED_PRECONDITION, "do not match its growth"),
+    (lambda s: s.staffs.add(parameterType=1, level=99), RpcCode.FAILED_PRECONDITION, "staff level"),
+    (lambda s: s.deckPositions.pop(), RpcCode.FAILED_PRECONDITION, "five distinct saved slots"),
+    (lambda s: setattr(s.deckPositions[1], "cardId", "card-a-3"), RpcCode.FAILED_PRECONDITION, "distinct owned"),
+    (equip(1, "ac-only-b"), RpcCode.FAILED_PRECONDITION, "does not fit"),
+    (equip(1, "ac-mental"), RpcCode.FAILED_PRECONDITION, "does not fit"),
+    (equip(1, "", "ac-vocal"), RpcCode.FAILED_PRECONDITION, "does not fit"),
+    (lambda s: (equip(1, "ac-vocal")(s), setattr(s.deckPositions[1], "part1AccessoryId", "ac-vocal")),
+     RpcCode.FAILED_PRECONDITION, "exceed owned quantities")))
+def test_units_that_cannot_be_prepared_are_refused_and_not_approximated(game, edit, code, detail):
+    refused(game, code, detail, edit)
+
+
+@pytest.mark.parametrize("kind,mood", ((13, 0), (14, 0), (26, 0), (4, 3)))
+def test_an_unknown_kind_of_live_ability_is_refused(game, kind, mood):
+    game.rows["LiveAbility"][0]["levels"][0].update(type=kind, moodType=mood)
+    rewrite(game, "LiveAbility")
+    grow(game, 30, "card-a-3")
+    refused(game, RpcCode.UNIMPLEMENTED, "live ability is not supported")
+
+
+@pytest.mark.parametrize("table,change", (
+    ("SkillEfficacy", lambda rows: rows.pop(0)), ("SkillTrigger", lambda rows: rows[0].update(id="other")),
+    ("Skill", lambda rows: rows[0]["levels"][0].update(skillDetails=[])),
+    ("ComboAdvantage", lambda rows: rows.append(dict(rows[0]))), ("QuestAudienceAdvantage", lambda rows: rows[0].update(id="x")),
+    ("MusicChartPattern", lambda rows: [row.update(id="x") for row in rows if row["id"] == "chart-1-001"]),
+    ("QuestPressure", lambda rows: rows[0].update(id="other")), ("Stage", lambda rows: rows[0].update(id="other"))))
+def test_a_missing_master_reference_is_refused(game, table, change):
+    change(game.rows[table])
+    rewrite(game, table)
+    refused(game, RpcCode.FAILED_PRECONDITION, "Local live input: ")
+
+
+def test_only_the_verified_current_server_data_is_accepted(game, monkeypatch):
+    def changed(*_):
+        raise ValueError("changed")
+    monkeypatch.setattr(live_prepare, "require_master_cohort", changed)
+    refused(game, RpcCode.FAILED_PRECONDITION, "unapproved or changed")
+    monkeypatch.undo()
+    assert game.schema.fingerprint == SCHEMA_SHA256
+    live = main_live_rules.resolve(game.kit.context, QUEST)
+    (game.master / "!version.txt").write_text(MASTER_VERSION)
+    with pytest.raises(RpcFailure, match="current server data"):
+        live_prepare.prepare(game.kit.context, current(game), live, 1, 7)

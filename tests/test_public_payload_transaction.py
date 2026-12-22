@@ -19,7 +19,7 @@ from idoly_local import public_payload_transaction as tx
 
 VERSION = "6b77e0d8a64b26d5bebd09a7c19a47f2dfad2af914c5160418aa2e7292e13a11"
 TABLES = ("profiles", "snapshots", "profile_settings", "starter_profiles", "profile_lesson_progress",
-          "preference_receipts", "main_live_attempts", "profile_love_progress")
+          "preference_receipts", "main_live_attempts", "profile_love_progress", "profile_feature_state")
 
 
 def make_payload(path, *, generation="new", damage=None):

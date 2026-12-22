@@ -342,3 +342,33 @@ def test_latest_excursion_access_rejects_forged_or_stale_plan_before_snapshot_mu
     with pytest.raises(RpcFailure) as caught: apply_excursion_access(value, plan)
     assert caught.value.code == RpcCode.FAILED_PRECONDITION
     assert value.SerializeToString() == before and dump(game) == account_before
+
+
+def test_an_outing_does_not_stop_account_management(game, tmp_path):
+    from idoly_local.account_manager import AccountManager
+
+    provider, ordinary, master, _tables, _token = game
+    state = State(tmp_path/"media-state.db")
+    state.replace_account("gallery", ordinary.account_snapshot("gallery")[0])
+    media = Excursions(provider.schema, state, "gallery", master, media_mode=True)
+    call((media,), _START, characterId="char-a", excursionPlaceId="park")
+    manager = AccountManager(tmp_path, "gallery", schema=provider.schema)
+
+    def revision(mode):
+        accounts = manager.command("accounts_status", {})["status"]["accounts"]
+        return next(row["revision"] for row in accounts if (row["mode"], row["profile"]) == (mode, "gallery"))
+
+    for mode in ("normal", "media"):
+        export = manager.command("accounts_export", {"mode": mode, "profile": "gallery",
+                                                     "expected_revision": revision(mode)})
+    before = state.account_snapshot("gallery")
+    token = manager.command("accounts_preview", {"path": export["path"]})["token"]
+    result = manager.command("accounts_import", {"token": token, "mode": "media", "profile": "gallery", "replace": True,
+                                                 "expected_revision": revision("media")})
+    assert result["restore_point"] and state.account_snapshot("gallery") == before
+    # The archive holds no outing, so the replaced account has none open.
+    with pytest.raises(RpcFailure, match="no outing is active"):
+        call((media,), _FINISH, gazeReactionNumbers=[1], costumeId="cos-a", hairId="hair-a")
+    call((media,), _START, characterId="char-a", excursionPlaceId="park")
+    call((media,), _FINISH, gazeReactionNumbers=[1], costumeId="cos-a", hairId="hair-a")
+    assert state.account_snapshot("gallery") != before and revision("media")

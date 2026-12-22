@@ -15,7 +15,9 @@ import re
 import stat
 import subprocess
 import tempfile
+from zipfile import BadZipFile, ZipFile
 
+ROOT = Path(__file__).resolve().parents[1]
 REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-android-windowing-preview.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
@@ -41,6 +43,8 @@ CLIENTS = {
 SERVER_SHA = "fc75a864d0b9306883439916c4a8df272ec7e8ff8d53dfa09e5ce594888b75b2"
 CHAQUOPY_SHA = "04eed6260e65634ac1c2031d2ca8fdf90d58da226b2f070132a66c6e3af9e39b"
 EDITOR_SHA = "4a98ae6a755264357603f1906b92e62e757d59229014e33395f4e03ff019fda8"
+LIVE_ENGINE = "lib/arm64-v8a/libidoly_live.so"
+LIVE_INPUTS = {"source-manifest.json", "go.mod", "go.sum", "scripts/build.py"}
 
 
 def need(value, code):
@@ -129,7 +133,23 @@ def apk_files(folder, source):
     info = regular(apk, 768 * MIB)
     need(type(value.get("apk_bytes")) is int and value["apk_bytes"] == info.st_size
          and value.get("apk_sha256") == sha(apk), "apk_bytes_differ")
+    live_engine(apk, value.get("live_engine_build"))
     return [apk, report]
+
+
+def live_engine(apk, receipt):
+    """The server sends input that an engine of another source refuses, so both must be this source."""
+    pins = receipt.get("build_inputs") if type(receipt) is dict else None
+    need(type(pins) is dict and set(pins) == LIVE_INPUTS and receipt.get("target") == "android"
+         and receipt.get("android_abi") == "arm64-v8a"
+         and all(digest == sha(ROOT / "native-live-engine" / name) for name, digest in pins.items()),
+         "apk_live_engine_source_differs")
+    try:
+        with ZipFile(apk) as archive, archive.open(LIVE_ENGINE) as incoming:
+            packaged = hashlib.file_digest(incoming, "sha256").hexdigest()
+    except (KeyError, BadZipFile):
+        packaged = None
+    need(packaged is not None and packaged == receipt.get("library_sha256"), "apk_live_engine_bytes_differ")
 
 
 def checksums(folder, source):

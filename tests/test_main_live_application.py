@@ -11,7 +11,7 @@ from idoly_local.application import Application
 from idoly_local.catalog import FixtureStore
 from idoly_local.h2_server import create_server
 
-from test_main_live import QUEST, START, USER, current, dump, game, schema
+from main_live_kit import QUEST, START, USER, current, dump, game
 
 
 @contextmanager
@@ -58,13 +58,15 @@ def test_authenticated_first_clear_cached_retry_new_attempt_and_restart_over_enc
         first = invoke()
         response = game.schema.response_type(START).FromString(first)
         assert response.result.cleared and response.result.userInfos[0].userResult.score == 5000
-        assert [(r.resourceType, r.amountI64) for r in response.reward.clearRewards] == [(1, 290), (8, 500), (15, 50), (3, 1)]
+        assert [(r.resourceType, r.amountI64) for r in response.reward.clearRewards] == [(1, 290), (3, 1), (8, 500), (15, 50)]
         assert all(r.exp == 40 and r.funAmount == 0 for r in response.reward.rewardCards)
         assert response.commonResponse.HasField('updatedData') and response.commonResponse.HasField('deletedData')
         assert invoke(USER, headers=()) == game.state.snapshot('player')[0]
         snapshot = current(game)
-        assert snapshot.user.managerExp == 50 and snapshot.user.managerLevel == 2
+        assert snapshot.user.managerExp == 10 and snapshot.user.managerLevel == 2
         assert snapshot.balance.freeBalance == 150 and snapshot.balance.paidBalance == 17
+        gifts = game.schema.response_type('/api.Gift/List').FromString(invoke('/api.Gift/List', headers=())).gifts
+        assert [(row.resourceType, row.amount) for row in gifts] == [(15, 10)] * 4  # The song mastery stones.
         assert all(c.totalExp == 40 and c.level == 2 for c in snapshot.cards)
         after_first = dump(game)
         game.engine.score = 6000
@@ -72,7 +74,7 @@ def test_authenticated_first_clear_cached_retry_new_attempt_and_restart_over_enc
         replay = game.schema.response_type(START).FromString(invoke(headers=(('x-app-request-id', '2'),)))
         assert replay.result.userInfos[0].userResult.score == replay.highestScore == 6000
         assert not replay.reward.clearRewards and not replay.reward.rewardCards
-        assert current(game).user.managerExp == 50 and current(game).areas[0].clearQuestCount == 1
+        assert current(game).user.managerExp == 10 and current(game).areas[0].clearQuestCount == 1
         after_replay = dump(game)
     # A new Application/server instance still returns the exact committed result.
     with connected(game, tmp_path / 'fixtures') as (_, invoke):
@@ -122,8 +124,8 @@ def test_malformed_body_conflicting_retry_and_unsupported_mode_leave_atomic_rece
         assert dump(game) == after and invoke() == first and len(game.engine.calls) == 1
 
 
-def test_resource_cap_failure_leaves_no_attempt_and_corrected_request_can_settle_once(game, tmp_path):
-    game.rows['Setting'][0]['itemLimit'] = '100'
+def test_a_settlement_failure_leaves_no_attempt_and_the_same_request_can_settle_later(game, tmp_path):
+    game.rows['Setting'][0]['itemLimit'] = 'unreadable'
     (game.master / 'Setting.json').write_text(json.dumps(game.rows['Setting']))
     before = dump(game)
     with connected(game, tmp_path / 'fixtures') as (_, invoke):
@@ -144,7 +146,7 @@ def test_parallel_encrypted_same_id_is_one_calculation_and_one_complete_response
         with ThreadPoolExecutor(max_workers=4) as executor:
             results = list(executor.map(lambda _: invoke(), range(8)))
     assert len(set(results)) == 1 and len(game.engine.calls) == 1
-    assert current(game).user.managerExp == 50 and current(game).items[0].amount == 390
+    assert current(game).user.managerExp == 10 and current(game).items[0].amount == 390
 
 
 @pytest.mark.parametrize('value', [None, 0, 1, 'true', [], {}])

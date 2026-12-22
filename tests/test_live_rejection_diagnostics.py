@@ -15,11 +15,11 @@ from idoly_local.live_rejection_diagnostics import (
 )
 from idoly_local.rpc import RpcCode, RpcFailure
 
-from test_main_live import QUEST, START, USER, current, dump, game, schema
+from main_live_kit import QUEST, START, current, dump, game
 
 
 CANARY = "PRIVATE-token-user-card-name-seed-987654321\nunsafe=1"
-MODE = "Experimental main live: only the first main area with one ordinary saved-deck play is supported"
+MODE = "Experimental main live: only one ordinary play with a saved deck is supported"
 
 
 @pytest.fixture
@@ -41,25 +41,13 @@ def request_schema():
 
 @pytest.mark.parametrize('detail,reason,label', [
     ("No local handler or response fixture for /api.Quest/Start", "no_handler_or_disabled", "처리기 없음 또는 꺼짐"),
-    (MODE, "request_mode_unsupported", "모드 조건 미지원"),
-    ("Experimental main live: only the first main quest with one ordinary saved-deck play is supported",
-     "request_mode_unsupported", "첫 메인 영역"),
+    (MODE, "request_mode_unsupported", "1회 외의 모드"),
     ("Experimental main live: borrowed deck names are not supported", "deck_name_unsupported", "이름 불일치"),
-    ("Local live input: this main quest is not supported", "quest_unsupported", "범위 밖의 퀘스트"),
-    ("Local live input: quest conditions or live bonuses are not supported", "quest_bonus_unsupported", "보너스 미지원"),
-    ("Local live input: live photo and accessory bonuses are not supported", "equipment_unsupported", "장비 미지원"),
-    ("Local live input: live photos and Part2 accessories are not supported", "photo_or_part2_unsupported", "포토·Part2"),
-    ("Local live input: this live accessory is not supported", "accessory_unsupported", "초기 두 종류 외"),
-    ("Local live input: live accessories require unlearned owned live abilities", "accessory_ability_unsupported", "보유 라이브 능력"),
+    ("Experimental main live: only main areas 1 to 6 are supported", "quest_unsupported", "영역 1~6 밖"),
+    ("Experimental main live: this quest uses a rule that is not restored", "quest_rule_unsupported", "퀘스트 규칙"),
+    ("Local live input: photos in a live unit are not supported", "photo_unsupported", "포토"),
+    ("Local live input: an owned live ability is not supported", "live_ability_unsupported", "라이브 어빌리티"),
     ("Borrowed live decks are not available locally", "buddy_unsupported", "대여 버디 미지원"),
-    ("Card enhancement: initial ability release is unsupported", "card_initial_ability_unsupported", "초기 능력"),
-    ("Card enhancement: initial skill upgrade is unsupported", "card_initial_skill_unsupported", "초기 스킬"),
-    ("Card enhancement: support, rank and evolution are not supported", "card_growth_unsupported", "진화 상태"),
-    ("Card enhancement: changed card rarity is not supported", "card_rarity_unsupported", "레어리티"),
-    ("Card enhancement: the next card release or skill upgrade is not supported", "card_release_unsupported", "강화 경계"),
-    ("Card enhancement: current card has an unsupported parameter projection", "card_parameters_unsupported", "능력치"),
-    ("Card enhancement: trained skills are not supported", "card_skill_training_unsupported", "스킬 훈련"),
-    ("Card enhancement: learned abilities are not supported", "card_abilities_unsupported", "습득한 카드 능력"),
     ("Native live engine: " + CANARY, "native_unsupported", "네이티브 계산기"),
 ])
 def test_fixed_symbols_and_korean_labels_never_copy_error_detail(detail, reason, label):
@@ -78,6 +66,14 @@ def test_deferred_engine_failures_have_a_fixed_reason_only_for_quest_start(detai
     assert result.startswith("live_rejection=" + reason + " · ") and label in result
     assert format_quest_start_rejection('/api.Deck/Save', RpcCode.FAILED_PRECONDITION, detail) is None
     assert format_quest_start_rejection(START, RpcCode.FAILED_PRECONDITION, detail + CANARY) is None
+
+
+def test_an_input_that_the_engine_cannot_read_has_a_fixed_reason_only_for_quest_start():
+    detail = "Native live engine: invalid live input JSON: json: unknown field \"bonuses\"" + CANARY
+    result = format_quest_start_rejection(START, RpcCode.INVALID_ARGUMENT, detail)
+    assert result.startswith("live_rejection=native_input_rejected · ") and "오래되었을" in result
+    assert CANARY not in result and "bonuses" not in result and "\n" not in result
+    assert format_quest_start_rejection('/api.Deck/Save', RpcCode.INVALID_ARGUMENT, detail) is None
 
 
 @pytest.mark.parametrize('detail', [CANARY, "Native live engineX: " + CANARY, None, 123])
@@ -106,25 +102,24 @@ def test_only_public_literal_categories_and_boolean_request_facts_are_retained(r
     assert facts == QuestStartFacts(first, once, True, True, True, True)
     assert request.SerializeToString() == before
     result = format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, MODE, facts)
-    assert "quest=" + ("first_area" if first else "other") in result
+    assert "quest=" + ("main_1_to_6" if first else "other") in result
     assert "play=" + ("one" if once else "other") in result
     assert "auto=1 skip=1 daily_ticket=1 buddy_positions=1" in result
     assert CANARY not in result and "987654321" not in result and "\n" not in result
     assert len(result) < 300
 
 
-@pytest.mark.parametrize('quest_id,first_area', [
-    ('qt-main-1-001-01', True), ('qt-main-1-001-02', True), ('qt-main-1-001-03', True),
-    ('qt-main-1-002-01', False), ('qt-main-1-001-04', False), (CANARY, False),
+@pytest.mark.parametrize('quest_id,supported', [
+    ('qt-main-1-001-01', True), ('qt-main-1-006-04', True), ('qt-main-1-007-01', False),
+    ('qt-main-1-001-04' + CANARY, False), (CANARY, False),
 ])
-def test_first_area_message_keeps_finite_safe_request_facts(request_schema, quest_id, first_area):
-    detail = 'Experimental main live: only the first main area with one ordinary saved-deck play is supported'
+def test_mode_message_keeps_finite_safe_request_facts(request_schema, quest_id, supported):
     request = request_schema.request_type(START)(questId=quest_id, playCount=1, isAuto=True, buddyDeckName=CANARY)
-    facts = quest_start_facts(START, RpcCode.UNIMPLEMENTED, detail, request_schema, codec.encode(request.SerializeToString()))
-    assert facts == QuestStartFacts(first_area, True, True, False, False, False)
-    text = format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, detail, facts)
+    facts = quest_start_facts(START, RpcCode.UNIMPLEMENTED, MODE, request_schema, codec.encode(request.SerializeToString()))
+    assert facts == QuestStartFacts(supported, True, True, False, False, False)
+    text = format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, MODE, facts)
     assert 'live_rejection=request_mode_unsupported' in text and 'auto=1' in text and CANARY not in text
-    assert ('quest=first_area' if first_area else 'quest=other') in text
+    assert ('quest=main_1_to_6' if supported else 'quest=other') in text
     assert quest_id not in text
 
 
@@ -133,7 +128,7 @@ def test_facts_are_not_parsed_for_native_unclassified_or_other_rejections():
         pytest.fail("diagnostics parsed a request outside the exact request-mode branch")
     schema = SimpleNamespace(request_type=forbidden)
     for detail in ("Native live engine: " + CANARY, CANARY,
-            "Local live input: live photo and accessory bonuses are not supported"):
+            "Local live input: photos in a live unit are not supported"):
         assert quest_start_facts(START, RpcCode.UNIMPLEMENTED, detail, schema, b'') is None
 
 
@@ -150,7 +145,7 @@ def test_empty_protobuf_is_a_valid_default_request_not_a_parse_error(request_sch
         QuestStartFacts(False, False, False, False, False, False))
 
 
-@pytest.mark.parametrize('facts', [CANARY, {'first_area': CANARY},
+@pytest.mark.parametrize('facts', [CANARY, {'main_quest': CANARY},
     QuestStartFacts(CANARY, True, False, False, False, False),
     QuestStartFacts(True, True, 1, False, False, False)])
 def test_invalid_context_facts_cannot_inject_text(facts):
@@ -183,7 +178,8 @@ def connected(game, directory, *, enabled=True, callback=None):
     (True, {'isAuto': True, 'isSkip': True}, MODE, "request_mode_unsupported"),
     (True, {'questId': 'qt-main-1-001-02', 'isAuto': True}, MODE, "request_mode_unsupported"),
     (True, {'questId': 'qt-main-1-001-03', 'useDailyTicket': True}, MODE, "request_mode_unsupported"),
-    (True, {'questId': CANARY}, MODE, "request_mode_unsupported"),
+    (True, {'questId': CANARY, 'isAuto': True}, MODE, "request_mode_unsupported"),
+    (True, {'questId': 'qt-main-1-007-01'}, "Experimental main live: only main areas 1 to 6 are supported", "quest_unsupported"),
     (True, {'buddyDeckName': CANARY}, "Experimental main live: borrowed deck names are not supported", "deck_name_unsupported"),
 ])
 def test_actual_application_h2_preserves_wire_error_and_complete_state(game, tmp_path, enabled, values, detail, reason):
@@ -205,8 +201,8 @@ def test_actual_application_h2_preserves_wire_error_and_complete_state(game, tmp
     if values.get('useDailyTicket'):
         assert 'daily_ticket=1' in line
     if values.get('questId') in ('qt-main-1-001-02', 'qt-main-1-001-03'):
-        assert 'quest=first_area' in line and values['questId'] not in line
-    elif 'questId' in values:
+        assert 'quest=main_1_to_6' in line and values['questId'] not in line
+    elif values.get('questId') == CANARY:
         assert 'quest=other' in line
 
 
@@ -224,11 +220,11 @@ def test_native_detail_callback_failure_and_other_rpc_logs_remain_safe(game, tmp
         assert error.value.code() == grpc.StatusCode.UNIMPLEMENTED
         assert error.value.details() == 'Native live engine: ' + CANARY
         with pytest.raises(grpc.RpcError) as other:
-            invoke('/api.Gacha/List')
+            invoke('/api.Quest/ListLatestClear')
         assert other.value.code() == grpc.StatusCode.UNIMPLEMENTED
     assert dump(game) == before
     assert any('live_rejection=native_unsupported' in line for line in logs)
-    assert 'RPC /api.Gacha/List -> UNIMPLEMENTED' in logs
+    assert 'RPC /api.Quest/ListLatestClear -> UNIMPLEMENTED' in logs
     assert all(CANARY not in line and 'PRIVATE-metadata-token' not in line for line in logs)
 
 

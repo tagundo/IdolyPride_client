@@ -33,6 +33,8 @@ STARTER_CHARACTERS = frozenset(("char-ai", "char-aoi", "char-chs", "char-hrk", "
     *PHOTO_CHARACTERS, "char-rei", "char-rio", "char-rui", "char-skr", "char-smr", "char-szk", "char-yu"))
 PRIVATE_DATABASE = "files/data/state.db"
 PRESERVED_TABLES = ("profiles", "sessions", "profile_settings")
+# Achievements that the QA Home.Login records on a fresh starter.
+LOGIN_MISSIONS = frozenset(("ms-normal-login_total_count", "ms-normal-manager_level_achievement"))
 QA_UNKNOWN_PB = b"\x80\x4b\x7b"  # Unknown response field 1200, value 123.
 TUTORIAL_REPLAYS = {
     "short": (31243, "719068e48099082fad71760d65a88047182be8b858a3586f33f87b812103fba7", 158, 8813),
@@ -324,6 +326,9 @@ def assert_initial_inventory(user, master_dir):
         release = one("CardLevelRelease", lambda row: row.get("id") == card["cardLevelReleaseId"] and row.get("level") == 1)
         expected = type(observed)(cardId=observed.cardId, level=1, baseLevel=1, rarity=card["initialRarity"],
                                   mental=setting["cardDefaultMental"], technique=setting["cardDefaultTechnique"], displayType=1)
+        if observed.rarityTotalExp:
+            # The first Home.Login completes these two facts that the seed leaves out.
+            expected.rarityTotalExp, expected.displayType = int(rarity["requiredExp"]), 0
         for name in ("vocal", "dance", "visual", "stamina"):
             base = int(parameter["staminaValue"] if name == "stamina" else parameter["value"])
             # Both integer floors are observable in the client parameter calculation.
@@ -713,18 +718,27 @@ def stage_legacy_starter(qa, schema, expected_user, *, master_dir, legacy_roster
             legacy = _without_initial_inventory(user)
             if legacy_roster:
                 legacy = _legacy_projection(legacy)
+                # The QA Home.Login also lights the login-bonus and gift badges.
+                if any(row.notificationType not in (2, 3) for row in legacy.notifications):
+                    raise RuntimeError("Unmarked legacy fixture requires only the login badges")
+                del legacy.notifications[:]
                 # Missions did not exist in the otherwise unmarked historical
                 # five-idol fixture. Do not erase unrelated imported rows.
                 if thresholds is not None:
                     from idoly_local.card_level_missions import MISSION_ID
-                    if len(legacy.missions) != 1 or legacy.missions[0].missionId != MISSION_ID:
+                    fresh = [row for row in legacy.missions if row.missionId == MISSION_ID]
+                    if len(fresh) != 1 or any(row.missionId not in LOGIN_MISSIONS
+                                              for row in legacy.missions if row.missionId != MISSION_ID):
                         raise RuntimeError("Unmarked legacy fixture requires only the fresh starter mission")
                     empty = type(user)()
                     empty.CopyFrom(user)
                     del empty.missions[:]
+                    seeded = type(user)()
+                    seeded.CopyFrom(empty)
+                    seeded.missions.add().CopyFrom(fresh[0])
                     # Exact fresh shape only: reject historical progress,
                     # receipts, unknown fields or extra data before removal.
-                    starter_mission_projection(user, empty, master_dir)
+                    starter_mission_projection(seeded, empty, master_dir)
                     del legacy.missions[:]
             if not inventory_only:
                 legacy = _legacy_home_projection(legacy)
@@ -1045,7 +1059,7 @@ def enable_main_live_through_ui(qa, *, max_scrolls=8):
     """Find the actual checkbox through bounded, observed main-view scrolling."""
     if type(max_scrolls) is not int or not 0 <= max_scrolls <= 8:
         raise ValueError("Main-live UI scroll bound differs")
-    label = "첫 메인 라이브 실험 기능 사용"
+    label = "메인 라이브 실험 기능 사용"
     navigation = {}
     for attempt in range(max_scrolls+1):
         hierarchy = qa.capture("48-main-live-find-"+str(attempt))

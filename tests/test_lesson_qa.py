@@ -3,7 +3,11 @@ import json
 
 import pytest
 
+from feature_kit import Kit, masters
 from idoly_local import lesson_qa as qa
+import test_gifts
+import test_lesson_areas
+import test_missions
 from test_lessons import game, schema, progression_game
 
 
@@ -110,3 +114,38 @@ def test_native_persistence_guards_reject_lost_resources_or_rebased_clock(native
     progress.maxRewardTime += 10000
     with pytest.raises(RuntimeError, match="persistent lesson clock"):
         qa.assert_ordinary_lesson_progress(provider.schema, progress, receipt)
+
+
+@pytest.mark.parametrize("fault", (None, "other-mission", "retry-gold"))
+def test_the_claim_check_accepts_the_missions_that_the_whole_server_moves(tmp_path, monkeypatch, fault):
+    """Gold and manager EXP also move missions; everything else is still compared."""
+    kit = Kit(tmp_path, edit=lambda snapshot: (test_lesson_areas.wallet(snapshot), snapshot.items.add(itemId=qa._ITEM)),
+              tables={**test_missions.tables(), **test_lesson_areas.tables(),
+                      "Reward": [*masters()["Reward"], test_gifts.STARTER]})
+    app, waited = kit.application(), [0.0]
+    kit.send(app, "/api.Home/Login")  # Posts everything that is due.
+
+    def sleep(seconds):
+        waited[0] += seconds
+        kit.now += round(seconds * 1000)
+    monkeypatch.setattr(qa.time, "sleep", sleep)
+    monkeypatch.setattr(qa.time, "monotonic", lambda: waited[0])
+    seen = []
+
+    def invoke(path, request):
+        response = kit.send(app, path)
+        seen.append(path)
+        if path == qa._RECEIVE and seen.count(path) == 1:
+            assert "ms-n-gold" in {row.missionId for row in response.commonResponse.updatedData.missions}
+        if qa._RECEIVE in seen:
+            if fault == "other-mission" and path == qa._USER:
+                next(row for row in response.missions if row.missionId == "ms-n-cardlevel").progress += 1
+            if fault == "retry-gold" and seen.count(qa._RECEIVE) == 2 and path == qa._RECEIVE:
+                response.commonResponse.updatedData.points[0].amount += 5
+        return response
+    if fault is None:
+        assert qa.run_ordinary_lesson_claim(kit.schema, invoke, kit.master)["gold_delta"] == 5
+    else:
+        reason = {"other-mission": "changed unrelated state", "retry-gold": "echoed stale resource totals"}[fault]
+        with pytest.raises(RuntimeError, match=reason):
+            qa.run_ordinary_lesson_claim(kit.schema, invoke, kit.master)

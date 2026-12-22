@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -31,6 +33,10 @@ def provenance(apk):
         "inputs": {"client_sha256": delivery.CLIENTS["ko"]["sha256"],
             "language_clients": delivery.CLIENTS, "server_sha256": delivery.SERVER_SHA,
             "chaquopy_jar_sha256": delivery.CHAQUOPY_SHA}, "tools": {"editor": delivery.EDITOR_SHA},
+        "live_engine_build": {"target": "android", "android_abi": "arm64-v8a",
+            "library_sha256": hashlib.sha256(b"current engine").hexdigest(),
+            "build_inputs": {name: delivery.sha(delivery.ROOT / "native-live-engine" / name)
+                             for name in delivery.LIVE_INPUTS}},
         "source_files": [{"path": name, "bytes": 1, "sha256": "c" * 64}
                          for name in sorted(delivery.REQUIRED_SOURCES)]}
 
@@ -40,7 +46,8 @@ def candidate(tmp_path):
     folder = tmp_path / "output"
     folder.mkdir()
     apk = folder / delivery.APK
-    apk.write_bytes(b"candidate-apk")
+    with ZipFile(apk, "x") as archive:
+        archive.writestr(delivery.LIVE_ENGINE, b"current engine")
     value = provenance(apk)
     (folder / delivery.REPORT).write_text(json.dumps(value))
     return folder, value
@@ -134,12 +141,29 @@ def test_checksum_is_idempotent_but_never_replaces_conflicting_file(candidate):
     ("preservation", "changed_original_members", ["AndroidManifest.xml", "classes.dex"]),
     (None, "signed_certificate_sha256", "0" * 64), ("inputs", "server_sha256", "0" * 64),
     ("inputs", "language_clients", {}), ("tools", "editor", "0" * 64), (None, "source_files", []),
+    (None, "live_engine_build", None), ("live_engine_build", "target", "linux"),
+    ("live_engine_build", "library_sha256", "0" * 64), ("live_engine_build", "build_inputs", {}),
+    ("live_engine_build", "build_inputs", dict.fromkeys(delivery.LIVE_INPUTS, "0" * 64)),
 ])
 def test_provenance_guards_before_any_delivery(candidate, section, key, value):
     folder, proof = candidate
     (proof if section is None else proof[section])[key] = value
     (folder / delivery.REPORT).write_text(json.dumps(proof))
     with pytest.raises(ValueError):
+        delivery.apk_files(folder, SOURCE)
+
+
+@pytest.mark.parametrize("engine", [b"engine of the pinned server APK", None])
+def test_an_apk_with_another_live_engine_is_never_delivered(candidate, engine):
+    folder, _ = candidate
+    apk = folder / delivery.APK
+    apk.unlink()
+    with ZipFile(apk, "x") as archive:
+        archive.writestr("other", b"")
+        if engine is not None:
+            archive.writestr(delivery.LIVE_ENGINE, engine)
+    (folder / delivery.REPORT).write_text(json.dumps(provenance(apk)))
+    with pytest.raises(ValueError, match="apk_live_engine_bytes"):
         delivery.apk_files(folder, SOURCE)
 
 

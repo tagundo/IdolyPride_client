@@ -20,6 +20,7 @@ def prepare_media_profile(state, schema, profile, master_dir):
     from .media_stories import unlock_media_stories
     from .media_access import prepare_media_access, apply_media_access
     from .media_panorama import prepare_media_panorama
+    from .media_collection import prepare_media_collection, apply_media_collection
     from .photo_shooting import reserve_photo_image_ids
     from .company import prepare_company_reads
     from .excursion import prepare_excursion, apply_excursion_access
@@ -29,6 +30,7 @@ def prepare_media_profile(state, schema, profile, master_dir):
     excursion_plan = prepare_excursion(master_dir)
     access = prepare_media_access(master_dir)
     prepare_media_panorama(master_dir)
+    collection = prepare_media_collection(schema, master_dir)
     prepare_company_reads(master_dir)
     # Validate all scene definitions before creating or changing an account.
     scenes = prepare_media_scenes(master_dir)
@@ -59,6 +61,7 @@ def prepare_media_profile(state, schema, profile, master_dir):
         reserve_photo_image_ids(snapshot.user)
         apply_media_inventory(snapshot, plan, obtained_time=now)
         apply_media_photo_poses(snapshot, pose_plan)
+        apply_media_collection(snapshot, collection, obtained_time=now)
         apply_excursion_access(snapshot, excursion_plan)
         apply_media_access(snapshot, access)
         unlock_media_musics(snapshot, master_dir)

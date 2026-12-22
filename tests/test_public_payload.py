@@ -60,7 +60,7 @@ def test_all_eleven_overlay_members_install_without_changing_accounts_preference
     assert len(overlay)==11
     source=bundle(tmp_path/"ServerData.zip",overlay);data=tmp_path/"data";data.mkdir()
     owned={name:("preserve:"+name).encode() for name in ("state.db","media-state.db","server-events.json",
-        "client-language.json","ios-host.json","client-media.json","client-presentation.json","client-playback.json")}
+        "client-language.json","ios-host.json","client-live.json","client-media.json","client-presentation.json","client-playback.json")}
     for name,raw in owned.items():(data/name).write_bytes(raw)
     public=data/"master-json/Character.json";public.parent.mkdir();public.write_bytes(b"owner-preserved-public-table")
     result=public_payload.install_payload(source,data)

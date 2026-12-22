@@ -1208,12 +1208,12 @@ def _account_roundtrip_reference(data_dir, schema, original_token):
     from copy import deepcopy
     from idoly_local import app_runtime
     from idoly_local.account_manager import account_command, selected_profile
-    from idoly_local.state import State
+    from idoly_local.state import FeatureChange, State
 
     root = Path(data_dir)
     state = State(root / "state.db")
     media_state = State(root / "media-state.db")
-    # Explicit QA-only local progress proves the eighth table's JSON bytes,
+    # Explicit QA-only local rows prove that both JSON tables keep their bytes,
     # whitespace and context survive clone/export/import/replace/restore.
     love_id, love_ruleset = "love-23-0514", "d" * 64
     love_fixture = json.dumps({"schema": 1, "love_id": love_id, "player_name": "QA",
@@ -1223,15 +1223,21 @@ def _account_roundtrip_reference(data_dir, schema, original_token):
         ensure_ascii=False, sort_keys=True, indent=1).encode("utf-8") + b"\n"
     state.mutate_love_snapshot("sandbox", schema.fingerprint, love_id, love_ruleset,
                               lambda original, previous: (original, love_fixture))
+    feature_fixture = b'{\n "version": 1,\n "label": "QA"\n}'
+    state.mutate_feature("sandbox", schema.fingerprint,
+                         lambda view: FeatureChange(b"", features={"smoke": feature_fixture}))
     original = state.account_snapshot("sandbox")
     if original is None:
         raise RuntimeError("Account smoke needs the seeded original profile")
     original_bundle, original_revision = original
     tables = ["profiles", "snapshots", "profile_settings", "starter_profiles",
-              "profile_lesson_progress", "preference_receipts", "main_live_attempts", "profile_love_progress"]
-    if (original_bundle["schema"] != 2 or len(original_bundle["tables"]["profile_love_progress"]) != 1
-            or original_bundle["tables"]["profile_love_progress"][0]["response"] != love_fixture):
-        raise RuntimeError("Account smoke must seed exact Love JSON bytes in the schema-2 eighth table")
+              "profile_lesson_progress", "preference_receipts", "main_live_attempts", "profile_love_progress",
+              "profile_feature_state"]
+    if (original_bundle["schema"] != 3 or len(original_bundle["tables"]["profile_love_progress"]) != 1
+            or original_bundle["tables"]["profile_love_progress"][0]["response"] != love_fixture
+            or [row["response"] for row in original_bundle["tables"]["profile_feature_state"]
+                if row["feature"] == "smoke"] != [feature_fixture]):
+        raise RuntimeError("Account smoke must seed exact Love and feature JSON bytes in the schema-3 tables")
     if set(original_bundle["tables"]) != set(tables):
         raise RuntimeError("Account smoke table inventory differs")
     def normalized(bundle):

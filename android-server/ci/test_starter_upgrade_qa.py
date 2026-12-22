@@ -102,8 +102,14 @@ def _with_card_mission(fixture, tmp_path, *, unknown=True):
                                   progress=3, statusType=1, lastUpdateTime=222)
         other.MergeFromString(qa.QA_UNKNOWN_PB)
         return user.SerializeToString()
-    if unknown:
-        state.mutate_snapshot("sandbox", schema.fingerprint, unknown_fields)
+    def login(raw):
+        user = schema.response_type("/api.User/Get").FromString(raw)
+        for name in sorted(qa.LOGIN_MISSIONS):
+            user.missions.add(missionId=name, currentThreshold=1, progress=1, statusType=2, lastUpdateTime=333)
+        for kind in (2, 3):  # The badges of the login bonus and the starter gift.
+            user.notifications.add(notificationType=kind, valid=True)
+        return user.SerializeToString()
+    state.mutate_snapshot("sandbox", schema.fingerprint, unknown_fields if unknown else login)
     user = schema.response_type("/api.User/Get").FromString(state.snapshot("sandbox")[0])
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -180,6 +186,15 @@ def test_both_native_legacy_fixture_cycles_preserve_all_allowed_state(fixture, t
         qa.assert_starter_home_positions(user)
         qa.assert_starter_roster(user)
         qa.assert_initial_inventory(user, master)
+        rarities = json.loads((master / "CardRarity.json").read_text())
+        (master / "CardRarity.json").write_text(json.dumps([row | {"requiredExp": "35"} for row in rarities]))
+        completed = type(user).FromString(user.SerializeToString())
+        for card in completed.cards:  # As CardGrowth.on_login stores them.
+            card.rarityTotalExp, card.displayType = 35, 0
+        qa.assert_initial_inventory(completed, master)
+        completed.cards[0].displayType = 1
+        with pytest.raises(RuntimeError, match="Initial UserCard fields differ"):
+            qa.assert_initial_inventory(completed, master)
         assert [row.SerializeToString() for row in user.missions] == original_missions
         projected = qa._without_initial_inventory(user)
         if legacy_roster:
@@ -491,7 +506,7 @@ def test_mission_projection_never_ignores_changed_existing_or_unrelated_rows(fix
             qa.starter_mission_projection(changed, user, master)
 
 
-@pytest.mark.parametrize("change", ("unknown", "progress"))
+@pytest.mark.parametrize("change", ("unknown", "progress", "other", "notification"))
 def test_unmarked_fixture_never_strips_nonfresh_supported_mission_data(
         fixture, tmp_path, monkeypatch, change):
     schema, master, _token, files, _user = _with_card_mission(fixture, tmp_path, unknown=False)
@@ -502,6 +517,10 @@ def test_unmarked_fixture_never_strips_nonfresh_supported_mission_data(
         user = schema.response_type("/api.User/Get").FromString(raw)
         if change == "unknown":
             user.missions[0].MergeFromString(qa.QA_UNKNOWN_PB)
+        elif change == "other":
+            user.missions.add(missionId="qa-unrelated-mission")
+        elif change == "notification":
+            user.notifications.add(notificationType=1, valid=True)
         else:
             user.missions[0].progress = 6
             user.missions[0].statusType = 2
@@ -513,6 +532,6 @@ def test_unmarked_fixture_never_strips_nonfresh_supported_mission_data(
     original = {qa.PRIVATE_DATABASE: path.read_bytes()}
     device = Device(dict(original))
     monkeypatch.setattr(qa, "subprocess", SimpleNamespace(run=device.run))
-    with pytest.raises(RuntimeError, match="unsupported mission delta"):
+    with pytest.raises(RuntimeError, match="unsupported mission delta|only the fresh starter mission|only the login badges"):
         qa.stage_legacy_starter(device, schema, user, master_dir=master)
     assert device.files == original

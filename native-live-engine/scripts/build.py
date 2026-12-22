@@ -21,6 +21,9 @@ C_ABI = ("IdolyLiveABIVersion", "IdolyLiveFree", "IdolyLiveSimulate")
 # the complete corresponding source is, including the build files.
 NOTICES = ("LICENSE", "NOTICE", "third-party-licenses/Go-LICENSE", "third-party-licenses/Protobuf-LICENSE",
            "third-party-licenses/YAML-LICENSE", "third-party-licenses/YAML-NOTICE", "source-manifest.json")
+# What decides the content of a library, beside the toolchain. The manifest pins
+# every Go source; a packager compares these with its own checkout.
+BUILD_INPUTS = ("source-manifest.json", "go.mod", "go.sum", "scripts/build.py")
 IOS_FRAMEWORK = "IdolyLive.framework"
 IOS_INSTALL_NAME = "@rpath/IdolyLive.framework/IdolyLive"
 # The device minimum is the unified app's own. arm64 Simulators begin at iOS 14.
@@ -56,6 +59,10 @@ def verify_sources():
     if hashlib.sha256((ROOT / "ios/process_guard.c").read_bytes()).hexdigest() != manifest["ios_process_guard_sha256"]:
         raise ValueError("iOS process guard differs from its verified pin")
     return manifest
+
+
+def build_inputs():
+    return {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in BUILD_INPUTS}
 
 
 def run(argv, env):
@@ -316,6 +323,7 @@ def main(argv=None):
               "abi_version": 1, "ruleset": "live-v5", "local_rules_only": True,
               "build_host": {"system": platform.system(), "machine": platform.machine()},
               "library_bytes": len(raw), "library_sha256": hashlib.sha256(raw).hexdigest(),
+              "build_inputs": build_inputs(),
               "no_db_or_server_dependencies": True, "dependencies": dependencies,
               "official_score_equivalence": False}
     if args.target in ("android", "android-x86_64"):

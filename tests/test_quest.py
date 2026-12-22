@@ -31,7 +31,7 @@ def minimal_schema(path):
         return [(name, kind, False) for name, kind in entries]
 
     message("Empty", [])
-    message("Manager", fields(("name", 9)))
+    message("Manager", fields(("name", 9), ("managerLevel", 5)))
     message("UserArea", fields(("areaId", 9), ("clearQuestCount", 5), ("lastClearedTime", 3)))
     message("UserQuest", fields(("questId", 9), ("lastClearedTime", 3), ("highestScore", 3),
                                 ("highestRank", 3), ("highestScoreRank", "Rank")))
@@ -146,13 +146,13 @@ def database(state):
         return list(db.iterdump())
 
 
-def test_main_catalog_is_real_ordered_and_only_first_main_quest_available(game):
+def test_main_catalog_is_real_and_ordered_and_opens_every_quest_of_the_first_area(game):
     result = top(game)
     assert [group.areaGroupId for group in result.mainAreaGroups] == ["group-1", "group-2"]
     areas = [area for group in result.mainAreaGroups for area in group.areas]
     assert [area.areaId for area in areas] == ["area-1", "area-2", "area-3"]
     assert [area.unlocked for area in areas] == [True, False, False]
-    assert [quest.isPlayable for area in areas for quest in area.quests] == [True, False, False, False, False, False]
+    assert [quest.isPlayable for area in areas for quest in area.quests] == [True, True, False, False, False, False]
     assert not any(quest.cleared or quest.highestScore or quest.rankType for area in areas for quest in area.quests)
     assert result.HasField("pvpInfo") and not result.pvpInfo.HasField("latestPvpSeason")
     assert result.pvpInfo.rank == result.pvpInfo.remainingChallengeCount == 0
@@ -200,30 +200,71 @@ def test_score_alone_is_not_a_fabricated_clear_or_reward(game):
     result = top(game)
     first = result.mainAreaGroups[0].areas[0]
     assert first.quests[0].highestScore == 99999
-    assert not first.quests[0].cleared and not first.quests[1].isPlayable
+    assert not first.quests[0].cleared and first.quests[0].isPlayable
     assert not result.mainAreaGroups[0].areas[1].unlocked
 
 
-def test_stored_area_count_establishes_frontier_without_inventing_individual_clears(game):
-    update(game, lambda snapshot: setattr(snapshot.areas[0], "clearQuestCount", 1))
-    result = top(game)
-    first = result.mainAreaGroups[0].areas[0]
-    assert all(quest.isPlayable for quest in first.quests)
-    assert not any(quest.cleared or quest.highestScore for quest in first.quests)
-    assert not result.mainAreaGroups[0].areas[1].unlocked
+@pytest.mark.parametrize("count", (1, 2))
+def test_an_area_count_without_its_quest_rows_opens_the_area_but_offers_no_quest(game, count):
+    # Quest.Start refuses this contradiction, so the list must not offer it.
+    update(game, lambda snapshot: setattr(snapshot.areas[0], "clearQuestCount", count))
+    first, second = top(game).mainAreaGroups[0].areas
+    assert first.unlocked and not any(quest.isPlayable or quest.cleared or quest.highestScore for quest in first.quests)
+    assert second.unlocked is (count == 2) and all(quest.isPlayable is second.unlocked for quest in second.quests)
 
 
-def test_unknown_unlock_condition_is_not_silently_satisfied(game):
-    game[3]["Quest"][0]["unlockConditionId"] = "unsupported-condition"
-    (game[2] / "Quest.json").write_text(json.dumps(game[3]["Quest"]))
-    assert not top(game).mainAreaGroups[0].areas[0].quests[0].isPlayable
+def conditions(game, table, index, identity):
+    """Give one master row a condition and install the small Condition table."""
+    game[3][table][index]["unlockConditionId"] = identity
+    (game[2] / (table + ".json")).write_text(json.dumps(game[3][table]))
+    (game[2] / "Condition.json").write_text(json.dumps([
+        {"id": "level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
+        {"id": "future-kind", "settings": [{"notRestored": {}}]}]))
 
 
-def test_area_conditions_are_not_satisfied_by_only_completing_previous_area(game):
-    game[3]["Area"][1]["unlockConditionId"] = "manager-level-not-evaluated"
-    (game[2] / "Area.json").write_text(json.dumps(game[3]["Area"]))
-    update(game, lambda snapshot: setattr(snapshot.areas[0], "clearQuestCount", 2))
-    assert not top(game).mainAreaGroups[0].areas[1].unlocked
+@pytest.mark.parametrize("identity,level,playable", (("level-8", 7, False), ("level-8", 8, True),
+                                                     ("future-kind", 99, False), ("missing", 99, False)))
+def test_a_quest_condition_is_evaluated_and_an_unknown_one_stays_locked(game, identity, level, playable):
+    conditions(game, "Quest", 0, identity)
+    update(game, lambda snapshot: setattr(snapshot.user, "managerLevel", level))
+    assert [quest.isPlayable for quest in top(game).mainAreaGroups[0].areas[0].quests] == [playable, True]
+
+
+@pytest.mark.parametrize("identity,level,unlocked", (("level-8", 7, False), ("level-8", 8, True), ("missing", 99, False)))
+def test_an_area_needs_its_own_condition_besides_the_previous_area(game, identity, level, unlocked):
+    conditions(game, "Area", 1, identity)
+    def progress(snapshot):
+        snapshot.areas[0].clearQuestCount, snapshot.user.managerLevel = 2, level
+    update(game, progress)
+    area = top(game).mainAreaGroups[0].areas[1]
+    assert area.unlocked is unlocked and all(quest.isPlayable is unlocked for quest in area.quests)
+    # Progress inside an area keeps it open when the condition no longer holds.
+    update(game, lambda snapshot: (snapshot.areas.add(areaId="area-2", clearQuestCount=1),
+                                   snapshot.quests.add(questId="quest-2-1", lastClearedTime=1)))
+    assert top(game).mainAreaGroups[0].areas[1].unlocked
+
+
+def test_only_the_first_six_areas_offer_quests_and_cleared_quests_stay_playable(game):
+    quest, _state, directory, rows, _token = game
+    for number in range(4, 9):
+        identity = "area-" + str(number)
+        rows["Area"].append({"id": identity, "type": 1, "order": number, "areaGroupId": "group-2",
+                             "questIds": [f"quest-{number}-1"]})
+        rows["Quest"].append({"id": f"quest-{number}-1", "areaId": identity, "order": 1, "clearScore": "1000"})
+        rows["AreaGroup"][0]["areaIds"].append(identity)
+    for table in ("Area", "Quest", "AreaGroup"):
+        (directory / (table + ".json")).write_text(json.dumps(rows[table]))
+    def clear(snapshot):
+        del snapshot.areas[:]
+        for area in rows["Area"]:
+            if area["type"] == 1 and area["order"] <= 6:
+                snapshot.areas.add(areaId=area["id"], clearQuestCount=len(area["questIds"]))
+                for identity in area["questIds"]:
+                    snapshot.quests.add(questId=identity, lastClearedTime=1)
+    update(game, clear)
+    areas = [area for group in top(game).mainAreaGroups for area in group.areas]
+    assert [area.unlocked for area in areas] == [True] * 7 + [False]
+    assert [{row.isPlayable for row in area.quests} for area in areas] == [{True}] * 6 + [{False}] * 2
 
 
 def test_list_main_shares_validated_top_progress_and_preserves_database(game):
