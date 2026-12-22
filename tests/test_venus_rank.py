@@ -6,6 +6,7 @@ import pytest
 
 from feature_kit import DAY, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local.feature_routes import FeatureRoutes
+from idoly_local.quest import Quest
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import State
 from idoly_local.venus_rank import VenusRank
@@ -94,6 +95,13 @@ def test_home_lists_what_is_open_until_it_is_received(kit):
     claim(kit, GROUP, "group-high", "group-low", request_id="2")
     assert notice(kit) == (["own-low", "own-high"], ["group-mid"])
     assert own(kit)["own-mid"] == group(kit)["group-high"] == (True, True)
+
+
+def test_the_live_menu_shows_the_same_notice_as_home(kit):
+    info = kit.schema.response_type("/api.Quest/Top")().hierarchyNotiInfo
+    Quest(kit.schema, kit.state, "player", kit.master, features=kit.context)._hierarchy(info, kit.snapshot())
+    assert (list(info.rewardIds), list(info.divisionRewardIds)) == notice(kit) and info.rewardIds
+    assert info.currentDetailGradeId == "high"
 
 
 @pytest.mark.parametrize("path,names,stones", [(OWN, ("own-high", "own-low"), 400), (GROUP, ("group-low", "group-mid"), 100)])
@@ -281,3 +289,9 @@ def test_official_accounts_see_the_rewards_that_the_official_server_offered(tmp_
         assert list(home.hierarchyNotiInfo.rewardIds) == ["hr-achievement-" + name for name in names]
         # The official list of the group held all 15, because other managers had reached every grade.
         assert list(home.hierarchyNotiInfo.divisionRewardIds) == ["hdr-achievement-" + name for name in reversed(names)]
+        # The game overwrites its badge with the reply of the live menu, which must not clear it.
+        quest = Quest(schema(), store, "player", Path(masters_dir), features=routes.context)
+        for menu in ("/api.Quest/Top", "/api.Quest/TowerTop"):
+            info = schema().response_type(menu).FromString(quest.handle(menu, b"")).hierarchyNotiInfo
+            assert (info.rewardIds, info.divisionRewardIds) == (
+                home.hierarchyNotiInfo.rewardIds, home.hierarchyNotiInfo.divisionRewardIds), menu

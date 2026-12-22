@@ -19,6 +19,7 @@ from .gameplay import _Catalog
 from .live_prepare import deck_assets
 from .main_live_rules import access
 from .rpc import RpcCode, RpcFailure
+from .venus_rank import VenusRank
 
 
 _TOP = "/api.Quest/Top"
@@ -332,10 +333,17 @@ class Quest:
                                                     quest_progress, self._rank_values(info.area))
                 info.currentTowerQuestId = self._tower_position(
                     subidentities, subarea, area_progress, quest_progress)
-            result.hierarchyNotiInfo.currentDetailGradeId = self.catalog.hierarchy_grade(
-                snapshot.hierarchy.currentFixedPoint + snapshot.hierarchy.currentVariablePoint,
-                snapshot.hierarchy.bestDetailGradeId)
+            self._hierarchy(result.hierarchyNotiInfo, snapshot)
         return result.SerializeToString()
+
+    def _hierarchy(self, info, snapshot):
+        """The VENUS grade and its open rewards. The game keeps the badge of Home by this reply."""
+        info.currentDetailGradeId = self.catalog.hierarchy_grade(
+            snapshot.hierarchy.currentFixedPoint + snapshot.hierarchy.currentVariablePoint,
+            snapshot.hierarchy.bestDetailGradeId)
+        for feature in self.features.features if self.features is not None else ():
+            if isinstance(feature, VenusRank):
+                feature.notice(info, snapshot)
 
     def handle(self, path: str, request_bytes: bytes) -> bytes | None:
         if path not in (_TOP, _LIST_MAIN, _LIST_ASSET) + _READ_CATALOGS:
@@ -364,9 +372,7 @@ class Quest:
                 info = self.pvp.quest_top_info(snapshot)
                 if info is not None:
                     result.pvpInfo.CopyFrom(info)
-            result.hierarchyNotiInfo.currentDetailGradeId = self.catalog.hierarchy_grade(
-                snapshot.hierarchy.currentFixedPoint + snapshot.hierarchy.currentVariablePoint,
-                snapshot.hierarchy.bestDetailGradeId)
+            self._hierarchy(result.hierarchyNotiInfo, snapshot)
         group_field = "mainAreaGroups" if path == _TOP else "areaGroups"
         output_groups = getattr(result, group_field)
         rank_values = self.schema.response_type(path).DESCRIPTOR.fields_by_name[
