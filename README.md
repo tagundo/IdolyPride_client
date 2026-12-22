@@ -34,7 +34,7 @@ iPhone·iPad는 통합 IPA를 개인 서명해 설치합니다. **Mac도 같은 
 
 최신 공개 데이터 교체는 기존 계정·설정·받은 리소스 캐시를 보존하도록 검증합니다. 같은 앱·서명으로 컨테이너를 유지해 업데이트하고, 앱 삭제 전에는 필요한 계정·리소스를 내보냅니다. 통합 IPA의 계정·설정은 앱 컨테이너의 `Library/Application Support/IdolyPrideLocal`에 저장합니다.
 
-필수 검증은 전체 코드·성능 검사, Android x86_64 서버 UI와 암호화 RPC·업데이트 후 보존, JA/EN 게임 APK 패키징, Apple SDK 빌드와 iOS Simulator KO→EN→JA→EN→KO 재실행·ZIP 왕복·계정 8개 테이블 보존을 포함합니다. **Android ARM64 실기기, iPhone·iPad, PlayCover의 실제 Unity 화면·MV·성능 및 공식 계정 인계 실사용 검증은 별도입니다.** Simulator 검증은 실제 Files 공급자 조작이나 Unity 공연 성공을 뜻하지 않습니다. 파일별 해시와 정확한 검증 결과는 릴리즈 기록을 확인합니다.
+필수 검증은 전체 코드·성능 검사, Android x86_64 서버 UI와 암호화 RPC·업데이트 후 보존, JA/EN 게임 APK 패키징, Apple SDK 빌드와 iOS Simulator KO→EN→JA→EN→KO 재실행·ZIP 왕복·계정 9개 테이블 보존을 포함합니다. **Android ARM64 실기기, iPhone·iPad, PlayCover의 실제 Unity 화면·MV·성능 및 공식 계정 인계 실사용 검증은 별도입니다.** Simulator 검증은 실제 Files 공급자 조작이나 Unity 공연 성공을 뜻하지 않습니다. 파일별 해시와 정확한 검증 결과는 릴리즈 기록을 확인합니다.
 
 ## 기능별 구현 기록
 
