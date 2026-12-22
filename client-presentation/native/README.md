@@ -4,7 +4,7 @@ This independently implemented ARM64 addon consumes the server's presentation
 preferences inside the original 6.1.1 game process. It contains no game assets,
 account information or Java launcher. The separate Java provider owns loading
 this library and forwarding validated loopback preferences; only the call
-subtitles are fetched from the loopback server by the library itself.
+subtitles and the pictures of photos use the loopback server directly.
 
 `libidoly_presentation.so` exports these static JNI methods on
 `game.qualiarts.idolypride.presentation.NativePresentation`:
@@ -163,13 +163,69 @@ package keeps the Java classes of its pinned base client. A failed or invalid
 reply keeps the previous catalog. An older server refuses this request and saves
 every refusal in its short failure history, so each refusal doubles the wait, up
 to 256 seconds; the first good reply restores two seconds. On Android the three
-hooks are optional: when one cannot be installed, all three are removed and
-everything else stays active. Any exception in the added work ends the subtitles
+hooks are [optional](#optional-hooks). Any exception in the added work ends the subtitles
 of that call only.
 
 `tools/audit_phone_subtitles.py` derives all 17 functions and 11 field offsets of
 each platform from the original clients, and compares or rewrites both profiles.
 How the label looks, and calls on a real device, have not been checked yet.
+
+## Photo pictures
+
+The game stores the pictures of a photo in the official Firebase storage. Two
+functions of `Solis.Common.Photo.PhotoImageFirebase` reach it, and both now use the
+local server. Their originals are never called.
+
+| Hook | Original function | Instead |
+| --- | --- | --- |
+| `photo_upload` | `UploadTextureAsync`, twice for each shot: `<id>` and the thumbnail `<id>_t` | `POST` of the JPEG to `/client/photo-images/<name>` |
+| `photo_download_url` | `GetDownloadUrlAsync`, before a picture is shown | the address `http://127.0.0.1:8080/client/photo-images/<name>` |
+
+The route, its answers and the form of a name are agreed in the
+[foundation guide](../../docs/feature-foundation.md#agreements-between-topics). Every status
+except 200 is a failed upload; the game then shows its own save error, leaves the
+photo scene and loses the picked shots. A name of another form, an empty file, an original above
+8 MiB or a thumbnail above 1 MiB fails without a request. The original first argument
+chooses between two official buckets and is ignored, because the server knows the
+player's picture by its name alone. An address does not prove that the file exists: a missing
+picture is a 404 and stays blank.
+
+Both functions return a finished `UniTask`, so the game's 20-second timeout dialog cannot
+appear. The upload runs on the game thread. Connecting, sending and the reply
+share one limit of two seconds, so one shot holds a frame for at most four. The
+collector on Android stops threads with signals; an interrupted wait continues until
+that limit.
+
+After both hooks are installed, the polling thread asks `GET /client/photo-images` until
+the server answers 200, then stays silent until it has found the server gone and
+asks again. The server thereby knows that this client can save photos before it
+offers the photo tutorial. Refusals double the wait as for the subtitles.
+
+`resource_can_reach` lets the finished download of a local object or picture pass the
+game's Internet check on Android and iOS; see [its history](../../docs/android-local-resources-v0.3.28.md).
+
+## Korean labels
+
+`label_layout.hpp` repairs the place of Hangul in labels that `Qua.UI.FitToChild` sizes.
+Cause, affected labels and limits are in [their own page](../../docs/korean-labels.md).
+Position alone is enough: the hidden mesh has the pivot of the text, and these labels change
+their size only inside the hooked function.
+
+## Optional hooks
+
+Subtitles, photo pictures, labels and the iOS download check stay apart from the graphics
+hooks and the MV export:
+
+- Android installs them from separate tables after the MV export has certified its own
+  hooks. A set is complete or it is removed.
+- iOS adds their gateways after all earlier ones, so no gateway or data slot has
+  moved. The start check drops only the damaged set of labels, photos or downloads. A
+  damaged subtitle entry still stops the whole library, like every older one.
+
+`tools/audit_photo_labels.py` derives the five Android and six iOS functions, and
+`tools/audit_ios_mp4_static_gateways.py` compares every earlier version of the iOS
+profile byte for byte. Neither the look of the labels nor saving a photo has been
+checked on a real device.
 
 ## Shared resource reads in unified applications
 
