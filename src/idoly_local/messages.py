@@ -1,15 +1,18 @@
-"""Read finished conversations again and answer their phone calls.
+"""Show conversations that have arrived and answer their phone calls.
 
 Everything comes from the account's own rows, so both modes share one rule: a
-conversation marked Finished can be opened and replayed. The media account marks
-all of them at startup (``unlock_media_messages``). ``tutorial_messages`` answers
-an account that has finished nothing but the opening conversation, or has not
-finished that one while the opening tutorial still runs.
+conversation marked Finished can be opened and replayed, and the oldest one that
+is Received and not finished can be read. The media account has finished all of
+them at startup (``unlock_media_messages``). In the ordinary account
+``message_arrivals`` brings new ones and answers first for those in progress.
+``tutorial_messages`` answers an account that has nothing but the opening
+conversation, or has not finished that one while the opening tutorial still runs.
 
 What the 6.1.1 client does with each reply (Android addresses):
 
 * MessageTop 0x58ef138 lists ``ListGroup.infos`` and needs ``latestTimelineInfo``
   in every row. An empty ``lastMessageDetailId`` marks a group as unread.
+* Only that latest row can go on; it starts after its last line (0x58d1ad0).
 * MessageDetail 0x58dfda8 asks ``Timeline`` once with cursor 0 and never reads
   ``hasNext``, so one reply must hold the whole group. 0x58d0fa8 builds the screen
   from the last row to the first, hence newest first, and the first row must have
@@ -32,6 +35,7 @@ import json
 from pathlib import Path
 from sys import intern
 import time
+from types import MappingProxyType
 from typing import NamedTuple
 
 from google.protobuf.message import DecodeError
@@ -42,8 +46,9 @@ from .rpc import RpcCode, RpcFailure
 _USER = "/api.User/Get"
 _TABLES = ("Message", "MessageGroup", "Telephone")
 # Message and call states share these values in the original protocol.
-_SCHEDULED, _RECEIVED, _FINISHED = 2, 3, 4
-_GAME_START, _GAME_START_FINISHED = 1, 150
+SCHEDULED, RECEIVED, FINISHED = 2, 3, 4
+GAME_START, GAME_START_FINISHED = 1, 150
+DOCUMENT = "messages"
 _NANOSECONDS = 1_000_000
 _LAST_ARRIVAL = ((1 << 63) - 1) // _NANOSECONDS - 1
 
@@ -64,34 +69,42 @@ class Talk(NamedTuple):
     first: str
     following: Mapping[str, tuple[str, ...]]
     replies: frozenset[str]
+    condition: str = ""
+    gains: Mapping[str, tuple[str, int]] = MappingProxyType({})
 
-    def read(self, picks):
-        """Follow the earliest stored reply at each branch, else the first one.
+    def path(self, picks, *, whole=False):
+        """The lines read with these replies, up to the first branch without one.
 
-        Returns the replies chosen between several and the last line.
+        The earliest pick decides a branch. ``whole`` takes the first reply at
+        the others and goes on to the end.
         """
         rank = {pick: index for index, pick in enumerate(picks)}
-        chosen, line = [], self.first
+        lines = [self.first]
         for _ in self.following:
-            options = self.following[line]
-            if not options:
-                return chosen, line
-            line = min(options, key=lambda option: rank.get(option, len(picks)))
-            if len(options) > 1:
-                chosen.append(line)
+            options = self.following[lines[-1]]
+            if not options or not whole and len(options) > 1 and rank.keys().isdisjoint(options):
+                return lines
+            lines.append(min(options, key=lambda option: rank.get(option, len(picks))))
         _fail("A master conversation has no end")
+
+    def choices(self, lines):
+        """The replies on a path that were chosen between several."""
+        return [line for before, line in zip(lines, lines[1:]) if len(self.following[before]) > 1]
 
 
 def _line(row):
-    """Reduce a line to (identity, is a reply, call, next lines) as soon as it is read.
+    """Reduce a line to (identity, is a reply, call, next lines, reliability) as soon as it is read.
 
     The whole parsed table takes over 80 MB beside the game on a phone, and the
     process keeps half of that even after the rows are gone.
     """
     if "messageDetailId" not in row:
         return row
-    return (intern(row["messageDetailId"]), not row.get("characterId"), row.get("telephoneId", ""),
-            tuple(map(intern, row.get("nextMessageDetailIds", ()))))
+    speaker, gain = row.get("characterId", ""), row.get("reliability", 0)
+    if type(gain) is not int or gain < 0:
+        raise ValueError("Malformed reliability")
+    return (intern(row["messageDetailId"]), not speaker, row.get("telephoneId", ""),
+            tuple(map(intern, row.get("nextMessageDetailIds", ()))), (speaker, gain) if gain else None)
 
 
 class Library:
@@ -106,14 +119,17 @@ class Library:
         self.talks, self.embedded = {}, {}
         for order, row in enumerate(json.loads((directory / "Message.json").read_bytes(), object_hook=_line)):
             identity, lines = row["id"], row["details"]
-            following = {line: options for line, _reply, _call, options in lines}
-            replies = frozenset(line for line, reply, _call, _options in lines if reply)
+            following = {line: options for line, _reply, _call, options, _gain in lines}
+            replies = frozenset(line for line, reply, *_rest in lines if reply)
+            # A line of the player names no idol. Its reliability belongs to the one who started the talk.
+            gains = {line: (gain[0] or row["characterId"], gain[1]) for line, *_rest, gain in lines if gain}
             if (identity in self.talks or row["messageGroupId"] not in groups or len(following) != len(lines)
                     or any(option not in following for options in following.values() for option in options)
                     or any(len(options) > 1 and not replies.issuperset(options) for options in following.values())):
                 _fail("Malformed master conversation: " + identity)
-            self.talks[identity] = Talk(row["messageGroupId"], order, lines[0][0], following, replies)
-            for call in (call for _line, _reply, call, _options in lines if call):
+            self.talks[identity] = Talk(row["messageGroupId"], order, lines[0][0], following, replies,
+                                        row.get("unlockConditionId", ""), gains)
+            for call in (call for _line, _reply, call, *_rest in lines if call):
                 if call not in calls or call in self.embedded:
                     _fail("Malformed master call: " + call)
                 self.embedded[call] = identity
@@ -161,6 +177,20 @@ def _index(rows, field):
     return found
 
 
+def check_messages(document):
+    """Reject a feature document that this version cannot read.
+
+    ``backlog`` holds the conversations that were already open to the account
+    when they could first arrive here, ``lines`` the last line read of each
+    conversation in progress. ``message_arrivals`` owns and writes both.
+    """
+    backlog, lines = document.get("backlog"), document.get("lines")
+    if (document.get("version") != 1 or type(backlog) is not list or type(lines) is not dict
+            or any(type(value) is not str or not value for value in (*backlog, *lines, *lines.values()))
+            or len(set(backlog)) != len(backlog)):
+        raise ValueError("unknown conversation state")
+
+
 def unlock_media_messages(snapshot, master_dir, now):
     """Finish every conversation and call in a caller-owned media snapshot.
 
@@ -180,8 +210,8 @@ def unlock_media_messages(snapshot, master_dir, now):
             row = owned.get(identity)
             if row is None:
                 row = rows.add(**{field: identity})
-            if getattr(row, state) < _FINISHED:
-                setattr(row, state, _FINISHED)
+            if getattr(row, state) < FINISHED:
+                setattr(row, state, FINISHED)
                 for name in times:
                     if not getattr(row, name):
                         setattr(row, name, arrival)
@@ -191,8 +221,34 @@ def unlock_media_messages(snapshot, master_dir, now):
         snapshot.messageSchedules.extend(waiting)
 
 
+def bring_calls(source, snapshot):
+    """Add the calls that finished conversations bring and the account lacks.
+
+    Local policy: a call arrives with its conversation, because no master
+    states the original delay. It waits as an unheard call and does not ring.
+    A call that is already scheduled keeps its time. Returns the added calls.
+    """
+    owned = _index(snapshot.telephones, "telephoneId")
+    lacking = [call for call in source.conditions
+               if call not in owned or owned[call].telephoneStatusType < SCHEDULED]
+    if not lacking:
+        return []
+    messages, arrived = _index(snapshot.messages, "messageId"), []
+    for call in lacking:
+        identity, heard = source.sources.get(call, ("", False))
+        message = messages.get(identity)
+        if message is None or message.messageStatusType != FINISHED:
+            continue
+        row = owned[call] if call in owned else snapshot.telephones.add(telephoneId=call)
+        row.telephoneStatusType = FINISHED if heard else RECEIVED
+        row.unlockedTime = row.unlockedTime or message.arrivedTime
+        row.scheduledTime = row.scheduledTime or message.arrivedTime
+        arrived.append(row)
+    return arrived
+
+
 class Messages:
-    """Message and Telephone RPCs for conversations the account has finished.
+    """Message and Telephone RPCs for conversations that have arrived.
 
     An action returns whether it changed the snapshot, and the rows to send. It
     sends the rows it was asked about even without a change: the client repeats a
@@ -231,7 +287,7 @@ class Messages:
         try:
             self.state.mutate_snapshot(self.profile, self.schema.fingerprint, mutate)
         except ValueError:
-            _fail("Local profile snapshot is missing or uses another schema")
+            _fail("Local profile state is missing, damaged or uses another schema")
         return result.SerializeToString() if answered else None
 
     @cached_property
@@ -241,70 +297,91 @@ class Messages:
     def _library(self):
         return self._source or _fail("This master payload has no message and call tables")
 
-    def _finished(self, snapshot):
-        """Finished conversations by identity, or None while only the tutorial counts."""
-        tutorial = self.catalog.rows("Setting", required=True)[0].get("tutorialMessageId")
-        finished = {row.messageId: row for row in snapshot.messages if row.messageStatusType == _FINISHED}
-        opening = tutorial not in finished and any(
-            row.tutorialType == _GAME_START and row.step < _GAME_START_FINISHED for row in snapshot.tutorials)
-        if opening or not finished.keys() - {tutorial} or self._source is None:
-            return None
-        talks = self._library().talks
-        return {identity: row for identity, row in finished.items() if identity in talks} or None
+    def arrived(self, snapshot):
+        """The rows that the screens show, oldest first, or None while only the tutorial counts.
 
-    def _timeline_id(self, row):
+        The client goes on only in the latest row of a group. The conversation in
+        progress is therefore the last one, whenever it came, and a second one
+        stays away until it is finished.
+        """
+        tutorial = self.catalog.rows("Setting", required=True)[0].get("tutorialMessageId")
+        rows = {row.messageId: row for row in snapshot.messages if row.messageStatusType >= RECEIVED}
+        opening = (tutorial not in rows or rows[tutorial].messageStatusType != FINISHED) and any(
+            row.tutorialType == GAME_START and row.step < GAME_START_FINISHED for row in snapshot.tutorials)
+        if opening or not rows.keys() - {tutorial} or self._source is None:
+            return None
+        talks, current = self._library().talks, {}
+        known = sorted((row for row in rows.values() if row.messageId in talks), key=self.timeline_id)
+        shown = [row for row in known if row.messageStatusType == FINISHED]
+        for row in known:
+            if row.messageStatusType != FINISHED:
+                current.setdefault(talks[row.messageId].group, row)
+        shown += current.values()
+        return shown if any(row.messageId != tutorial for row in shown) else None
+
+    def timeline_id(self, row):
         """Arrival in nanoseconds like the official server, unique through master order."""
         arrived = min(max(row.arrivedTime, 0), _LAST_ARRIVAL)
         return arrived * _NANOSECONDS + self._library().talks[row.messageId].order + 1
 
-    def _group(self, snapshot, group):
-        """One group's finished conversations, newest first, or None without any."""
-        rows = [row for identity, row in (self._finished(snapshot) or {}).items()
-                if self._library().talks[identity].group == group]
-        return sorted(rows, key=self._timeline_id, reverse=True) or None
+    def group(self, snapshot, group):
+        """One group's conversations, newest first, or None without any."""
+        rows = self.arrived(snapshot) or ()
+        return [row for row in reversed(rows) if self._library().talks[row.messageId].group == group] or None
+
+    def _last_line(self, talk, row):
+        """Where a conversation in progress goes on; empty while it is unread."""
+        document = self.state.feature_state(self.profile, DOCUMENT, self.schema.fingerprint)
+        if document is not None:
+            check_messages(document)
+        lines = talk.path(row.selectMessageDetailIds)
+        saved = document["lines"].get(row.messageId) if document is not None else None
+        # Without a saved line, as after an import, the last chosen reply is where the player was.
+        return saved if saved in lines else next(
+            (line for line in reversed(lines) if line in row.selectMessageDetailIds), "")
 
     def _fill(self, info, row):
-        talk = self._library().talks[row.messageId]
-        choices, last = talk.read(row.selectMessageDetailIds)
-        info.messageGroupId, info.messageId, info.timelineId = talk.group, row.messageId, self._timeline_id(row)
-        info.arrivedTime, info.finished = row.arrivedTime, True
-        info.selectMessageDetailIds.extend(choices)
+        talk, finished = self._library().talks[row.messageId], row.messageStatusType == FINISHED
+        lines = talk.path(row.selectMessageDetailIds, whole=finished)
+        info.messageGroupId, info.messageId, info.timelineId = talk.group, row.messageId, self.timeline_id(row)
+        info.arrivedTime, info.finished = row.arrivedTime, finished
         # The time of the last line is unknown and the client never reads it.
-        info.lastMessageDetailId = last
+        info.lastMessageDetailId = lines[-1] if finished else self._last_line(talk, row)
+        info.selectMessageDetailIds.extend(talk.choices(lines))
 
     def _list_groups(self, request, result, snapshot):
-        finished = self._finished(snapshot)
-        if finished is None:
+        arrived = self.arrived(snapshot)
+        if arrived is None:
             return None
         talks, latest = self._library().talks, {}
-        for row in sorted(finished.values(), key=self._timeline_id):
+        for row in arrived:
             latest[talks[row.messageId].group] = row
         for group in sorted(latest):
             self._fill(result.infos.add(messageGroupId=group).latestTimelineInfo, latest[group])
-        arrived = self._arrivals(snapshot)
-        return bool(arrived), [("telephones", row) for row in snapshot.telephones]
+        calls = bring_calls(self._library(), snapshot)
+        return bool(calls), [("telephones", row) for row in snapshot.telephones]
 
     def _timeline(self, request, result, snapshot):
         if request.timelineId < 0:
             _fail("A valid local message timeline is required", RpcCode.INVALID_ARGUMENT)
-        rows = self._group(snapshot, request.messageGroupId)
+        rows = self.group(snapshot, request.messageGroupId)
         if rows is None:
             return None
         for row in rows:
-            if not request.timelineId or self._timeline_id(row) < request.timelineId:
+            if not request.timelineId or self.timeline_id(row) < request.timelineId:
                 self._fill(result.infos.add(), row)
         return False, ()
 
     def _receive(self, request, result, snapshot):
-        finished = self._finished(snapshot)
-        if not finished or not request.messageIds or not finished.keys() >= set(request.messageIds):
+        finished = {row.messageId: row for row in self.arrived(snapshot) or () if row.messageStatusType == FINISHED}
+        if not request.messageIds or not finished.keys() >= set(request.messageIds):
             return None
         return False, [("messages", finished[identity]) for identity in dict.fromkeys(request.messageIds)]
 
     def _finish(self, request, result, snapshot):
         """Confirm a conversation that is already finished; nothing is left to store."""
-        row = next((row for row in self._group(snapshot, request.messageGroupId) or ()
-                    if self._timeline_id(row) == request.timelineId), None)
+        row = next((row for row in self.group(snapshot, request.messageGroupId) or ()
+                    if row.messageStatusType == FINISHED and self.timeline_id(row) == request.timelineId), None)
         if row is None:
             return None
         if not self._library().talks[row.messageId].replies.issuperset(request.selectMessageDetailIds):
@@ -320,7 +397,7 @@ class Messages:
         """Remember replies chosen in a replay.
 
         Local policy: replies add up, so every branch once read stays marked. New
-        ones go last and ``Talk.read`` prefers earlier ones, which keeps the
+        ones go last and ``Talk.path`` prefers earlier ones, which keeps the
         conversation screen on the branch that was chosen first.
         """
         talk = self._library().talks.get(request.messageId)
@@ -328,47 +405,22 @@ class Messages:
         if talk is None or not picks or not talk.replies.issuperset(picks):
             _fail("The chosen replies do not belong to this conversation", RpcCode.INVALID_ARGUMENT)
         row = _index(snapshot.messages, "messageId").get(request.messageId)
-        if row is None or row.messageStatusType != _FINISHED:
+        if row is None or row.messageStatusType != FINISHED:
             _fail("Only a finished conversation can be read again")
         new = [pick for pick in picks if pick not in row.selectMessageDetailIds]
         row.selectMessageDetailIds.extend(new)
         return bool(new), [("messages", row)]
 
-    def _arrivals(self, snapshot):
-        """Add the calls that finished conversations bring and the account lacks.
-
-        Local policy: a call arrives with its conversation, because no master
-        states the original delay. It waits as an unheard call and does not ring.
-        A call that is already scheduled keeps its time. Returns the added calls.
-        """
-        source, owned = self._library(), _index(snapshot.telephones, "telephoneId")
-        lacking = [call for call in source.conditions
-                   if call not in owned or owned[call].telephoneStatusType < _SCHEDULED]
-        if not lacking:
-            return []
-        messages, arrived = _index(snapshot.messages, "messageId"), []
-        for call in lacking:
-            identity, heard = source.sources.get(call, ("", False))
-            message = messages.get(identity)
-            if message is None or message.messageStatusType != _FINISHED:
-                continue
-            row = owned[call] if call in owned else snapshot.telephones.add(telephoneId=call)
-            row.telephoneStatusType = _FINISHED if heard else _RECEIVED
-            row.unlockedTime = row.unlockedTime or message.arrivedTime
-            row.scheduledTime = row.scheduledTime or message.arrivedTime
-            arrived.append(row)
-        return arrived
-
     def _advance(self, calls, target, snapshot):
         """Move calls that have arrived to Received or Finished, never back."""
         if not calls or not self._library().conditions.keys() >= set(calls):
             _fail("Unknown phone call", RpcCode.INVALID_ARGUMENT)
-        rows = _index(self._arrivals(snapshot), "telephoneId")
+        rows = _index(bring_calls(self._library(), snapshot), "telephoneId")
         changed, owned, now = bool(rows), _index(snapshot.telephones, "telephoneId"), _now_ms()
         for call in calls:
             row = owned.get(call)
-            if (row is None or row.telephoneStatusType < _SCHEDULED
-                    or row.telephoneStatusType == _SCHEDULED and row.scheduledTime > now):
+            if (row is None or row.telephoneStatusType < SCHEDULED
+                    or row.telephoneStatusType == SCHEDULED and row.scheduledTime > now):
                 _fail("This phone call has not arrived in this account")
             if row.telephoneStatusType < target:
                 row.telephoneStatusType, changed = target, True
@@ -376,14 +428,14 @@ class Messages:
         return changed, [("telephones", row) for row in rows.values()]
 
     def _receive_calls(self, request, result, snapshot):
-        return self._advance(request.telephoneIds, _RECEIVED, snapshot)
+        return self._advance(request.telephoneIds, RECEIVED, snapshot)
 
     def _finish_calls(self, request, result, snapshot):
         # isReliabilityUp stays false: the Telephone table carries no reliability.
-        return self._advance(request.telephoneIds, _FINISHED, snapshot)
+        return self._advance(request.telephoneIds, FINISHED, snapshot)
 
     def _replay_call(self, request, result, snapshot):
-        return self._advance([request.telephoneId], _FINISHED, snapshot)
+        return self._advance([request.telephoneId], FINISHED, snapshot)
 
     _ACTIONS = {
         "/api.Message/ListGroup": _list_groups, "/api.Message/Timeline": _timeline,
