@@ -48,7 +48,7 @@ def test_old_bridge_receipt_cannot_replace_current_common_cache_code(tmp_path, m
         candidate.validate_library(library, plan, source_root=root)
 
 
-@pytest.mark.parametrize("size", [2 * 1024**2 + 1, 4 * 1024**2])
+@pytest.mark.parametrize("size", [2 * 1024**2 + 1, 8 * 1024**2])
 def test_large_generated_bridge_keeps_exact_source_hash_validation(tmp_path, monkeypatch, size):
     root, library, plan, receipt = library_fixture(tmp_path, monkeypatch)
     name = "client-presentation/native/bridge.cpp"
@@ -64,8 +64,21 @@ def test_large_generated_bridge_keeps_exact_source_hash_validation(tmp_path, mon
         candidate.validate_library(library, plan, source_root=root)
 
 
+@pytest.mark.parametrize("size,accepted", [(16 * 1024**2, True), (16 * 1024**2 + 1, False)])
+def test_compiled_presentation_library_bound(tmp_path, monkeypatch, size, accepted):
+    root, library, plan, receipt = library_fixture(tmp_path, monkeypatch)
+    library.write_bytes(b"A" * size)
+    receipt.update(bytes=size, sha256=hashlib.sha256(library.read_bytes()).hexdigest())
+    library.with_suffix(".build.json").write_text(json.dumps(receipt))
+    if accepted:
+        assert candidate.validate_library(library, plan, source_root=root)["bytes"] == size
+    else:
+        with pytest.raises(ValueError, match="library exceeds bound"):
+            candidate.validate_library(library, plan, source_root=root)
+
+
 @pytest.mark.parametrize("name,size", [
-    ("client-presentation/native/bridge.cpp", 4 * 1024**2 + 1),
+    ("client-presentation/native/bridge.cpp", 8 * 1024**2 + 1),
     ("client-presentation/native/shared_cache_core.hpp", 2 * 1024**2 + 1),
     ("client-presentation/ios/bridge.cpp", 2 * 1024**2 + 1),
     ("client-presentation/native/other/bridge.cpp", 2 * 1024**2 + 1),

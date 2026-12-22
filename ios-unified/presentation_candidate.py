@@ -21,7 +21,7 @@ from patch_load import MAX_HEADER, patched_header
 ROOT = Path(__file__).resolve().parents[1]
 UNITY = "Payload/IDOLY PRIDE.app/Frameworks/UnityFramework.framework/UnityFramework"
 MAX_UNITY = 256 * 1024**2
-MAX_LIBRARY = 8 * 1024**2
+MAX_LIBRARY = 16 * 1024**2
 MAX_RECEIPT = 256 * 1024
 SHARED_HOOKS = frozenset(("shared_setup", "shared_is_cached", "shared_file_path",
                          "shared_pre_download", "shared_downloader_update"))
@@ -100,7 +100,7 @@ def validate_library(library, plan, *, source_root=ROOT):
         path = source_root / name
         # The generated bridge translation unit contains the finite native
         # adapters; every other checked source retains its existing limit.
-        maximum = (4 * 1024**2 if name == "client-presentation/native/bridge.cpp"
+        maximum = (8 * 1024**2 if name == "client-presentation/native/bridge.cpp"
                    else 2 * 1024**2)
         require(path.resolve().is_relative_to(source_root)
                 and sha_file(path, maximum) == wanted,
