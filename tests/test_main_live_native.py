@@ -6,9 +6,11 @@ IDOLY_LIVE_MASTER_DIR the ``master-json`` of the current server data.
 import base64
 import copy
 import hashlib
+from itertools import cycle
 import os
 from pathlib import Path
 import platform
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -224,3 +226,54 @@ def test_every_learnable_skill_of_the_master_can_be_calculated(native):
         except RpcFailure as failure:
             refused.append(failure.details)
     assert not refused
+
+
+def test_every_photo_ability_of_the_master_can_be_calculated(native):
+    context, engine = native
+    # One card of each type, because a third of the abilities asks for one.
+    cards = {row["type"]: row["id"] for row in context.catalog.rows("Card", required=True) if row["initialRarity"] == 5}
+    def change(tx):
+        context.grants.grant(tx, [Resource(CARD, identity, 1) for identity in cards.values()])
+        for row, kind in zip([row for row in tx.snapshot.deckPositions if row.number == 1], sorted(cards)):
+            row.cardId, row.costumeId, row.hairId = cards[kind], "", ""
+    context.mutate("/api.Home/Login", b"", change)
+    live, snapshot, turns = main_live_rules.resolve(context, "qt-main-1-001-01"), context.read(), cycle(range(1, 6))
+    plain = live_prepare.prepare(context, snapshot, live, 1, SEED).prepared
+    photos = {lane: snapshot.photos.add(photoId=f"photo-{lane}") for lane in range(1, 6)}
+    for row in snapshot.deckPositions:
+        if row.number == 1:
+            row.photoIds.append(photos[row.position].photoId)
+    abilities = context.catalog.rows("PhotoAbility", required=True)
+    for row in abilities:
+        photos[row["conditionCardType"] or next(turns)].abilities.add(
+            photoAbilityId=row["id"], effectValue=max(level["value"] for level in row["photoAbilityLevels"]), isAvailable=True)
+    prepared = live_prepare.prepare(context, snapshot, live, 1, SEED).prepared
+    assert prepared["input_version"] == 3 and len(abilities) == 375
+    skills = [skill for card in performer(context.schema, prepared).userDeck.cards for skill in card.skills]
+    assert sum(skill.possessionType == 2 for skill in skills) == 156
+    assert sum(len(row.get("modifiers", ())) for row in prepared["cards"]) > 50
+    result = parse(context, engine.simulate(prepared))
+    assert any(row.skillIndex > 1000 and row.activated for chart in result.charts for row in chart.activatedPassiveSkills)
+    assert result.userInfos[0].userResult.score > parse(context, engine.simulate(plain)).userInfos[0].userResult.score
+
+
+def test_every_live_bonus_of_a_main_quest_acts_for_both_sides(native):
+    context, engine = native
+    quests = [row for row in context.catalog.rows("Quest", required=True)
+              if row["id"].startswith("qt-main-") and row["liveBonusGroupId"]]
+    assert len(quests) == 46
+    snapshot = context.read()
+    first = live_prepare.prepare(context, snapshot, main_live_rules.resolve(context, "qt-main-1-001-01"), 1, SEED).prepared
+    rival = performer(context.schema, first)
+    rival.index = 2
+    for card in rival.userDeck.cards:
+        card.index += 5
+    opponent = live_prepare.Opponent(rival, tuple({**row, "index": row["index"] + 5} for row in first["cards"]))
+    for quest in {row["liveBonusGroupId"]: row for row in quests}.values():
+        live = SimpleNamespace(id=quest["id"], quest=quest,
+                               reference_chart_id="chart-" + quest["musicId"].removeprefix("music-") + "-001")
+        result = parse(context, engine.simulate(live_prepare.prepare(context, snapshot, live, 1, SEED, opponent).prepared))
+        sides = {row.cardIndex for chart in result.charts for row in chart.activatedPassiveSkills} | {
+            row.cardIndex for row in result.activatedPassiveSkills}
+        assert {999, 1000} <= sides and [len(row.userDeck.bonusSkills) for row in result.userInfos] == [1, 1]
+        assert result.cleared == (result.userInfos[0].userResult.score > result.userInfos[1].userResult.score)
