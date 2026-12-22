@@ -447,6 +447,7 @@ def test_stage_reads_back_six_assets_and_keeps_tag_source_in_final_draft_patch(t
     assert delivery.ROOT / delivery.GUIDE == max(guides, key=lambda path: int(path.stem.rsplit("-", 1)[1]))
     # What the update does to the accounts depends on the app that the owner has now.
     assert body.index("2026.12.22.1에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
+    assert delivery.VERSION not in delivery.update_notes(SOURCE), "A new preview needs a version that no owner has yet"
     assert "자동 사본은 만들지 않습니다" in body and "사진이 든 계정 ZIP은 그 앱에서 가져올 수 없습니다" in body
 
 
