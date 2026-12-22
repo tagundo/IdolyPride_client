@@ -1,25 +1,27 @@
 """Ordered restored features, asked before the older handlers.
 
 The order decides who answers first, who joins a login first, and in which
-order ``settle`` runs: missions count the finished action before gifts look at
-the conditions of automatic titles.
+order ``settle`` runs: the lesson clock pays before missions count the finished
+action, and gifts look at the conditions of automatic titles after both.
 """
 from __future__ import annotations
 
 import logging
+import sqlite3
 
 from .card_growth import CardGrowth
 from .diary import Diary
 from .feature_context import Feature, FeatureContext
 from .gacha import Gacha
 from .gifts import Gifts
+from .lessons import LessonClock
 from .login_bonus import LoginBonuses
 from .main_live_rules import MainLiveRules
 from .missions import Missions
 from .rpc import RpcFailure
 
 LOG = logging.getLogger(__name__)
-FEATURES = (CardGrowth, MainLiveRules, LoginBonuses, Missions, Gifts, Gacha, Diary)
+FEATURES = (CardGrowth, MainLiveRules, LessonClock, LoginBonuses, Missions, Gifts, Gacha, Diary)
 
 
 class FeatureRoutes:
@@ -53,5 +55,5 @@ class FeatureRoutes:
             if path in feature.observes:
                 try:
                     feature.observe(path)
-                except RpcFailure as failure:
-                    LOG.warning("Feature bookkeeping after %s failed: %s", path, failure.details)
+                except (RpcFailure, sqlite3.Error) as failure:
+                    LOG.warning("Feature bookkeeping after %s failed: %s", path, failure)

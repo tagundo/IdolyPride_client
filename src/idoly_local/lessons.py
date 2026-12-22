@@ -14,6 +14,7 @@ import time
 from google.protobuf import message_factory
 from google.protobuf.message import DecodeError
 
+from .feature_context import Feature
 from .gameplay import Gameplay, _Catalog
 from .rpc import RpcCode, RpcFailure
 from .tutorial_progression import TutorialProgression, _number
@@ -37,6 +38,14 @@ def _now_ms():
 
 def _fail(message):
     raise RpcFailure(RpcCode.FAILED_PRECONDITION, message)
+
+
+class LessonClock(Feature):
+    """Follows main-area changes that other features commit (item 4).
+
+    Not restored yet: the clock stays with the initial area. ``settle`` is the
+    only place that sees an area clear in the transaction that commits it.
+    """
 
 
 class _TutorialPreview(Exception):

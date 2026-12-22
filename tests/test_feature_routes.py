@@ -1,12 +1,22 @@
 """Restored features share one transaction, one reply and one ordered dispatch."""
+from contextlib import closing
 import json
+import logging
+import os
+import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit
-from idoly_local import feature_routes, gameplay
+from idoly_local import feature_routes, gameplay, state as state_module
 from idoly_local.feature_context import EVENTS, Feature, Login
+from idoly_local.gameplay import Gameplay
+from idoly_local.grants import GOLD, Resource
+from idoly_local.lessons import LessonClock, OrdinaryLessons
+from idoly_local.missions import Missions
 from idoly_local.rpc import RpcCode
 from idoly_local.state import State
 
@@ -101,21 +111,21 @@ def test_login_reports_the_first_visit_of_a_day_and_a_week(previous, day, week):
 
 def test_a_change_commits_all_parts_and_builds_one_reply(kit):
     def change(tx):
-        assert tx.starter_version == 5 and tx.lesson is None and tx.load("gifts") is None
+        assert tx.starter_version == 5 and tx.lesson is None and tx.load("sample") is None
         tx.snapshot.user.name = "Changed"
         item = tx.snapshot.items.add(itemId="item-card_skill", amount=1)
         tx.touch(item, tx.snapshot.user)
         item.amount = 9  # The reply carries the final value.
-        tx.store("gifts", {"list": []})
+        tx.store("sample", {"list": []})
         tx.lesson = b"clock"
-        assert tx.lesson == b"clock" and tx.load("gifts") == {"list": []}
+        assert tx.lesson == b"clock" and tx.load("sample") == {"list": []}
     reply = kit.mutate(change)
     common = reply.commonResponse
     assert common.updatedData.items[0].amount == 9 and common.updatedData.user.name == "Changed"
     kit.reopen()
     raw = kit.state.snapshot("player")[0]
     assert kit.snapshot().user.name == "Changed" and UNKNOWN in raw
-    assert kit.context.document("gifts") == {"list": []} and kit.state.lesson_progress("player")[0] == b"clock"
+    assert kit.context.document("sample") == {"list": []} and kit.state.lesson_progress("player")[0] == b"clock"
 
 
 def test_deleted_rows_reach_the_client_and_leave_the_snapshot(tmp_path):
@@ -142,6 +152,52 @@ def test_an_unchanged_snapshot_keeps_its_exact_bytes_and_database(kit):
     reply = kit.mutate(lambda tx: tx.touch(tx.snapshot.user))
     assert reply.commonResponse.updatedData.user.name == "Tester" and kit.dump() == before
     assert not kit.mutate(lambda tx: None).commonResponse.HasField("updatedData") and kit.dump() == before
+
+
+def test_a_document_is_checked_by_its_owner_whenever_it_moves(kit):
+    def version_one(document):
+        if document.get("version") != 1:
+            raise ValueError("unknown version")
+
+    class Owner(Feature):
+        documents = {"sample": version_one}
+    kit.mutate(lambda tx: tx.store("sample", {"version": 2}))
+    use(kit, Owner)
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate, lambda tx: tx.load("sample"))
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate, lambda tx: tx.store("sample", {}))
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.context.document, "sample")
+    kit.mutate(lambda tx: (tx.store("other", {"version": 2}), tx.store("sample", {"version": 1})))
+    assert kit.context.document("sample") == {"version": 1} and kit.context.document("other") == {"version": 2}
+
+
+def test_the_lesson_clock_can_follow_an_area_change_in_the_same_transaction(tmp_path):
+    kit = Kit(tmp_path)
+    clock_type = OrdinaryLessons(kit.schema, kit.state, "player", kit.master)._progress_type()
+    kit.mutate(lambda tx: setattr(tx, "lesson", clock_type(
+        lastReceiveTime=NOON - HOUR, currentAreaId="area-main-001").SerializeToString()))
+    counted = []
+
+    class Clock(LessonClock):
+        def settle(self, tx):
+            clock = clock_type.FromString(tx.lesson)
+            area = Gameplay._current_area(tx.context, tx.snapshot)
+            if clock.currentAreaId != area:
+                tx.context.grants.grant(tx, [Resource(GOLD, "", (tx.now_ms - clock.lastReceiveTime) // 10000 * 5)])
+                clock.currentAreaId, clock.lastReceiveTime = area, tx.now_ms
+                tx.lesson = clock.SerializeToString()
+
+    class Gold(Missions):
+        def settle(self, tx):
+            counted.append(tx.snapshot.totalCount.pointGoldAmount)
+    # The clock must pay before missions look at the lifetime gold.
+    use(kit, *({LessonClock: Clock, Missions: Gold}.get(kind, kind) for kind in feature_routes.FEATURES))
+
+    def clear(tx):
+        tx.touch(tx.snapshot.areas.add(areaId="area-main-001", clearQuestCount=2, lastClearedTime=tx.now_ms))
+    updated = kit.mutate(clear).commonResponse.updatedData
+    assert counted == [1800] and updated.points[0].amount == 1800 and updated.totalCount.pointGoldAmount == 1800
+    saved = clock_type.FromString(kit.state.lesson_progress("player")[0])
+    assert (saved.currentAreaId, saved.lastReceiveTime) == ("area-main-002", NOON)
 
 
 def test_a_receipt_replays_the_reply_and_refuses_a_reused_identity(kit):
@@ -249,6 +305,31 @@ def test_failed_bookkeeping_never_hides_a_saved_reply(kit, caplog):
         db.execute("UPDATE snapshots SET schema_sha256='other' WHERE profile='player'")
     kit.routes.observe(PATH)
     assert "Feature bookkeeping after " + PATH in caplog.text
+
+
+def test_a_locked_database_after_the_reply_never_hides_the_reply(kit, caplog, monkeypatch):
+    class Probe(Feature):
+        observes = frozenset({"/api.Profile/UpdateMessage"})
+
+        def observe(self, path):
+            with closing(sqlite3.connect(kit.state.path, isolation_level=None)) as other:
+                other.execute("BEGIN IMMEDIATE")
+                self.context.mutate(path, b"", lambda tx: tx.store("seen", {}))
+    app = kit.application()
+    app.features.context.features = (Probe(app.features.context),)
+    monkeypatch.setattr(state_module, "_BUSY_SECONDS", 0)
+    with caplog.at_level(logging.WARNING):
+        reply = kit.send(app, "/api.Profile/UpdateMessage", message="hello")
+    assert reply.commonResponse.updatedData.profile.message == kit.snapshot().profile.message == "hello"
+    assert "database is locked" in caplog.text and app.features.context.document("seen") is None
+
+
+def test_the_foundation_loads_without_the_mission_module_that_will_be_rewritten():
+    source = Path(__file__).resolve().parents[1] / "src"
+    code = "import sys; sys.modules['idoly_local.card_level_missions'] = None; import idoly_local.feature_routes"
+    result = subprocess.run([sys.executable, "-B", "-c", code], env=os.environ | {"PYTHONPATH": str(source)},
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
 
 
 def test_the_ios_runtime_lists_every_foundation_module():

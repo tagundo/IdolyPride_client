@@ -44,6 +44,7 @@ _ACCOUNT_SCHEMAS = {1: _ACCOUNT_TABLES_V1, 2: _ACCOUNT_TABLES_V2, ACCOUNT_SCHEMA
 _ACCOUNT_MAX_BYTES = 64 * 1024 * 1024
 _ACCOUNT_MAX_ROWS = 20000
 _RESPONSE_MAX_BYTES = 32 * 1024 * 1024
+_BUSY_SECONDS = 10
 _ROW_MAX_BYTES = {"profile_love_progress": 128 * 1024, "profile_feature_state": 1024 * 1024}
 
 # Retry replies kept per profile. An older request is executed as a new one.
@@ -271,7 +272,7 @@ class State:
 
     @contextmanager
     def connect(self):
-        connection = sqlite3.connect(self.path, timeout=10)
+        connection = sqlite3.connect(self.path, timeout=_BUSY_SECONDS)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
         try:
