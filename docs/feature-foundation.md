@@ -73,6 +73,10 @@ So it may only record what a later call would find again, with `context.note(nam
 replaces one feature document and settles nothing else, because nobody receives a reply that
 could carry the changed rows.
 
+An older handler that calls `State.mutate_snapshot` settles nothing, for example `messages.py`. That
+is only right while no mission, title or condition depends on what it saves; see
+[its rules](messages-and-calls.md#with-the-other-features).
+
 A typical action:
 
 ```python

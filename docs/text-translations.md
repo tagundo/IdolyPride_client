@@ -61,9 +61,11 @@ resource revision. An authenticated request for an older revision receives a
 complete updated snapshot. Reopening the same prepared language reuses its
 revision. This avoids retaining a previous language through the SDK cache.
 
-The current platform archive contains 3,492 ADV records. Korean changes 3,091
-scripts and leaves 401 missing scripts in Japanese. English changes 3,093;
-398 source scripts are byte-identical to the original and one is absent.
+The prepared archive contains 3,492 ADV records. Korean changes 3,091 scripts
+and leaves 401 missing scripts in Japanese. English changes 3,093; 398 source
+scripts are byte-identical to the original and one is absent. The [refreshed
+Korean bundle](korean-translation-refresh.md) of the unified apps contains 3,515
+records and changes 3,114 of them; the same 401 stay in Japanese.
 Source coverage does not imply that every line within every supplied script
 has been translated. The manifest records the exact source revision and output
 hashes.
@@ -106,6 +108,10 @@ replaced by an empty one; the server still starts.
 The native bridge shows the line while the call plays. See "Phone call
 subtitles" in [its README](../client-presentation/native/README.md). There is
 no separate on/off setting: Japanese and English show no subtitles.
+
+Only the unified Android app and the iOS app contain this catalog, because their
+builds refresh the Korean bundle. The separate Android server still packs the
+earlier bundle without `text.json`: calls work there, but show no subtitles.
 
 Host tests verify CSV semantics, manifest consistency, offline cache import,
 corrupt-data rejection and language revision changes. They do not establish

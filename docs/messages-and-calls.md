@@ -59,6 +59,30 @@ where several replies exist. In `UserMessage` it marks replies in the replay scr
   the masters. A call that is already scheduled keeps its time.
 - Calls give no reliability: the `Telephone` table has no value for it.
 
+## With the other features
+
+Messages save the snapshot by themselves instead of through `FeatureContext.mutate`, so nothing
+settles after them. Nothing has to: no mission, title or condition reads calls or stored replies,
+and this module never finishes a conversation. 42 titles wait for a finished conversation. An
+account that has finished one gets the title as a gift with its next action, usually the login.
+A later feature that delivers new conversations must finish them through `FeatureContext.mutate`,
+so that their titles arrive with the same reply.
+
+## Cost
+
+Measured on a desktop with the pure-Python protobuf of the phone apps, before and after the 2,403
+new rows of the media account:
+
+| | Before | After |
+| --- | ---: | ---: |
+| `User.Get` of the media account | 362 KB | 457 KB |
+| Repeated start of its preparation | 1.1 s | 1.4 s |
+| `Home.Enter` / `Home.Login` | 0.12 / 0.14 s | 0.13 / 0.18 s |
+| Highest memory during a repeated start | 141 MB | 160 MB |
+
+`Message.json` holds 12 MB, and its parsed rows would take over 80. `Library` therefore reduces every
+line as it is read and keeps 5 MB. The tutorial handler reads the table once and drops it.
+
 ## Voice files
 
 A call plays the bundle `sud_vo_phone_` + `Telephone.assetId` (`0x5019e70`). All 549 names are
