@@ -1,8 +1,9 @@
 """Read finished conversations again and answer their phone calls.
 
 Everything comes from the account's own rows, so both modes share one rule: a
-conversation marked Finished can be opened and replayed. The opening tutorial,
-and any account that has finished nothing else, stay with ``tutorial_messages``.
+conversation marked Finished can be opened and replayed. The media account marks
+all of them at startup (``unlock_media_messages``). The opening tutorial, and any
+account that has finished nothing else, stay with ``tutorial_messages``.
 
 What the 6.1.1 client does with each reply (Android addresses):
 
@@ -143,6 +144,36 @@ def _index(rows, field):
     if len(found) != len(rows):
         _fail("Local message state has ambiguous identities")
     return found
+
+
+def unlock_media_messages(snapshot, master_dir, now):
+    """Finish every conversation and call in a caller-owned media snapshot.
+
+    Local policy: the gallery account has read everything. New rows arrive one
+    millisecond apart up to ``now``, so master order becomes their order. Rows
+    that are already finished, their times and chosen replies stay as they are.
+    """
+    source = library(master_dir)
+    if source is None:
+        return
+    for rows, field, state, times, identities in (
+            (snapshot.messages, "messageId", "messageStatusType", ("arrivedTime",), source.talks),
+            (snapshot.telephones, "telephoneId", "telephoneStatusType", ("unlockedTime", "scheduledTime"),
+             source.conditions)):
+        owned = _index(rows, field)
+        for arrival, identity in enumerate(identities, now - len(identities) + 1):
+            row = owned.get(identity)
+            if row is None:
+                row = rows.add(**{field: identity})
+            if getattr(row, state) < _FINISHED:
+                setattr(row, state, _FINISHED)
+                for name in times:
+                    if not getattr(row, name):
+                        setattr(row, name, arrival)
+    waiting = [row for row in snapshot.messageSchedules if row.messageId not in source.talks]
+    if len(waiting) != len(snapshot.messageSchedules):
+        del snapshot.messageSchedules[:]
+        snapshot.messageSchedules.extend(waiting)
 
 
 class Messages:

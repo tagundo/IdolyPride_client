@@ -6,11 +6,14 @@ from zipfile import ZipFile
 
 import pytest
 
-from feature_kit import HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters
+from feature_kit import HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local import messages
+from idoly_local.application import Application
+from idoly_local.catalog import FixtureStore
 from idoly_local.octo_manifest import Database
 from idoly_local.restored_masters import decode_table
 from idoly_local.rpc import RpcCode, RpcFailure
+from idoly_local.state import State
 
 GROUPS, TIMELINE = "/api.Message/ListGroup", "/api.Message/Timeline"
 SAVE, FINISH, HISTORY = "/api.Message/Save", "/api.Message/Finish", "/api.Message/SaveHistory"
@@ -373,6 +376,41 @@ def test_a_conversation_without_an_end_is_an_error_not_a_hang():
         loop.read(())
 
 
+def test_the_gallery_finishes_everything_once_and_keeps_what_exists(tmp_path):
+    kit = Kit(tmp_path, tables=tables())
+    snapshot = kit.snapshot()
+    snapshot.messages.add(messageId="talk-branch", messageStatusType=4, arrivedTime=5, selectMessageDetailIds=["2-2"])
+    snapshot.messages.add(messageId="talk-tutorial", messageStatusType=3, arrivedTime=6)
+    snapshot.messages.add(messageId="talk-removed", messageStatusType=3)
+    snapshot.messages.add(messageId="talk-short", messageStatusType=4)
+    for identity in ("talk-tutorial", "talk-removed"):
+        snapshot.messageSchedules.add(messageId=identity, scheduledTime=6)
+    messages.unlock_media_messages(snapshot, kit.master, NOON)
+    rows = {row.messageId: row for row in snapshot.messages}
+    assert {identity: row.messageStatusType for identity, row in rows.items()} == {
+        "talk-branch": 4, "talk-short": 4, "talk-tutorial": 4, "talk-unread": 4, "talk-z": 4, "talk-removed": 3}
+    assert (rows["talk-branch"].arrivedTime, rows["talk-tutorial"].arrivedTime) == (5, 6)
+    assert list(rows["talk-branch"].selectMessageDetailIds) == ["2-2"]
+    # No reply is claimed for a talk that this account has never read.
+    assert not any(row.selectMessageDetailIds for key, row in rows.items() if key != "talk-branch")
+    assert rows["talk-short"].arrivedTime == 0
+    assert rows["talk-unread"].arrivedTime == NOON - 1 and rows["talk-z"].arrivedTime == NOON
+    assert [row.messageId for row in snapshot.messageSchedules] == ["talk-removed"]
+    assert {row.telephoneId for row in snapshot.telephones} == {row["id"] for row in tables()["Telephone"]}
+    assert {row.telephoneStatusType for row in snapshot.telephones} == {4}
+    raw = snapshot.SerializeToString()
+    messages.unlock_media_messages(snapshot, kit.master, NOON + HOUR)
+    assert snapshot.SerializeToString() == raw
+
+
+def test_a_payload_without_conversations_keeps_the_gallery_as_it_was(tmp_path):
+    kit = Kit(tmp_path)
+    snapshot = kit.snapshot()
+    raw = snapshot.SerializeToString()
+    messages.unlock_media_messages(snapshot, kit.master, NOON)
+    assert snapshot.SerializeToString() == raw
+
+
 # Original data ------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -400,6 +438,36 @@ def test_every_original_call_has_one_known_origin_except_one_birthday(original):
                 reached.add(current)
                 assert following[current], "This conversation can end without its call"
                 waiting += following[current]
+
+
+def test_the_media_account_reads_every_original_talk_and_call(original, tmp_path):
+    from idoly_local.media_runtime import prepare_media_profile
+    state, protocol = State(tmp_path / "media.db"), schema()
+    scenes = prepare_media_profile(state, protocol, "media", original)
+    saved = state.snapshot("media")
+    prepare_media_profile(state, protocol, "media", original)
+    assert state.snapshot("media") == saved
+    kit = object.__new__(Kit)
+    kit.schema, kit.state = protocol, state
+    app = Application(protocol, state, FixtureStore(tmp_path / "none", protocol), "player", master_dir=original,
+                      media_mode=True, photo_scene_access=scenes)
+    state.save_snapshot("player", saved[0], saved[1])
+    rows = {row["id"]: row for row in json.loads((original / "Message.json").read_text())}
+    shown = set()
+    groups = kit.send(app, GROUPS).infos
+    for group in groups:
+        infos = kit.send(app, TIMELINE, messageGroupId=group.messageGroupId).infos
+        assert infos[0] == group.latestTimelineInfo
+        for index, info in enumerate(infos):
+            assert rows[info.messageId]["messageGroupId"] == group.messageGroupId
+            assert_whole_talk(rows[info.messageId], info, latest=not index)
+            shown.add(info.messageId)
+    assert shown == set(rows) and len(groups) == 39
+    calls = [row["id"] for row in decode_table("Telephone")]
+    assert {row.telephoneId for row in protocol.response_type(USER).FromString(saved[0]).telephones} == set(calls)
+    for call in calls[::50]:
+        assert not kit.send(app, CALL, telephoneId=call).commonResponse.ListFields()
+    assert state.snapshot("player") == saved
 
 
 def test_every_call_has_a_voice_clip_in_both_resource_catalogues():
