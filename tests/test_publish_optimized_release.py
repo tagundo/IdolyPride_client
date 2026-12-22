@@ -424,7 +424,8 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     assert "일반 계정과 감상 계정을 각각 내보냅니다" in body and "게임을 시작하기 전에 새 버전에서 바로 ZIP" in body
     assert "/blob/" + SOURCE + "/docs/restoration-round-1.md)" in body
     assert (publisher.ROOT / "docs/restoration-round-1.md").is_file()
-    for name in ("카드 성장", "메인 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠", "실험 기능이며 기본값은 꺼짐",
+    for name in ("카드 성장", "영역 1~125의 라이브 939개", "데일리 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠",
+                 "유료 다이아는 쓰지 않으며", "사진이 든 ZIP은 이전 버전에서", "새 대화가 도착", "실험 기능이며 기본값은 꺼짐",
                  "전화와 메시지", "전화 404통", "이번 Android 서버 APK에는 자막 자료가 없습니다"):
         assert name in body
     # That server packs the bundle from before the Korean refresh, which has no texts for calls.
