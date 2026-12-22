@@ -422,9 +422,13 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     assert export < one_way < body.index("이번 변경") < body.index("| 파일 |")
     assert "새 버전에서 만든 ZIP도 가져올 수 없습니다" in body and "메인 영역 1을 끝내지 않은 계정만" in body
     assert "일반 계정과 감상 계정을 각각 내보냅니다" in body and "게임을 시작하기 전에 새 버전에서 바로 ZIP" in body
-    assert "/blob/" + SOURCE + "/docs/restoration-round-1.md)" in body
-    assert (publisher.ROOT / "docs/restoration-round-1.md").is_file()
+    assert "[2차 복원 안내](https://github.com/" + publisher.REPO + "/blob/" + SOURCE + "/" + publisher.GUIDE + ")" in body
+    guides = (publisher.ROOT / "docs").glob("restoration-round-*.md")
+    assert publisher.ROOT / publisher.GUIDE == max(guides, key=lambda path: int(path.stem.rsplit("-", 1)[1]))
+    # The separate game clients replace the unified preview, which holds the accounts of its owner.
+    assert body.index("통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요") < body.index("이번 변경")
     for name in ("카드 성장", "영역 1~125의 라이브 939개", "데일리 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠",
+                 "상점·마켓·교환소", "급여, VENUS 랭크", "사진 저장", "한국어 라벨", "생일 이벤트, 물고기 미니게임",
                  "유료 다이아는 쓰지 않으며", "사진이 든 ZIP은 이전 버전에서", "새 대화가 도착", "실험 기능이며 기본값은 꺼짐",
                  "전화와 메시지", "전화 404통", "이번 Android 서버 APK에는 자막 자료가 없습니다"):
         assert name in body

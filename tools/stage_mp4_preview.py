@@ -37,7 +37,7 @@ ANDROID_VERIFICATION = "ANDROID-MP4-PREVIEW-VERIFICATION.json"
 MIB = 1024 * 1024
 MAX_FILE = 768 * MIB
 CODEC_WAIT = 2400
-GUIDE = "docs/restoration-round-1.md"
+GUIDE = "docs/restoration-round-2.md"  # The newest guide for owners; it links the older one.
 MP4_NATIVE = {"client-presentation/native/" + name for name in (
     "mp4_encoder_api.h", "mp4_android_encoder.hpp", "mp4_game_adapter.hpp", "mp4_game_bindings.hpp", "mp4_runtime.hpp",
     "mp4_session_api.h", "mp4_queue.hpp", "mp4_queue_runtime.hpp", "mp4_queue_cleanup.hpp", "mp4_selection_capture.hpp",
@@ -75,11 +75,13 @@ MP4_JAVA = {"android-server/app/src/main/java/game/qualiarts/idolypride/localser
 def update_notes(source):
     """What an owner must read before installing; the guide has the details."""
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
-            "내보내기에서 오류가 나면 안내의 2번을 따르세요. "
-            "이 버전이 한 번 연 데이터는 이전 앱에서 계정 목록, 내보내기, 가져오기, 복원을 할 수 없고, "
-            "영역 1을 끝낸 계정은 이전 앱의 홈에 들어가지 못합니다. 앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
-            "새 기능, 켜는 방법, 로컬 규칙과 기기에서 확인할 것은 [1차 복원 안내](https://github.com/" + REPO
-            + "/blob/" + source + "/" + GUIDE + ")에 있습니다. 메인 라이브는 기본으로 꺼져 있습니다. "
+            "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
+            "- **2026.12.22.1에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
+            "사진이 든 계정 ZIP은 그 앱에서 가져올 수 없습니다.\n"
+            "- **2026.11.23.10 이하에서 올리면** 이 버전이 한 번 연 데이터는 이전 앱에서 계정 목록, 내보내기, 가져오기, 복원을 할 수 없고, "
+            "영역 1을 끝낸 계정은 이전 앱의 홈에 들어가지 못합니다. 내보내기에서 오류가 나면 안내의 2번을 따르세요.\n\n"
+            "새 기능, 켜는 방법, 로컬 규칙과 기기에서 확인할 것은 [2차 복원 안내](https://github.com/" + REPO
+            + "/blob/" + source + "/" + GUIDE + ")에 있습니다. 라이브는 기본으로 꺼져 있습니다. "
             "휴대전화, iPad, PlayCover에서는 아직 확인하지 않았습니다.\n\n")
 
 
