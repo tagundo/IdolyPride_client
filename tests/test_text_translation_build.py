@@ -26,6 +26,29 @@ def test_preparation_keeps_ui_ids_separate_from_generic_japanese_and_timed_phone
     assert report["pack"]["sha256"] == hashlib.sha256((output / "text.json").read_bytes()).hexdigest()
 
 
+def test_call_pauses_are_kept_and_never_stand_alone(tmp_path):
+    def line(number, time, text):
+        return {"line": number, "time": time, "text": text}
+    (tmp_path / "phoneSubtitles.json").write_text(json.dumps({
+        "clip-a": [line(1, 0, "하나"), line(2, 4.2, ""), line(3, 9.5, "둘"), line(4, 12, "")],
+        "clip-b": [line(1, 0, ""), line(2, 1, "늦은 시작"), line(3, 1, ""), line(4, 2, ""), line(5, 2, "셋")],
+        "clip-c": [line(1, 0, ""), line(2, 3, "")]}))
+    report = compile_catalog(tmp_path, tmp_path / "output", language="ko", source=SOURCE)
+    phone = json.loads((tmp_path / "output/text.json").read_text())["phone"]
+    assert {clip: [(row["milliseconds"], row["text"]) for row in rows] for clip, rows in phone.items()} == {
+        "clip-a": [(0, "하나"), (4200, ""), (9500, "둘"), (12000, "")], "clip-b": [(1000, "늦은 시작"), (2000, "셋")]}
+    assert (report["coverage"]["phone_clips"], report["coverage"]["phone_lines"]) == (2, 4)
+
+
+@pytest.mark.parametrize("clip, text", [("clip", "탭\t문자"), ("clip", "줄\r\n바꿈"), ("clip", "가" * 342), ("Clip", "대문자")])
+def test_call_subtitles_that_the_client_would_refuse_fail_preparation(tmp_path, clip, text):
+    (tmp_path / "phoneSubtitles.json").write_text(json.dumps({
+        "good": [{"line": 1, "time": 0, "text": "정상"}], clip: [{"line": 1, "time": 0, "text": text}]}))
+    with pytest.raises(ValueError, match=f"phone subtitle .*{clip}"):
+        compile_catalog(tmp_path, tmp_path / "output", language="ko", source=SOURCE)
+    assert not (tmp_path / "output").exists()
+
+
 def test_absent_translations_and_japanese_never_claim_translated_coverage(tmp_path):
     for locale in ("ja", "ko", "en"):
         report = compile_catalog(tmp_path, tmp_path / locale, language=locale, source=SOURCE)

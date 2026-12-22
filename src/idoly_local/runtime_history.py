@@ -50,7 +50,7 @@ _LIFECYCLE = {
 }
 _LIFECYCLE_CODES = frozenset((*_LIFECYCLE.values(), "startup_requested", "server_ready",
     "profile_created", "profile_loaded", "cleanup_failed", "history_cleared", "history_recovered"))
-_CLIENT_ROUTE = re.compile(r"/client/(?:presentation|playback|media|render-probe|wardrobe-probe)(?:/status)?\Z")
+_CLIENT_ROUTE = re.compile(r"/client/(?:presentation|playback|media|render-probe|wardrobe-probe|phone-subtitles)(?:/status)?\Z")
 _OCTO_ROUTE = re.compile(r"/octo/([0-9]{1,10})/(assetbundle|resources?)(?:/.*)?\Z")
 
 

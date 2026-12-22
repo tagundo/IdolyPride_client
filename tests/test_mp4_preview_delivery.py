@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 import pytest
 
+from tools import package_android_unified as package
 from tools import stage_mp4_preview as delivery
 
 SOURCE = "a" * 40
@@ -104,7 +105,7 @@ def test_actual_android_native_builder_emits_all_new_compiled_and_profile_source
     emitted = {path.relative_to(delivery.ROOT).as_posix() for path in builder.sources()}
     assert PHOTOGRAPHY_HEADERS | delivery.MP4_ANDROID_PROFILES <= emitted
     assert delivery.MP4_NATIVE <= emitted
-    assert len(emitted) + 1 <= 64  # The package validator also counts its pinned dependency builder.
+    assert len(emitted) + 1 <= package.MAX_NATIVE_INPUTS  # It also counts its pinned dependency builder.
 
 
 def test_complete_session_jni_contract_includes_invalidation_and_v2_apis():

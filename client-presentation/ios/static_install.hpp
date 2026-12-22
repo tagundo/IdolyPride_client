@@ -272,6 +272,9 @@ void *install(void *) {
         HOOK(mp4_srp_invoke_precull,mp4_srp_invoke_precull_hook,mp4_srp_invoke_precull_original),
         HOOK(mp4_srp_begin_frame,mp4_srp_begin_frame_hook,mp4_srp_begin_frame_original),
         HOOK(mp4_fixed_loop_condition,mp4_fixed_loop_condition_hook,mp4_fixed_loop_condition_original),
+        HOOK(phone_talk_step,phone_talk_step_hook,phone_talk_step_original),
+        HOOK(phone_view_frame,phone_view_frame_hook,phone_view_frame_original),
+        HOOK(phone_view_finish,phone_view_finish_hook,phone_view_finish_original),
     };
 #undef HOOK
     for (auto &hook:hooks) {

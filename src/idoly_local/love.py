@@ -188,17 +188,18 @@ def _display_map(value):
     return result
 
 
-def load_display_text(cache_root, *, language, platform):
-    """Read existing exact generic translations once; never translate game data.
+def load_text_pack(cache_root, *, language, platform):
+    """Read existing exact translations once; never translate game data.
 
-    Optional absent text groups retain Japanese. Corrupt or substituted groups
-    fail with a fixed code. The normal resource installer owns their immutable
-    outer package pin; this reader also verifies the inner text pack hash.
+    None means that the language has no prepared text and retains Japanese.
+    Corrupt or substituted packs fail with a fixed code. The normal resource
+    installer owns their immutable outer package pin; this reader also verifies
+    the inner text pack hash.
     """
     if language not in ("ja", "ko", "en") or platform not in ("android", "ios"):
         raise ValueError("love_display_text_invalid")
     if language == "ja":
-        return {}
+        return None
     from .bundled_translations import resolve_translation_root
     try:
         root = resolve_translation_root(cache_root, platform=platform) / language
@@ -206,7 +207,7 @@ def load_display_text(cache_root, *, language, platform):
             raise ValueError("love_display_text_invalid")
         pack_path, manifest_path = root / "text.json", root / "text-manifest.json"
         if not os.path.lexists(pack_path) and not os.path.lexists(manifest_path):
-            return {}
+            return None
         report = json.loads(_display_read(manifest_path, 128 * 1024).decode("utf-8"),
                             object_pairs_hook=_display_pairs)
         record = report.get("pack") if type(report) is dict else None
@@ -223,7 +224,8 @@ def load_display_text(cache_root, *, language, platform):
         if (type(data) is not dict or set(data) != {"schema", "language", "ui", "generic", "split", "phone"}
                 or type(data["schema"]) is not int or data["schema"] != 1 or data["language"] != language):
             raise ValueError("love_display_text_invalid")
-        return _display_map(data["generic"])
+        data["generic"] = _display_map(data["generic"])
+        return data
     except (OSError, ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError):
         raise ValueError("love_display_text_invalid") from None
 

@@ -21,6 +21,7 @@ void*held_library=nullptr,*mp4_native_time_stub=nullptr,*mp4_fixed_loop_conditio
 void*mp4_native_time_original=nullptr,*mp4_fixed_loop_condition_original=nullptr;
 void mp4_native_time_hook(){} void mp4_fixed_loop_condition_hook(){}
 void*mp4_install_actor_burst(void*){return nullptr;}
+void*phone_poll(void*){return nullptr;}unsigned phone_polls=0;
 struct {struct{uintptr_t rva=256;}update;}mp4_native_profile;
 struct {struct{uintptr_t rva=512;}fixed_condition;}mp4_world_profile;
 unsigned char mp4_fixed_patched_prefix[16]{};
@@ -70,17 +71,18 @@ struct Backend{
  bool install(size_t i,uintptr_t replacement,void**original){assert(replacement);++backend_calls[mp4_bootstrap::android_managed_source_pin(i)->rva];if(source_failure(i,"before"))return false;stubs[i]=publish(image_base+mp4_bootstrap::android_managed_source_pin(i)->rva,original);return !source_failure(i,"after");}
  void*installed_stub(size_t i){return stubs[i];}
 }mp4_managed_source_backend;
-void*shadowhook_hook_func_addr(void*target,void*replacement,void**original){assert(target&&replacement);const auto address=reinterpret_cast<uintptr_t>(target);++ordinary_calls[address];if((mode=="primary_hook"&&address==image_base+pin::q_set.rva)||(mode=="selection_hook"&&address==image_base+pin::mp4_photography_initialize.rva)||(mode=="optional_hook"&&address==image_base+pin::mp4_volume_update.rva)||(mode=="clock_hook"&&address==mp4_native_base+256)||(mode=="fixed_hook"&&address==mp4_native_base+512))return nullptr;return publish(address,original);}
+void*shadowhook_hook_func_addr(void*target,void*replacement,void**original){assert(target&&replacement);const auto address=reinterpret_cast<uintptr_t>(target);++ordinary_calls[address];if((mode=="phone_hook"&&address==image_base+pin::phone_view_finish.rva)||(mode=="primary_hook"&&address==image_base+pin::q_set.rva)||(mode=="selection_hook"&&address==image_base+pin::mp4_photography_initialize.rva)||(mode=="optional_hook"&&address==image_base+pin::mp4_volume_update.rva)||(mode=="clock_hook"&&address==mp4_native_base+256)||(mode=="fixed_hook"&&address==mp4_native_base+512))return nullptr;return publish(address,original);}
 int shadowhook_unhook(void*stub){if(stub)live_hooks.erase(stub_targets.at(stub));return 0;}
 bool mp4_record_managed_hook(const pin::Entry*entry,void*stub,void**original,void*replacement){assert(entry&&stub&&original&&*original&&replacement);if((mode=="primary_receipt"&&entry==&pin::q_set)||(mode=="optional_receipt"&&entry==&pin::mp4_volume_update))return false;for(size_t i=0;i<24;++i)if(source_failure(i,"after")&&entry->rva==mp4_bootstrap::android_managed_source_pin(i)->rva)return false;++mp4_managed_hook_count;return true;}
 bool mp4_scene_shader_frontends_current(){return mode!="scene_frontends";}
 bool mp4_scene_shader_origin_install(){return mode!="scene_origin";}
 bool mp4_capture_queue_frontends_bind(const pin::Entry&,const pin::Entry&){return mode!="queue_bind";}
+struct PhoneReady{bool ready(){return mode!="phone_unready";}}phone_overlay;
 namespace rotation{bool ready_for_publish(){return mode!="base_ready";}}
 struct Ready{bool ready(){return true;}}preview_ui,korean_fallback,korean_list_factory,wardrobe_lifecycle,wardrobe_exit_tracker,sound_tracker;
 bool mp4_install_native_clock_api(){clock_installed=mode!="clock_api";return clock_installed;}
 bool mp4_install_fixed_root(){return mode!="fixed_api";}
-int model_create(pthread_t*,const pthread_attr_t*,void*(*)(void*),void*){return 0;}
+int model_create(pthread_t*,const pthread_attr_t*,void*(*work)(void*),void*){phone_polls+=work==phone_poll;return 0;}
 int model_detach(pthread_t){return 0;}
 struct Hook{const pin::Entry*entry;void*replacement;void**original;void*stub=nullptr;const char*role=nullptr;};
 // ACTUAL_OPTIONAL_POLICY
@@ -109,7 +111,12 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  assert(mp4_source_verified==(mode!="subset_source"));assert(std::strcmp(mp4_binding_error,mode=="subset_source"?"original_mv_type_shape_test":"none")==0);
  assert(state.fps&&state.quality&&state.resolution&&state.aa&&state.shadow&&state.expanded);
  assert(mp4_managed_hook_receipts_ready.load());assert(!mp4_shader_bootstrap_receipts_open.load());
- assert(mp4_export_observer_install_complete.load()==(mode=="normal"));
+ const bool phone=mode!="phone_hook"&&mode!="phone_unready"; // Subtitles alone never touch the rest.
+ assert(mp4_export_observer_install_complete.load()==(mode=="normal"||!phone));
+ assert(phone_polls==phone);
+ for(auto*entry:{&pin::phone_talk_step,&pin::phone_view_frame,&pin::phone_view_finish}){
+  assert(live_hooks.count(image_base+entry->rva)==phone);assert(ordinary_calls[image_base+entry->rva]==(mode!="phone_unready"));
+ }
  assert(module_flags.at(13)==mp4_export_observer_install_complete.load());
  if(mode=="clock_api")assert(mp4_native_time_original&&live_hooks.count(mp4_native_base+256));
  if(mode=="fixed_api")assert(mp4_fixed_loop_condition_original&&live_hooks.count(mp4_native_base+512));

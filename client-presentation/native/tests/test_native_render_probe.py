@@ -89,7 +89,7 @@ def test_probe_is_post_original_only_and_jni_does_not_call_unity():
 def test_android_probe_and_panorama_call_pins_keep_hook_count():
     profile = json.loads((HERE.parent / "profile.json").read_text())
     aliases = profile["aliases"]
-    assert len(aliases) == 257
+    assert len(aliases) == 274
     assert aliases["rendering_mode"]["rva"] == "0x8f8826c"
     assert aliases["graphics_api"]["rva"] == "0x8f8812c"
     for name in ("rendering_mode", "graphics_api"):
@@ -103,11 +103,12 @@ def test_android_probe_and_panorama_call_pins_keep_hook_count():
     text = BRIDGE.read_text()
     hooks = [name for name in re.findall(r"\b(?:HOOK|SHARED_HOOK)\((\w+),", text) if name != "entry"]
     # The existing 58 hooks and five independent SDK hooks are unchanged; only the
-    # owned-MV export set grew, to 89. Probe getters remain call-only.
+    # owned-MV export set (89) and the call subtitles (3) grew. Probe getters remain call-only.
     owned = [name for name in hooks if name.startswith("mp4_")]
     shared = [name for name in hooks if name.startswith("shared_")]
-    assert (len(hooks) - len(owned) - len(shared), len(shared), len(owned)) == (58, 5, 89)
-    assert len(set(hooks)) == len(hooks) == 152
+    phone = [name for name in hooks if name.startswith("phone_")]
+    assert (len(hooks) - len(owned) - len(shared) - len(phone), len(shared), len(owned), len(phone)) == (58, 5, 89, 3)
+    assert len(set(hooks)) == len(hooks) == 155
     assert {"mp4_photography_initialize", "mp4_photography_player_initialize", "mp4_photography_end"} <= set(hooks)
     assert "rendering_mode" not in hooks and "graphics_api" not in hooks
     header = (HERE.parent / "profile.hpp").read_text()
