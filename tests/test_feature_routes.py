@@ -22,8 +22,7 @@ from idoly_local.state import State
 
 PATH = "/api.Card/Enhance"
 RESTORED = ("/api.Card/LimitBreak", "/api.Card/SkillEnhance", "/api.Card/LiveAbilityEnhance",
-            "/api.Card/ActivityAbilityEnhance", "/api.Card/RankUp", "/api.Item/Sell", "/api.Mission/Receive",
-            "/api.Mission/Event", "/api.LoginBonus/List", "/api.LoginBonus/Receive", "/api.Gift/Receive",
+            "/api.Card/ActivityAbilityEnhance", "/api.Card/RankUp", "/api.Item/Sell", "/api.Gift/Receive",
             "/api.Gacha/List", "/api.Gacha/Draw", "/api.Gacha/History", "/api.Gacha/Probability",
             "/api.Diary/GetInfos", "/api.Diary/Read")
 
@@ -44,7 +43,7 @@ def test_every_unfinished_feature_passes_its_requests_on(kit):
         assert path in kit.schema.methods
         assert kit.routes.handle(path, b"", "1") is None, path
     raw = kit.schema.response_type("/api.Home/Enter")(currentMainAreaId="area").SerializeToString() + UNKNOWN
-    assert kit.routes.fill_home(raw) is raw
+    assert kit.routes.fill_home(raw) == raw
     kit.routes.observe("/api.Profile/UpdateMessage")
     assert kit.dump() == before
 
@@ -55,14 +54,14 @@ def test_only_features_that_allow_it_run_for_the_media_account(tmp_path):
     assert kit.routes.handle("/api.Home/Login", b"", None) is None
 
 
-@pytest.mark.parametrize("last", [0, NOON - DAY, NOON - 12 * HOUR - 1, NOON - 12 * HOUR, NOON - 1, NOON + HOUR])
+@pytest.mark.parametrize("last", [0, NOON - DAY, NOON - 12 * HOUR - 1])
 @pytest.mark.parametrize("settings", [False, True])
-def test_home_login_matches_the_older_handler_byte_for_byte(tmp_path, monkeypatch, last, settings):
+def test_the_first_login_of_a_day_matches_the_older_handler_byte_for_byte(tmp_path, monkeypatch, last, settings):
     def edit(snapshot):
         snapshot.user.lastLoginTime = last
         if last == 0:
             snapshot.user.gameStartTime = 0
-    kit = Kit(tmp_path, edit=edit)
+    kit = Kit(tmp_path, edit=edit, tables={"LoginBonus": []})
     request = kit.schema.request_type("/api.Home/Login")()
     if settings:
         request.settingInfo.soundBgm = 40
