@@ -13,6 +13,7 @@ import time
 
 from google.protobuf.message import DecodeError
 
+from . import live_opponents
 from .conditions import Conditions
 from .gameplay import _Catalog
 from .live_prepare import deck_assets
@@ -379,4 +380,8 @@ class Quest:
                 for quest in area_quests:
                     info = output_area.quests.add(questId=quest["id"], isPlayable=quest["id"] in opened.offered)
                     self._copy_result(info, quest_progress.get(quest["id"]), rank_values)
+                    # As officially, also for a cleared or locked battle.
+                    rival = live_opponents.rival(quest["id"])
+                    if rival is not None:
+                        rival.write(info.opponentInfo)
         return result.SerializeToString()

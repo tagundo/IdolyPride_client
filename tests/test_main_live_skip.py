@@ -39,7 +39,8 @@ def test_skip_retry_restart_and_changed_mode_do_not_duplicate_rewards(game):
         call(game, isSkip=False)
     assert conflict.value.code == RpcCode.INVALID_ARGUMENT and dump(game) == after
     repeated = call(game, "2", isSkip=False)
-    assert len(game.engine.calls) == 2 and not repeated.reward.clearRewards and not repeated.reward.rewardCards
+    assert len(game.engine.calls) == 2 and not repeated.reward.clearRewards
+    assert not any(row.exp for row in repeated.reward.rewardCards)
     assert current(game).user.managerExp == 10 and all(row.totalExp == 40 for row in current(game).cards)
     restart(game)
     assert call(game, isSkip=True).SerializeToString() == first

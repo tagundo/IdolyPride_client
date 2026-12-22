@@ -44,9 +44,10 @@ def request_schema():
     ("No local handler or response fixture for /api.Quest/Start", "no_handler_or_disabled", "처리기 없음 또는 꺼짐"),
     (MODE, "request_mode_unsupported", "1회 외의 모드"),
     ("Experimental main live: borrowed deck names are not supported", "deck_name_unsupported", "이름 불일치"),
-    ("Experimental main live: only main areas 1 to 6 are supported", "quest_unsupported", "영역 1~6 밖"),
+    ("Experimental main live: only quests of the main areas are supported", "quest_unsupported", "메인 영역 밖"),
     ("Experimental main live: this quest uses a rule that is not restored", "quest_rule_unsupported", "퀘스트 규칙"),
-    ("Local live input: photos in a live unit are not supported", "photo_unsupported", "포토"),
+    ("Local live input: a photo ability in the unit is not supported", "photo_unsupported", "포토"),
+    ("Local live input: the live bonus of this quest is not supported", "quest_rule_unsupported", "퀘스트 규칙"),
     ("Local live input: an owned live ability is not supported", "live_ability_unsupported", "라이브 어빌리티"),
     ("Borrowed live decks are not available locally", "buddy_unsupported", "대여 버디 미지원"),
     ("Native live engine: " + CANARY, "native_unsupported", "네이티브 계산기"),
@@ -103,7 +104,7 @@ def test_only_public_literal_categories_and_boolean_request_facts_are_retained(r
     assert facts == QuestStartFacts(first, once, True, True, True, True)
     assert request.SerializeToString() == before
     result = format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, MODE, facts)
-    assert "quest=" + ("main_1_to_6" if first else "other") in result
+    assert "quest=" + ("main" if first else "other") in result
     assert "play=" + ("one" if once else "other") in result
     assert "auto=1 skip=1 daily_ticket=1 buddy_positions=1" in result
     assert CANARY not in result and "987654321" not in result and "\n" not in result
@@ -111,7 +112,7 @@ def test_only_public_literal_categories_and_boolean_request_facts_are_retained(r
 
 
 @pytest.mark.parametrize('quest_id,supported', [
-    ('qt-main-1-001-01', True), ('qt-main-1-006-04', True), ('qt-main-1-007-01', False),
+    ('qt-main-1-001-01', True), ('qt-main-1-007-04', True), ('qt-main-1-125-08', True), ('contest-1', False),
     ('qt-main-1-001-04' + CANARY, False), (CANARY, False),
 ])
 def test_mode_message_keeps_finite_safe_request_facts(request_schema, quest_id, supported):
@@ -120,7 +121,7 @@ def test_mode_message_keeps_finite_safe_request_facts(request_schema, quest_id, 
     assert facts == QuestStartFacts(supported, True, True, False, False, False)
     text = format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, MODE, facts)
     assert 'live_rejection=request_mode_unsupported' in text and 'auto=1' in text and CANARY not in text
-    assert ('quest=main_1_to_6' if supported else 'quest=other') in text
+    assert ('quest=main ' if supported else 'quest=other') in text
     assert quest_id not in text
 
 
@@ -129,7 +130,7 @@ def test_facts_are_not_parsed_for_native_unclassified_or_other_rejections():
         pytest.fail("diagnostics parsed a request outside the exact request-mode branch")
     schema = SimpleNamespace(request_type=forbidden)
     for detail in ("Native live engine: " + CANARY, CANARY,
-            "Local live input: photos in a live unit are not supported"):
+            "Local live input: a photo ability in the unit is not supported"):
         assert quest_start_facts(START, RpcCode.UNIMPLEMENTED, detail, schema, b'') is None
 
 
@@ -180,7 +181,7 @@ def connected(game, directory, *, enabled=True, callback=None):
     (True, {'questId': 'qt-main-1-001-02', 'isAuto': True}, MODE, "request_mode_unsupported"),
     (True, {'questId': 'qt-main-1-001-03', 'useDailyTicket': True}, MODE, "request_mode_unsupported"),
     (True, {'questId': CANARY, 'isAuto': True}, MODE, "request_mode_unsupported"),
-    (True, {'questId': 'qt-main-1-007-01'}, "Experimental main live: only main areas 1 to 6 are supported", "quest_unsupported"),
+    (True, {'questId': 'contest-1'}, "Experimental main live: only quests of the main areas are supported", "quest_unsupported"),
     (True, {'buddyDeckName': CANARY}, "Experimental main live: borrowed deck names are not supported", "deck_name_unsupported"),
 ])
 def test_actual_application_h2_preserves_wire_error_and_complete_state(game, tmp_path, enabled, values, detail, reason):
@@ -202,7 +203,7 @@ def test_actual_application_h2_preserves_wire_error_and_complete_state(game, tmp
     if values.get('useDailyTicket'):
         assert 'daily_ticket=1' in line
     if values.get('questId') in ('qt-main-1-001-02', 'qt-main-1-001-03'):
-        assert 'quest=main_1_to_6' in line and values['questId'] not in line
+        assert 'quest=main ' in line and values['questId'] not in line
     elif values.get('questId') == CANARY:
         assert 'quest=other' in line
 

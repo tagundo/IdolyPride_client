@@ -1,4 +1,4 @@
-"""Seven small main areas, one saved unit and a scripted engine for live tests.
+"""Seven small main areas with a battle at the end, one saved unit and a scripted engine for live tests.
 
 Not a test module. ``game`` runs the real rules, preparation and settlement on
 hand-written masters; only the scores come from ``Calculator``.
@@ -10,16 +10,19 @@ from types import SimpleNamespace
 from google.protobuf import message_factory
 import pytest
 
-from idoly_local import live_prepare
+from idoly_local import live_opponents, live_prepare
 from idoly_local.main_live import MainLives
 from idoly_local.state import State
-from feature_kit import UNKNOWN, Kit
+from feature_kit import UNKNOWN, Kit, masters
 from feature_kit import schema as real_schema
 
 USER = "/api.User/Get"
 START = "/api.Quest/Start"
 QUESTS = ("qt-main-1-001-01", "qt-main-1-001-02", "qt-main-1-001-03")
 QUEST = QUESTS[0]
+BATTLE = "qt-main-1-007-04"
+# In the form of live_opponents._UNITS: manager level 9 and card level 3.
+RIVAL = {"007-04": (9, 3, (30, 20, 10), (3, 3, 3, 3, 5), "b-3 c-3 d-3 e-3 a-5")}
 AREA = "area-main-001"
 NOW = 1794234000000
 IDOLS = "abcde"
@@ -52,6 +55,9 @@ def tables():
         "id": f"area-main-{number:03}", "type": 1, "order": number, "areaGroupId": "main", "questIds": quests,
         "unlockConditionId": condition}
     return {
+        "Setting": [{**masters()["Setting"][0], "liveLightFanAmountWeightPermil": 50,
+                     "liveMiddleFanAmountWeightPermil": 200, "liveHeavyFanAmountWeightPermil": 500,
+                     "liveMinimumGuaranteedAudienceAmount": 10}],
         "CardLevel": [{"level": index + 1, "requiredExp": str(value)} for index, value in enumerate(
             (0, 40, 100, 180, 290, 440, 640, 900, 1250, 1720, 2490, 3590))]
         + [{"level": level, "requiredExp": str((level - 12) * 1000 + 3590)} for level in range(13, 121)],
@@ -89,11 +95,12 @@ def tables():
              "param2Type": 0, "param2Value": 0, "param2Permil": 0, "characterId": "char-b", "characterGroupId": ""}],
         "AreaGroup": [{"id": "main", "order": 1, "areaIds": [f"area-main-{number:03}" for number in range(1, 8)]}],
         "Area": [area(1, list(QUESTS))]
-        + [area(number, [f"qt-main-1-{number:03}-01"], "cd-level-8" if number == 5 else "") for number in range(2, 8)]
+        + [area(number, [f"qt-main-1-{number:03}-01"], "cd-level-8" if number == 5 else "") for number in range(2, 7)]
+        + [area(7, ["qt-main-1-007-01", BATTLE])]
         + [{"id": "contest", "type": 2, "questIds": ["contest-1"]}],
         "Quest": [_quest(1, 1, clearScore="3000"), _quest(1, 2, clearScore="5400"), _quest(1, 3, clearScore="10000")]
         + [_quest(number, 1, unlockConditionId="cd-level-8" if number == 5 else "") for number in range(2, 8)]
-        + [{"id": "contest-1", "areaId": "contest"}],
+        + [{**_quest(7, 1), "id": BATTLE, "clearScore": "0"}] + [{"id": "contest-1", "areaId": "contest"}],
         "Condition": [{"id": "cd-level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
                       # The real FunctionLock table ends in these two for area 2.
                       {**_condition(2), "id": "cd-function_lock-photo_expression_shooting"},
@@ -133,24 +140,26 @@ def performer(schema, prepared):
 
 
 class Calculator:
-    """Return a consistent timeline of the prepared unit with a chosen score."""
+    """Return a consistent timeline of the prepared unit with a chosen score, and one for its rival."""
 
     def __init__(self, schema):
-        self.schema, self.score, self.calls, self.mutation = schema, 5000, [], None
+        self.schema, self.score, self.rival, self.calls, self.mutation = schema, 5000, 4000, [], None
 
     def simulate(self, prepared):
         self.calls.append(prepared)
         result = self.schema.response_type(START)().result
         goal = decode(self.schema, "master.Quest", prepared["proto"]["Quest"][0]).clearScore
-        result.cleared = self.score >= goal
+        sides = prepared["proto"]["UserInfo"]
+        result.cleared = self.score >= goal if len(sides) == 1 else self.score > self.rival
         result.preChart.SetInParent()
         result.charts.add(number=1)
-        player = result.userInfos.add()
-        player.CopyFrom(performer(self.schema, prepared))
-        for card in player.userDeck.cards:
-            share = self.score // 5 + (self.score % 5 if card.index == 1 else 0)
-            player.userResult.cardResults.add(cardId=card.cardId, totalScore=share)
-        player.userResult.score = self.score
+        for side, score in zip(sides, (self.score, self.rival)):
+            user = result.userInfos.add()
+            user.CopyFrom(decode(self.schema, "api.LiveUserInfo", side))
+            for card in user.userDeck.cards:
+                share = score // 5 + (score % 5 if card.index % 5 == 1 else 0)
+                user.userResult.cardResults.add(cardId=card.cardId, totalScore=share)
+            user.userResult.score = score
         if self.mutation:
             self.mutation(result)
         return result.SerializeToString()
@@ -182,6 +191,7 @@ def schema():
 def game(tmp_path, monkeypatch):
     """The account, its provider and everything around it that tests read or damage."""
     monkeypatch.setattr(live_prepare, "require_master_cohort", lambda *_: None)
+    monkeypatch.setattr(live_opponents, "_UNITS", RIVAL)
     kit = Kit(tmp_path, tables=tables(), edit=unit_account, now=NOW)
     kit.state.mutate_snapshot("player", kit.schema.fingerprint, lambda raw: raw, setting_info=b"opaque-settings")
     engine = Calculator(kit.schema)

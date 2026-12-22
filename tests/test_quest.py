@@ -244,7 +244,7 @@ def test_an_area_needs_its_own_condition_besides_the_previous_area(game, identit
     assert top(game).mainAreaGroups[0].areas[1].unlocked
 
 
-def test_only_the_first_six_areas_offer_quests_and_cleared_quests_stay_playable(game):
+def test_the_first_uncleared_area_is_offered_and_cleared_quests_stay_playable_until_it_opens(game):
     quest, _state, directory, rows, _token = game
     for number in range(4, 9):
         identity = "area-" + str(number)
@@ -254,17 +254,20 @@ def test_only_the_first_six_areas_offer_quests_and_cleared_quests_stay_playable(
         rows["AreaGroup"][0]["areaIds"].append(identity)
     for table in ("Area", "Quest", "AreaGroup"):
         (directory / (table + ".json")).write_text(json.dumps(rows[table]))
-    def clear(snapshot):
-        del snapshot.areas[:]
+    def clear(snapshot, last):
+        del snapshot.areas[:], snapshot.quests[:]
         for area in rows["Area"]:
-            if area["type"] == 1 and area["order"] <= 6:
+            if area["type"] == 1 and area["order"] <= last:
                 snapshot.areas.add(areaId=area["id"], clearQuestCount=len(area["questIds"]))
                 for identity in area["questIds"]:
                     snapshot.quests.add(questId=identity, lastClearedTime=1)
-    update(game, clear)
+    update(game, lambda snapshot: clear(snapshot, 7))
     areas = [area for group in top(game).mainAreaGroups for area in group.areas]
-    assert [area.unlocked for area in areas] == [True] * 7 + [False]
-    assert [{row.isPlayable for row in area.quests} for area in areas] == [{True}] * 6 + [{False}] * 2
+    assert [area.unlocked for area in areas] == [True] * 8
+    assert [{row.isPlayable for row in area.quests} for area in areas] == [{False}] * 7 + [{True}]
+    update(game, lambda snapshot: clear(snapshot, 8))
+    areas = [area for group in top(game).mainAreaGroups for area in group.areas]
+    assert [{row.isPlayable for row in area.quests} for area in areas] == [{True}] * 8
 
 
 def test_list_main_shares_validated_top_progress_and_preserves_database(game):

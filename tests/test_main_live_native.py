@@ -76,7 +76,8 @@ def test_actual_native_first_live_and_transactional_retry(native, is_skip):
     assert [row.exp for row in response.reward.rewardCards] == [40] * 5
     assert play(context, engine, "1", is_skip) == first
     replay = context.schema.response_type(START).FromString(play(context, engine, "2", is_skip))
-    assert replay.result.cleared and not replay.reward.clearRewards and not replay.reward.rewardCards
+    assert replay.result.cleared and not replay.reward.clearRewards
+    assert [row.exp for row in replay.reward.rewardCards] == [0] * 5
     snapshot = context.read()
     assert (snapshot.user.managerExp, snapshot.user.managerLevel, snapshot.areas[0].clearQuestCount) == (50, 2, 1)
     assert sum(card.totalExp == 40 for card in snapshot.cards) == 5

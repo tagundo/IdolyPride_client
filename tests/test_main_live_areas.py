@@ -1,14 +1,15 @@
-"""Order, conditions and completion of the six playable main areas."""
+"""Order, conditions and completion of the main areas, and the battle at the end of area 7."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 
 import pytest
 
+from idoly_local import live_opponents
 from idoly_local.rpc import RpcCode, RpcFailure
 from feature_kit import assert_reply_covers_changes
-from main_live_kit import NOW, QUESTS, START, call, change, current, dump, game, restart, rewrite
+from main_live_kit import BATTLE, NOW, QUESTS, START, call, change, current, dump, game, performer, restart, rewrite
 
-ROUTE = [*QUESTS, *(f"qt-main-1-{number:03}-01" for number in range(2, 8))]
+ROUTE = [*QUESTS, *(f"qt-main-1-{number:03}-01" for number in range(2, 8)), BATTLE]
 
 
 def clear(game, count):
@@ -46,7 +47,7 @@ def test_every_quest_of_the_open_area_can_start_and_the_next_area_waits_for_all_
     assert [(row.areaId, row.clearQuestCount) for row in current(game).areas] == [("area-main-001", 3), ("area-main-002", 1)]
 
 
-def test_area_five_opens_at_its_manager_level_and_area_seven_is_not_supported(game):
+def test_area_five_opens_at_its_manager_level_and_area_six_raises_the_venus_grade(game):
     clear(game, 6)
     level(game, 7)
     refused(game, RpcCode.FAILED_PRECONDITION, ROUTE[6], "not open yet")
@@ -61,8 +62,7 @@ def test_area_five_opens_at_its_manager_level_and_area_seven_is_not_supported(ga
     assert (after.hierarchy.currentFixedPoint, after.hierarchy.bestTotalPoint, after.hierarchy.bestDetailGradeId) == (
         before.hierarchy.currentFixedPoint + 100, 100, "high")
     assert [(row.resourceType, row.amountI64, row.afterAmount) for row in reply.reward.clearRewards] == [(22, 100, 100)]
-    level(game, 90)
-    refused(game, RpcCode.UNIMPLEMENTED, ROUTE[8], "only main areas 1 to 6")
+    assert call(game, "9", questId=ROUTE[8]).result.cleared
 
 
 def test_functions_that_open_unrestored_get_finished_tutorials_with_the_clear(game):
@@ -132,7 +132,7 @@ def test_progress_that_contradicts_itself_is_refused_before_a_calculation(game, 
 
 
 @pytest.mark.parametrize("field,value", (
-    ("clearScore", "0"), ("liveBonusGroupId", "bonus"), ("QuestCharacterAdvantageId", "advantage"), ("ticketAmount", 1),
+    ("clearScore", "0"), ("QuestCharacterAdvantageId", "advantage"), ("ticketAmount", 1),
     ("dailyLimitCount", 1), ("moodType", 1), ("rankAdditionalRewardId", "reward-1"), ("achievedRankRewards", [{}]),
     ("liveSkipType", 4), ("areaId", "area-main-002")))
 def test_a_quest_with_an_unrestored_rule_is_refused_before_a_calculation(game, field, value):
@@ -146,7 +146,7 @@ def test_stored_replies_of_a_whole_area_survive_replays_and_a_restart(game):
     game.engine.score = 30000
     for identity, quest in (("4", QUESTS[1]), ("5", QUESTS[2])):
         reply = call(game, identity, questId=quest)
-        assert not reply.reward.clearRewards and not reply.reward.rewardCards and reply.highestScore == 30000
+        assert not reply.reward.clearRewards and reply.highestScore == 30000
     snapshot = current(game)
     assert (snapshot.areas[0].clearQuestCount, snapshot.areas[0].dailyClearCount) == (3, 5)
     assert [row.dailyClearCount for row in snapshot.quests] == [1, 2, 2]
@@ -203,7 +203,10 @@ def test_the_quest_lists_start_at_the_area_with_the_next_uncleared_quest(game):
     assert offered(game, app) == ROUTE[6:7]
     for number in (7, 8):
         call(game, str(number), questId=ROUTE[number - 1])
-    assert offered(game, app) == ROUTE[:8]
+    assert offered(game, app) == ROUTE[8:]
+    for number in (9, 10):
+        call(game, str(number), questId=ROUTE[number - 1])
+    assert offered(game, app) == ROUTE  # Everything is cleared.
 
 
 def test_the_live_badge_shows_while_an_offered_quest_waits_for_its_first_clear(game):
@@ -216,15 +219,17 @@ def test_the_live_badge_shows_while_an_offered_quest_waits_for_its_first_clear(g
     assert offered(game, app) and badge() is False  # Only replays until manager level 8.
     level(game, 8)
     assert badge() is True
-    for number in (7, 8):
+    for number in (7, 8, 9):
         call(game, str(number), questId=ROUTE[number - 1])
-    assert badge() is False  # Area 7 is open but not restored.
+    assert badge() is True  # The battle is left.
+    call(game, "10", questId=BATTLE)
+    assert badge() is False
 
 
 def test_areas_that_are_only_marked_as_cleared_light_no_live_badge(game):
     """The media account counts clears of an area without the quest rows."""
     change(game, lambda snapshot: [snapshot.areas.add(areaId=f"area-main-{number:03}", clearQuestCount=count)
-                                   for number, count in ((1, 3), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1))])
+                                   for number, count in ((1, 3), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 2))])
     home = game.schema.response_type("/api.Home/Enter")()
     game.provider.fill_home(home, current(game))
     assert home.isUnclearedPlayableQuest is False
@@ -235,6 +240,90 @@ def test_quest_start_accepts_every_offered_quest_and_any_replay(game):
     app = game.kit.application(experimental_main_live=True, live_engine=game.engine)
     assert offered(game, app) == ROUTE[4:5]
     for quest in ROUTE[5:]:
-        refused(game, RpcCode.UNIMPLEMENTED if quest == ROUTE[8] else RpcCode.FAILED_PRECONDITION, quest)
+        refused(game, RpcCode.FAILED_PRECONDITION, quest, "not open yet")
     for number, quest in enumerate(ROUTE[:5], 100):
         assert game.kit.send(app, START, str(number), questId=quest, deckNumber=1, playCount=1).result.cleared
+
+
+def before_the_battle(game):
+    clear(game, 6)
+    level(game, 8)
+    for number in (7, 8, 9):
+        call(game, str(number), questId=ROUTE[number - 1])
+    game.engine.calls.clear()
+
+
+def test_a_battle_is_won_only_with_the_higher_score_and_pays_like_every_first_clear(game):
+    before_the_battle(game)
+    before = game.state.snapshot("player")
+    for identity, score in (("20", 3999), ("21", 4000)):  # A tie is a loss.
+        game.engine.score = score
+        lost = call(game, identity, questId=BATTLE)
+        assert not lost.result.cleared and lost.result.detailLogId == BATTLE and not lost.reward.ListFields()
+        assert game.state.snapshot("player") == before
+    game.engine.score, before = 4001, current(game)
+    won, after = call(game, "22", questId=BATTLE), current(game)
+    assert won.result.cleared and [user.userResult.score for user in won.result.userInfos] == [4001, 4000]
+    assert [(row.rankType, row.thresholdScore) for row in won.rankPatterns] == [(3, 0), (2, 0), (1, 0)]
+    assert [(row.resourceId, row.amountI64) for row in won.reward.clearRewards] == [("item-card_enhance", 7)]
+    assert won.highestScore == 4001 and after.areas[-1].clearQuestCount == 2
+    assert_reply_covers_changes(before, after, won)
+    assert call(game, "22", questId=BATTLE) == won and len(game.engine.calls) == 3
+
+
+def test_the_rival_stands_in_lanes_six_to_ten_with_everything_the_client_draws(game):
+    before_the_battle(game)
+    player, rival = call(game, "20", questId=BATTLE).result.userInfos
+    assert (rival.index, rival.isNpc, rival.name, rival.emblemId, rival.userId) == (2, True, live_opponents.NAME, "", "")
+    assert [(card.index, card.cardId, card.level, card.rarity) for card in rival.userDeck.cards] == [
+        (6, "card-b-3", 3, 3), (7, "card-c-3", 3, 3), (8, "card-d-3", 3, 3), (9, "card-e-3", 3, 3), (10, "card-a-5", 3, 5)]
+    assert [(card.displayCharacterId, card.displayCostumeId, card.displayHairId) for card in rival.userDeck.cards][:2] == [
+        ("char-b", "cos-b-live", "hair-b-live"), ("char-c", "cos-c-live", "hair-c-live")]
+    # Difficulty 1 lies before the curve: card level 3 gives 350 * 400 / 1000 * 1.1 = 154 vocal, and 350 more.
+    assert (rival.userDeck.cards[0].vocal, rival.userDeck.cards[0].stamina) == (504, 1103)
+    assert {(card.mental, card.technique) for card in rival.userDeck.cards} == {(130, 130)}
+    assert [(skill.index, skill.skillId, skill.skillLevel, skill.possessionType)
+            for skill in rival.userDeck.cards[0].skills] == [(1, "skill-1", 1, 1)]
+    facts = game.engine.calls[0]["cards"]
+    assert [row["index"] for row in facts] == list(range(1, 11))
+    assert facts[9] == {"index": 10, "character_id": "char-a", "group_id": "group-1", "type": 2, "attribute": 2,
+                        "light_fans": 30, "middle_fans": 20, "heavy_fans": 10}
+    assert performer(game.schema, game.engine.calls[0]).userDeck == player.userDeck
+
+
+@pytest.mark.parametrize("mutation", (
+    lambda rival: setattr(rival, "isNpc", False), lambda rival: setattr(rival, "index", 3),
+    lambda rival: setattr(rival, "name", "Another"), lambda rival: setattr(rival.userDeck.cards[0], "index", 1),
+    lambda rival: setattr(rival.userResult.cardResults[0], "totalScore", 1),
+    lambda rival: setattr(rival.userResult, "score", 5001), lambda rival: rival.ClearField("userResult")))
+def test_a_battle_result_with_another_rival_is_not_settled(game, mutation):
+    before_the_battle(game)
+    game.engine.mutation = lambda result: mutation(result.userInfos[1])
+    before = dump(game)
+    with pytest.raises(RpcFailure) as failure:
+        call(game, "20", questId=BATTLE)
+    assert failure.value.code == RpcCode.INTERNAL and dump(game) == before
+
+
+def test_both_quest_lists_show_the_rival_of_a_locked_and_of_a_cleared_battle(game):
+    def rivals():
+        app = game.kit.application(experimental_main_live=True, live_engine=game.engine)
+        groups = (game.kit.send(app, "/api.Quest/Top").mainAreaGroups, game.kit.send(app, "/api.Quest/ListMain").areaGroups)
+        return [{row.questId: (row.cleared, row.opponentInfo) for group in side for area in group.areas for row in area.quests
+                 if row.HasField("opponentInfo")} for side in groups]
+    locked = rivals()
+    assert locked[0] == locked[1] and list(locked[0]) == [BATTLE]
+    cleared, info = locked[0][BATTLE]
+    assert not cleared and (info.name, info.managerLevel) == (live_opponents.NAME, 9)
+    assert [(row.position, row.cardId, row.level, row.rarity, row.lightFanAmount, row.middleFanAmount, row.heavyFanAmount,
+             row.evolutionLevel) for row in info.cardInfos][3:] == [
+        (4, "card-e-3", 3, 3, 30, 20, 10, 0), (5, "card-a-5", 3, 5, 30, 20, 10, 0)]
+    before_the_battle(game)
+    call(game, "20", questId=BATTLE)
+    assert rivals()[0][BATTLE] == (True, info)
+
+
+def test_a_battle_without_a_known_rival_is_refused(game, monkeypatch):
+    before_the_battle(game)
+    monkeypatch.setattr(live_opponents, "_UNITS", {})
+    refused(game, RpcCode.UNIMPLEMENTED, BATTLE, "a rule that is not restored")

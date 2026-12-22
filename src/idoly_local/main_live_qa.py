@@ -57,7 +57,7 @@ def _one(rows, field, identity, *, required=True):
 def _oracle(master_dir):
     directory = Path(master_dir)
     tables = {}
-    for name in ("Quest", "Area", "Reward", "Card", "Item", "Accessory", "ManagerLevel", "CardLevel", "CardRarity", "MusicChartPattern"):
+    for name in ("Quest", "Area", "Reward", "Card", "Item", "Accessory", "ManagerLevel", "CardLevel", "CardRarity", "MusicChartPattern", "Setting"):
         rows = json.loads((directory / (name + ".json")).read_text(encoding="utf-8"))
         _require(isinstance(rows, list) and all(isinstance(row, dict) for row in rows), "invalid public " + name)
         tables[name] = rows
@@ -164,8 +164,8 @@ def _result(response, before, positions, tables):
              == [(identity, per_card[index]) for index, identity in enumerate(card_ids, 1)]
              and trace == score == result.charts[-1].userStatuses[0].totalScore,
              "beat/active/passive, per-card and final cumulative scores are not conserved")
-    _require(not result.detailLogId and not result.isDisplayDetailAvailable,
-             "experimental main live advertised an unavailable detail-log service")
+    _require(result.detailLogId == _QUEST and result.isDisplayDetailAvailable,
+             "main live does not offer its analysis under the name of the quest")
     clean = type(result)()
     clean.CopyFrom(result)
     clean.DiscardUnknownFields()
@@ -186,6 +186,26 @@ def _raise_card(cards, card, amount, manager_level, assist_level):
     gain, card.totalExp = total - card.totalExp, total
     cards.apply(card, assist_level)
     return gain
+
+
+def _fans(expected, updated, positions, tables):
+    """The local fan rule: 1.31 percent of what an idol lacks to 3.72 times the capacity, once for each idol."""
+    owners, setting = {row["id"]: row["characterId"] for row in tables["Card"]}, tables["Setting"][0]
+    goal, gains = _number(tables["quest"]["maxCapacity"]) * 372, {}
+    for owner in dict.fromkeys(owners[row.cardId] for row in positions):
+        row = _one(expected.characters, "characterId", owner)
+        fans = row.lightFanAmount + row.middleFanAmount + row.heavyFanAmount
+        gains[owner] = gain = max(0, (goal - fans * 100) * 131 // 1000000)
+        if gain:
+            row.lightFanAmount += gain - gain // 20
+            row.middleFanAmount += gain // 20
+            row.audienceCandidateAmount = max(
+                row.audienceCandidateAmount, setting["liveMinimumGuaranteedAudienceAmount"],
+                row.lightFanAmount * setting["liveLightFanAmountWeightPermil"] // 1000
+                + row.middleFanAmount * setting["liveMiddleFanAmountWeightPermil"] // 1000
+                + row.heavyFanAmount * setting["liveHeavyFanAmountWeightPermil"] // 1000)
+            updated.characters.add().CopyFrom(row)
+    return [gains[owners[row.cardId]] for row in positions]
 
 
 def _mastery(expected, updated, answer, positions, tables):
@@ -244,6 +264,8 @@ def _clear_projection(schema, before, response, positions, tables, *, first):
     for rank, goal in ((3, 3600), (2, 3000), (1, 0)):
         answer.rankPatterns.add(rankType=rank, thresholdScore=goal)
     updated = answer.commonResponse.updatedData
+    for position, fans in zip(positions, _fans(expected, updated, positions, tables)):
+        answer.reward.rewardCards.add(cardId=position.cardId, funAmount=fans)
     if first:
         for kind, identity, amount in tables["rewards"]:
             if kind == 1:
@@ -280,14 +302,13 @@ def _clear_projection(schema, before, response, positions, tables, *, first):
         user.managerExp += _number(tables["quest"]["rewardManagerExp"])
         user.managerLevel = _manager_level(tables, user.managerExp)
         del user.questMainAreaLastClearCharacterIds[:]
-        for position in positions:
+        for position, reward in zip(positions, answer.reward.rewardCards):
             card = _one(expected.cards, "cardId", position.cardId)
             user.questMainAreaLastClearCharacterIds.append(cards.master(card.cardId)["characterId"])
-            gain = _raise_card(cards, card, _number(tables["quest"]["rewardCardExp"]), user.managerLevel,
-                               user.cardSupportLevel)
+            reward.exp = _raise_card(cards, card, _number(tables["quest"]["rewardCardExp"]), user.managerLevel,
+                                     user.cardSupportLevel)
+            reward.isExpTruncated = reward.exp < _number(tables["quest"]["rewardCardExp"])
             updated.cards.add().CopyFrom(card)
-            answer.reward.rewardCards.add(cardId=card.cardId, exp=gain,
-                isExpTruncated=gain < _number(tables["quest"]["rewardCardExp"]))
         assist = cards.assist_level(expected.cards)
         if assist > max(user.cardSupportLevel, 1):
             _require(not any(card.supported for card in expected.cards), "requires a unit without assisted cards")
@@ -424,7 +445,7 @@ def run_main_live_checks(schema, invoke, master_dir, label="native", *, is_skip=
     _cached(schema, invoke, request, earned, _IDS[:1], (_digest(first),))
     replay = invoke(_START, request, _IDS[1])
     final, replay_time, replay_score, replay_gains = _clear_projection(schema, earned, replay, positions, tables, first=False)
-    _require(not replay_gains and _bytes(_user(schema, invoke)) == _bytes(final),
+    _require(not any(replay_gains) and _bytes(_user(schema, invoke)) == _bytes(final),
              "new request ID paid rewards/EXP again or changed unrelated progress")
     _mastery_gifts(schema, invoke, replay, replay_time)
     hashes = (_digest(first), _digest(replay))

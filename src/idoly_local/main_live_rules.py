@@ -1,26 +1,28 @@
-"""Quest rules and settlement helpers for main lives in areas 1 to 6 (item 2).
+"""Quest rules and settlement helpers for the main lives of all 125 areas (items 2 and 2.1).
 
-The rules are read from the hash-verified master. All 21 quests of these areas
-are score lives without a ticket, live bonus or opponent; a quest that needs any
-other rule is refused. ``access`` serves the quest lists and Quest.Start alike,
+The rules are read from the hash-verified master: 915 score lives and 24 battles
+against an NPC unit, 46 of them with a live bonus. A quest that needs any other
+rule is refused. ``access`` serves the quest lists and Quest.Start alike,
 so Quest.Start accepts every quest that a list calls playable.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import gifts
+from . import gifts, live_opponents
 from .card_projection import grow_card
 from .conditions import jst_day
 from .grants import HIERARCHY_POINT, MANAGER_EXP, Resource, write_results
 from .rpc import RpcCode, RpcFailure
 
-PLAYABLE_AREAS = 6
 MASTERY_GIFT_DAYS = 14
 _HIGHLIGHT_SKIP = 2  # LiveSkipType Always: the scene still plays, unlike type 4.
 _I32 = (1 << 31) - 1
+# Local fan rule, fitted to eight gains in two official clears: 1.31 percent of what is
+# missing up to 3.72 times the capacity of the venue. One twentieth become middle fans.
+_FAN_GOAL_PERCENT, _FAN_GAIN, _MIDDLE_FANS_PERMIL = 372, 131, 50
 _UNRESTORED_QUEST_RULES = (
-    "liveBonusGroupId", "QuestCharacterAdvantageId", "moodType", "ticketAmount", "dailyLimitCount",
+    "QuestCharacterAdvantageId", "moodType", "ticketAmount", "dailyLimitCount",
     "rankAdditionalRewardId", "rankSRewardId", "rankARewardId", "rankBRewardId", "rankCRewardId", "rankDRewardId",
     "achievedRankRewards")
 
@@ -70,7 +72,7 @@ def access(catalog, conditions, snapshot, now_ms) -> Access:
     counts = {row.areaId: row.clearQuestCount for row in snapshot.areas}
     cleared = {row.questId for row in snapshot.quests if row.lastClearedTime}
     areas, open_quests, reached = set(), [], True
-    for number, area in enumerate(catalog.main_areas()):
+    for area in catalog.main_areas():
         done = cleared.intersection(area["questIds"])
         saved = counts.get(area["id"], 0)
         count = max(saved, len(done))
@@ -78,7 +80,7 @@ def access(catalog, conditions, snapshot, now_ms) -> Access:
             areas.add(area["id"])
             # The media account has areas that are only marked as cleared.
             # check_progress refuses those, so their quests are not offered.
-            if number < PLAYABLE_AREAS and saved == len(done):
+            if saved == len(done):
                 open_quests.append({identity for identity in area["questIds"]
                                     if identity in done or _allowed(conditions, masters[identity], snapshot, now_ms)})
         reached = count >= len(area["questIds"])
@@ -96,6 +98,7 @@ class MainLive:
     manager_exp: int
     card_exp: int
     rewards: tuple[Resource, ...]
+    rival: live_opponents.Rival | None  # A battle has one, and then no clear score.
 
     @property
     def id(self) -> str:
@@ -108,24 +111,24 @@ class MainLive:
 
     @property
     def rank_patterns(self) -> tuple[tuple[int, int], ...]:
-        """Displayed B, C and D thresholds, as in three official replies."""
+        """Displayed B, C and D thresholds, as in three official replies. All are zero in a battle."""
         return (3, self.clear_score * 12 // 10), (2, self.clear_score), (1, 0)
 
 
 def resolve(context, quest_id) -> MainLive:
     """Read one supported quest, or refuse it before anything is calculated."""
     quest = context.catalog.ids("Quest", required=True).get(quest_id)
-    area = next((row for row in context.catalog.main_areas()[:PLAYABLE_AREAS] if quest_id in row["questIds"]), None)
+    area = next((row for row in context.catalog.main_areas() if quest_id in row["questIds"]), None)
     if quest is None or area is None or quest.get("areaId") != area["id"]:
-        fail("only main areas 1 to 6 are supported", RpcCode.UNIMPLEMENTED)
-    goal = _number(quest.get("clearScore"))
-    if (not goal or any(quest.get(name) for name in _UNRESTORED_QUEST_RULES)
+        fail("only quests of the main areas are supported", RpcCode.UNIMPLEMENTED)
+    goal, rival = _number(quest.get("clearScore")), live_opponents.rival(quest_id)
+    if (bool(goal) == (rival is not None) or any(quest.get(name) for name in _UNRESTORED_QUEST_RULES)
             or quest.get("liveSkipType") != _HIGHLIGHT_SKIP):
         fail("this quest uses a rule that is not restored", RpcCode.UNIMPLEMENTED)
     # Two official replies list the rewards by resource type, not in master order.
     rewards = sorted(context.grants.resources(quest.get("clearRewardId")), key=lambda row: row.kind)
     return MainLive(quest, area, goal, _number(quest.get("rewardManagerExp")), _number(quest.get("rewardCardExp")),
-                    tuple(rewards))
+                    tuple(rewards), rival)
 
 
 def _find(rows, name, identity):
@@ -153,7 +156,7 @@ def check_progress(snapshot, live, now_ms) -> None:
 
 
 def settle_clear(tx, live, cards, shown, score) -> None:
-    """Record one clear, raise song mastery and pay the first clear.
+    """Record one clear, raise fans and song mastery, and pay the first clear.
 
     ``cards`` are the owned rows of the unit in lane order, ``shown`` the idols
     that appeared on stage. ``check_progress`` has accepted this account.
@@ -163,10 +166,16 @@ def settle_clear(tx, live, cards, shown, score) -> None:
     area = _find(snapshot.areas, "areaId", live.area["id"])
     quest = quest if quest is not None else snapshot.quests.add(questId=live.id)
     area = area if area is not None else snapshot.areas.add(areaId=live.area["id"])
+    owners = [tx.context.cards.master(card.cardId)["characterId"] for card in cards]
+    fans, experience = _raise_fans(tx, _number(live.quest.get("maxCapacity")), owners), {}
     if not quest.lastClearedTime:
-        _pay_first_clear(tx, live, cards, shown)
+        experience = _pay_first_clear(tx, live, cards, shown)
         area.clearQuestCount += 1
-    _raise_mastery(tx, live.quest["musicId"], [tx.context.cards.master(card.cardId)["characterId"] for card in cards])
+    for card, owner in zip(cards, owners):
+        gained = experience.get(card.cardId, 0)
+        tx.response.reward.rewardCards.add(cardId=card.cardId, funAmount=fans[owner], exp=gained,
+                                           isExpTruncated=bool(experience) and gained < live.card_exp)
+    _raise_mastery(tx, live.quest["musicId"], owners)
     for row in (quest, area):
         same_day = row.lastClearedTime and jst_day(row.lastClearedTime) == jst_day(tx.now_ms)
         row.dailyClearCount = row.dailyClearCount + 1 if same_day else 1
@@ -184,8 +193,34 @@ def _grade(tx):
                                               saved.bestDetailGradeId)
 
 
+def _raise_fans(tx, capacity, owners):
+    """Bring new fans to every idol of the unit, and return their number for each.
+
+    Two cards of one idol bring them once, as in two official clears. Local policy:
+    how many they are, and that a repeated clear brings fans as well.
+    """
+    setting, rows = tx.context.catalog.setting(), {row.characterId: row for row in tx.snapshot.characters}
+    weights = {name + "FanAmount": _number(setting.get("live" + name.capitalize() + "FanAmountWeightPermil"))
+               for name in ("light", "middle", "heavy")}
+    minimum, gains = _number(setting.get("liveMinimumGuaranteedAudienceAmount")), {}
+    for owner in dict.fromkeys(owners):
+        row = rows[owner]
+        missing = _FAN_GOAL_PERCENT * capacity - 100 * sum(getattr(row, name) for name in weights)
+        gains[owner] = gain = max(0, missing * _FAN_GAIN // 1_000_000)
+        if gain:
+            middle = gain * _MIDDLE_FANS_PERMIL // 1000
+            row.lightFanAmount += gain - middle
+            row.middleFanAmount += middle
+            # As the client counts them (0x46b0dd0). The media account already has more than its fans bring.
+            candidates = sum(getattr(row, name) * weight // 1000 for name, weight in weights.items())
+            row.audienceCandidateAmount = max(row.audienceCandidateAmount, candidates, minimum)
+            tx.touch(row)
+    return gains
+
+
 def _pay_first_clear(tx, live, cards, shown):
-    context, user, reward = tx.context, tx.snapshot.user, tx.response.reward
+    """Pay the rewards once and return the experience that each card could take."""
+    context, user, gained = tx.context, tx.snapshot.user, {}
     points = sum(row.amount for row in live.rewards if row.kind == HIERARCHY_POINT)
     if points:
         change = tx.response.hierarchyChangeInfo  # No other players, so currentRank stays zero.
@@ -197,7 +232,7 @@ def _pay_first_clear(tx, live, cards, shown):
     # A full balance must not throw the clear away; the reply marks what was cut.
     results = context.grants.grant(tx, resources, truncate=True)
     write_results(sorted((row for row in results if row.kind != MANAGER_EXP), key=lambda row: row.kind),
-                  reward.clearRewards)
+                  tx.response.reward.clearRewards)
     if points:
         change.newDetailGradeId = _grade(tx)
     del user.questMainAreaLastClearCharacterIds[:]
@@ -208,8 +243,8 @@ def _pay_first_clear(tx, live, cards, shown):
         cap = context.cards.levels[context.cards.level_cap(card, user.managerLevel)]
         before = card.totalExp
         grow_card(tx, card, total_exp=max(before, min(before + live.card_exp, cap)))
-        gained = card.totalExp - before
-        reward.rewardCards.add(cardId=card.cardId, exp=gained, isExpTruncated=gained < live.card_exp)
+        gained[card.cardId] = card.totalExp - before
+    return gained
 
 
 def _mastery_level(levels, points):
