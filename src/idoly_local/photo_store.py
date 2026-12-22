@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import stat
 import threading
 import time
@@ -300,7 +301,10 @@ class PictureFiles:
         Read from the wire: the pure-Python protobuf of the phone apps needs too
         long for a whole account between two uploads.
         """
-        saved = self._state.snapshot(self._profile)
+        try:
+            saved = self._state.snapshot(self._profile)
+        except sqlite3.Error:  # For example a full disk. The upload still needs an answer.
+            raise ValueError("photo_account_unavailable") from None
         if saved is None or saved[1] != self._schema.fingerprint or self._numbers is None:
             raise ValueError("photo_account_unavailable")
         raw = saved[0]

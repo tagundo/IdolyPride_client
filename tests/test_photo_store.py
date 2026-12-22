@@ -2,6 +2,7 @@
 import errno
 import os
 import socket
+import sqlite3
 import threading
 import time
 
@@ -202,6 +203,22 @@ def test_another_schema_or_a_missing_account_accepts_no_upload(kit, files):
     assert files.receive("next-1", jpeg())[0] == 503
     lonely = PictureFiles(kit.master.parent, kit.state, kit.schema, "nobody")
     assert lonely.receive("next-1", jpeg())[0] == 503
+
+
+def test_an_account_that_cannot_be_read_still_gives_an_answer(kit, files, tmp_path, monkeypatch):
+    """A full disk is enough: the upload fails, and the client learns it instead of losing the connection."""
+    assert files.receive("next-1", jpeg())[0] == 200
+    before, log = stored(files), []
+
+    def unreadable(_profile):
+        raise sqlite3.OperationalError("database or disk is full")
+    monkeypatch.setattr(kit.state, "snapshot", unreadable)
+    with server(files, tmp_path) as send:
+        status, body, _ = send("POST", "/next-2", jpeg(), JPEG)
+        assert (status, body) == (503, b'{"error":"photo_account_unavailable"}')
+        assert send("GET", "/next-1")[0] == 404
+    assert pictures(kit, log=log.append) and log, "The next start leaves the uploads alone"
+    assert stored(files) == before
 
 
 def test_accounts_and_modes_do_not_share_pictures(kit, files):
