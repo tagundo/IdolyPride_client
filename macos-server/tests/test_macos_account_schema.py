@@ -1,4 +1,4 @@
-"""The app builder consumes the same strict eight-table proof as the publisher."""
+"""The app builder consumes the same strict nine-table proof as the publisher."""
 from copy import deepcopy
 from pathlib import Path
 import sys
@@ -16,9 +16,9 @@ def report():
         "checks":{key:True for key in CHECKS},"gameplay_tested":False}}
 
 
-def test_builder_requires_exact_eighth_table_and_all_existing_checks():
+def test_builder_requires_exact_ninth_table_and_all_existing_checks():
     value=report();build_app.validate_account_roundtrip(value)
-    assert TABLES[-1]=="profile_love_progress" and len(TABLES)==8
+    assert TABLES[-2:]==("profile_love_progress","profile_feature_state") and len(TABLES)==9
     for mutate in (lambda row:row["account_management"]["snapshot_tables"].pop(),
                    lambda row:row["account_management"]["checks"].update({CHECKS[0]:1}),
                    lambda row:row["account_management"].update(gameplay_tested=True)):
@@ -29,7 +29,8 @@ def test_builder_requires_exact_eighth_table_and_all_existing_checks():
 def test_real_mac_smoke_seeds_love_json_and_checks_new_empty_profiles():
     source=(Path(__file__).resolve().parents[1]/"engine.py").read_text()
     scope=source.split('def _account_roundtrip_reference(',1)[1].split('\ndef smoke(',1)[0]
-    assert '"profile_love_progress"' in scope and 'original_bundle["schema"] != 2' in scope
+    assert '"profile_love_progress"' in scope and 'original_bundle["schema"] != 3' in scope
+    assert '"profile_feature_state"' in scope and 'features={"smoke": feature_fixture}' in scope
     assert 'indent=1).encode("utf-8") + b"\\n"' in scope
     assert 'state.mutate_love_snapshot("sandbox"' in scope
     assert 'love_fixture.replace(b\'"QA"\', b\'"Mac restore QA"\')' in scope

@@ -13,6 +13,7 @@ from pathlib import Path
 from google.protobuf.message import DecodeError
 
 from .card_progression import prepare_enhancement
+from .state import unpack_response
 
 
 _USER = "/api.User/Get"
@@ -307,8 +308,8 @@ def assert_main_live_attempt_rows(schema, rows, receipt):
         _require(isinstance(body, (bytes, bytearray, memoryview)) and bool(body),
                  "stored attempt response is absent or not a protobuf BLOB")
         try:
-            response = schema.response_type(_START).FromString(bytes(body))
-        except DecodeError as error:
+            response = schema.response_type(_START).FromString(unpack_response(body))
+        except (DecodeError, ValueError) as error:
             raise RuntimeError("Main live QA: stored attempt response is not a valid 6.1.1 protobuf") from error
         _require(_digest(response) == digest, "stored attempt response differs from its exact cached result")
 

@@ -65,6 +65,10 @@ def love_progress_bytes(name="Love QA", *, love_id="love-23-0514", exp=123):
         "promotion_day": "2026-11-16", "promotion_used": 1}
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=1).encode()+b"\n"
 
+
+FEATURE = b'{ "version": 1, "gifts": [] }\n'
+
+
 def populated(state, schema, profile, label="Manager"):
     identity = state.ensure_profile(profile)
     response = schema.response_type("/api.User/Get")()
@@ -84,6 +88,7 @@ def populated(state, schema, profile, label="Manager"):
             str((1<<64)-1), 1794810000000, b"\x08\x01"+UNKNOWN))
         db.execute("INSERT INTO profile_love_progress VALUES (?,?,?,?,?)", (profile, "love-23-0514",
             love_progress_bytes(), schema.fingerprint, "c"*64))
+        db.execute("INSERT INTO profile_feature_state VALUES (?,?,?,?)", (profile, "gifts", FEATURE, schema.fingerprint))
     return payload
 
 
@@ -506,14 +511,16 @@ def test_abandoned_temporary_copies_are_bounded_without_rotating_restore_points(
     assert manager.status()["restore_points"] == []
 
 
-def legacy_v1_archive(manager, source, target):
+def legacy_archive(manager, source, target, version=1):
     with ZipFile(source) as archive:
         manifest = accounts._decode(archive.read("manifest.json"))
         bundle = accounts._unpack(archive.read("account.json"))
-    bundle["schema"] = 1
-    bundle["tables"].pop("profile_love_progress")
+    bundle["schema"] = version
+    bundle["tables"].pop("profile_feature_state")
+    if version == 1:
+        bundle["tables"].pop("profile_love_progress")
     raw = State.account_bytes(bundle)
-    manifest.update(schema=1, account_bytes=len(raw), account_sha256=hashlib.sha256(raw).hexdigest(),
+    manifest.update(schema=version, account_bytes=len(raw), account_sha256=hashlib.sha256(raw).hexdigest(),
                     revision=State.account_revision(bundle))
     with ZipFile(target,"w",compression=ZIP_STORED) as archive:
         archive.writestr("manifest.json",accounts._json(manifest))
@@ -521,42 +528,46 @@ def legacy_v1_archive(manager, source, target):
     return manifest,bundle
 
 
-def test_new_archives_include_exact_eighth_table_and_old_v1_imports_get_empty_love(manager,tmp_path):
+@pytest.mark.parametrize("version", [1, 2])
+def test_new_archives_hold_every_table_and_older_imports_get_empty_missing_ones(manager,tmp_path,version):
     create(manager)
     before = manager._state("normal").account_snapshot("sandbox")
     export = exported(manager)
     with ZipFile(export["path"]) as archive:
         manifest = accounts._decode(archive.read("manifest.json"))
         bundle = accounts._unpack(archive.read("account.json"))
-    assert manifest["schema"] == bundle["schema"] == 2 and len(bundle["tables"]) == 8
+    assert manifest["schema"] == bundle["schema"] == 3 and len(bundle["tables"]) == 9
+    assert bundle["tables"]["profile_feature_state"][0]["response"] == FEATURE
     assert bundle["tables"]["profile_love_progress"][0]["response"] == love_progress_bytes()
-    old = tmp_path/"old-v1.zip"
-    old_manifest,old_bundle = legacy_v1_archive(manager,export["path"],old)
+    old = tmp_path/"old.zip"
+    old_manifest,old_bundle = legacy_archive(manager,export["path"],old,version)
     original_file = old.read_bytes()
     staged = manager.command("accounts_preview",{"path":str(old)})
     assert staged["archive"]["revision"] == old_manifest["revision"]
-    result = importing(manager,staged["token"],"from-v1")
-    saved,revision = manager._state("normal").account_snapshot("from-v1")
-    assert saved["schema"] == 2 and saved["tables"]["profile_love_progress"] == []
+    result = importing(manager,staged["token"],"from-old")
+    saved,revision = manager._state("normal").account_snapshot("from-old")
+    assert saved["schema"] == 3
+    assert {table for table,rows in saved["tables"].items() if not rows} == set(saved["tables"])-set(old_bundle["tables"])
     for table,rows in old_bundle["tables"].items():
         key = "name" if table == "profiles" else "profile"
-        assert saved["tables"][table] == [{**row,key:"from-v1"} for row in rows]
+        assert saved["tables"][table] == [{**row,key:"from-old"} for row in rows]
     assert result["account"]["revision"] == revision
     assert manager._state("normal").account_snapshot("sandbox") == before and old.read_bytes() == original_file
 
 
-def test_old_v1_restorepoint_binding_survives_upgrade_and_backups_remain_full_v2(manager,tmp_path):
+def test_old_v1_restorepoint_binding_survives_upgrade_and_backups_hold_every_table(manager,tmp_path):
     create(manager,"target")
     state = manager._state("normal"); before,revision = state.account_snapshot("target")
     export = exported(manager,"target")
     token = "f"*32
     old = manager._directory("restore-points")/(token+".zip")
-    manifest,_bundle = legacy_v1_archive(manager,export["path"],old)
+    manifest,_bundle = legacy_archive(manager,export["path"],old)
     accounts._atomic(manager.base/"restore-index.json",[{"id":token,"mode":"normal","profile":"target",
         "created_at":1,"revision":manifest["revision"]}])
     result = manager.command("accounts_restore",{"mode":"normal","profile":"target","id":token,"expected_revision":revision})
     restored,new_revision = state.account_snapshot("target")
-    assert restored["schema"] == 2 and restored["tables"]["profile_love_progress"] == []
+    assert restored["schema"] == 3
+    assert restored["tables"]["profile_love_progress"] == restored["tables"]["profile_feature_state"] == []
     assert result["restore_point"]["revision"] == revision
     manager.command("accounts_restore",{"mode":"normal","profile":"target","id":result["restore_point"]["id"],
         "expected_revision":new_revision})
@@ -592,7 +603,40 @@ def test_invalid_love_archive_never_replaces_an_account_or_invalidates_sessions(
     assert state.account_snapshot("target") == before and state.authenticated(session,"target")
 
 
-def test_schema_one_cannot_smuggle_the_eighth_table(manager,tmp_path):
+@pytest.mark.parametrize("response", [b"[]", b'{"a":1,"a":2}', b'{"a":NaN}', b"not json"])
+def test_an_archive_with_an_invalid_feature_document_is_refused(manager,tmp_path,response):
+    create(manager)
+    export = exported(manager)
+    def mutation(members):
+        bundle = accounts._decode(members["account.json"])
+        bundle["tables"]["profile_feature_state"][0]["response"] = {"$bytes": base64.b64encode(response).decode()}
+        raw = accounts._json(bundle)
+        manifest = accounts._decode(members["manifest.json"])
+        manifest.update(account_bytes=len(raw), account_sha256=hashlib.sha256(raw).hexdigest())
+        members["account.json"], members["manifest.json"] = raw, accounts._json(manifest)
+    target = rewrite_zip(export["path"],tmp_path/"bad-feature.zip",mutation)
+    with pytest.raises(ValueError,match="account_feature_state_invalid"):
+        manager.command("accounts_preview",{"path":str(target)})
+
+
+def test_an_account_with_compressed_live_replies_exports_and_imports(manager,schema):
+    from idoly_local.state import LiveReceipt, FeatureChange
+    create(manager)
+    state = manager._state("normal")
+    reply = schema.response_type("/api.Quest/Start")(value=1).SerializeToString()+UNKNOWN*4000
+    receipt = LiveReceipt("/api.Quest/Start", "10", "e"*64, "master", "live-v5")
+    state.mutate_feature("sandbox", schema.fingerprint,
+                         lambda view: FeatureChange(reply, seed=1, started_time=1794810000001), receipt=receipt)
+    stored = state.account_snapshot("sandbox")[0]["tables"]["main_live_attempts"]
+    assert len(stored[0]["response"]) < 1000 < len(reply)
+    staged = preview(manager, exported(manager))
+    importing(manager, staged["token"], "copy")
+    copied = state.account_snapshot("copy")[0]["tables"]["main_live_attempts"]
+    assert copied == [{**row, "profile": "copy"} for row in stored]
+    assert state.main_live_attempt("copy", "10")["response"] == reply
+
+
+def test_schema_one_cannot_smuggle_a_later_table(manager,tmp_path):
     create(manager)
     export = exported(manager)
     def mutation(members):

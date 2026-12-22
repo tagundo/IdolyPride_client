@@ -190,11 +190,11 @@ def test_raw_love_json_canary_preserves_whitespace_and_all_other_tables(tmp_path
         db.execute("INSERT INTO profiles VALUES('sandbox','synthetic-server')")
         db.execute("CREATE TABLE snapshots(profile TEXT,response BLOB,schema_sha256 TEXT)")
         db.execute("INSERT INTO snapshots VALUES(?,?,?)", ("sandbox", b"unchanged unknown protobuf", "b" * 64))
-        for table in (*qa.TABLES[2:-1], "sessions"):
+        for table in (*(name for name in qa.TABLES[2:] if name != "profile_love_progress"), "sessions"):
             db.execute("CREATE TABLE " + table + "(profile TEXT,value BLOB)")
             db.execute("INSERT INTO " + table + " VALUES(?,?)", ("sandbox", b"raw canary " + table.encode()))
         db.execute("CREATE TABLE profile_love_progress(profile TEXT,love_id TEXT,response BLOB,schema_sha256 TEXT,ruleset_sha256 TEXT)")
-        before = {table: db.execute("SELECT * FROM " + table).fetchall() for table in (*qa.TABLES[:-1], "sessions")}
+        before = {table: db.execute("SELECT * FROM " + table).fetchall() for table in (*(name for name in qa.TABLES if name != "profile_love_progress"), "sessions")}
         raw = qa.seed_love_canary(db, SimpleNamespace(fingerprint="b" * 64))
         assert raw.startswith(b" \n{") and raw.endswith(b"\n ")
         row = db.execute("SELECT * FROM profile_love_progress").fetchone()

@@ -1373,7 +1373,8 @@ def validate_official_prompt(value, run_index):
 
 
 ACCOUNT_TABLES = ("profiles", "snapshots", "profile_settings", "starter_profiles",
-                  "profile_lesson_progress", "preference_receipts", "main_live_attempts", "profile_love_progress")
+                  "profile_lesson_progress", "preference_receipts", "main_live_attempts", "profile_love_progress",
+                  "profile_feature_state")
 ACCOUNT_BLOB_TABLES = ("snapshots", "profile_settings", "profile_lesson_progress",
                        "preference_receipts", "main_live_attempts")
 ACCOUNT_UI_FLAGS = ("management_controls_ready", "inactive_clone_created", "export_reply_correlated",
@@ -1383,7 +1384,7 @@ ACCOUNT_UI_FLAGS = ("management_controls_ready", "inactive_clone_created", "expo
     "native_copy_bytes_match")
 ACCOUNT_NATIVE_FLAGS = ("export_picker_presented", "export_picker_cancelled", "archive_copy_sha256_verified",
     "next_selection_pending_only", "original_runtime_preserved", "listeners_survived")
-ACCOUNT_STATE_FLAGS = ("all_eight_tables_nonempty", "archive_all_tables_exact", "new_import_all_tables_exact",
+ACCOUNT_STATE_FLAGS = ("all_tables_nonempty", "archive_all_tables_exact", "new_import_all_tables_exact",
     "restored_all_tables_exact", "unknown_response_blobs_exact", "love_progress_bytes_exact", "source_account_preserved",
     "original_account_preserved", "original_sessions_preserved", "source_session_preserved",
     "target_session_invalidated", "original_selection_restored")
@@ -1523,8 +1524,10 @@ class AccountFixtureHarness:
         validate_progress(love_raw,love["love_id"])
         tables["profile_love_progress"]=[{"profile":profile,"love_id":love["love_id"],"response":love_raw,
             "schema_sha256":self.schema.fingerprint,"ruleset_sha256":hashlib.sha256(b"probe-owned-love-json-v1").hexdigest()}]
+        tables["profile_feature_state"]=[{"profile":profile,"feature":"probe_owned","schema_sha256":self.schema.fingerprint,
+            "response":json.dumps({"version":1,"phase":phase},indent=2).encode()}]
         State.validate_account(bundle)
-        require(bundle.get("schema")==2 and all(tables[table] for table in ACCOUNT_TABLES), "settings_account_fixture_failed")
+        require(bundle.get("schema")==3 and all(tables[table] for table in ACCOUNT_TABLES), "settings_account_fixture_failed")
         state.replace_account(profile, bundle, expected_revision=revision)
         actual = state.account_snapshot(profile)
         require(actual[0] == bundle, "settings_account_fixture_failed")
@@ -1630,7 +1633,7 @@ class AccountFixtureHarness:
                     (after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns),
                     "settings_account_fixture_failed")
         require(sha == native.get("archive_sha256") and before.st_size == native.get("archive_bytes")
-                and type(manifest.get("schema")) is int and manifest["schema"] == 2
+                and type(manifest.get("schema")) is int and manifest["schema"] == 3
                 and manifest.get("kind") == "idoly-local-account" and manifest.get("mode") == self.mode
                 and manifest.get("profile") == self.source and manifest.get("account_bytes") == len(account_bytes)
                 and manifest.get("account_sha256") == hashlib.sha256(account_bytes).hexdigest(),
@@ -1640,14 +1643,14 @@ class AccountFixtureHarness:
                 return base64.b64decode(value["$bytes"], validate=True)
             return value
         archived = json.loads(account_bytes, object_hook=unpack)
-        require(type(archived.get("schema")) is int and archived["schema"]==2 and set(archived.get("tables",{}))==set(ACCOUNT_TABLES),
+        require(type(archived.get("schema")) is int and archived["schema"]==3 and set(archived.get("tables",{}))==set(ACCOUNT_TABLES),
                 "settings_account_fixture_failed")
         State.validate_account(archived)
         state = self._state(self.mode)
         source, target = state.account_snapshot(self.source), state.account_snapshot(self.target)
         require(source is not None and target is not None, "settings_account_fixture_failed")
         checks = {
-            "all_eight_tables_nonempty": all(self.source_bundle[0]["tables"][table] for table in ACCOUNT_TABLES),
+            "all_tables_nonempty": all(self.source_bundle[0]["tables"][table] for table in ACCOUNT_TABLES),
             "archive_all_tables_exact": archived == self.source_bundle[0],
             "new_import_all_tables_exact": self.import_exact,
             "restored_all_tables_exact": target == self.target_bundle,
@@ -1664,7 +1667,7 @@ class AccountFixtureHarness:
             "original_selection_restored": selection_status(self.root)["selected"][self.mode] == "sandbox",
         }
         # A positive row-count expression must become a true JSON boolean, not a list.
-        checks["all_eight_tables_nonempty"] = bool(checks["all_eight_tables_nonempty"])
+        checks["all_tables_nonempty"] = bool(checks["all_tables_nonempty"])
         require(all(type(value) is bool and value is True for value in checks.values()),
                 "settings_account_fixture_failed")
         return {"observer": "runner-sqlite-and-archive", "seed_fixture_used": True, "gameplay_tested": False,

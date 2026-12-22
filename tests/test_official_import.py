@@ -261,9 +261,11 @@ def test_fetch_stages_only_exact_user_data_and_apply_creates_normal_slot_without
     assert state.snapshot("imported") == (original,env.schema.fingerprint)
     bundle, revision = state.account_snapshot("imported")
     assert set(bundle["tables"]) == {"profiles","snapshots","starter_profiles","profile_settings",
-        "profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress"}
+        "profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress",
+        "profile_feature_state"}
     assert bundle["tables"]["starter_profiles"] == [{"profile":"imported","version":0}]
-    assert all(not bundle["tables"][key] for key in ("profile_settings","profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress"))
+    assert all(not bundle["tables"][key] for key in ("profile_settings","profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress",
+        "profile_feature_state"))
     assert state.profile("imported")["server_id"] == SERVER
     assert state.profile("imported")["public_id"] == PUBLIC
     assert result["account"]["mode"] == "normal" and result["account"]["profile"] == "imported"

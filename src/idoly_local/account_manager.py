@@ -22,7 +22,8 @@ import time
 import uuid
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED, BadZipFile
 
-from .state import State, _ACCOUNT_TABLES, _ACCOUNT_TABLES_V1
+from .state import (ACCOUNT_SCHEMA, State, unpack_response, _ACCOUNT_SCHEMAS, _ACCOUNT_TABLES,
+                    _RESPONSE_MAX_BYTES, _ROW_MAX_BYTES)
 
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_ACCOUNT_JSON = 96 * 1024 * 1024
@@ -239,8 +240,9 @@ def _bounded_zip(stream, size):
 def _unpack(raw):
     value = _decode(raw)
     _need(type(value) is dict and type(value.get("tables")) is dict, "account_bundle_schema_invalid")
-    _need(type(value.get("schema")) is int and value["schema"] in (1, 2), "account_bundle_schema_invalid")
-    for table, _columns, _primary in (_ACCOUNT_TABLES_V1 if value["schema"] == 1 else _ACCOUNT_TABLES):
+    _need(type(value.get("schema")) is int and value["schema"] in _ACCOUNT_SCHEMAS, "account_bundle_schema_invalid")
+    for table, _columns, _primary in _ACCOUNT_SCHEMAS[value["schema"]]:
+        encoded_limit = (_ROW_MAX_BYTES.get(table, _RESPONSE_MAX_BYTES) + 2) // 3 * 4
         rows = value["tables"].get(table)
         _need(type(rows) is list and len(rows) <= 20000, "account_rows_bound")
         for row in rows:
@@ -248,7 +250,7 @@ def _unpack(raw):
             if "response" in row:
                 wrapper = row["response"]
                 _need(type(wrapper) is dict and set(wrapper) == {"$bytes"}
-                      and type(wrapper["$bytes"]) is str and len(wrapper["$bytes"]) <= (174764 if table == "profile_love_progress" else 45*1024*1024),
+                      and type(wrapper["$bytes"]) is str and len(wrapper["$bytes"]) <= encoded_limit,
                       "account_blob_invalid")
                 try:
                     row["response"] = base64.b64decode(wrapper["$bytes"], validate=True)
@@ -397,7 +399,10 @@ class AccountManager:
             for table in ("preference_receipts", "main_live_attempts"):
                 for row in tables[table]:
                     State.live_request_id(row["request_id"])
-                    schema.response_type(row["path"]).FromString(row["response"])
+                    response = row["response"]
+                    if table == "main_live_attempts":
+                        response = unpack_response(response)
+                    schema.response_type(row["path"]).FromString(response)
                     if table == "main_live_attempts":
                         seed = row["seed"]
                         _need(re.fullmatch(r"0|[1-9][0-9]{0,19}", seed) is not None
@@ -485,7 +490,7 @@ class AccountManager:
         _need(revision == State.account_revision(bundle), "account_archive_binding_invalid")
         raw = State.account_bytes(bundle)
         _need(len(raw) <= MAX_ACCOUNT_JSON, "account_archive_extent")
-        manifest = {"kind": KIND, "schema": 2, "mode": mode, "profile": bundle["profile"],
+        manifest = {"kind": KIND, "schema": ACCOUNT_SCHEMA, "mode": mode, "profile": bundle["profile"],
                     "schema_sha256": self._schema().fingerprint, "account_bytes": len(raw),
                     "account_sha256": hashlib.sha256(raw).hexdigest(), "revision": revision,
                     "created_at": time.time_ns()//1_000_000}
@@ -535,7 +540,7 @@ class AccountManager:
                 manifest = _decode(raw_manifest)
                 _need(type(manifest) is dict and set(manifest) == {"kind", "schema", "mode", "profile", "schema_sha256",
                       "account_bytes", "account_sha256", "revision", "created_at"}
-                      and manifest["kind"] == KIND and type(manifest["schema"]) is int and manifest["schema"] in (1, 2),
+                      and manifest["kind"] == KIND and type(manifest["schema"]) is int and manifest["schema"] in _ACCOUNT_SCHEMAS,
                       "account_archive_kind_invalid")
                 _mode(manifest["mode"]); _profile(manifest["profile"])
                 _need(type(manifest["account_bytes"]) is int and 0 < manifest["account_bytes"] <= MAX_ACCOUNT_JSON
@@ -550,9 +555,9 @@ class AccountManager:
                 State.validate_account(bundle)
                 _need(bundle["schema"] == manifest["schema"] and bundle["profile"] == manifest["profile"]
                       and State.account_revision(bundle) == manifest["revision"], "account_archive_binding_invalid")
-                # Validate the original version/hash first; the old seven-table
+                # Validate the original version/hash first; the old archive
                 # bytes remain the receipt/index identity, while local installs
-                # explicitly start with no Love progress missing from v1.
+                # explicitly start with empty rows for the tables it lacks.
                 bundle = State.upgrade_account(bundle)
                 self._validate(bundle)
                 after = os.fstat(stream.fileno())
@@ -601,7 +606,8 @@ class AccountManager:
         _need(schema_sha256 == self._schema().fingerprint, "account_protocol_schema_differs")
         token = uuid.uuid4().hex
         profile = "official-source-" + token[:16]
-        bundle = {"schema": 2, "profile": profile, "tables": {table: [] for table, _columns, _keys in _ACCOUNT_TABLES}}
+        bundle = {"schema": ACCOUNT_SCHEMA, "profile": profile,
+                  "tables": {table: [] for table, _columns, _keys in _ACCOUNT_TABLES}}
         bundle["tables"]["profiles"] = [{"name": profile, "server_id": server_id, "public_id": public_id}]
         bundle["tables"]["snapshots"] = [{"profile": profile, "response": payload, "schema_sha256": schema_sha256}]
         bundle["tables"]["starter_profiles"] = [{"profile": profile, "version": 0}]
@@ -761,7 +767,8 @@ class AccountManager:
                     installed = {"schema": bundle["schema"], "profile": profile, "tables": {}}
                     for table, _columns, _keys in _ACCOUNT_TABLES:
                         key = "name" if table == "profiles" else "profile"
-                        installed["tables"][table] = [{**row, key: profile} for row in bundle["tables"][table]]
+                        installed["tables"][table] = [{**row, key: profile}
+                                                      for row in State.retained_rows(table, bundle["tables"][table])]
                     summary = self._summary(mode, installed, State.account_revision(installed))
                     before_status = self.status()
                     backup, committed_revision, consumed = [], [], None
