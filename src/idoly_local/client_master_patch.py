@@ -14,6 +14,7 @@ the banners. docs/gift-and-ticket-gacha.md explains how the pages are made.
 from __future__ import annotations
 
 import base64
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -30,7 +31,8 @@ ORIGINAL_SHA256 = "5185af644a44a5a41262ed4d5cedb6cfc4d1e8f1a6b2c9eb207e1b6ed7a9b
 PATCHED_SHA256 = "fdb86bf1ee5c7ef3fe10f91f57a0ac65b62aef8a298a8b3c368fd5cc24614af9"
 # The game names its downloads by URL and compares only sizes, and the size stays the
 # same. A changed copy therefore always needs another name.
-PACK_NAME = "reopened-conditions-" + PATCHED_SHA256[:24] + ".db"
+_PREFIX = "reopened-conditions-"
+PACK_NAME = _PREFIX + PATCHED_SHA256[:24] + ".db"
 TAG_NAME = "active-reopened-master-tag.json"
 _MAX_TAG = 512 * 1024
 
@@ -83,6 +85,10 @@ def _install(original, copy):
     if _sha256(raw) != PATCHED_SHA256:
         raise ValueError("The Condition patch is damaged")
     _replace(copy, raw)
+    for older in copy.parent.glob(_PREFIX + "*.db"):  # Of an app version with another list of banners.
+        if older != copy:
+            with suppress(OSError):
+                older.unlink()
 
 
 def _read(path, limit):

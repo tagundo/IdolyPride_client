@@ -23,7 +23,7 @@ from idoly_local import client_master_patch as patch
 from idoly_local.client_master_patch import PACK_NAME, REOPENED, TAG_NAME, reopen_conditions
 from idoly_local.runtime_facts import RuntimeFacts
 
-DESCRIPTOR = Path(__file__).resolve().parents[1] / "data/protocol/idolypride-6.1.1.pb"
+DESCRIPTOR = "protocol/idolypride-6.1.1.pb"
 TAGS = ("master-tag.json", "languages/ko/master-tag.json", "languages/en/master-tag.json")
 PACKS = "assets/master"
 
@@ -154,6 +154,15 @@ def test_a_full_disk_leaves_no_partial_file(small, monkeypatch, call):
     monkeypatch.undo()
 
 
+def test_only_the_copy_of_another_app_version_is_removed(small):
+    older = small.packs / "reopened-conditions-0123456789abcdef01234567.db"
+    older.write_bytes(b"older")
+    before = files(small.root)
+    assert reopen(small.root)[1] == REOPENED and not older.exists()
+    del before[f"{PACKS}/{older.name}"]
+    assert before.items() <= files(small.root).items()
+
+
 def test_the_leftover_of_a_stopped_start_is_replaced(small):
     (small.packs / ("." + PACK_NAME + ".part")).write_bytes(b"half")
     assert reopen(small.root)[1] == REOPENED
@@ -177,7 +186,7 @@ def test_the_running_server_lists_the_banners_only_with_the_patched_pack(small, 
     kit = Kit(tmp_path / "kit")
     root = kit.master.parent
     (root / "protocol").mkdir()
-    (root / "protocol" / DESCRIPTOR.name).write_bytes(DESCRIPTOR.read_bytes())
+    (root / DESCRIPTOR).write_bytes((Path(__file__).resolve().parents[1] / "data" / DESCRIPTOR).read_bytes())
     small.root.rename(root / "original-master")
     small.root = root / "original-master"
     (small.root / "media-master-tag.json").write_bytes((small.root / TAGS[0]).read_bytes())
@@ -219,7 +228,7 @@ def seal(number, text, key, salt):
     return (salt if number == 0 else b"") + body + code
 
 
-def frozen_pages(raw, key, work):
+def frozen_pages(raw, key, schema, work):
     """Empty the six periods with SQLite and return the pages that this changes.
 
     SQLCipher draws random nonces, so every changed page is sealed again to give
@@ -229,9 +238,8 @@ def frozen_pages(raw, key, work):
     from Crypto.Cipher import AES
     from google.protobuf import message_factory
     from idoly_local.master_build import _sqlcipher_driver
-    from idoly_local.schema import Schema
 
-    schema, size = Schema.from_descriptor_set(DESCRIPTOR), patch.PAGE_BYTES
+    size = patch.PAGE_BYTES
     row_type = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName("master.Condition"))
     copy = work / "edited.db"
     copy.write_bytes(raw)
@@ -270,7 +278,8 @@ def apply(raw, pages):
 
 
 def extract(archive, root):
-    """The master folder of the pinned archive with its tags and Condition pack only."""
+    """The master folder of the pinned archive with its tags and Condition pack only, and the schema."""
+    from idoly_local.schema import Schema
     with ZipFile(archive) as source:
         base = "data/original-master/"
         names = [name for name in source.namelist() if name.startswith(base) and name.endswith("master-tag.json")]
@@ -283,7 +292,8 @@ def extract(archive, root):
         (root / PACKS).mkdir(parents=True)
         for name in packs:
             (root / PACKS / name).write_bytes(source.read(f"{base}{PACKS}/{name}"))
-    return packs
+        (root / "schema.pb").write_bytes(source.read("data/" + DESCRIPTOR))
+    return packs, Schema.from_descriptor_set(root / "schema.pb")
 
 
 @pytest.fixture
@@ -293,13 +303,13 @@ def pinned(tmp_path):
         pytest.skip("Set IDOLY_LATEST_SERVER_DATA to the pinned latest ServerData.zip")
     pytest.importorskip("sqlcipher3")
     root = tmp_path / "original-master"
-    return SimpleNamespace(root=root, packs=extract(Path(archive), root))
+    packs, schema = extract(Path(archive), root)
+    return SimpleNamespace(root=root, packs=packs, schema=schema)
 
 
 def test_the_pinned_data_is_patched_in_all_languages_and_only_six_rows_differ(pinned):
     from idoly_local.master_build import _sqlcipher_driver
     from idoly_local.master_translation_build import read_master_rows
-    from idoly_local.schema import Schema
     (name, original), = pinned.packs.items()  # Six tags, both modes, one file.
     raw = (pinned.root / PACKS / name).read_bytes()
     for tag in TAGS:
@@ -307,10 +317,9 @@ def test_the_pinned_data_is_patched_in_all_languages_and_only_six_rows_differ(pi
         assert path.name == TAG_NAME and reopened == REOPENED
     assert (pinned.root / PACKS / name).read_bytes() == raw
     driver, _version = _sqlcipher_driver()
-    schema = Schema.from_descriptor_set(DESCRIPTOR)
     served = next(row for row in json.loads(path.read_text())["masterTagPacks"] if row["type"] == "Condition")
-    before = read_master_rows(schema, driver, pinned.root / PACKS, original)
-    after = read_master_rows(schema, driver, pinned.root / PACKS, served)
+    before = read_master_rows(pinned.schema, driver, pinned.root / PACKS, original)
+    after = read_master_rows(pinned.schema, driver, pinned.root / PACKS, served)
     assert len(before) == len(after) == 30_814
     changed = {old["id"]: (old, new) for old, new in zip(before, after) if old != new}
     assert set(changed) == REOPENED
@@ -328,17 +337,18 @@ def test_the_frozen_pages_are_exactly_the_described_edit(pinned, tmp_path):
     (name, original), = pinned.packs.items()
     raw = (pinned.root / PACKS / name).read_bytes()
     assert sha(raw) == patch.ORIGINAL_SHA256
-    pages = frozen_pages(raw, bytes.fromhex(original["cryptoKey"]), tmp_path)
+    pages = frozen_pages(raw, bytes.fromhex(original["cryptoKey"]), pinned.schema, tmp_path)
     assert pages == {number: base64.b85decode(text.replace("\n", "")) for number, text in patch._PAGES.items()}
     assert sha(apply(raw, pages)) == patch.PATCHED_SHA256
 
 
 def main(archive):
     with tempfile.TemporaryDirectory() as temporary:
-        (name, original), = extract(Path(archive), Path(temporary) / "master").items()
+        packs, schema = extract(Path(archive), Path(temporary) / "master")
+        (name, original), = packs.items()
         raw = (Path(temporary) / "master" / PACKS / name).read_bytes()
         patch.PACK_BYTES = len(raw)
-        pages = frozen_pages(raw, bytes.fromhex(original["cryptoKey"]), Path(temporary))
+        pages = frozen_pages(raw, bytes.fromhex(original["cryptoKey"]), schema, Path(temporary))
     print(f'PACK_BYTES, PAGE_BYTES = {len(raw):_}, {patch.PAGE_BYTES}')
     print(f'ORIGINAL_SHA256 = "{sha(raw)}"\nPATCHED_SHA256 = "{sha(apply(raw, pages))}"\n_PAGES = {{')
     for number, page in pages.items():
