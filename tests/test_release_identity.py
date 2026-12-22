@@ -90,3 +90,20 @@ def test_focused_checks_have_no_publication_credentials_or_build_steps():
     assert "tests/test_publish_optimized_release.py" in job
     assert "tests/test_release_identity.py" in job
     assert "tools/publish_optimized_release.py" not in job
+
+
+def test_the_release_checks_restored_features_with_the_original_masters_and_a_real_engine():
+    portable = workflow("release-all-platforms.yml").split("\n  portable:\n", 1)[1].split("\n  performance:\n", 1)[0]
+    steps = portable.split("\n      - ")
+    verify = next(index for index, step in enumerate(steps) if "latest.verify_payload(payload)" in step)
+    check = next(index for index, step in enumerate(steps) if "restored-contracts.xml" in step)
+    assert verify < check < next(index for index, step in enumerate(steps) if "idoly-portable/tests.xml" in step)
+    assert any("go-version: '1.27.3'" in step for step in steps[:check])
+    step = steps[check]
+    for name in ("IDOLY_LATEST_SERVER_DATA", "IDOLY_TEST_MASTER_DIR", "IDOLY_LIVE_MASTER_DIR", "IDOLY_LIVE_LIBRARY"):
+        assert name + ": ${{ runner.temp }}/" in step
+    assert "native-live-engine/scripts/build.py --target linux" in step and "continue-on-error" not in portable
+    # The step finds its files by the inputs they read; the engine test is one of them.
+    pattern = re.compile(re.search(r"grep -lE '([^']+)' tests/test_\*\.py", step)[1])
+    files = {path.name for path in (ROOT/"tests").glob("test_*.py") if pattern.search(path.read_text())}
+    assert {"test_main_live_native.py", "test_card_growth.py", "test_missions.py", "test_restored_masters.py"} <= files

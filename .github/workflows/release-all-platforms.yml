@@ -28,7 +28,7 @@ env:
 jobs:
   portable:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +42,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.13.5'
@@ -161,6 +165,46 @@ jobs:
           assert not any(list(root.iter(tag)) for tag in ('failure','error','skipped'))
           assert all(int(suite.get(key,'0')) == 0 for suite in root.iter('testsuite')
                      for key in ('failures','errors','skipped'))
+          PY
+      - name: Require the restored features against the original masters and the real live engine
+        shell: bash
+        env:
+          IDOLY_LATEST_SERVER_DATA: ${{ runner.temp }}/idoly-latest-media/ServerData.zip
+          IDOLY_TEST_MASTER_DIR: ${{ runner.temp }}/idoly-latest-media/server/data/master-json
+          IDOLY_LIVE_MASTER_DIR: ${{ runner.temp }}/idoly-latest-media/server/data/master-json
+          IDOLY_LIVE_LIBRARY: ${{ runner.temp }}/idoly-live-engine/libidoly_live.so
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+          payload = pathlib.Path(os.environ['IDOLY_LATEST_SERVER_DATA'])
+          # The step above checked the SHA-256 of this archive and of its members.
+          with zipfile.ZipFile(payload) as archive:
+              archive.extractall(payload.parent/'server', [name for name in archive.namelist() if name.startswith('data/')])
+          PY
+          uv run --locked python -B native-live-engine/scripts/build.py --target linux --go "$(command -v go)" \
+            --cache "$RUNNER_TEMP/idoly-live-engine-cache" --output "$RUNNER_TEMP/idoly-live-engine"
+          # Every test file that reads one of these inputs, so that a new one joins by itself.
+          mapfile -t files < <(grep -lE 'IDOLY_(LATEST_SERVER_DATA|TEST_MASTER_DIR|LIVE_LIBRARY)' tests/test_*.py)
+          uv run --locked --all-extras python -m pytest -q "${files[@]}" \
+            --junitxml="$RUNNER_TEMP/idoly-portable/restored-contracts.xml" \
+            | tee "$RUNNER_TEMP/idoly-portable/restored-contracts.txt"
+          python3 - "${files[@]}" <<'PY'
+          import os, pathlib, sys, xml.etree.ElementTree as ET
+          root = ET.parse(pathlib.Path(os.environ['RUNNER_TEMP'])/'idoly-portable/restored-contracts.xml').getroot()
+          assert not any(list(root.iter(tag)) for tag in ('failure','error'))
+          # Private official captures and other payloads are never available here.
+          allowed = ('IDOLY_OFFICIAL_USER_GET_DIR', 'IDOLY_KOREAN_SERVER_DATA',
+                     'Original public master catalog is unavailable', 'Original public master archive is unavailable')
+          ran, skipped = set(), []
+          for case in root.iter('testcase'):
+              reasons = [row.get('message','') for row in case.iter('skipped')]
+              if not reasons:
+                  ran.add(case.attrib['classname'].rsplit('.',1)[-1])
+              skipped += [(case.attrib['name'], reason) for reason in reasons if not any(text in reason for text in allowed)]
+          assert not skipped, skipped
+          expected = {pathlib.Path(name).stem for name in sys.argv[1:]}
+          assert 'test_main_live_native' in expected and expected <= ran, expected - ran
           PY
       - name: Prepare Swift system modules before bounded formatter checks
         shell: bash
