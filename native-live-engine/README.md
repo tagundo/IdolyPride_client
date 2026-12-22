@@ -1,6 +1,6 @@
 # 일반 라이브 계산 라이브러리 기반
 
-`live-v6` 계산 엔진과 C ABI 어댑터의 최소 소스입니다. **명시적인 로컬 규칙이며 공식 서버와 점수가 같다는 검증은 없습니다.** 앱은 이 라이브러리를 선택적으로 포함하고, 기본값이 꺼진 실험 기능으로 메인 영역 1~6의 `Quest.Start`에 연결합니다. 지원 조건·정산·재시도 저장은 [메인 라이브 안내](../docs/first-live-support.md)를 참고합니다.
+`live-v6` 계산 엔진과 C ABI 어댑터의 최소 소스입니다. **명시적인 로컬 규칙이며 공식 서버와 점수가 같다는 검증은 없습니다.** 앱은 이 라이브러리를 선택적으로 포함하고, 기본값이 꺼진 실험 기능으로 메인 영역 1~125와 데일리 라이브의 `Quest.Start`에 연결합니다. 지원 조건·정산·재시도 저장은 [메인 라이브 안내](../docs/first-live-support.md)를 참고합니다.
 
 원본은 [vertesan/solis-server](https://github.com/vertesan/solis-server/tree/9b67c06939403d7035e1795745f791340a775868) 커밋 `9b67c06939403d7035e1795745f791340a775868`입니다. Go 엔진 12개·embed YAML 3개·생성 protobuf 4개를 가져왔고, 그중 Go 엔진 5개를 고쳤습니다. [source-manifest.json](source-manifest.json)은 이 19개 파일과 원본 LICENSE의 해시, 별도 작성한 어댑터와 iOS용 `ios/process_guard.c`의 해시를 기록합니다. `papi_grpc.pb.go`, DB·HTTP·gRPC 서버·인증 코드는 포함하지 않습니다.
 

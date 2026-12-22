@@ -207,6 +207,10 @@ def test_the_size_rules_fit_into_one_zip_and_the_apps_agree():
     assert f"MAX_ARCHIVE_BYTES = {value}L * 1024 * 1024;" in java.read_text()
     assert f"<= {value} * 1024 * 1024):" in (root / "android-server/app/src/main/python/android_server_runtime.py").read_text()
     assert f"_ACCOUNT_ARCHIVE_LIMIT = {value} * 1024 * 1024" in (root / "macos-server/engine.py").read_text()
+    assert f"accountImport ? {value}ULL * 1024ULL * 1024ULL" in (root / "ios-unified/native/IdolySettings.m").read_text()
+    for folder, size in (("values", "1GiB"), ("values-ko", "1GiB"), ("values-ja", "1GiB"), ("values-en", "1 GiB")):
+        texts = (root / "android-server/app/src/main/res" / folder / "strings.xml").read_text(encoding="utf-8")
+        assert value == "1024" and size in next(line for line in texts.splitlines() if '"accounts_too_large"' in line)
 
 
 def rebuilt(path, target, change, *, compression=ZIP_STORED, seal=True):

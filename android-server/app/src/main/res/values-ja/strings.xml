@@ -163,7 +163,7 @@
     <string name="latest_game_exception">最近のゲーム例外: %1$s</string>
     <string name="master_transfer_failed">マスターファイル転送エラー · %1$s / %2$s</string>
     <string name="experimental_main_live">メインライブの実験機能を使用</string>
-    <string name="experimental_main_live_notice">メインエリア1〜6のスコアライブに対応しています。フォトを装備したユニットは開始できません。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。</string>
+    <string name="experimental_main_live_notice">メインライブのエリア1〜125(NPCとの対戦を含む)と、通常アカウントのデイリーライブに対応しています。ハイスコアライブとVENUSタワーにはまだ対応していません。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。</string>
     <string name="download_missing_resources">未保存のゲームリソースをダウンロード</string>
     <string name="download_missing_resources_notice">ゲームが要求したファイルのみダウンロードし、この端末に保存します。無効にすると保存済みファイルのみ提供します。</string>
     <string name="media_mode">鑑賞用の全解放</string>
@@ -374,7 +374,7 @@
     <string name="diagnostics_details_expanded">状態・最近のログを表示 ▴</string>
     <string name="diagnostics_export_notice">ゲーム・サーバーの状態と最近のログをJSONファイルにまとめて保存します。</string>
     <string name="accounts_title">ユーザー管理</string>
-    <string name="accounts_notice">通常・鑑賞アカウントを別々に管理します。アカウントZIPにはゲームの保存・進行データが含まれ、リソースZIPとは別です。選択したアカウントは次回のサーバー起動から使用します。</string>
+    <string name="accounts_notice">通常・鑑賞アカウントを別々に管理します。アカウントZIPにはゲームの保存・進行データと撮影した写真が含まれ、リソースZIPとは別です。選択したアカウントは次回のサーバー起動から使用します。</string>
     <string name="accounts_waiting">アカウントの状態確認待ち</string>
     <string name="accounts_ready">アカウントの選択・バックアップを利用できます。</string>
     <string name="accounts_complete">アカウント作業が完了しました。</string>
@@ -445,7 +445,7 @@
     <string name="server_check_account">選択したアカウント</string>
     <string name="server_check_unknown">その他の確認</string>
     <string name="accounts_clone_notice">複製は同じゲームアカウントの保存データの分岐です。ゲーム内IDと進行状況をそのままコピーし、ローカルの保存枠のみ新しく作成します。</string>
-    <string name="accounts_too_large">取り込めるアカウントZIPは最大128MiBです。リソースZIPはゲームリソースのメニューから取り込んでください。</string>
+    <string name="accounts_too_large">取り込めるアカウントZIPは最大1GiBです。リソースZIPはゲームリソースのメニューから取り込んでください。</string>
     <string name="accounts_empty_archive">選択したアカウントZIPは空です。別のファイルを選択してください。</string>
     <string name="accounts_provider_permission">選択したファイルにアクセスできません。ファイルアプリの保存先とアクセス権限を確認し、選び直してください。</string>
     <string name="accounts_preparing">アカウント管理データを準備し、保存データを確認中…</string>

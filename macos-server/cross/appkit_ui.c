@@ -743,7 +743,7 @@ static void make_window(void) {
     add_label(document, "감상용 저장은 일반 진행과 별도로 보관됩니다. 변경 후 서버를 다시 시작하고 게임 타이틀에서 다시 로그인해 주세요.", 72, 38, 11, 1);
     G.live = add_button(document, "메인 라이브 실험 기능 사용", 8, 114, 470, C_LIVE, 1);
     id_set_long(G.live, "setState:", G.liveMode);
-    add_label(document, "메인 영역 1~6만 지원하며 로컬 점수 규칙을 사용합니다. 기본값은 꺼짐입니다.", 146, 28, 11, 1);
+    add_label(document, "메인 라이브 영역 1~125(NPC 대결 포함)와 일반 계정의 데일리 라이브를 로컬 규칙으로 계산합니다. 기본값은 꺼짐입니다.", 146, 28, 11, 1);
     G.download = add_button(document, "없는 게임 리소스 내려받기", 8, 180, 470, C_DOWNLOAD, 1);
     id_set_long(G.download, "setState:", G.downloadMode);
     add_label(document, "게임이 요청한 리소스만 보관합니다. 끄면 이미 보관한 파일만 제공합니다. IPA 설치 파일은 내려받지 않습니다.", 212, 36, 11, 1);
