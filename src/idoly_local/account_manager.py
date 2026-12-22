@@ -279,8 +279,10 @@ def _picture_member(name):
 
 def _picture_names(schema, bundle):
     """The names of all pictures that belong to photos of this account."""
+    if photo_store.field_numbers(schema) is None:
+        return set()
     snapshot = schema.response_type("/api.User/Get").FromString(bundle["tables"]["snapshots"][0]["response"])
-    photos = {photo.assetId for photo in getattr(snapshot, "photos", ()) if photo.imageType == photo_store.USER_IMAGE}
+    photos = {photo.assetId for photo in snapshot.photos if photo.imageType == photo_store.USER_IMAGE}
     return {name for photo in photos for name in photo_store.names(photo) if photo_store.valid_name(name)}
 
 
@@ -622,10 +624,11 @@ class AccountManager:
             raise
         return received
 
-    def _finish_pictures(self, folder, bundle):
+    @staticmethod
+    def _finish_pictures(folder, received):
         """After the commit; an interrupted move is made up for when the server starts."""
         try:
-            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in _picture_names(self._schema(), bundle)})
+            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in received})
         except OSError:
             pass
 
@@ -890,7 +893,7 @@ class AccountManager:
                     except BaseException:
                         folder.discard(received)
                         raise
-                    self._finish_pictures(folder, bundle)
+                    self._finish_pictures(folder, received)
                     cloned, _ = state.account_snapshot(profile)
                     result = {"account": self._summary(mode, cloned, revision)}
                 elif action == "accounts_select":
@@ -991,7 +994,7 @@ class AccountManager:
                     # Expendable-copy cleanup/status refresh cannot turn that
                     # success into a retry of an already-applied replacement.
                     committed_status = before_status
-                    self._finish_pictures(folder, bundle)
+                    self._finish_pictures(folder, received)
                     summary["revision"] = revision
                     result = {"account": summary, "restore_point": backup[0] if backup else None,
                               "restart_required": True}

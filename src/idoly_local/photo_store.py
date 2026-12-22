@@ -187,6 +187,18 @@ class PictureFolder:
         return value
 
 
+def field_numbers(schema) -> tuple[int, ...] | None:
+    """Where ``User.Get`` keeps the picture ids, or None for a schema without them."""
+    fields = schema.response_type(_USER).DESCRIPTOR.fields_by_name
+    if "photos" not in fields or "user" not in fields:
+        return None
+    user, photo = (fields[name].message_type.fields_by_name for name in ("user", "photos"))
+    if "nextPhotoImageIds" not in user or not {"assetId", "imageType"} <= set(photo.keys()):
+        return None
+    return (fields["user"].number, user["nextPhotoImageIds"].number, fields["photos"].number,
+            photo["assetId"].number, photo["imageType"].number)
+
+
 def _fields(raw):
     """Yield (number, value) of one protobuf message: bytes for a length, an integer for a varint."""
     at, end = 0, len(raw)
@@ -240,20 +252,11 @@ class PictureFiles:
         self._state, self._schema, self._profile = state, schema, profile
         self._log = log if log is not None else lambda message: None
         self._seen = None
-        self._numbers = self._field_numbers(schema.response_type(_USER).DESCRIPTOR.fields_by_name)
+        self._numbers = field_numbers(schema)
         try:
             self.clean()
         except (OSError, ValueError):
             self._log("Photo picture storage could not be cleaned")
-
-    @staticmethod
-    def _field_numbers(fields):
-        """Where the wire keeps the picture ids, or None for a schema without photos."""
-        if "photos" not in fields or "nextPhotoImageIds" not in fields["user"].message_type.fields_by_name:
-            return None
-        user, photo = fields["user"].message_type.fields_by_name, fields["photos"].message_type.fields_by_name
-        return (fields["user"].number, user["nextPhotoImageIds"].number, fields["photos"].number,
-                photo["assetId"].number, photo["imageType"].number)
 
     # The game client.
 
