@@ -501,6 +501,22 @@ def test_live_switch_is_off_by_default_and_applies_at_the_next_launch_without_lo
     assert not any("엔진이 이 앱에 포함되지 않아" in str(event) for event in h.bridge.events)
 
 
+def test_untouched_live_switch_leaves_a_preference_file_that_older_apps_accept(harness):
+    h = harness; start(h); path = h.data / "ios-host.json"
+    # Every key that apps built before the switch know; they refuse to start with another one.
+    known = {"schema", "media_mode", "download_missing_resources", "language", "interface_language"}
+    saved = lambda: json.loads(path.read_text())
+    assert saved().keys() <= known
+    assert command(h, "save_options", media_mode=False)["ok"] and saved().keys() <= known
+    assert command(h, "save_interface_language", interface_language="ja")["ok"] and saved().keys() <= known
+    assert saved()["media_mode"] is False and saved()["interface_language"] == "ja"
+    assert command(h, "save_options", experimental_main_live=True)["ok"]
+    assert command(h, "save_interface_language", interface_language="en")["ok"]
+    assert saved()["experimental_main_live"] is True
+    assert command(h, "save_options", experimental_main_live=False)["result"]["options"]["experimental_main_live"] is False
+    assert saved().keys() <= known and saved()["interface_language"] == "en"
+
+
 @pytest.mark.parametrize("value", [1, "true", None])
 def test_live_switch_rejects_non_boolean_values(harness, value):
     h = harness; start(h); before = (h.data / "ios-host.json").read_bytes()
@@ -709,7 +725,7 @@ def test_immediate_interface_language_preserves_pending_game_options(harness, mo
         reply = command(h, "save_interface_language", interface_language=locale)
         assert reply["ok"] and reply["result"] == {"interface_language": locale}
         saved = json.loads((h.data / "ios-host.json").read_text())
-        assert saved == {**before["options"], "interface_language": locale}
+        assert {"experimental_main_live": False, **saved} == {**before["options"], "interface_language": locale}
         assert h.subject.status()["effective_options"] == before["effective_options"]
         assert h.subject.status()["restart_required"] is True
         assert (h.data / "client-language.json").read_bytes() == language_file

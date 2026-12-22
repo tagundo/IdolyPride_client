@@ -248,6 +248,14 @@ def _atomic_json(path, value, *, only_missing=False):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _write_options(data, options, *, only_missing=False):
+    # Apps built before the live switch refuse to start with a key they do not
+    # know. Only a user who turned it on is affected by going back to one.
+    if not options["experimental_main_live"]:
+        options = {key: value for key, value in options.items() if key != "experimental_main_live"}
+    _atomic_json(data / "ios-host.json", options, only_missing=only_missing)
+
+
 def _directory(value, *, create=False):
     path = Path(value)
     if not path.is_absolute() or path.is_symlink():
@@ -555,7 +563,7 @@ class _Host:
             _register_app_startup_receipt(bundle)
             self._translations(bundle / "ServerData.zip", resources, self._log, data_dir=data)
             wrapper_stage = "storage"
-            _atomic_json(data / "ios-host.json", DEFAULT_OPTIONS, only_missing=True)
+            _write_options(data, DEFAULT_OPTIONS, only_missing=True)
             _atomic_json(data / "client-language.json", {"schema": 1, "language": "ko"}, only_missing=True)
             _directory(data / "imports", create=True); _directory(data / "tmp/exports", create=True)
             options = self._options()
@@ -1084,7 +1092,7 @@ class _Host:
                 raise ValueError("Server preference storage is unavailable")
             options = self._options()
             options["interface_language"] = value["interface_language"]
-            _atomic_json(self._paths[1] / "ios-host.json", options)
+            _write_options(self._paths[1], options)
             return {"interface_language": options["interface_language"]}
         if action == "diagnostics_clear":
             if self._paths is None:
@@ -1140,7 +1148,7 @@ class _Host:
                 if value["interface_language"] not in ("system", "ko", "ja", "en"):
                     raise ValueError("Invalid interface language")
                 options["interface_language"] = value["interface_language"]
-            _atomic_json(self._paths[1] / "ios-host.json", options)
+            _write_options(self._paths[1], options)
         elif action.startswith("save_"):
             self._save(action, value.get("settings"))
         else:

@@ -18,7 +18,7 @@ Artifacts remain unsigned/ad-hoc development IPAs until user sideload/PlayCover 
 ## Optional live calculation engine
 
 - `Frameworks/IdolyLive.framework/IdolyLive` is the AGPL Go engine of `native-live-engine/` behind its C ABI version 1. `idoly_local.ios_host` derives this path from the app bundle; neither the web page nor a command can supply another one.
-- `experimental_main_live` in `ios-host.json` is off by default, has the same meaning as on Android and macOS, and applies at the next server start. An older file without the key means off.
+- `experimental_main_live` in `ios-host.json` is off by default, has the same meaning as on Android and macOS, and applies at the next server start. A file without the key means off. The key is written only while the switch is on, because apps built before it refuse to start with an unknown key.
 - Nothing loads the framework at app or server start. The first live, or an explicit `live_engine_check`, loads it once through ctypes on a Python worker; it then stays loaded until the process ends.
 - A missing, unsigned or incompatible framework never stops the server. Only `Quest.Start` is refused, with FAILED_PRECONDITION and a fixed reason in the server log. `status.live_engine` reports `included`, `state`, `verified` and the loader's reason without the container path.
 - Loading must leave the process as it was: SIGPIPE stays literally SIG_IGN (the guard above reads it again before every server start), SIGURG and all other dispositions, the working directory and the file limit are unchanged. Only SIGSEGV, SIGBUS and SIGFPE get a Go handler, which forwards faults outside Go to the previous one. Reasons and Go source references are in [the engine README](../native-live-engine/README.md#ios-프로세스-안전).
