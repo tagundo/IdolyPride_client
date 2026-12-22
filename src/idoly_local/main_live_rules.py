@@ -219,8 +219,8 @@ def record_clear(tx, live, cards, result, reward, plays=1) -> None:
     """What every clear does: fans, song mastery, the counters, the best score and the event.
 
     ``plays`` is above one for a daily live that was played several times at once.
-    Two official accounts count each of these plays for the area, the quest, the
-    mastery and the missions, although only one score is saved.
+    An official account counted each of these plays for the area, the quest, the
+    mastery and the missions, although only one score was saved.
     """
     snapshot, player = tx.snapshot, result.userInfos[0]
     quest, area = _find(snapshot.quests, "questId", live.id), _find(snapshot.areas, "areaId", live.area["id"])

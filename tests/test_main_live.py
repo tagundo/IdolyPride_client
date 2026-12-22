@@ -47,7 +47,8 @@ def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(
     # Every clear names the idols on stage, not only the clear that finishes an area.
     assert list(after.user.questMainAreaLastClearCharacterIds) == ["char-" + name for name in "abcde"]
     assert_reply_covers_changes(before, after, reply)
-    assert [row.lightFanAmount for row in after.characters] == [107, 108, 109, 110, 111]
+    assert [(row.lightFanAmount, row.audienceCandidateAmount) for row in after.characters] == [
+        (number, 10) for number in range(107, 112)]
     assert after.tutorials == before.tutorials and not reply.HasField("hierarchyChangeInfo")
     assert reply.result.detailLogId == QUEST and reply.result.isDisplayDetailAvailable
     assert UNKNOWN in game.state.snapshot("player")[0] and all(UNKNOWN in card.SerializeToString() for card in after.cards)
@@ -183,6 +184,9 @@ def test_an_exact_retry_is_the_stored_reply_and_a_new_identity_replays_without_r
     assert snapshot.user.managerExp == 10 and all(card.totalExp == 40 for card in snapshot.cards)
     assert snapshot.items[0].amount == 390 and snapshot.accessories[0].amount == 1
     assert (snapshot.areas[0].clearQuestCount, snapshot.areas[0].dailyClearCount) == (1, 2)
+    game.engine.score, game.kit.now = 5999, NOW + 1
+    lower = call(game, "3")
+    assert lower.highestScore == 6000 and current(game).quests[0].highestScoreTime == NOW
     restart(game)
     assert call(game).SerializeToString() == first
 

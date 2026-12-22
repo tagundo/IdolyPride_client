@@ -137,6 +137,9 @@ def test_free_plays_end_after_five_and_every_later_play_costs_a_pass(daily):
     assert passes() == {"pass-gold": 94, "pass-film": 9, "pass-special": 2}
     assert gold(reply.reward.clearRewards) == [700] and progress(daily, "daily-gold") == [(12, NOW)]
     assert_reply_covers_changes(before, current(daily), reply)
+    # Plays with passes count as clears of the day, and a further pass still works.
+    assert listed(top(daily))[GOLD].playableCount == 0
+    assert call(daily, "8", questId=GOLD, useDailyTicket=True).result.cleared and passes()["pass-gold"] == 93
     # The special area has its own free plays and its own pass, not another item of the same type.
     call(daily, "5", questId=SPECIAL, playCount=5)
     call(daily, "6", questId=SPECIAL, playCount=2, useDailyTicket=True)
@@ -167,7 +170,10 @@ def test_the_lists_follow_the_official_ones_before_and_after_the_first_clears(da
     assert menu.areas == after.dailyAreas and not menu.bulkDailyInfos
     level = lambda value: change(daily, lambda snapshot: setattr(snapshot.user, "managerLevel", value))
     level(7)
-    assert not listed(top(daily))["daily-gold-2"].isPlayable
+    daily.kit.now += DAY
+    locked = listed(top(daily))["daily-gold-2"]
+    assert not locked.isPlayable and locked.playableCount == 0 and listed(top(daily))[GOLD].playableCount == 5
+    daily.kit.now -= DAY
     refused(daily, RpcCode.FAILED_PRECONDITION, "not open yet", questId="daily-gold-2")
     level(8)
     refused(daily, RpcCode.FAILED_PRECONDITION, "not open yet", questId="daily-gold-3")
@@ -221,6 +227,7 @@ def test_bulk_play_uses_the_free_plays_with_the_units_of_the_last_clears(daily):
         snapshot.photos.add(photoId="ph")
         row = snapshot.deckPositions[0]
         row.part1AccessoryId, row.costumeId, row.hairId = "ac-vocal", "cos-a-day", "hair-a-day"
+        snapshot.deckPositions[2].costumeId = "cos-c-day"
         row.photoIds.append("ph")
         snapshot.deckPositions[1].part1AccessoryId = "ac-vocal"
     change(daily, equip)
@@ -232,6 +239,7 @@ def test_bulk_play_uses_the_free_plays_with_the_units_of_the_last_clears(daily):
         snapshot.deckPositions[4].cardId, snapshot.deckPositions[3].cardId = "card-d-3", "card-e-3"
         snapshot.accessories[-1].amount = 1
         del snapshot.photos[:]
+        del snapshot.costumes[[row.costumeId for row in snapshot.costumes].index("cos-c-day")]
     change(daily, rebuild)
     infos = top(daily).bulkDailyInfos
     assert [(row.questId, row.rankType, row.rankPlus) for row in infos] == [(SPECIAL, S, 0), (GOLD, S_PLUS, 2)]
@@ -246,9 +254,10 @@ def test_bulk_play_uses_the_free_plays_with_the_units_of_the_last_clears(daily):
     assert_reply_covers_changes(before, after, reply)
     assert len(daily.engine.calls) == 2 and progress(daily, "daily-gold") == progress(daily, "daily-special") == [(5, NOW)]
     units = [performer(daily.schema, prepared).userDeck for prepared in daily.engine.calls]
-    # The second accessory and the photo are gone; what is left is used.
+    # The second accessory, the photo and one outfit are gone; what is left is used.
     assert units[1].deckName == "Saved unit" and [card.cardId for card in units[1].cards] == [f"card-{name}-3" for name in "abcde"]
-    assert units[1].cards[0].displayCostumeId == "cos-a-day" and units[1].cards[0].vocal == units[1].cards[1].vocal + 64
+    assert [card.displayCostumeId for card in units[1].cards][:3] == ["cos-a-day", "cos-b-live", "cos-c-live"]
+    assert units[1].cards[0].vocal == units[1].cards[1].vocal + 64
     assert after.quests[-1].highestScore == 5000 and after.deckPositions == before.deckPositions
     saved = dump(daily)
     assert bulk(daily) == reply and dump(daily) == saved and len(daily.engine.calls) == 2
@@ -277,6 +286,9 @@ def test_a_lost_area_keeps_its_free_plays_and_does_not_stop_the_others(daily):
 
 def test_bulk_play_repeats_the_highest_cleared_stage_only(daily):
     call(daily, questId=GOLD)
+    daily.engine.score = 1000
+    call(daily, "4", questId=GOLD)
+    assert [(row.questId, row.rankType) for row in top(daily).bulkDailyInfos] == [(GOLD, C)]  # The last clear counts.
     call(daily, "2", questId="daily-gold-2")
     assert [row.questId for row in top(daily).bulkDailyInfos] == ["daily-gold-2"]
     call(daily, "3", questId=GOLD)  # A lower stage does not replace the unit.

@@ -323,7 +323,13 @@ def test_both_quest_lists_show_the_rival_of_a_locked_and_of_a_cleared_battle(gam
     assert rivals()[0][BATTLE] == (True, info)
 
 
-def test_a_battle_without_a_known_rival_is_refused(game, monkeypatch):
+def test_a_battle_needs_a_known_rival_and_no_clear_score(game, monkeypatch):
     before_the_battle(game)
+    battle = next(row for row in game.rows["Quest"] if row["id"] == BATTLE)
+    battle["clearScore"] = "1"
+    rewrite(game, "Quest")
+    refused(game, RpcCode.UNIMPLEMENTED, BATTLE, "a rule that is not restored")
+    battle["clearScore"] = "0"
+    rewrite(game, "Quest")
     monkeypatch.setattr(live_opponents, "_UNITS", {})
     refused(game, RpcCode.UNIMPLEMENTED, BATTLE, "a rule that is not restored")
