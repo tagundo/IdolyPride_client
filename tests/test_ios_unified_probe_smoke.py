@@ -211,6 +211,9 @@ def native_report(language="ko", run_index=None):
                 "button_action_dispatched": True, "button_dispatch_count": 1,
                 "duplicate_launch_called": True, "forwarded_after_button": True,
                 **{key:True for key in probe.LAUNCH_SETTINGS_FLAGS}},
+            "live_engine": {"reply_ok": True, "included": False, "state": "failed", "verified": False,
+                "reason": "Native live engine library is unavailable", "sigpipe_still_ignored": True,
+                "working_directory_unchanged": True},
             "corner_gesture": {"game_window_key": True, "matching_count": 1,
                 "recognizer_name": "idoly.server-menu-corner", "one_finger_count": 1, "three_finger_count": 0,
                 "minimum_press_seconds": 2.0, "allowable_movement_points": 12.0, "delegate_present": True,
@@ -2443,6 +2446,30 @@ def test_actual_game_window_has_one_configured_corner_hold_and_no_three_finger_h
     report["corner_gesture"][field] = value
     with pytest.raises(probe.ProbeError, match="corner_gesture_configuration_failed"):
         probe.validate_report(report)
+
+
+@pytest.mark.parametrize("change", [
+    {"included": True}, {"included": True, "state": "loaded"}, {"included": True, "verified": True},
+    {"included": True, "state": "failed", "verified": False, "reason": "code signature not valid"},
+    {"state": "loaded"}, {"verified": True}, {"verified": None}, {"included": 0}, {"reply_ok": False},
+    {"sigpipe_still_ignored": False}, {"working_directory_unchanged": False}])
+def test_live_engine_evidence_is_strict_and_keeps_the_loader_reason(change):
+    report = native_report()
+    report["live_engine"].update(change)
+    with pytest.raises(probe.ProbeError, match="live_engine_check_failed") as caught:
+        probe.validate_report(report)
+    assert report["live_engine"]["reason"] in caught.value.native_detail
+
+
+def test_live_engine_evidence_is_required_and_accepts_only_a_working_included_engine():
+    report = native_report()
+    del report["live_engine"]
+    with pytest.raises(probe.ProbeError, match="live_engine_check_failed"):
+        probe.validate_report(report)
+    report = native_report()
+    report["live_engine"].update(included=True, state="loaded", verified=True, reason=None, unchecked="not copied")
+    assert probe.validate_report(report)["live_engine"] == {"reply_ok": True, "included": True, "state": "loaded",
+        "verified": True, "sigpipe_still_ignored": True, "working_directory_unchanged": True}
 
 
 def test_corner_gesture_evidence_is_required_and_drops_unchecked_details():
