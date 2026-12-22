@@ -44,6 +44,7 @@ _LABELS = {
     "live_ability_unsupported": "보유 카드의 라이브 어빌리티 종류 미지원",
     "buddy_unsupported": "대여 버디 미지원",
     "native_unsupported": "네이티브 계산기가 미지원 입력을 거절함",
+    "native_input_rejected": "계산 엔진이 라이브 입력을 읽지 못함. 앱에 든 엔진이 서버보다 오래되었을 수 있음",
     "unclassified": "알려진 거절 사유에 해당하지 않음",
 }
 
@@ -89,6 +90,10 @@ def format_quest_start_rejection(path, code, details, facts=None):
         if path == _PATH and code == RpcCode.FAILED_PRECONDITION and type(details) is str and details in _ENGINE_REASONS:
             reason = _ENGINE_REASONS[details]
             return "live_rejection=" + reason + " · " + _LABELS[reason]
+        if (path == _PATH and code == RpcCode.INVALID_ARGUMENT and type(details) is str
+                and details.startswith("Native live engine: ")):
+            # An engine built for an older server refuses the input fields it does not know.
+            return "live_rejection=native_input_rejected · " + _LABELS["native_input_rejected"]
         if path != _PATH or code != RpcCode.UNIMPLEMENTED:
             return None
         reason = _reason(code, details)

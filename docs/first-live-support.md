@@ -76,7 +76,7 @@ B·C·D 표시 기준인 목표 점수의 120%·100%·0은 공식 기록 세 건
 
 1. 실험 기능을 켰는지, 시작 직후 서버 기록에 **일반 라이브 실험 기능 사용: 메인 영역 1~6 · 로컬 계산 규칙**이 있는지 확인합니다.
 2. 유닛에 카드 다섯 장이 있고 포토가 없는지 확인합니다.
-3. 서버 기록의 `live_rejection` 코드를 확인합니다. `photo_unsupported`는 포토, `quest_unsupported`는 영역 7 이후, `native_unsupported`는 엔진이 모르는 스킬입니다. 계정 식별자와 요청 원문은 기록하지 않습니다.
+3. 서버 기록의 `live_rejection` 코드를 확인합니다. `photo_unsupported`는 포토, `quest_unsupported`는 영역 7 이후, `native_unsupported`는 엔진이 모르는 스킬, `native_input_rejected`는 앱에 든 계산 엔진이 서버보다 오래된 경우입니다. 계정 식별자와 요청 원문은 기록하지 않습니다.
 
 Android·Mac은 엔진이 없거나 호환되지 않으면 서버 시작을 중단합니다. iOS는 서버를 계속 실행하고 라이브 시작만 거절합니다.
 

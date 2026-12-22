@@ -68,6 +68,14 @@ def test_deferred_engine_failures_have_a_fixed_reason_only_for_quest_start(detai
     assert format_quest_start_rejection(START, RpcCode.FAILED_PRECONDITION, detail + CANARY) is None
 
 
+def test_an_input_that_the_engine_cannot_read_has_a_fixed_reason_only_for_quest_start():
+    detail = "Native live engine: invalid live input JSON: json: unknown field \"bonuses\"" + CANARY
+    result = format_quest_start_rejection(START, RpcCode.INVALID_ARGUMENT, detail)
+    assert result.startswith("live_rejection=native_input_rejected · ") and "오래되었을" in result
+    assert CANARY not in result and "bonuses" not in result and "\n" not in result
+    assert format_quest_start_rejection('/api.Deck/Save', RpcCode.INVALID_ARGUMENT, detail) is None
+
+
 @pytest.mark.parametrize('detail', [CANARY, "Native live engineX: " + CANARY, None, 123])
 def test_unclassified_future_or_malformed_detail_is_fixed(detail):
     assert format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, detail) == (
