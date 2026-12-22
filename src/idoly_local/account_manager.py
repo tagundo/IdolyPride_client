@@ -26,6 +26,7 @@ import threading
 import time
 import uuid
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED, BadZipFile
+import zlib
 
 from . import photo_store
 from .rpc import RpcFailure
@@ -730,7 +731,7 @@ class AccountManager:
                     after.st_size, after.st_mtime_ns, after.st_ctime_ns), "account_file_changed")
         except OSError as error:
             raise _io_error(error) from None
-        except (BadZipFile, RuntimeError, EOFError):
+        except (BadZipFile, RuntimeError, EOFError, zlib.error):
             raise AccountError("account_archive_invalid") from None
         return manifest, bundle
 

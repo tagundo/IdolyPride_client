@@ -1,7 +1,9 @@
 """Pictures travel with their account: ZIP, clone, import, restore point and size rule."""
 import hashlib
+import io
 import json
 import shutil
+import zlib
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
@@ -296,6 +298,24 @@ def test_a_changed_zip_is_refused_before_anything_is_written(device, tmp_path, c
     with pytest.raises(AccountError):
         other.bring(path, "moved")
     assert not (other.root / "photo-images").exists() and not (tmp_path / "escape.jpg").exists()
+    assert not list((other.root / "account-management/imports").glob("*.zip"))
+
+
+def test_damaged_deflate_data_is_a_damaged_zip(device, tmp_path):
+    """Some damage makes zlib itself fail. The owner must still learn that the ZIP is damaged."""
+    raw = bytearray(open(device.export(), "rb").read())
+    with ZipFile(io.BytesIO(raw)) as archive:
+        member = archive.getinfo("account.json")
+        assert member.compress_type == ZIP_DEFLATED
+    start = member.header_offset + 30 + len(member.filename)
+    raw[start] |= 0b110  # The reserved block type.
+    with pytest.raises(zlib.error):
+        ZipFile(io.BytesIO(raw)).read("account.json")
+    damaged = tmp_path / "damaged.zip"
+    damaged.write_bytes(raw)
+    other = Device(tmp_path / "tablet")
+    with pytest.raises(AccountError, match="^account_archive_invalid$"):
+        other.bring(damaged, "moved")
     assert not list((other.root / "account-management/imports").glob("*.zip"))
 
 
