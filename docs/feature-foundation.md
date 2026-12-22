@@ -42,6 +42,7 @@ repair, and keeps its RPCs in `main_live.py` and `quest.py`. Item 4 has `LessonC
 ```python
 class Gifts(Feature):
     media = False                       # True also runs it for the media account
+    home_snapshot = True                # False when fill_home does not use the snapshot
     observes = frozenset()              # RPCs of older handlers to follow
     documents = {"gifts": check_gifts}  # feature documents it owns, with their checks
 
@@ -55,6 +56,10 @@ class Gifts(Feature):
 `self.context` is the shared `FeatureContext`. The handlers of items 2 and 4
 receive the same object as `self.features`; `lessons`, `story_reads` and
 `home_talks` also get `request_id` in `handle`.
+
+Reading the account for `fill_home` takes a noticeable part of Home.Enter on a phone. The media
+account skips it, because its only Home feature, the diary, sets `home_snapshot = False`; there
+the snapshot is None. `MainLives.fill_home` joins the same call while the live switch is on.
 
 Features run after captured fixtures and before every older handler. `on_login`
 and `settle` run in list order: the lesson clock pays before missions count an action, and

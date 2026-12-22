@@ -25,6 +25,8 @@ class MainLives:
     already holds the account's state and masters.
     """
 
+    home_snapshot = True  # As in Feature, for fill_home.
+
     def __init__(self, schema, state, profile, master_dir, engine=None, enabled=False, *, features):
         self.schema, self.features = schema, features
         self.engine, self.enabled = engine, enabled
@@ -40,6 +42,19 @@ class MainLives:
             fail('only one ordinary play with a saved deck is supported', RpcCode.UNIMPLEMENTED)
         # A live always has a receipt, so an exact retry never plays again.
         return self.features.mutate(path, plain, self._start, request_id=request_id, ruleset=RULESET)
+
+    def fill_home(self, home, snapshot):
+        """Light the LIVE badge while a quest that the lists offer waits for its first clear.
+
+        The client copies this flag for the badge of the LIVE button (0x4672a00,
+        0x5250800). Only main lives count, because no other live can be started.
+        """
+        if "isUnclearedPlayableQuest" not in home.DESCRIPTOR.fields_by_name:
+            return  # Reduced protocols lack the badge.
+        context = self.features
+        offered = main_live_rules.access(context.catalog, context.conditions, snapshot, context.now_ms()).offered
+        home.isUnclearedPlayableQuest = bool(offered.difference(
+            row.questId for row in snapshot.quests if row.lastClearedTime))
 
     def _start(self, tx):
         request, snapshot, context = tx.request, tx.snapshot, tx.context

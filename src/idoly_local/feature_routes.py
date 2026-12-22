@@ -38,13 +38,16 @@ class FeatureRoutes:
                 return response
         return None
 
-    def fill_home(self, raw: bytes) -> bytes:
-        """Let every feature that needs it add its Home.Enter fields."""
+    def fill_home(self, raw: bytes, main_lives=None) -> bytes:
+        """Let every feature that needs it add its Home.Enter fields, and the lives while they are enabled."""
         active = [feature for feature in self.context.features if type(feature).fill_home is not Feature.fill_home]
+        if main_lives is not None:
+            active.append(main_lives)
         if not active:
             return raw
         home = self.context.schema.response_type("/api.Home/Enter").FromString(raw)
-        snapshot = self.context.read()
+        # Parsing the whole account takes long with the pure-Python protobuf of the phone apps.
+        snapshot = self.context.read() if any(feature.home_snapshot for feature in active) else None
         for feature in active:
             feature.fill_home(home, snapshot)
         return home.SerializeToString()

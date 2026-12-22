@@ -306,7 +306,7 @@ class Application:
             if response is None:
                 response = self.gameplay.handle(path, plain)
             if response is not None and path == "/api.Home/Enter":
-                response = self.features.fill_home(self._fill_love_home(response))
+                response = self.features.fill_home(self._fill_love_home(response), self.main_lives)
             if response is not None and self.media_stories is not None and path == "/api.Home/Enter":
                 home = response_type.FromString(response)
                 self.media_stories.fill_home(home)

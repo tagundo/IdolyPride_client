@@ -142,6 +142,12 @@ def test_an_ordinary_home_carries_the_badge(tmp_path):
     assert kit.send(app, "/api.Home/Enter").isRemainingDiary is False
 
 
+def test_the_media_home_does_not_parse_the_account_again_for_the_badge(tmp_path, monkeypatch):
+    kit = Kit(tmp_path, media_mode=True)
+    monkeypatch.setattr(kit.context, "read", lambda: pytest.fail("the badge needs no snapshot"))
+    assert badge(kit) is True
+
+
 @pytest.mark.parametrize("platform", ["public-octo", "public-octo-ios"])
 def test_the_pages_are_exactly_the_diary_images_of_the_original_catalogue(platform):
     source = os.environ.get("IDOLY_LATEST_SERVER_DATA")

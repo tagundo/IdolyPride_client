@@ -206,6 +206,30 @@ def test_the_quest_lists_start_at_the_area_with_the_next_uncleared_quest(game):
     assert offered(game, app) == ROUTE[:8]
 
 
+def test_the_live_badge_shows_while_an_offered_quest_waits_for_its_first_clear(game):
+    app = game.kit.application(experimental_main_live=True, live_engine=game.engine)
+    badge = lambda server=app: game.kit.send(server, "/api.Home/Enter").isUnclearedPlayableQuest
+    # Without the switch the badge would lead to a button that is refused.
+    assert badge() is True and badge(game.kit.application()) is False
+    clear(game, 6)
+    level(game, 7)
+    assert offered(game, app) and badge() is False  # Only replays until manager level 8.
+    level(game, 8)
+    assert badge() is True
+    for number in (7, 8):
+        call(game, str(number), questId=ROUTE[number - 1])
+    assert badge() is False  # Area 7 is open but not restored.
+
+
+def test_areas_that_are_only_marked_as_cleared_light_no_live_badge(game):
+    """The media account counts clears of an area without the quest rows."""
+    change(game, lambda snapshot: [snapshot.areas.add(areaId=f"area-main-{number:03}", clearQuestCount=count)
+                                   for number, count in ((1, 3), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1))])
+    home = game.schema.response_type("/api.Home/Enter")()
+    game.provider.fill_home(home, current(game))
+    assert home.isUnclearedPlayableQuest is False
+
+
 def test_quest_start_accepts_every_offered_quest_and_any_replay(game):
     clear(game, 4)
     app = game.kit.application(experimental_main_live=True, live_engine=game.engine)

@@ -66,9 +66,11 @@ class Feature:
     ``documents`` maps each feature document this class owns to a function that
     raises ValueError for a document this version cannot read. It runs whenever
     the document is loaded, stored or imported with an account archive.
+    ``home_snapshot`` is False when ``fill_home`` does not use the snapshot.
     """
 
     media = False
+    home_snapshot = True
     observes: frozenset[str] = frozenset()
     documents: Mapping[str, Callable[[dict], None]] = MappingProxyType({})
 
