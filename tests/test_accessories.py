@@ -275,6 +275,8 @@ def test_only_copies_outside_the_units_are_sold(make):
                                   ("own-a", 1, RpcCode.FAILED_PRECONDITION), ("dance-2", 0, RpcCode.INVALID_ARGUMENT),
                                   ("dance-2", -1, RpcCode.INVALID_ARGUMENT), ("unknown", 1, RpcCode.INVALID_ARGUMENT)):
         kit.refused(code, kit.rpc, SELL, request_id="2", accessoryId=identity, count=count)
+    assert "cannot be sold" in kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, SELL, request_id="2",
+                                           accessoryId="own-a", count=1).details
     act(kit, SELL, accessoryId="dance-2", count=1)
     assert owned(kit) == {"dance-2": 2, "own-a": 2}
 
