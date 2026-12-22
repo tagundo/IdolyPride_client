@@ -6,6 +6,11 @@ on:
     paths:
       - 'native-live-engine/**'
       - '.github/workflows/verify-live-engine.yml'
+      - 'src/idoly_local/live_engine.py'
+      - 'ios-unified/package_unified.py'
+      - 'ios-unified/packaging_common.py'
+      - 'ios-unified/prepare_runtime.py'
+      - 'ios-unified/runtime_inputs.json'
 
 permissions:
   contents: read
@@ -183,6 +188,163 @@ jobs:
         if: always()
         with:
           name: native-live-engine-${{ matrix.target }}-${{ github.sha }}
+          path: ${{ env.LIVE_ARTIFACTS }}
+          if-no-files-found: error
+          compression-level: 0
+
+  ios:
+    # Device execution is impossible here. The device framework is built and
+    # inspected; the Simulator framework is also loaded and called.
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIVE_BUILD: ${{ github.workspace }}/data/idoly-live/ios
+      LIVE_CACHE: ${{ github.workspace }}/data/idoly-live-cache
+      LIVE_ARTIFACTS: ${{ github.workspace }}/data/idoly-live-artifacts/ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Record the Apple toolchain and installed Simulator runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$LIVE_ARTIFACTS" "$LIVE_BUILD"
+          {
+            sw_vers; uname -m; xcodebuild -version; go version
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            xcrun --sdk iphoneos clang --version
+            xcrun simctl list runtimes
+          } 2>&1 | tee "$LIVE_ARTIFACTS/toolchain.txt"
+          test "$(uname -m)" = arm64
+      - name: Check target guards and attributed source pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s native-live-engine/tests -p 'test_build.py' -v
+          python3 native-live-engine/scripts/build.py --verify-only | tee "$LIVE_ARTIFACTS/source-verification.json"
+          git archive --format=tar.gz --output="$LIVE_ARTIFACTS/native-live-engine-source.tar.gz" \
+            HEAD native-live-engine .github/workflows/verify-live-engine.yml
+      - name: Build and inspect the device and Simulator frameworks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in ios ios-simulator; do
+            python3 native-live-engine/scripts/build.py --target "$target" \
+              --go "$(command -v go)" --output "$LIVE_BUILD/$target" --cache "$LIVE_CACHE"
+            framework="$LIVE_BUILD/$target/IdolyLive.framework"
+            cp "$LIVE_BUILD/$target/build-report.json" "$LIVE_ARTIFACTS/$target-build-report.json"
+            {
+              find "$framework" -type f -exec ls -l {} +
+              lipo -info "$framework/IdolyLive"
+              otool -D -L "$framework/IdolyLive"
+              vtool -show-build "$framework/IdolyLive"
+              nm -gU "$framework/IdolyLive"
+              codesign -dvv "$framework"
+            } 2>&1 | tee "$LIVE_ARTIFACTS/$target-image.txt"
+            test "$(nm -gU "$framework/IdolyLive" | awk '{print $NF}' | sort | tr '\n' ' ')" \
+              = '_IdolyLiveABIVersion _IdolyLiveFree _IdolyLiveSimulate '
+            ditto -c -k --keepParent "$framework" "$LIVE_ARTIFACTS/$target-IdolyLive.framework.zip"
+          done
+          git diff --exit-code -- native-live-engine/go.mod native-live-engine/go.sum
+      - name: Require the unified app package audit to accept both frameworks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee "$LIVE_ARTIFACTS/package-audit.json"
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, 'ios-unified')
+          from package_unified import live_engine_files
+
+          proof = {}
+          for folder, target in (('ios', 'device'), ('ios-simulator', 'simulator')):
+              files, proof[target] = live_engine_files(Path(os.environ['LIVE_BUILD'], folder, 'IdolyLive.framework'), target)
+              proof[target]['package_files'] = sorted(files)
+          print(json.dumps(proof, indent=2))
+          PY
+      - name: Prepare the pinned public CPython runtime for the Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$LIVE_BUILD/inputs" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, 'ios-unified')
+          from fetch_inputs import download
+
+          output = Path(sys.argv[1])
+          pins = json.loads(Path('ios-unified/runtime_inputs.json').read_text())
+          (output / 'wheels').mkdir(parents=True)
+          download(pins['support']['url'], pins['support'], output / pins['support']['filename'])
+          for row in pins['pure_wheels']:
+              download(row['url'], row, output / 'wheels' / row['filename'])
+          PY
+          python3 ios-unified/prepare_runtime.py --support "$LIVE_BUILD"/inputs/Python-*.tar.gz \
+            --wheel-dir "$LIVE_BUILD/inputs/wheels" --target simulator --architecture arm64 \
+            --output "$LIVE_BUILD/python-simulator"
+      - name: Load and call the engine inside a new booted Simulator
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          python3 native-live-engine/scripts/check_ios_simulator.py \
+            --framework "$LIVE_BUILD/ios-simulator/IdolyLive.framework" \
+            --python-runtime "$LIVE_BUILD/python-simulator" \
+            --work "$LIVE_BUILD/check" --report "$LIVE_ARTIFACTS/simulator-report.json" \
+            2>&1 | tee "$LIVE_ARTIFACTS/simulator-check.txt"
+      - name: Summarize only what this job proved
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          output = Path(os.environ['LIVE_ARTIFACTS'])
+          read = lambda name: json.loads((output / name).read_text())
+          simulator, hosts = read('simulator-report.json'), read('simulator-report.json')['hosts']
+          assert set(hosts) == {'ios_abi_host', 'ios_python_host'}
+          assert hosts['ios_abi_host']['sigpipe_still_ignored'] is True
+          assert hosts['ios_abi_host']['faults_forwarded_to_app'] == 2
+          assert hosts['ios_python_host']['server_adapter_check']['verified'] is True
+          builds = {target: read(target + '-build-report.json') for target in ('ios', 'ios-simulator')}
+          for target, build in builds.items():
+              assert build['target'] == target and build['go_version'].startswith('go version go1.27.3 ')
+              assert build['no_db_or_server_dependencies'] is True and build['ad_hoc_codesign_verified'] is True
+          assert builds['ios']['ios_minimum_version'] == '13.0'
+          report = {'source_commit': os.environ['GITHUB_SHA'], 'simulator_runtime': simulator['simulator_runtime'],
+                    'library_sha256': {target: build['library_sha256'] for target, build in builds.items()},
+                    'device_framework_built_and_inspected': True, 'simulator_abi_executed': True,
+                    'simulator_ctypes_executed': True, 'device_execution_tested': False,
+                    'full_simulation_tested': False, 'playcover_tested': False}
+          (output / 'ci-verification.json').write_text(json.dumps(report, indent=2) + '\n')
+          PY
+      - name: Hash available build and source evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$LIVE_ARTIFACTS"
+          cd "$LIVE_ARTIFACTS"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-live-engine-ios-${{ github.sha }}
           path: ${{ env.LIVE_ARTIFACTS }}
           if-no-files-found: error
           compression-level: 0

@@ -219,3 +219,13 @@ def test_every_unified_build_job_installs_the_pinned_go_first():
                 found += 1
                 assert "go-version: '1.27.3'" in job.split("ios-unified/ci_build.py", 1)[0], path.name
     assert found == 4
+
+
+def test_engine_workflow_runs_on_every_branch_and_never_claims_a_device():
+    source = (ROOT / ".github/workflows/verify-live-engine.yml").read_text()
+    trigger = source.split("permissions:", 1)[0]
+    assert "push:" in trigger and "branches" not in trigger and "'native-live-engine/**'" in trigger
+    job = source.split("\n  ios:\n", 1)[1]
+    assert "runs-on: macos-15" in job and "for target in ios ios-simulator" in job
+    assert "check_ios_simulator.py" in job and "--python-runtime" in job
+    assert "'device_execution_tested': False" in job and "'playcover_tested': False" in job
