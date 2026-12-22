@@ -39,6 +39,7 @@ void *presentation_poll(void *) {
             }
         }
         poll_phone_subtitles();
+        poll_photo_pictures();
         pause_ms(2000);
     }
 }

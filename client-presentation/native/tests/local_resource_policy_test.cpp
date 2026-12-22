@@ -4,11 +4,22 @@
 #include <string>
 #include <vector>
 
+using idoly::presentation::local_resources::local_url;
 using idoly::presentation::local_resources::object_url;
+using idoly::presentation::local_resources::picture_url;
 
 bool accepts(const std::u16string &value) {
     std::vector<uint16_t> units(value.begin(), value.end());
-    return object_url(units.data(), units.size());
+    // An object is no picture, and the hook asks for either.
+    const bool object = object_url(units.data(), units.size()), picture = picture_url(units.data(), units.size());
+    assert(!picture && local_url(units.data(), units.size()) == object);
+    return object;
+}
+bool picture(const std::u16string &value) {
+    std::vector<uint16_t> units(value.begin(), value.end());
+    const bool result = picture_url(units.data(), units.size());
+    assert(!object_url(units.data(), units.size()) && local_url(units.data(), units.size()) == result);
+    return result;
 }
 
 int main() {
@@ -72,4 +83,19 @@ int main() {
     auto embedded = observed[0]; embedded.insert(embedded.begin() + 8, u'\0');
     assert(!accepts(embedded));
     assert(!object_url(nullptr, 50));
+
+    const std::u16string root = u"http://127.0.0.1:8080/client/photo-images/", id = u"6f1f7d3a-6a53-4c8e-9a0e-6e8f0a3c2b11";
+    for (const auto &name : {id, id + u"_t", std::u16string(u"A9_.~-z"), std::u16string(128, u'a')}) assert(picture(root + name));
+    const std::u16string not_pictures[] = {root, root + std::u16string(129, u'a'), root + id + u"/", root + u"/" + id, root + id + u"?alt=media",
+            root + id + u"#x", root + id + u"%20", root + u"a b", root + u"\uac00", root + id + u" ", u" " + root + id,
+            root + u"a\\b", root + u"a:b", root + u"a@b",
+            std::u16string(u"http://127.0.0.1:8080/client/photo-images"), u"https://127.0.0.1:8080/client/photo-images/" + id,
+            u"http://localhost:8080/client/photo-images/" + id, u"http://127.0.0.1:8081/client/photo-images/" + id,
+            u"http://127.0.0.1:8080/client/photo-image/" + id, u"http://127.0.0.1:8080//client/photo-images/" + id,
+            u"http://127.0.0.1:8080/Client/photo-images/" + id, u"http://127.0.0.1:8080/client/presentation"};
+    for (const auto &url : not_pictures) assert(!picture(url));
+    auto cut = root + id; cut.insert(cut.begin() + 50, u'\0'); assert(!picture(cut));
+    assert(!picture_url(nullptr, 50));
+    // Every accepted URL fits the length that the hook reads.
+    assert((root + std::u16string(128, u'a')).size() <= idoly::presentation::local_resources::max_url_units);
 }

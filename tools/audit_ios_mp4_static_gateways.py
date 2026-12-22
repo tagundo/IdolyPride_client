@@ -21,9 +21,14 @@ from audit_mp4_ios_game import Original
 
 OLD_PROFILE_SHA256 = '09c3106f3aef9f04ca6464b224455cb5a5ffa27ab8ded24d182a65c891242cdc'
 PHONE_HOOKS = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
+PHOTO_LABEL_HOOKS = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
+# What a step added besides its gateways: calls without a gateway, and sections.
+OTHER_ADDITIONS = {PHOTO_LABEL_HOOKS: (('label_',), ('korean_labels', 'photo_pictures', 'local_resource_reachability')),
+                   PHONE_HOOKS: (('phone_',), ('phone_subtitles',))}
 # Every later addition, newest first: its trailing gateways, then the hook count
 # and the whole SHA-256 of the profile before it.
 PREDECESSORS = (
+    (PHOTO_LABEL_HOOKS, 178, '75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d'),
     (PHONE_HOOKS, 175, '720032331d9300b003993d98d0fc1678ef309772072f0c33a9c8b4f493779dc7'),
     (('mp4_director_play',), 174, '0c84cd84045395d2585c390e45a62a84adf668e46fbe393870030be41d45cda4'),
     (('mp4_reset_actor_model',), 173, 'd2583d6758cfe6d22d75d16908fdb4380f8b125d805befc1120686e8ec15fda5'),
@@ -79,10 +84,11 @@ def audit_profile(profile, plan):
     for names, hooks, expected in PREDECESSORS:
         assert tuple(previous['hook_names'][-len(names):]) == names
         previous = without_hooks(previous, names)
-        if names == PHONE_HOOKS:  # This step also added calls without a gateway.
-            previous['aliases'] = {name: row for name, row in previous['aliases'].items()
-                                   if not name.startswith('phone_')}
-            del previous['phone_subtitles']
+        prefixes, sections = OTHER_ADDITIONS.get(names, ((), ()))
+        previous['aliases'] = {name: row for name, row in previous['aliases'].items()
+                               if not name.startswith(prefixes)}
+        for name in sections:
+            del previous[name]
         assert profile_digest(previous) == expected
         assert len(previous['hook_names']) == hooks
         for index, name in enumerate(previous['hook_names']):
@@ -173,11 +179,13 @@ def audit(native_path, metadata_path):
         'all_previous_173_gateway_mappings_unchanged': True,
         'all_previous_174_gateway_mappings_unchanged': True,
         'all_previous_175_gateway_mappings_unchanged': True,
+        'all_previous_178_gateway_mappings_unchanged': True,
         'new_video_behaviour_gateway_original_32_bytes_zero': True,
         'new_timeline_play_gateway_original_32_bytes_zero': True,
         'new_reset_actor_model_gateway_original_32_bytes_zero': True,
         'new_director_play_gateway_original_32_bytes_zero': True,
         'new_phone_gateways_original_96_bytes_zero': True,
+        'new_photo_and_label_gateways_original_128_bytes_zero': True,
         'patched_executables_published': False, 'runtime_device_verified': False}
 
 

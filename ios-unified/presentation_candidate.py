@@ -257,6 +257,7 @@ def verify_base_delta(incoming, patched_unity, original_sha256, plan_path):
             "output_unity_sha256":new_hash.hexdigest(),"new_shared_hooks":sorted(SHARED_HOOKS),
             "new_mp4_hooks":sorted(name for name in additions if name.startswith("mp4_")),
             "new_phone_hooks":sorted(name for name in additions if name.startswith("phone_")),
+            "new_photo_and_label_hooks":sorted(name for name in additions if name.startswith(("label_", "photo_", "resource_"))),
             "new_hook_count":len(additions),
             "new_native_relay_hooks":relays,"server_load":load,
             "previous_bootstrap_and_presentation_bytes_preserved":True}
