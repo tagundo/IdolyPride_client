@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from .rpc import RpcCode, RpcFailure
 
-DAY_MS = 86_400_000
-JST_MS = 9 * 3_600_000
+HOUR_MS = 3_600_000
+DAY_MS = 24 * HOUR_MS
+JST_MS = 9 * HOUR_MS
 _READ, _FINISHED = 2, 4
 _CLEARED = (2, 3, 4)
 
@@ -195,6 +196,40 @@ class Conditions:
         return saved is not None and _between(saved.activityLevel, _integer(value["levelGte"]),
                                               _integer(value["levelLte"]))
 
+    def _start_hours(self, value, snapshot, now_ms, level, parents):
+        """Hours since the opening tutorial ended (0x503149c); never before that."""
+        started = snapshot.user.tutorialClearedTime
+        return started > 0 and started <= now_ms <= started + _integer(value["hoursLte"]) * HOUR_MS
+
+    def _tutorial_step(self, value, snapshot, now_ms, level, parents):
+        saved = _find(snapshot.tutorials, "tutorialType", value["tutorialType"])
+        return saved is not None and _between(saved.step, _integer(value["stepGte"]), _integer(value["stepLte"]))
+
+    def _obtain_costume(self, value, snapshot, now_ms, level, parents):
+        return _find(snapshot.costumes, "costumeId", value["costumeId"]) is not None
+
+    def _obtain_emblem(self, value, snapshot, now_ms, level, parents):
+        return _find(snapshot.emblems, "emblemId", value["emblemId"]) is not None
+
+    def _card_rarity(self, value, snapshot, now_ms, level, parents):
+        saved = _find(snapshot.cards, "cardId", value["cardId"])
+        return saved is not None and _between(saved.rarity, _integer(value["rarityGte"]), _integer(value["rarityLte"]))
+
+    def _hierarchy_grade(self, value, snapshot, now_ms, level, parents):
+        """The best VENUS grade so far is this one or a higher one (0x502edf4)."""
+        grades = self.catalog.ids("HierarchyDetailGrade", required=True)
+        best, wanted = (grades.get(identity) for identity in (
+            snapshot.hierarchy.bestDetailGradeId, value["hierarchyDetailGradeId"]))
+        if best is None or wanted is None:
+            return None
+        return _integer(best["requiredHierarchyPoint"]) >= _integer(wanted["requiredHierarchyPoint"])
+
+    def _highest_salary(self, value, snapshot, now_ms, level, parents):
+        return snapshot.user.highestSalary >= _integer(value["highestSalaryGte"])
+
+    def _photo_count(self, value, snapshot, now_ms, level, parents):
+        return snapshot.totalCount.photoShootCount >= _integer(value["countGte"])
+
     def _satisfy(self, value, snapshot, now_ms, level, parents):
         return self._condition(value["conditionId"], snapshot, now_ms, level, parents)
 
@@ -213,6 +248,9 @@ class Conditions:
         "clearMission": _clear_mission, "itemAmount": _item_amount, "obtainCharacter": _obtain_character,
         "obtainCard": _obtain_card, "readStory": _read_story, "finishedMessage": _finished_message,
         "fanAmount": _fans, "reliability": _reliability, "activityLevel": _activity_level,
+        "startHours": _start_hours, "tutorialStep": _tutorial_step, "obtainCostume": _obtain_costume,
+        "obtainEmblem": _obtain_emblem, "cardRarity": _card_rarity, "hierarchyDetailGradeId": _hierarchy_grade,
+        "highestSalary": _highest_salary, "photoShootTotalCount": _photo_count,
         "satisfyCondition": _satisfy, "notSatisfyCondition": _not_satisfy,
         "satisfyConditions": _satisfy_all, "notSatisfyConditions": _satisfy_none,
     }
