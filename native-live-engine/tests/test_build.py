@@ -55,6 +55,25 @@ def ios_image(target="ios", *, cpu=0x0100000C, filetype=6, platforms=None, minim
     return header + b"".join(commands) + b"".join(rows) + bytes(strings) + godebug.encode() + b"\0"
 
 
+# Starts a script as the pinned iOS CPython does: both streams already replaced.
+IOS_STREAMS = """
+import io, runpy, sys, types
+script, outcome = sys.argv[1:]
+class Engine:
+    def __init__(self, library): pass
+    def status(self): return {"included": True, "state": "not_loaded"}
+    def check(self): return {"included": True, "state": "loaded", "verified": outcome == "works", "reason": None}
+package, adapter, abi = (types.ModuleType(name) for name in ("idoly_local", "idoly_local.live_engine", "check_abi"))
+adapter.DeferredLiveEngine = Engine
+abi.check_abi = lambda library: {"ok": True, "platform": "ios", "machine": "arm64", "abi_version": 1,
+                                 "invalid_cases": [], "parallel_invalid_calls": 16}
+sys.modules.update({module.__name__: module for module in (package, adapter, abi)})
+sys.argv = [script, "IdolyLive"]
+sys.stdout, sys.stderr = io.StringIO(), io.StringIO()
+runpy.run_path(script, run_name="__main__")
+"""
+
+
 class BuildTargetTests(unittest.TestCase):
     def test_android_targets_use_pinned_ndk_api26_and_distinct_architectures(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -272,6 +291,19 @@ class SimulatorSelectionTests(unittest.TestCase):
                                  ["ios_abi_host", "ios_python_host"][:len(spawned)])
                 self.assertTrue(all(command[-1] == library for command in spawned))
                 self.assertEqual(len(spawned), 2 if hosts_succeed else 1)
+
+    def test_python_check_reports_through_the_pipes_that_ios_python_replaced(self):
+        """The iOS interpreter starts scripts with both streams on the system log."""
+        def execute(outcome):
+            return subprocess.run([sys.executable, "-c", IOS_STREAMS, str(ROOT / "tests/ios_python_check.py"), outcome],
+                                  text=True, capture_output=True, timeout=60)
+        result = execute("works")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        with mock.patch("builtins.print"):
+            self.assertTrue(self.check.last_json(result.stdout)["server_adapter_check"]["verified"])
+        result = execute("fails")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertRegex(result.stderr, "(?s)Traceback.*AssertionError: .*'verified': False")
 
     def test_only_an_explicit_success_object_passes(self):
         with mock.patch("builtins.print"):

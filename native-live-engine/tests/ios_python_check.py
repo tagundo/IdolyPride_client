@@ -8,6 +8,11 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 
+# CPython 3.13 for iOS sends both streams to the Apple system log during its
+# initialization. Return to the pipes of simctl spawn before any check, so that
+# the report and a traceback reach the caller.
+sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_abi
 from idoly_local.live_engine import DeferredLiveEngine
