@@ -12,6 +12,7 @@ import time
 
 from google.protobuf.message import DecodeError
 
+from . import live_prepare  # Filled in by the main-live restoration.
 from .card_progression import prepare_enhancement
 from .gameplay import _Catalog
 from .live_input import (MAIN_QUEST_ID, MAIN_QUEST_IDS, RULESET, main_quest_definition,
@@ -46,11 +47,11 @@ def _same_day(a, b):
 class MainLives:
     """Compute and atomically settle the explicitly enabled first main area."""
 
-    def __init__(self, schema, state, profile, master_dir, engine=None, enabled=False):
+    def __init__(self, schema, state, profile, master_dir, engine=None, enabled=False, *, features=None):
         self.schema, self.state, self.profile = schema, state, profile
         self.master_dir = Path(master_dir) if master_dir is not None else None
         self.catalog = _Catalog(self.master_dir)
-        self.engine, self.enabled = engine, enabled
+        self.engine, self.enabled, self.features = engine, enabled, features
 
     def _definition(self, quest_id=MAIN_QUEST_ID):
         definition = main_quest_definition(quest_id)

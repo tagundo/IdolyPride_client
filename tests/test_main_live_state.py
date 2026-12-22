@@ -77,13 +77,19 @@ def test_ordinary_later_actions_do_not_replace_original_retry_projection(state):
     ({'path': '/api.Other/Start'}, AttemptConflict),
     ({'schema_sha256': 'different'}, ValueError),
     ({'master_version': 'different'}, ValueError),
-    ({'ruleset': 'different'}, ValueError),
 ])
 def test_reused_identity_rejects_different_body_and_context_without_writes(state, change, exception):
     invoke(state, receipt)
     before = dump(state)
     with pytest.raises(exception):
         invoke(state, lambda _: pytest.fail('conflict recalculated'), **change)
+    assert dump(state) == before
+
+
+def test_retry_keeps_its_stored_reply_after_the_ruleset_name_changes(state):
+    original = invoke(state, receipt)
+    before = dump(state)
+    assert invoke(state, lambda _: pytest.fail('retry recalculated'), ruleset='live-v6') == original
     assert dump(state) == before
 
 

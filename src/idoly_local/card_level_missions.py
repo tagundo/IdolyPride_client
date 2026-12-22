@@ -13,11 +13,11 @@ behavior. No tier advances, claims, rewards or recurring missions are supplied.
 from __future__ import annotations
 
 from pathlib import Path
-import re
 
 from google.protobuf.message import DecodeError
 
 from .gameplay import _Catalog
+from .grants import resource_types as inline_resource_types
 from .rpc import RpcCode, RpcFailure
 
 
@@ -153,33 +153,6 @@ def advance_mission(snapshot, catalog, now):
     return row
 
 
-def _resource_types(schema):
-    """Use the client enum for inline reward names, not guessed numeric types."""
-    enums = [enum for file in schema.files for enum in file.enum_types_by_name.values()
-             if enum.name == "ResourceType"]
-    if not enums:
-        # The original supported minimal schema predates reward enum exposure.
-        return {"stone": 15}
-    if len(enums) != 1:
-        _fail("ambiguous resource enum")
-    def snake(name):
-        name = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
-        return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()
-    result = {}
-    enum = enums[0]
-    for value in enum.values:
-        if value.number <= 0:
-            continue
-        # Recovered protobuf descriptors retain names such as ResourceType_Item.
-        # Native C# reflection sees the member Item; strip only this exact enum
-        # prefix before applying its CamelToLowerSnakeCase display-key mapping.
-        key = snake(value.name.removeprefix(enum.name + "_"))
-        if not key or key in result:
-            _fail("ambiguous resource display identity")
-        result[key] = value.number
-    return result
-
-
 def _display_reward(catalog, key, resource_types):
     """Require the same nonnull reward reference read by the native detail UI."""
     if not isinstance(key, str) or not key:
@@ -214,7 +187,7 @@ def listed_missions(snapshot, catalog, schema):
         _fail("snapshot schema has no mission collection")
     masters = catalog.ids("Mission", required=True)
     seen, selected, resolved = set(), [], 0
-    resource_types = _resource_types(schema)
+    resource_types = inline_resource_types(schema)
     for row in snapshot.missions:
         if not row.missionId or row.missionId in seen:
             _fail("empty or duplicate saved mission identity")

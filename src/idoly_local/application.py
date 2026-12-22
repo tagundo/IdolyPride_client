@@ -58,6 +58,7 @@ class Application:
             if photo_scene_access is None:
                 from .media_scenes import prepare_media_scenes
                 photo_scene_access = prepare_media_scenes(master_dir)
+        from .feature_routes import FeatureRoutes
         from .gameplay import Gameplay
         from .quest import Quest
         from .tutorial_replay import TutorialReplays
@@ -83,12 +84,14 @@ class Application:
         from .photo_names import PhotoNames
         from .home_talk import HomeTalks
         from .profile_layout import ProfileLayout
-        self.lessons = OrdinaryLessons(schema, state, profile, master_dir)
+        self.features = FeatureRoutes(schema, state, profile, master_dir, media_mode=media_mode)
+        features = self.features.context
+        self.lessons = OrdinaryLessons(schema, state, profile, master_dir, features=features)
         self.social = SocialInbox(schema)
         self.stories = StoryCatalog(schema, master_dir)
         self.story_reads = StoryReads(schema, state, profile, master_dir, story_catalog=self.stories,
                                       fixtures=self.fixtures, extra_fixture=self._story_extra_fixture,
-                                      event_fixture=self._story_event_fixture)
+                                      event_fixture=self._story_event_fixture, features=features)
         self.appearance = Appearance(schema, state, profile, master_dir)
         self.profile_names = ProfileNames(schema, state, profile)
         self.profile_messages = ProfileMessages(schema, state, profile)
@@ -105,18 +108,21 @@ class Application:
             scene_access=photo_scene_access, image_urls=photo_image_urls, media_mode=media_mode,
             media_settings=media_settings)
         self.photo_names = PhotoNames(schema, state, profile)
-        self.home_talks = HomeTalks(schema, state, profile, master_dir, media_mode=media_mode)
+        self.home_talks = HomeTalks(schema, state, profile, master_dir, media_mode=media_mode, features=features)
         self.profile_layout = ProfileLayout(schema, state, profile)
         self.main_lives = None
         if experimental_main_live:
             from .main_live import MainLives
-            self.main_lives = MainLives(schema, state, profile, master_dir, engine=live_engine, enabled=True)
+            self.main_lives = MainLives(schema, state, profile, master_dir, engine=live_engine, enabled=True,
+                                        features=features)
         # Media-only entry markers may put Home beyond the first main area.
         # Its gallery has no passive reward accrual; ordinary lesson clocks
         # support the first area and must remain exclusive to normal play.
         self.gameplay = Gameplay(schema, state, profile, master_dir,
                                  lessons=None if media_mode else self.lessons, stories=self.stories,
                                  story_extra_fixture=self._story_extra_fixture, dream=self.dream)
+        # One catalog: the largest tables take tens of megabytes per copy.
+        self.gameplay.catalog = features.catalog
         self.profile_top = ProfileTop(schema, state, profile, self.gameplay.catalog)
         self.profile_directory = ProfileDirectory(schema, state, profile, self.gameplay.catalog,
                                                   self.profile_preferences)
@@ -125,7 +131,7 @@ class Application:
         self.tutorial_messages = TutorialMessages(schema, state, profile, master_dir)
         self.tutorial_replays = TutorialReplays(schema, state, profile, master_dir)
         self.quest = Quest(schema, state, profile, master_dir, tutorial_replays=self.tutorial_replays,
-                           pvp=self.pvp)
+                           pvp=self.pvp, features=features)
         self.public_fixtures = FixtureStore(Path(master_dir).parent / "public-fixtures", schema) if master_dir is not None else None
 
     def _story_extra_fixture(self):
@@ -288,15 +294,19 @@ class Application:
                     context.abort(RpcCode.FAILED_PRECONDITION, "Profile snapshot uses a different schema; import it with the current schema")
                 return payload
         from .rpc import RpcFailure
+        request_ids = [value for key, value in context.invocation_metadata() if key == "x-app-request-id"]
+        request_id = request_ids[0] if len(request_ids) == 1 else None
         try:
             if path in ("/api.Story/ListEvent", "/api.Story/ListExtra"):
                 captured = (self._story_extra_fixture() if path == "/api.Story/ListExtra"
                             else self._story_event_fixture())
                 if captured is not None:
                     return captured
-            response = self.gameplay.handle(path, plain)
+            response = self.features.handle(path, plain, request_id)
+            if response is None:
+                response = self.gameplay.handle(path, plain)
             if response is not None and path == "/api.Home/Enter":
-                response = self._fill_love_home(response)
+                response = self.features.fill_home(self._fill_love_home(response))
             if response is not None and self.media_stories is not None and path == "/api.Home/Enter":
                 home = response_type.FromString(response)
                 self.media_stories.fill_home(home)
@@ -304,7 +314,7 @@ class Application:
                     self.photo_shootings.fill_home(home)
                 response = home.SerializeToString()
             if response is None:
-                response = self.home_talks.handle(path, plain)
+                response = self.home_talks.handle(path, plain, request_id=request_id)
             if response is None:
                 response = self.dream.handle(path, plain)
             if response is None:
@@ -322,13 +332,13 @@ class Application:
             if response is None:
                 response = self.profile_layout.handle(path, plain)
             if response is None:
-                response = self.lessons.handle(path, plain)
+                response = self.lessons.handle(path, plain, request_id=request_id)
             if response is None:
                 response = self.social.handle(path, plain)
             if response is None:
                 response = self.stories.handle(path, plain)
             if response is None:
-                response = self.story_reads.handle(path, plain)
+                response = self.story_reads.handle(path, plain, request_id=request_id)
             if response is None:
                 response = self.appearance.handle(path, plain)
             if response is None:
@@ -336,12 +346,10 @@ class Application:
             if response is None:
                 response = self.profile_messages.handle(path, plain)
             if response is None and path == "/api.Photo/SwitchLock":
-                request_ids = [value for key, value in context.invocation_metadata()
-                               if key == "x-app-request-id"]
-                if len(request_ids) != 1:
+                if request_id is None:
                     raise RpcFailure(RpcCode.INVALID_ARGUMENT,
                                      "One x-app-request-id is required for a photo toggle")
-                response = self.photo_preferences.handle(path, plain, request_id=request_ids[0])
+                response = self.photo_preferences.handle(path, plain, request_id=request_id)
             if response is None:
                 response = self.profile_preferences.handle(path, plain)
             if response is None:
@@ -355,11 +363,9 @@ class Application:
             if response is None:
                 response = self.card_level_missions.handle(path, plain)
             if response is None and self.main_lives is not None:
-                request_ids = [value for key, value in context.invocation_metadata() if key == "x-app-request-id"]
-                if path == "/api.Quest/Start" and len(request_ids) != 1:
+                if path == "/api.Quest/Start" and request_id is None:
                     raise RpcFailure(RpcCode.INVALID_ARGUMENT, "One x-app-request-id is required for a local live")
-                response = self.main_lives.handle(path, plain,
-                    request_id=request_ids[0] if len(request_ids) == 1 else None)
+                response = self.main_lives.handle(path, plain, request_id=request_id)
             if response is None:
                 response = self.tutorial_progression.handle(path, plain)
             if response is None:
@@ -380,5 +386,6 @@ class Application:
         except ValueError:
             context.abort(RpcCode.FAILED_PRECONDITION, "Local profile or master catalog is not ready for this action")
         if response is not None:
+            self.features.observe(path)
             return response
         context.abort(RpcCode.UNIMPLEMENTED, "No local handler or response fixture for " + path)

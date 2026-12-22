@@ -20,7 +20,8 @@ ACTIVITY = PACKAGE + "/.MainActivity"
 CREATE, CLONE, IMPORTED = "zz-qa-created", "zz-qa-clone", "zz-qa-imported"
 DOCUMENT_UI_PACKAGES = frozenset(("com.android.documentsui", "com.google.android.documentsui"))
 TABLES = ("profiles", "snapshots", "profile_settings", "starter_profiles",
-          "profile_lesson_progress", "preference_receipts", "main_live_attempts", "profile_love_progress")
+          "profile_lesson_progress", "preference_receipts", "main_live_attempts", "profile_love_progress",
+          "profile_feature_state")
 
 
 def bounds(node):
@@ -217,7 +218,7 @@ def seed_love_canary(db, schema):
     raw = (" \n" + json.dumps(value, ensure_ascii=False, indent=2) + "\n ").encode("utf-8")
     validate_progress(raw, value["love_id"])
     preserved = {table: db.execute("SELECT * FROM " + table + " ORDER BY rowid").fetchall()
-                 for table in (*TABLES[:-1], "sessions")}
+                 for table in (*TABLES, "sessions") if table != "profile_love_progress"}
     db.execute("INSERT INTO profile_love_progress(profile,love_id,response,schema_sha256,ruleset_sha256) VALUES(?,?,?,?,?)",
                ("sandbox", value["love_id"], raw, schema.fingerprint, "a" * 64))
     db.commit()

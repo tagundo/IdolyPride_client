@@ -3395,7 +3395,7 @@ def complete_account_observer(observer, manager, state):
     return {"archive_sha256":exported["sha256"],"archive_bytes":exported["bytes"]},source_ack,target_ack
 
 
-def test_owned_simulator_fixture_uses_real_schema_eight_tables_unknown_blobs_and_full_archive(real_account_observer):
+def test_owned_simulator_fixture_uses_real_schema_every_table_unknown_blobs_and_full_archive(real_account_observer):
     observer,manager,state=real_account_observer
     assert observer.descriptor_sha256 == hashlib.sha256((observer.root/"protocol/idolypride-6.1.1.pb").read_bytes()).hexdigest()
     assert observer.schema.fingerprint != observer.descriptor_sha256
@@ -3807,7 +3807,7 @@ def test_native_probe_heartbeat_is_read_only_and_has_no_new_lifecycle_or_credent
 
 
 @pytest.mark.parametrize("profile_kind",["source","target"])
-def test_account_fixture_rejects_lost_love_progress_even_when_seven_old_tables_survive(real_account_observer,profile_kind):
+def test_account_fixture_rejects_lost_love_progress_even_when_every_other_table_survives(real_account_observer,profile_kind):
     observer,manager,state=real_account_observer
     native,source_ack,target_ack=complete_account_observer(observer,manager,state)
     profile=getattr(observer,profile_kind)

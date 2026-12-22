@@ -1246,11 +1246,12 @@ static void ProbeAccountSeed(WKWebView *web,NSMutableDictionary *state,NSString 
         && [ack[@"profile"] isEqual:request[@"profile"]];
     NSDictionary *rows=[ack[@"table_rows"] isKindOfClass:NSDictionary.class]?ack[@"table_rows"]:@{};
     for (NSString *table in @[@"profiles",@"snapshots",@"profile_settings",@"starter_profiles",
-            @"profile_lesson_progress",@"preference_receipts",@"main_live_attempts",@"profile_love_progress"])
+            @"profile_lesson_progress",@"preference_receipts",@"main_live_attempts",@"profile_love_progress",
+            @"profile_feature_state"])
         valid=valid && [rows[table] isKindOfClass:NSNumber.class]
             && CFGetTypeID((__bridge CFTypeRef)rows[table])!=CFBooleanGetTypeID()
             && [rows[table] unsignedIntegerValue]>0 && [rows[table] unsignedIntegerValue]<=20000;
-    valid=valid && rows.count==8;
+    valid=valid && rows.count==9;
     if (!valid) { finish(); return; }
     state[[@"seed_done_" stringByAppendingString:phase]]=@YES;
     NSMutableDictionary *safe=[ack mutableCopy];

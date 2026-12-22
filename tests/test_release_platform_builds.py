@@ -25,7 +25,7 @@ def passed_qa():
              "main_live":{"platform":"Android native","quest_id":"qt-main-1-001-01","ruleset":"live-v5","chart_count":183,"beat_count":855},
             "account_management":{"scope":"Android emulator native UI and real document provider",
                 "archive_filename_observed":"IdolyPride-Account-"+"a"*32+".zip",
-                "owned_tables":["profiles","snapshots","profile_settings","starter_profiles","profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress"],
+                "owned_tables":["profiles","snapshots","profile_settings","starter_profiles","profile_lesson_progress","preference_receipts","main_live_attempts","profile_love_progress","profile_feature_state"],
                 "imported_sessions":0,"physical_device_tested":False},
             "native_event_settings":{"scope":"Android emulator native event settings and encrypted Home RPC",
                 "event_id":"love-23-0514","settings_revision":1,"start_time_ms":1000,"end_time_ms":1000+30*24*60*60*1000,

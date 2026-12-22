@@ -47,11 +47,12 @@ class Quest:
     """Serve live catalogs/history and saved-unit resource references without battles."""
 
     def __init__(self, schema, state, profile: str, master_dir: Path | None = None, *, tutorial_replays=None,
-                 pvp=None):
+                 pvp=None, features=None):
         self.schema, self.state, self.profile = schema, state, profile
         self.catalog = _Catalog(master_dir)
         self.tutorial_replays = tutorial_replays
         self.pvp = pvp
+        self.features = features
 
     def _snapshot(self):
         saved = self.state.snapshot(self.profile)

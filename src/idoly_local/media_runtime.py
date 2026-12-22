@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import time
 
+from . import media_collection  # Filled in by the media collection restoration.
+
 
 def prepare_media_profile(state, schema, profile, master_dir):
     """Unlock the real catalog in the caller's dedicated media database.
