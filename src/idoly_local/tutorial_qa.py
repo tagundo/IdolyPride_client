@@ -32,6 +32,11 @@ def _other_notifications(value):
     return tuple(row.SerializeToString(deterministic=True) for row in value.notifications if row.notificationType != 3)
 
 
+def _other_talks(value, tutorial):
+    return tuple(row.SerializeToString(deterministic=True) for rows in (value.messages, value.messageSchedules)
+                 for row in rows if row.messageId != tutorial)
+
+
 def _counted_missions(master_dir):
     """Missions that missions.py may also move here: login days, mission clears,
     card level-ups, lifetime gold and manager level."""
@@ -230,6 +235,9 @@ def run_tutorial_continuation(schema, invoke, master_dir, *, label="native"):
              "post-enhancement continuation changed mission state")
     _require(_other_notifications(final) == _other_notifications(before),
              "continuation changed a notification other than the gift badge")
+    # Conversations unlock by playing. The opening tutorial brings only its own.
+    _require(_other_talks(final, message["id"]) == _other_talks(before, message["id"]),
+             "continuation changed another conversation or its schedule")
     # Compare every unrelated top-level container, including its unknown fields.
     allowed = {"user", "totalCount", "tutorials", "items", "points", "cards", "decks", "deckPositions", "messages", "messageSchedules"}
     unchanged_before = type(before).FromString(before.SerializeToString())

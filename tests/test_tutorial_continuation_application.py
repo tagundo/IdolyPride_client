@@ -70,6 +70,19 @@ def test_complete_continuation_and_transport_restart_reuse_original_session(cont
     assert reopened.authenticated(token, "sandbox")
 
 
+@pytest.mark.parametrize("rows", ["messages", "messageSchedules"])
+def test_the_check_rejects_a_conversation_that_the_opening_tutorial_does_not_bring(continuation, rows):
+    schema, _state, directory, *_rest = continuation
+    with connected(continuation) as invoke:
+        def other_talk(path, request):
+            reply = invoke(path, request)
+            if path == "/api.User/Get" and any(row.tutorialType == 1 and row.step == 150 for row in reply.tutorials):
+                getattr(reply, rows).add(messageId="message-story-smr-000-001")
+            return reply
+        with pytest.raises(RuntimeError, match="another conversation"):
+            run_tutorial_continuation(schema, other_talk, directory)
+
+
 @pytest.mark.parametrize("path", [
     "/api.Tutorial/ReceiveLessonReward", "/api.Card/Enhance", "/api.Deck/Save",
     "/api.Message/ListGroup", "/api.Message/Timeline", "/api.Message/Save", "/api.Message/Finish",
