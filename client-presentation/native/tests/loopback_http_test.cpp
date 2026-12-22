@@ -6,8 +6,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <errno.h>
+#include <fcntl.h>
 #include <iostream>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -36,6 +39,7 @@ phone::Pace phone_pace;
 
 int main(int count,char **values) {
     if (count!=2 && count!=4) return 2;
+    (void)post_bytes; // photo_pictures_test.cpp uploads with it.
     port=static_cast<uint16_t>(std::atoi(values[1]));
     if (count==2) {
         for (unsigned ticks;std::cin>>ticks;) {

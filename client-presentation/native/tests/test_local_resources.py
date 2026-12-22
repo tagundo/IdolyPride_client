@@ -1,4 +1,4 @@
-"""Scoped local downloads retain the original Android result-processing flow."""
+"""Scoped local downloads retain the original result-processing flow."""
 import json
 from pathlib import Path
 import re
@@ -21,7 +21,7 @@ def compile_run(tmp_path, source):
     subprocess.run([str(binary)], check=True, capture_output=True, timeout=5)
 
 
-def test_gateway_object_urls_and_remote_or_malformed_urls(tmp_path):
+def test_gateway_object_and_picture_urls_and_remote_or_malformed_urls(tmp_path):
     compile_run(tmp_path, NATIVE / "tests/local_resource_policy_test.cpp")
 
 
@@ -68,7 +68,8 @@ int main(){
   "http://127.0.0.1:8080/octo/202050/assetbundle/EiDd9n/1768822424265240",
   "http://127.0.0.1:8080/octo/202050/assetbundle/yFD8qT/1768822424267701",
   "http://127.0.0.1:8080/octo/202050/assetbundle/JTAnvR/1768822424398894",
-  "http://127.0.0.1:8080/octo/202050/assetbundle/nTGbK7/1768822424602282"};
+  "http://127.0.0.1:8080/octo/202050/assetbundle/nTGbK7/1768822424602282",
+  "http://127.0.0.1:8080/client/photo-images/6f1f7d3a-6a53-4c8e-9a0e-6e8f0a3c2b11_t"};
  for(auto url:urls){auto value=text(url);Request request;request.url=&value;
   for(int attempt=0;attempt<5;++attempt){assert(completed_200(request,false,false,"md5","md5",false)==Result::Unreachable);assert(completed_200(request,false,false,"md5","md5",true)==Result::Success);}
   assert(completed_200(request,true,false,"md5","md5",true)==Result::IoError);
@@ -76,7 +77,7 @@ int main(){
   assert(completed_200(request,false,false,"md5","different",true)==Result::HashDiffered);
   assert(request.untouched==0x123456789abcdef0&&!internet);
  }
- assert(original_calls==20&&errors_classified==20);
+ assert(original_calls==25&&errors_classified==25);
  auto remote=text("https://d2ilil7yh5oi1v.cloudfront.net/a");Request request;request.url=&remote;
  assert(completed_200(request,false,false,"md5","md5",true)==Result::Unreachable);
  assert(seen_self==&request&&seen_method==info);internet=true;
@@ -94,7 +95,7 @@ int main(){
     compile_run(tmp_path, source)
 
 
-def test_hook_and_fields_are_android_only_and_version_pinned():
+def test_hook_and_fields_are_version_pinned_on_both_platforms():
     profile = json.loads((NATIVE / "profile.json").read_text())
     alias = profile["aliases"]["resource_can_reach"]
     assert alias["rva"] == "0x8149f68" and alias["prefix16"] == "fe57bea9f44f01a934f9009055bd00b0"
@@ -104,9 +105,18 @@ def test_hook_and_fields_are_android_only_and_version_pinned():
     assert profile["local_resource_reachability"]["string_length_offset"] == 0x10
     assert profile["local_resource_reachability"]["string_utf16_offset"] == 0x14
     ios = json.loads((NATIVE.parent / "ios/profile.json").read_text())
-    assert "resource_can_reach" not in ios["aliases"]
+    alias = ios["aliases"]["resource_can_reach"]
+    assert alias["name"] == "Octo.Network.BaseDownloadRequest`1.CanReach" and alias["rva"] == 0x6454b8c
+    assert alias["prefix16"] == "f657bda9f44f01a9fd7b02a9fd830091" and alias["method_flags"] & 0x10 == 0
+    assert (alias["parameters"], alias["return_type"]) == ([], "System.Boolean")
+    # One body serves every file request, so the hook decides by the URL alone.
+    assert alias["generic_source"]["generic_arguments"] == ["System.Object"]
+    for name in ("request_url_offset", "string_length_offset", "string_utf16_offset", "maximum_url_units", "origin"):
+        assert ios["local_resource_reachability"][name] == profile["local_resource_reachability"][name]
+    installer = (NATIVE.parent / "ios/static_install.hpp").read_text()
+    assert installer.count("HOOK(resource_can_reach,resource_can_reach_hook,resource_can_reach_original)") == 1
     bridge = (NATIVE / "bridge.cpp").read_text()
-    body = bridge.split("#ifndef IDOLY_DARWIN_BRIDGE\n// BEGIN_LOCAL_RESOURCE_REACHABILITY_HOOK\n", 1)[1].split("\n#endif", 1)[0]
+    body = bridge.split("// BEGIN_LOCAL_RESOURCE_REACHABILITY_HOOK\n", 1)[1].split("// END_LOCAL_RESOURCE_REACHABILITY_HOOK", 1)[0]
     assert "resource_can_reach_original(self, method)" in body
     assert "game_call" not in body and "image_base" not in body
     assert "HOOK(resource_can_reach,resource_can_reach_hook,resource_can_reach_original)" in bridge

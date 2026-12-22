@@ -9,6 +9,16 @@ bool arm_branch(uintptr_t from, uintptr_t to, uint32_t *instruction) {
     if ((delta&3) || delta<-(1ll<<27) || delta>=(1ll<<27)) return false;
     *instruction=0x14000000u | (static_cast<uint32_t>(delta/4)&0x3ffffffu); return true;
 }
+// A function whose failure costs only its own work: the label fix, photo saving
+// or offline downloads. Every other pin still decides about the whole library.
+constexpr unsigned extra_label=1, extra_photo=2, extra_download=4;
+unsigned extra_failures=0;
+unsigned extra_of(const pin::Entry &entry) {
+    const uintptr_t at=entry.rva;
+    if (at==pin::label_layout.rva || at==pin::label_child_count.rva || at==pin::label_child_at.rva) return extra_label;
+    if (at==pin::photo_upload.rva || at==pin::photo_download_url.rva) return extra_photo;
+    return at==pin::resource_can_reach.rva?extra_download:0;
+}
 bool verify_static_image(const void *header) {
     // The packager locks the complete source SHA; this checks UUID, every call
     // site's prefix, branch, gateway and pristine mutable pointer before arming.
@@ -48,12 +58,12 @@ bool verify_static_image(const void *header) {
         offset+=length;
     }
     if (!uuid || offset!=32+size) return false;
-    for (const auto &entry:pin::all) {
+    auto verified=[&](const pin::Entry &entry) {
         const uintptr_t address=image_base+entry.rva;
         if (!within(text,address,16,5)) return false;
         if (!entry.gateway) {
             if (entry.relay_in || entry.relay_out || std::memcmp(reinterpret_cast<void *>(address),entry.bytes,16)) return false;
-            continue;
+            return true;
         }
         uint32_t displaced=0;std::memcpy(&displaced,entry.bytes,4);
         const bool compare_branch=(displaced&0x7e000000u)==0x34000000u;
@@ -95,6 +105,12 @@ bool verify_static_image(const void *header) {
             words[5]=(displaced&~(0x7ffffu<<5))|(2u<<5);
         }
         if (std::memcmp(reinterpret_cast<void *>(image_base+entry.gateway),words,compare_branch?32:28)) return false;
+        return true;
+    };
+    for (const auto &entry:pin::all) if (!verified(entry)) {
+        const unsigned extra=extra_of(entry);
+        if (!extra) return false;
+        extra_failures|=extra;
     }
     return true;
 }
@@ -276,6 +292,12 @@ void *install(void *) {
         HOOK(phone_view_frame,phone_view_frame_hook,phone_view_frame_original),
         HOOK(phone_view_finish,phone_view_finish_hook,phone_view_finish_original),
     };
+    struct { Hook hook; unsigned extra; } extras[]={
+        {HOOK(label_layout,label_layout_hook,label_layout_original),extra_label},
+        {HOOK(photo_upload,photo_upload_hook,photo_upload_original),extra_photo},
+        {HOOK(photo_download_url,photo_download_url_hook,photo_download_url_original),extra_photo},
+        {HOOK(resource_can_reach,resource_can_reach_hook,resource_can_reach_original),extra_download},
+    };
 #undef HOOK
     for (auto &hook:hooks) {
         if (!hook.entry->gateway || !hook.entry->slot) { set_state("init_failed"); return nullptr; }
@@ -317,6 +339,16 @@ void *install(void *) {
     pthread_mutex_lock(&status_mutex);
     state.fps=state.quality=state.resolution=state.aa=state.shadow=state.expanded=true;
     pthread_mutex_unlock(&status_mutex);
+    if (!label_repair.ready()) extra_failures|=extra_label;
+    if (!picture_store.ready()) extra_failures|=extra_photo;
+    for (auto &row:extras) if (!row.hook.entry->gateway || !row.hook.entry->slot) extra_failures|=row.extra;
+    // An empty slot keeps the original function.
+    for (auto &row:extras) if (!(extra_failures&row.extra)) {
+        *row.hook.original=reinterpret_cast<void *>(image_base+row.hook.entry->gateway+20);
+        __atomic_store_n(reinterpret_cast<uintptr_t *>(image_base+row.hook.entry->slot),
+            reinterpret_cast<uintptr_t>(row.hook.replacement),__ATOMIC_RELEASE);
+    }
+    photo_hooks_installed.store(!(extra_failures&extra_photo),std::memory_order_release);
     ready.store(true,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
     idoly_mp4_runtime::diagnostic_module(13,offline_complete,"offline_observer_certificates_unavailable");

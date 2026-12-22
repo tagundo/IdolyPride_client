@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = json.loads((ROOT / "client-presentation/native/mp4_engine_clock_profile.json").read_text())["platforms"]["ios"]
 MANAGER, REPLACEMENT, STOP, STACK = 0x20000000, 0x22000000, 0x30000000, 0x40000000
 RETURN = bytes.fromhex("c0035fd6")
+EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_reach")
 
 
 def double_bits(value):
@@ -241,6 +242,19 @@ def host_static_verifier(tmp_path_factory):
         "truncated_sections": f"put<uint32_t>({text_offset + 64}, 3);",
         "section_outside_text": f"put<uint64_t>({first_section + 40}, {text['vmsize'] + 1});",
     }
+    # Damage of the label fix, photo saving or offline downloads alone.
+    entries, rva = plan["entries"], lambda name: profile["aliases"][name]["rva"]
+    mutations |= {
+        "phone_entry": f"image[{rva('phone_view_frame')}] ^= 1;",
+        "label_call": f"image[{rva('label_child_at')}] ^= 1;",
+        "label_gateway": f"image[{entries['label_layout']['gateway'] + 24}] ^= 1;",
+        "photo_entry": f"image[{rva('photo_upload') + 4}] ^= 1;",
+        "photo_slot": f"put<uint64_t>({entries['photo_download_url']['slot']}, 1);",
+        "download_gateway": f"image[{entries['resource_can_reach']['gateway']}] ^= 1;",
+        # A game image of the previous release knows none of these gateways.
+        "older_image": "".join(f"patch({entries[name]['rva']}, \"{entries[name]['original16'][:8]}\");"
+                               f"std::memset(image+{entries[name]['gateway']}, 0, 32);" for name in EXTRAS),
+    }
     mutation_code = "\n".join("    else if (!std::strcmp(argv[1], \"" + name + "\")) { " + code + " }"
                                for name, code in mutations.items())
     source = f'''#include <cstdint>
@@ -271,7 +285,8 @@ int main(int argc, char** argv) {{
     if (!std::strcmp(argv[1], "valid")) {{}}
 {mutation_code}
     else return 4;
-    std::printf("%d\\n", verify_static_image(image));
+    const bool verified=verify_static_image(image);
+    std::printf("%d %u\\n", verified, extra_failures);
     munmap(image,length);
 }}
 '''
@@ -286,8 +301,15 @@ int main(int argc, char** argv) {{
 
 @pytest.mark.parametrize("damage", ["valid", "relay_in", "relay_out", "entry_branch", "gateway_continuation",
                                     "displaced_load", "occupied_slot", "relay_inside_section", "too_many_sections",
-                                    "truncated_sections", "section_outside_text"])
+                                    "truncated_sections", "section_outside_text", "phone_entry"])
 def test_static_verifier_accepts_the_real_plan_and_rejects_native_relay_tampering(host_static_verifier, damage):
     result = subprocess.run([str(host_static_verifier), damage], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr
-    assert result.stdout == ("1\n" if damage == "valid" else "0\n")
+    assert result.stdout == ("1 0\n" if damage == "valid" else "0 0\n")
+
+
+@pytest.mark.parametrize("damage, failed", [
+    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 7)])
+def test_static_verifier_only_drops_the_damaged_extra(host_static_verifier, damage, failed):
+    result = subprocess.run([str(host_static_verifier), damage], capture_output=True, text=True, timeout=5)
+    assert (result.returncode, result.stdout) == (0, f"1 {failed}\n"), result.stderr
