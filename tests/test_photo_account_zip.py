@@ -9,7 +9,7 @@ import pytest
 from idoly_local import account_manager as accounts, photo_create
 from idoly_local.account_manager import AccountError, AccountManager
 from idoly_local.photo_create import MAX_PHOTOS
-from idoly_local.photo_store import PictureFolder
+from idoly_local.photo_store import PictureFiles, PictureFolder
 from idoly_local.state import State
 
 from feature_kit import Kit, schema
@@ -129,6 +129,31 @@ def test_a_replaced_account_keeps_its_pictures_for_the_restore_point(device):
     assert folder.slot() != slot, "Ids that were used after the restore point must not come back"
     device.bring(path, "player", replace=True)
     assert kept(folder) == PHOTOS
+
+
+@pytest.mark.parametrize("failing", (False, True))
+def test_pictures_that_still_wait_for_their_move_survive_a_replacement(device, monkeypatch, failing):
+    """The app ended right after photo "two" was saved, and the account is replaced before the next start."""
+    folder = device.folder("player")
+    assert folder.saved("two") is None and folder.find("two")
+    own = device.export()
+    if failing:  # An import of the same account must not take the waiting files with it when it fails.
+        def full(self, *_args, **_options):
+            raise ValueError("account_state_rejected")
+        with monkeypatch.context() as patched:
+            patched.setattr(State, "replace_account", full)
+            with pytest.raises(ValueError, match="^account_state_rejected$"):
+                device.bring(own, "player", replace=True)
+        assert kept(folder) == PHOTOS
+    Kit(device.root / "other-kit")
+    empty = Device(device.root / "other-kit").export()
+    point = device.bring(empty, "player", replace=True)["restore_point"]["id"]
+    assert all(folder.saved(name) for name in PHOTOS)
+    state = State(device.root / "state.db")
+    PictureFiles(device.root, state, schema(), "player")  # The server starts with the other account.
+    device.run("restore", id=point, expected_revision=device.revision("player"))
+    PictureFiles(device.root, state, schema(), "player")
+    assert device.photos("player") == ["one", "two", "official", "generated"] and kept(folder) == PHOTOS
 
 
 def test_a_different_picture_under_the_same_name_stops_the_import(device):

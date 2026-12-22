@@ -620,6 +620,16 @@ class AccountManager:
             raise
         return received
 
+    def _settle_pictures(self, mode, profile, expected, folder):
+        """Move the pictures that still wait for their photo, before its account leaves the slot.
+
+        The app can end between a saved photo and this move. The next start makes up for it, but only for
+        the account that is here by then: it would drop the files, and a restore point carries none.
+        """
+        if folder.waiting():
+            _state, old, _current = self._account(mode, profile, expected)
+            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in _picture_names(self._schema(), old)})
+
     @staticmethod
     def _finish_pictures(folder, received):
         """After the commit; an interrupted move is made up for when the server starts."""
@@ -968,6 +978,7 @@ class AccountManager:
                         consumed = consumed_path
                     try:
                         if consumed is not None: _sync_directory(path.parent)
+                        if replace: self._settle_pictures(mode, profile, expected, folder)
                         with self._archived_pictures(path) as pictures:
                             received = self._receive_pictures(folder, pictures)
                         revision = state.replace_account(profile, bundle, expected_revision=expected,
