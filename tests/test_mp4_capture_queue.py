@@ -4,6 +4,7 @@ The C++ scenarios exercise ownership and ABI joins, not actual game/GPU export.
 No helper implementation is loaded from the shared audit workspace.
 """
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -12,13 +13,18 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / "client-presentation/native/bridge.cpp"
 FIXTURES = ROOT / "tests/fixtures"
+# Root/Child/World hosts are embedded between the CPU gate's markers; the queue uses none of them.
+EMBEDDED = re.compile(r"^// BEGIN_MP4_((?:ROOT_HISTORY|ROOT_CAPTURE|CHILD|WORLD_VOLUME)_\w+)\n"
+                      r".*?^// END_MP4_\1\n", re.S | re.M)
 
 
 def section(name):
     source = BRIDGE.read_text()
     first, last = "// BEGIN_MP4_" + name, "// END_MP4_" + name
     assert source.count(first) == source.count(last) == 1
-    return source.split(first, 1)[1].split(last, 1)[0]
+    body = EMBEDDED.sub("", source.split(first, 1)[1].split(last, 1)[0])
+    assert "// BEGIN_MP4_" not in body and "// END_MP4_" not in body
+    return body
 
 
 def fill(source):
@@ -48,7 +54,7 @@ def compile_host(directory, name, source, *, fixture_warnings=False):
 
 
 @pytest.mark.parametrize("name,count,label", [
-    ("journal", 54, "queue custody"),
+    ("journal", 55, "queue custody"),
     ("host", 39, "concrete queue host"),
     ("gate", 11, "CPU gate"),
 ])

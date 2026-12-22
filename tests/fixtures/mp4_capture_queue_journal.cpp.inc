@@ -39,10 +39,10 @@ struct F {
  void clear(){set.count=set.last=0;++set.version;}
 };
 int main(){unsigned cases=0;
- {F f;assert(f.bind());assert(!f.pending());++cases;}
+ {F f;assert(!f.j.operations_idle());assert(f.bind());assert(!f.pending()&&f.j.operations_idle());++cases;}
  {F f;assert(f.bind());assert(f.call());assert(f.pending());assert(f.calls==1&&f.j.receipt().request==9&&f.j.receipt().returned);++cases;}
  {F f;assert(f.bind());assert(f.call());assert(f.call());assert(f.pending());assert(f.calls==2&&f.set.count==1&&f.j.receipt().mutation==2);++cases;}
- {F f;assert(f.bind());assert(f.call());auto old=f.j.receipt();assert(!f.call(99));assert(f.calls==2&&!f.pending()&&f.j.withdrawn());assert(f.set.version==old.set.version);++cases;}
+ {F f;assert(f.bind());assert(f.call());auto old=f.j.receipt();assert(!f.call(99));assert(f.calls==2&&!f.pending()&&f.j.withdrawn()&&!f.j.operations_idle());assert(f.set.version==old.set.version);++cases;}
  {F f;assert(f.bind());assert(f.call());assert(!f.call(11,target(),1009));assert(f.calls==2&&!f.pending());++cases;}
  {F f;assert(f.bind());assert(!f.call(11,target(999)));assert(f.calls==1&&!f.pending());++cases;}
  {F f;assert(f.bind());assert(f.call());f.call(99,target(),1010,other);assert(f.calls==2&&f.pending());++cases;}
@@ -52,8 +52,9 @@ int main(){unsigned cases=0;
  {F f;assert(f.bind());f.update=false;assert(!f.call());assert(f.calls==1&&!f.pending());++cases;}
  {F f;assert(f.bind());f.resource=false;assert(!f.call());assert(f.calls==1&&!f.pending());++cases;}
  {F f;assert(f.bind());f.read=false;assert(!f.call());assert(f.calls==1&&!f.pending());++cases;}
- {F f;assert(f.bind());{Journal::Add a(f.j,component,target(),1010,11);f.add();assert(!f.pending());assert(!f.j.finish());assert(a.finish(true));}assert(f.pending()&&f.j.finish());++cases;}
- {F f;assert(f.bind());{Journal::Capture c(f.j,controller,target(),1010,33);assert(f.call(22));assert(!f.j.finish());}assert(f.pending()&&f.j.finish());++cases;}
+ {F f;assert(f.bind());{Journal::Add a(f.j,component,target(),1010,11);f.add();assert(!f.pending()&&!f.j.operations_idle());assert(!f.j.finish());assert(a.finish(true));}assert(f.pending()&&f.j.operations_idle()&&f.j.finish()&&!f.j.operations_idle());++cases;}
+ {F f;assert(f.bind());{Journal::Capture c(f.j,controller,target(),1010,33);assert(f.call(22));assert(!f.j.finish()&&!f.j.operations_idle());}assert(f.pending()&&f.j.operations_idle()&&f.j.finish());++cases;}
+ {F f,g;assert(f.bind()&&g.bind());{Journal::Capture c(g.j,controller,target(),1010,33);assert(!f.j.operations_idle());}assert(f.j.operations_idle()&&g.j.operations_idle());++cases;}
  {F f;assert(f.bind());{Journal::Capture c(f.j,controller,target(),1010,99);assert(!f.call(22));}assert(f.calls==1&&!f.pending());++cases;}
  {F f;assert(f.bind());{Journal::Capture outer(f.j,controller,target(),1010,33);{Journal::Capture inner(f.j,controller,target(),1010,99);assert(!f.call(22));}}assert(f.calls==1&&!f.pending());++cases;}
  {F f;assert(f.bind());{Journal::Capture outer(f.j,controller,target(),1010,33);{Journal::Capture inner(f.j,controller,target(),1010,33);assert(!f.call(22));}}assert(f.calls==1&&!f.pending());++cases;}
