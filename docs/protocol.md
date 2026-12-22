@@ -15,7 +15,7 @@ Android IL2CPP 바이너리에서 protobuf descriptor 359개 파일·68개 서�
 
 descriptor 파일은 `data/protocol/idolypride-6.1.1.pb` 위치를 기본값으로 사용하며 SHA-256은 `c82cee62abdca7144d11e710a6f773211464a89d2ddede207999a0a5e7aec8ad`입니다. `tools/extract_client_schema.py`로 원본 XAPK에서 다시 추출할 수 있습니다. 현재 서버는 427개 unary RPC를 등록합니다. server-streaming `/api.Health/Watch`는 등록하지 않으며 호출 시 `UNIMPLEMENTED`를 반환합니다.
 
-v0.3.0 베타의 기본 명시 처리 경로는 54개이며 제한된 자체 처리 52개와 공개 fixture 전용 2개를 포함합니다. 나머지 unary 373개는 가져온 사용자 fixture가 없으면 기본 자체 처리가 없고, `Quest.Start`의 첫 메인 퀘스트 실험도 기본 OFF입니다. 추가 기능을 담은 APK·Mac 앱과 범위별 검증 기록은 [v0.3.0 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/local-server-v0.3.0)에 있으며, 접근 권한이 있는 GitHub 로그인이 필요합니다. 실제 서버 앱 검사와 게임 화면 검증을 구분합니다. 등록된 경로 수를 전체 기능 구현 수로 계산하지 않습니다. 경로별 타입과 제한은 [RPC 분류 CSV](rpc-coverage-6.1.1.csv)를 따릅니다.
+현재 개발 소스가 경로마다 무엇을 하는지는 [RPC 분류 CSV](rpc-coverage-6.1.1.csv)에 있습니다. 이 표는 실제 서버에 요청을 보내 만들며, 개수와 다시 만드는 방법은 [원본 기준 분석](original-client-baseline.md#현재-서버-구현-범위)에 있습니다. 등록된 경로 수를 전체 기능 구현 수로 계산하지 않습니다. 실제 서버 앱 검사와 게임 화면 검증도 구분합니다.
 
 `inspect`의 `schema_sha256`은 파일 순서와 로딩 경로를 정규화한 스키마 지문이며 원본 파일 해시와 구분합니다. 현재 6.1.1의 정규화된 지문은 `0fcf90596261dcd9bbed165bd93859dc30127e2a494e6529bafbd8885675edf3`입니다. 동일한 스키마를 Solis 모듈이나 내보낸 descriptor set으로 읽어도 같은 지문을 사용합니다.
 
@@ -47,7 +47,7 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 
 `Auth.Login`은 요청을 protobuf로 검증한 뒤 Firebase ID token을 사용하지 않고 `local-` 접두사의 임의 토큰을 발급합니다. SQLite에는 토큰의 SHA-256과 프로필·만료 시각만 저장하며 만료는 발급 후 30일입니다. 동일 프로필의 `serverUserId`·`publicUserId`는 재시작 후에도 유지됩니다.
 
-`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·일부 튜토리얼·덱 변경과 라이브 목록 조회는 구현했으며, 실제 전투·일반 보상·콘텐츠 전체 해금은 미구현입니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
+`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장, 미션, 선물함, 티켓 가챠, 레슨, 스토리 읽기와 기본 꺼짐인 메인 라이브 영역 1~6을 처리합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
 
 보호된 RPC는 metadata의 `x-auth-token`을 요구합니다. 서버 프로세스는 `--profile`로 지정한 단일 프로필을 처리하고 다른 프로필의 세션을 거부합니다. 기본 응답과 오류는 다음과 같습니다.
 
@@ -61,22 +61,29 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 | `User.Get` | 요청 해시별 fixture → 일반 fixture → SQLite snapshot; 모두 없으면 `UNIMPLEMENTED` |
 | `Home.*`, `Tutorial.Init/Progress/Skip/StartQuest`, `Deck.Save/Delete`, `Quest.Top/ListMain/ListAsset` | fixture 우선, 없으면 구현한 로컬 상태·목록 처리 |
 | `Profile.Top` | fixture 우선; 없으면 저장된 계층 포인트와 홈의 마스터 규칙으로 계급 조회, 순위 0·빈 로컬 친구 목록, 상태 변경 없음 |
-| `Profile.UpdateName` | fixture 우선; 없으면 이름만 원자적으로 저장하고 `commonResponse.updatedData.user` 반환; UTF-16 1–10단위·로컬 한 줄 입력 정책, 공식 금칙어·미션 진행 제외 |
-| `Profile.UpdateMessage` | fixture 우선; 없으면 기존 `profile.message`만 원자적으로 저장하고 `commonResponse.updatedData.profile` 반환; UTF-16 1–60단위·공백만인 입력과 탭 거부, 공식 금칙어·미션·보상 제외 |
-| `Profile.UpdateFavoriteCharacters` | fixture 우선; 없으면 기존 프로필의 보유·마스터 유효 캐릭터를 순서대로 저장; 빈 선택은 해제, 전체 profile delta 반환; 소유·중복 검증은 로컬 정책, 미션·보상 없음 |
-| `Mission.List` | fixture 우선; 없으면 마스터와 정확한 현재 임계값을 검증한 저장된 카드 레벨 미션 한 행만 읽기 전용 반환; 행·마스터 없으면 `FAILED_PRECONDITION` |
-| `Card.Enhance` | 카드·소비 아이템과 기존 카드 레벨 미션의 최고 도달 레벨을 같은 트랜잭션에 저장; 실제 진행 증가만 mission delta 반환, 수령·보상 없음 |
+| `Profile.UpdateName` | fixture 우선; 없으면 이름만 원자적으로 저장하고 `commonResponse.updatedData.user` 반환; UTF-16 1–10단위·로컬 한 줄 입력 정책, 공식 금칙어 제외 |
+| `Profile.UpdateMessage` | fixture 우선; 없으면 기존 `profile.message`만 원자적으로 저장하고 `commonResponse.updatedData.profile` 반환; UTF-16 1–60단위·공백만인 입력과 탭 거부, 공식 금칙어·보상 제외 |
+| `Profile.UpdateFavoriteCharacters` | fixture 우선; 없으면 기존 프로필의 보유·마스터 유효 캐릭터를 순서대로 저장; 빈 선택은 해제, 전체 profile delta 반환; 소유·중복 검증은 로컬 정책, 보상 없음 |
+| `Mission.List/Receive/Event`, `LoginBonus.List/Receive` | fixture 우선; 없으면 일반 계정의 미션 목록·수령, 비기너 미션, 로그인 보너스 세 개. 감상 계정은 저장된 미션 행의 읽기 전용 목록만 |
+| `Card.Enhance` 등 성장 요청 여섯 개, `Item.Sell` | fixture 우선; 없으면 카드·재료·스토리·미션을 한 트랜잭션에 저장. 감상 계정은 `Card.Enhance`만 |
+| `Gift.List/Receive/ListHistory`, `Gacha.List/Draw/History/Probability` | fixture 우선; 없으면 일반 계정의 선물함과 티켓 가챠 세 개. 감상 계정은 빈 선물함만 |
+| `Activity.ReceiveLessonReward/PromoteLesson` | fixture 우선; 없으면 모든 메인 지역의 레슨 보상과 2시간 단축. 감상 계정은 거절 |
+| `Story.Read/ReadEvent/ReadExtra/ReleaseEpisode`, `Home.ReadTalk`, `Diary.GetInfos/Read` | fixture 우선; 없으면 [스토리](story-read-support.md)·[홈 대화](home-talk-support.md)·[일기](diary-support.md)의 지원 범위 |
+| `Quest.Start` | 메인 라이브 실험 기능을 켠 경우에만 계산·정산; 꺼져 있으면 `UNIMPLEMENTED` |
 | 그 밖의 알려진 RPC | fixture 또는 구현이 없으면 `UNIMPLEMENTED` |
 | 알 수 없는 RPC 경로 | `UNIMPLEMENTED` |
+| `x-app-request-id`가 없는 수령·추첨·판매·스킬·옐 강화·레슨 단축·포토 잠금·라이브 시작 요청 | `INVALID_ARGUMENT` |
 | 보호된 RPC의 세션 누락·불일치·만료 | `UNAUTHENTICATED` |
 | 잘못된 envelope·protobuf | `INVALID_ARGUMENT` |
 | 현재 스키마와 다른 지문의 프로필 snapshot | `FAILED_PRECONDITION` |
 
-fixture 저장은 protobuf 문법 검증을 거치지만 게임 규칙·아이디 참조의 의미적 일관성까지 검증하지 않습니다. 정적 응답 재생은 라이브 점수 계산, 보상 지급, 스토리 진행 같은 상태 변경을 구현하지 않습니다. fixture에는 개인 유저 데이터가 포함될 수 있으며 `Auth.*` fixture는 금지합니다.
+fixture 저장은 protobuf 문법 검증을 거치지만 게임 규칙·아이디 참조의 의미적 일관성까지 검증하지 않습니다. 가져온 응답(fixture)의 재생은 보상 지급이나 스토리 진행 같은 상태 변경을 하지 않습니다. 감상 계정에는 계정 응답 fixture를 쓰지 않습니다. fixture에는 개인 유저 데이터가 포함될 수 있으며 `Auth.*` fixture는 금지합니다.
 
-`Profile.Top`의 순위 0은 전역 순위를 계산했다는 뜻이 아니며 빈 친구 목록은 현재 로컬 친구 관계의 범위입니다. `Profile.UpdateName`은 비어 있지 않은 이름의 공백·Unicode 정규화를 그대로 보존합니다. 원본 UI가 제출 전에 제거하는 줄바꿈·탭은 서버의 로컬 정책으로 거부하며 공식 서버의 직접 요청 처리 규칙으로 단정하지 않습니다. `Profile.UpdateMessage`도 수락한 공백·Unicode 정규화와 CR/LF를 보존합니다. 원본 소개문 입력 필드의 줄바꿈 모드는 아직 확정하지 않았으며 탭·공백만인 입력 거부는 로컬 정책입니다. `Profile.UpdateFavoriteCharacters`는 6.1.1의 반복 문자열 요청과 기존 profile delta 계약을 사용합니다. 원본 호출부는 선택 목록을 그대로 제출하지만, 중복 금지·보유 검증은 명시적인 로컬 정책이며 공식 서버의 전체 자격 규칙을 재현했다고 주장하지 않습니다. 빈 목록은 저장된 선호를 해제하며 소유·마스터 상태를 새로 만들지 않습니다. 네 경로는 원본 응답 소비 코드와 6.1.1 스키마를 대조하고 자동 검증했지만 실제 프로필 UI 검증은 아직 없습니다. `Auth.Create`는 계속 미지원이며 로컬 `Auth.Login`을 원본 신규 계정 생성 구현으로 취급하지 않습니다.
+`Profile.Top`의 순위 0은 전역 순위를 계산했다는 뜻이 아니며 빈 친구 목록은 현재 로컬 친구 관계의 범위입니다. `Profile.UpdateName`은 비어 있지 않은 이름의 공백·Unicode 정규화를 그대로 보존합니다. 원본 UI가 제출 전에 제거하는 줄바꿈·탭은 서버의 로컬 정책으로 거부하며 공식 서버의 직접 요청 처리 규칙으로 단정하지 않습니다. `Profile.UpdateMessage`도 수락한 공백·Unicode 정규화와 CR/LF를 보존합니다. 원본 소개문 입력 필드의 줄바꿈 모드는 아직 확정하지 않았으며 탭·공백만인 입력 거부는 로컬 정책입니다. `Profile.UpdateFavoriteCharacters`는 6.1.1의 반복 문자열 요청과 기존 profile delta 계약을 사용합니다. 원본 호출부는 선택 목록을 그대로 제출하지만, 중복 금지·보유 검증은 명시적인 로컬 정책이며 공식 서버의 전체 자격 규칙을 재현했다고 주장하지 않습니다. 빈 목록은 저장된 선호를 해제하며 소유·마스터 상태를 새로 만들지 않습니다. 일반 계정에서는 어느 프로필 수정이든 프로필 설정 미션에 반영됩니다. 네 경로는 원본 응답 소비 코드와 6.1.1 스키마를 대조하고 자동 검증했지만 실제 프로필 UI 검증은 아직 없습니다. `Auth.Create`는 계속 미지원이며 로컬 `Auth.Login`을 원본 신규 계정 생성 구현으로 취급하지 않습니다.
 
-미션의 범위는 `ms-normal-card_level_achievement` 한 행입니다. 공개 원본 응답의 카드 레벨·진행도 `1→2`, `41→42`와 원본 소비 코드를 대조했습니다. 서버는 저장된 최고 도달 기록을 내리지 않고, 실제 강화가 최고 레벨을 높인 경우에만 시각·진행도·delta를 갱신합니다. 현재 임계값과 기존 `Clear/NotReceived/Received` 상태는 보존하며, `Progress(1)→Clear(2)` 경계는 로컬 준비 완료 정책입니다. 공식 경계 동작·전체 활성 목록·일일/주간 초기화·`Mission.Receive`·보상은 지원하지 않습니다. 신규 로컬 starter origin 5와 출처가 확실한 4→5 이행만 행을 초기화합니다. 가져온 계정에서 이미 존재하는 유효 행은 진행시킬 수 있지만 누락 행은 만들지 않습니다. 이전 payload에 `Mission.json`이 없으면 기존 강화·홈을 유지하고, List는 실패 조건을 명시합니다. 세부 상태·스키마 호환 범위는 [게임 상태 문서](gameplay-status.md)를 따릅니다.
+### 재시도와 `x-app-request-id`
+
+요청 내용만으로 재전송을 구분할 수 없는 동작은 클라이언트가 보내는 `x-app-request-id`가 꼭 하나 있어야 합니다. 미션·선물·로그인 보너스 수령, 가챠 추첨, 레슨 단축, 스킬·옐 강화, 아이템 판매, `Photo.SwitchLock`, `Quest.Start`가 여기에 속합니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다.
 
 ## 기존 공식 세션 수집
 
@@ -106,7 +113,7 @@ PlayChain을 이미 사용하는 경우의 [실제 DB 경로](https://github.com
 
 `Master.Get`용 준비 과정은 원본 MasterTag의 버전·cryptoKey·fileName·fileSize를 유지하고 `downloadUrl`만 로컬 origin으로 바꿉니다. 암호화된 MasterDB 팩을 `--asset-root/master/`에서 그대로 제공할 수 있습니다.
 
-v0.3.0 앱 payload는 원본 암호화 팩 202개를 모두 보존하고 서버가 직접 읽는 JSON 40개를 준비합니다. 추가한 `Mission`은 원본 7,087행이며 카드 레벨 미션의 유형·빈 조건·17개 임계값과 inline 보상 참조를 검증합니다. `rd_auto;stone;;50`은 원본 native resolver가 해석하는 참조이므로 `Reward` 테이블 행이 없어도 클라이언트에 표시할 수 있습니다. 이 검증이 서버의 보상 지급 구현을 뜻하지 않습니다. `Condition` JSON·일반 미션 자격 판정은 추가하지 않았습니다.
+v0.3.0 앱 payload는 원본 암호화 팩 202개를 모두 보존하고 서버가 직접 읽는 JSON 40개를 준비합니다. 추가한 `Mission`은 원본 7,087행이며 카드 레벨 미션의 유형·빈 조건·17개 임계값과 inline 보상 참조를 검증합니다. `rd_auto;stone;;50`은 원본 native resolver가 해석하는 참조이므로 `Reward` 테이블 행이 없어도 클라이언트에 표시할 수 있습니다. 현재 고정한 서버 자료에는 `Condition`과 `EventMission`도 있어 미션 자격과 보상을 서버가 직접 처리합니다. 자료에 없는 성장·로그인 보너스·가챠 표는 [복원 마스터 표](restored-master-data.json)로 앱에 넣으며, 마스터 버전이 같을 때만 사용합니다.
 
 원본 팩이 없는 경우 `tools/build_master_packs.py`가 정확한 descriptor의 `master.table`·`master.pk` annotation을 사용해 JSON 행을 protobuf로 검증하고 로컬 SQLCipher 4 팩으로 재구성합니다. 현재 master-diff의 202개 테이블·238,940개 행을 78,475,264바이트로 생성하고 전체 202개 테이블의 복호화·역직렬화 round trip을 확인했습니다. 생성 팩의 키·버전은 로컬 재구성용이며 원본 팩과 구분합니다. 클라이언트가 생성 팩을 소비하는지는 아직 기기에서 검증하지 않았습니다.
 
