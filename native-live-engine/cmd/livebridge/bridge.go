@@ -27,6 +27,10 @@ import (
 )
 
 const maxBytes = 16 << 20
+
+// maxBonus bounds one prepared score bonus, far above any original ability.
+const maxBonus = 1_000_000_000
+
 const (
 	ok          = 0
 	invalid     = 1
@@ -45,6 +49,22 @@ type cardMeta struct {
 	Middle                   int64  `json:"middle_fans"`
 	Heavy                    int64  `json:"heavy_fans"`
 	CharacterAdvantagePermil int32  `json:"character_advantage_permil,omitempty"`
+	// Bonuses maps PhotoAbilityType numbers to score bonuses. Input version 2.
+	Bonuses map[int32]int64 `json:"bonuses,omitempty"`
+}
+
+// scoreBonuses keeps only the types that change a score. Attribute bonuses are
+// already part of the prepared card and the engine would silently ignore them.
+func scoreBonuses(values map[int32]int64) (map[penum.PhotoAbilityType]int64, error) {
+	result := make(map[penum.PhotoAbilityType]int64, len(values))
+	for number, value := range values {
+		if number < int32(penum.PhotoAbilityType_PhotoAbilityType_BeatScoreAdd) ||
+			number > int32(penum.PhotoAbilityType_PhotoAbilityType_CriticalScoreMultiply) || value < 0 || value > maxBonus {
+			return nil, errors.New("invalid prepared card bonus")
+		}
+		result[penum.PhotoAbilityType(number)] = value
+	}
+	return result, nil
 }
 
 type request struct {
@@ -116,7 +136,7 @@ func calculate(raw []byte) ([]byte, int, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return nil, invalid, errors.New("live input must contain one JSON value")
 	}
-	if r.Version != 1 {
+	if r.Version != 1 && r.Version != 2 {
 		return nil, invalid, errors.New("unsupported input_version")
 	}
 	if r.Music == "" || len(r.Cards) < 1 || len(r.Cards) > 10 {
@@ -226,7 +246,14 @@ func calculate(raw []byte) ([]byte, int, error) {
 		if _, exists := in.Cards[c.Index]; exists {
 			return nil, invalid, errors.New("duplicate card metadata index")
 		}
-		in.Cards[c.Index] = live.CardData{CharacterID: c.Character, GroupID: c.Group, Type: penum.CardType(c.Type), Attribute: penum.AttributeType(c.Attribute), LightFans: c.Light, MiddleFans: c.Middle, HeavyFans: c.Heavy, CharacterAdvantagePermil: c.CharacterAdvantagePermil}
+		if r.Version == 1 && c.Bonuses != nil {
+			return nil, invalid, errors.New("card bonuses require input_version 2")
+		}
+		bonuses, err := scoreBonuses(c.Bonuses)
+		if err != nil {
+			return nil, invalid, err
+		}
+		in.Cards[c.Index] = live.CardData{CharacterID: c.Character, GroupID: c.Group, Type: penum.CardType(c.Type), Attribute: penum.AttributeType(c.Attribute), LightFans: c.Light, MiddleFans: c.Middle, HeavyFans: c.Heavy, CharacterAdvantagePermil: c.CharacterAdvantagePermil, Bonuses: bonuses}
 	}
 	var actors []live.CardData
 	var display []*papi.LiveDeckCard
