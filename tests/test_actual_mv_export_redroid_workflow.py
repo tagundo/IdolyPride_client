@@ -160,6 +160,21 @@ def boot_step():
     return runtime[runtime.index("id: boot"):runtime.index("- name: Let Google Play services settle")]
 
 
+def test_the_image_with_a_working_encoder_is_the_default_for_dispatch_and_push():
+    # redroid cannot allocate YUV buffers, so only Android 11's OMX encoder can finish an export.
+    assert re.search(r"      image:\n        description: [^\n]+\n        required: true\n"
+                     r"        default: 11\.0\.0-latest\n", text())
+    assert "REDROID_TAG: ${{ inputs.image || '11.0.0-latest' }}" in text()
+
+
+def test_android_11_stops_early_on_a_64_bit_only_runner():
+    gate = text()[text().index("- name: Host gate"):text().index("- name: Start the pinned redroid image")]
+    check = gate.index("if setarch linux32 true")
+    assert gate.index('if [ "$REDROID_TAG" = 11.0.0-latest ]') > check
+    assert check < gate.index("apt-get install")
+    assert "::error::This runner CPU cannot run 32-bit ARM code" in gate
+
+
 def test_google_play_services_are_on_by_default_for_dispatch_and_push():
     assert re.search(r"\n      gapps:\n        description: [^\n]+\n        required: true\n"
                      r"        default: mindthegapps\n        type: choice\n        options: \[mindthegapps, none\]\n", text())
