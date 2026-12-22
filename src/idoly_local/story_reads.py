@@ -99,10 +99,11 @@ def _private_story_permissions(schema, fixtures, path):
 
 class StoryReads:
     def __init__(self, schema, state, profile, master_dir: Path | None = None, *,
-                 story_catalog=None, fixtures=None, extra_fixture=None, event_fixture=None):
+                 story_catalog=None, fixtures=None, extra_fixture=None, event_fixture=None, features=None):
         self.schema, self.state, self.profile = schema, state, profile
         self.master_dir = Path(master_dir) if master_dir is not None else None
         self.catalog = _Catalog(self.master_dir)
+        self.features = features
         self.public = story_catalog if story_catalog is not None else StoryCatalog(schema, master_dir)
         self.fixtures, self.extra_fixture = fixtures, extra_fixture
         self.event_fixture = event_fixture
@@ -244,7 +245,7 @@ class StoryReads:
             _fail("Story reward would exceed the local free Stone limit")
         return before, after
 
-    def handle(self, path, plain):
+    def handle(self, path, plain, request_id=None):
         if path not in (_READ, _EVENT, _EXTRA) or self.master_dir is None or path not in self.schema.methods:
             return None
         try:

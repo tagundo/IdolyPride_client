@@ -51,7 +51,7 @@ class HomeTalks:
     never grants reliability, missions, currency, cards, or resources.
     """
 
-    def __init__(self, schema, state, profile, master_dir=None, *, media_mode=False, now_ms=None):
+    def __init__(self, schema, state, profile, master_dir=None, *, media_mode=False, now_ms=None, features=None):
         if type(media_mode) is not bool:
             raise ValueError("HomeTalk gallery mode must be explicit")
         if now_ms is not None and not callable(now_ms):
@@ -59,6 +59,7 @@ class HomeTalks:
         self.schema, self.state, self.profile = schema, state, profile
         self.catalog = _Catalog(master_dir)
         self.media_mode = media_mode
+        self.features = features
         self._clock = now_ms if now_ms is not None else lambda: time.time_ns() // 1_000_000
         self._talks = None
 
@@ -92,7 +93,7 @@ class HomeTalks:
         self._talks = talks
         return self._talks
 
-    def handle(self, path, plain):
+    def handle(self, path, plain, request_id=None):
         if (not self.media_mode or path != _READ or path not in self.schema.methods
                 or self.catalog.directory is None):
             return None

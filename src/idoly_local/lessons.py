@@ -46,11 +46,12 @@ class _TutorialPreview(Exception):
 class OrdinaryLessons:
     """Keep Home previews and claims on one per-profile, atomic lesson clock."""
 
-    def __init__(self, schema, state, profile, master_dir: Path | None = None):
+    def __init__(self, schema, state, profile, master_dir: Path | None = None, *, features=None):
         self.schema, self.state, self.profile = schema, state, profile
         self.master_dir = Path(master_dir) if master_dir is not None else None
         self.catalog = _Catalog(self.master_dir)
         self._manager = TutorialProgression(schema, state, profile, self.master_dir)
+        self.features = features
 
     def _progress_type(self):
         field = self.schema.response_type(_RECEIVE).DESCRIPTOR.fields_by_name["progress"]
@@ -212,7 +213,7 @@ class OrdinaryLessons:
         snapshot.totalCount.pointGoldAmount = lifetime
         return point, item
 
-    def handle(self, path, plain):
+    def handle(self, path, plain, request_id=None):
         if path != _RECEIVE or self.master_dir is None:
             return None
         try:
