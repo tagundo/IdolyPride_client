@@ -204,6 +204,11 @@ def test_repeated_reads_and_restart_keep_identity_and_do_not_rewrite_state(game,
     assert database(game) == before
 
 
+def test_the_table_of_all_conversations_is_not_kept_for_one_of_them(game):
+    assert call(game, "ListGroup").infos and "Setting" in game[0].catalog.loaded
+    assert "Message" not in game[0].catalog.loaded
+
+
 def test_timeline_cursor_is_an_exclusive_upper_bound(game):
     info = latest(game)
     assert len(call(game, "Timeline", messageGroupId="group-guide").infos) == 1

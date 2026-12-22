@@ -27,7 +27,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import cached_property, lru_cache
+import json
 from pathlib import Path
+from sys import intern
 import time
 from typing import NamedTuple
 
@@ -78,6 +80,18 @@ class Talk(NamedTuple):
         _fail("A master conversation has no end")
 
 
+def _line(row):
+    """Reduce a line to (identity, is a reply, call, next lines) as soon as it is read.
+
+    The whole parsed table takes over 80 MB beside the game on a phone, and the
+    process keeps half of that even after the rows are gone.
+    """
+    if "messageDetailId" not in row:
+        return row
+    return (intern(row["messageDetailId"]), not row.get("characterId"), row.get("telephoneId", ""),
+            tuple(map(intern, row.get("nextMessageDetailIds", ()))))
+
+
 class Library:
     """Conversations and calls of one master directory, without their texts."""
 
@@ -88,22 +102,21 @@ class Library:
         calls = catalog.ids("Telephone", required=True)
         self.conditions = {identity: row.get("unlockConditionId", "") for identity, row in calls.items()}
         self.talks, self.embedded = {}, {}
-        for order, (identity, row) in enumerate(catalog.ids("Message", required=True).items()):
-            lines = row.get("details")
-            if row.get("messageGroupId") not in groups or not isinstance(lines, list) or not lines:
-                _fail("Malformed master conversation: " + identity)
-            following = {line["messageDetailId"]: tuple(line.get("nextMessageDetailIds", ())) for line in lines}
-            replies = frozenset(line["messageDetailId"] for line in lines if not line.get("characterId"))
-            if (len(following) != len(lines)
+        for order, row in enumerate(json.loads((directory / "Message.json").read_bytes(), object_hook=_line)):
+            identity, lines = row["id"], row["details"]
+            following = {line: options for line, _reply, _call, options in lines}
+            replies = frozenset(line for line, reply, _call, _options in lines if reply)
+            if (identity in self.talks or row["messageGroupId"] not in groups or len(following) != len(lines)
                     or any(option not in following for options in following.values() for option in options)
                     or any(len(options) > 1 and not replies.issuperset(options) for options in following.values())):
                 _fail("Malformed master conversation: " + identity)
-            self.talks[identity] = Talk(row["messageGroupId"], order, lines[0]["messageDetailId"], following, replies)
-            for line in lines:
-                if call := line.get("telephoneId"):
-                    if call not in calls or call in self.embedded:
-                        _fail("Malformed master call: " + call)
-                    self.embedded[call] = identity
+            self.talks[identity] = Talk(row["messageGroupId"], order, lines[0][0], following, replies)
+            for call in (call for _line, _reply, call, _options in lines if call):
+                if call not in calls or call in self.embedded:
+                    _fail("Malformed master call: " + call)
+                self.embedded[call] = identity
+        if not self.talks:
+            _fail("Missing local master table: Message")
 
     @cached_property
     def sources(self):
@@ -126,7 +139,7 @@ class Library:
 def _load(directory, _stamp):
     try:
         return Library(directory)
-    except (AttributeError, KeyError, TypeError):
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         _fail("Malformed master conversations")
 
 

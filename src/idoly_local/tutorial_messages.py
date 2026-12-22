@@ -49,7 +49,8 @@ def _plan(catalog):
     message_id = settings[0].get("tutorialMessageId")
     if not isinstance(message_id, str) or not message_id:
         _bad("missing tutorial message setting")
-    row = catalog.ids("Message", required=True).get(message_id)
+    # One conversation is needed. The shared catalog would keep all of them, over 40 MB, for good.
+    row = _Catalog(catalog.directory).ids("Message", required=True).get(message_id)
     if row is None or row.get("type") != 1:
         _bad("unknown opening conversation")
     group_id, character_id = row.get("messageGroupId"), row.get("characterId")

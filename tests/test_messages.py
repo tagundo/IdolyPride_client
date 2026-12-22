@@ -2,11 +2,12 @@
 import json
 import os
 from pathlib import Path
+import tracemalloc
 from zipfile import ZipFile
 
 import pytest
 
-from feature_kit import HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
+from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local import messages
 from idoly_local.application import Application
 from idoly_local.catalog import FixtureStore
@@ -64,8 +65,8 @@ def finished(snapshot):
 
 
 class Game:
-    def __init__(self, tmp_path, monkeypatch, *, edit=finished, **options):
-        self.kit = Kit(tmp_path, tables=tables(), edit=edit, **options)
+    def __init__(self, tmp_path, monkeypatch, *, edit=finished, changes=None):
+        self.kit = Kit(tmp_path, tables=tables(**(changes or {})), edit=edit)
         monkeypatch.setattr(messages, "_now_ms", lambda: self.kit.now)
         self.open()
 
@@ -369,8 +370,65 @@ def test_other_rows_and_unknown_fields_survive(game):
     assert after.SerializeToString() == other.SerializeToString() + UNKNOWN
 
 
+def test_messages_and_the_other_features_keep_each_others_rows(tmp_path, monkeypatch):
+    """Messages save the snapshot by themselves; missions, titles and gifts settle on their own actions."""
+    mission = {"id": "ms-talk", "categoryType": 3, "missionType": 4, "targetIds": ["cd-short"], "viewConditionId": "",
+               "eventMissionId": "", "companyEnjoyCharacterId": "", "companyEnjoyCharacterMissionCategoryType": 0,
+               "companyTrustMissionCategoryType": 0,
+               "progresses": [{"threshold": "1", "rewardSetId": "rd_auto;stone;;30"}]}
+    game = Game(tmp_path, monkeypatch, changes={
+        "Condition": masters()["Condition"] + tables()["Condition"], "EventMission": [], "Mission": [mission],
+        "Emblem": masters()["Emblem"] + [{"id": "emb-" + name, "autoProvideConditionId": "cd-" + name}
+                                         for name in ("short", "unread")]})
+    before = game.kit.dump()
+    game.open()
+    assert game.kit.dump() == before  # A start alone changes no ordinary account.
+    login = game.send("/api.Home/Login").commonResponse.updatedData
+    assert [(row.missionId, row.statusType) for row in login.missions] == [("ms-talk", 2)] and not login.telephones
+    game.send(GROUPS)
+    game.send(HISTORY, messageId="talk-branch", selectMessageDetailIds=["2-2"])
+    game.send(CALL, telephoneId="call-after")
+    titles = game.send("/api.Gift/List").gifts
+    assert [(row.resourceType, row.resourceId) for row in titles] == [(17, "emb-short")]
+    game.send("/api.Mission/Receive", request_id="2", missionIds=["ms-talk"])
+    game.send("/api.Gift/Receive", request_id="3", giftIds=[titles[0].giftId])
+    messages_sent = game.send(GROUPS).commonResponse
+    game.kit.now += DAY
+    game.open()
+    game.send("/api.Home/Login")
+    saved = game.kit.snapshot()
+    assert not messages_sent.ListFields() and not game.send("/api.Gift/List").gifts
+    assert game.calls() == {"call-after": 4, "call-inside": 4}
+    assert list(saved.messages[1].selectMessageDetailIds) == ["2-2"]
+    assert [row.statusType for row in saved.missions if row.missionId == "ms-talk"] == [4]
+    assert "emb-short" in {row.emblemId for row in saved.emblems}
+
+
+def test_the_whole_conversation_table_is_never_in_memory(tmp_path):
+    """Beside the game on a phone the parsed original table would take over 80 MB."""
+    lines = [line(str(number), str(number + 1)) | {"text": f"line {number}"} for number in range(1, 60)]
+    rows = [talk(f"talk-{number:03}", "group-a", *lines, line("60")) for number in range(100)]
+    kit = Kit(tmp_path, tables=tables(Message=rows, Telephone=[tables()["Telephone"][1]]))
+
+    def peak(read):
+        tracemalloc.start()
+        try:
+            found = read()
+            return found, tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    found, condensed = peak(lambda: messages.library(kit.master))
+    _rows, whole = peak(lambda: json.loads((kit.master / "Message.json").read_bytes()))
+    assert len(found.talks) == 100 and len(found.talks["talk-099"].following) == 60
+    assert condensed < whole * 0.6
+
+
 @pytest.mark.parametrize("change", [
     {"MessageGroup": [{"id": "group-a"}]},
+    {"Message": []},
+    {"Message": tables()["Message"] + [talk("talk-z", "group-z", line("1"))]},
+    {"Message": [talk("talk-tutorial", "group-z")]},
     {"Message": [talk("talk-tutorial", "group-z", line("1", "2"))]},
     {"Message": [talk("talk-tutorial", "group-z", line("1", "2", "3"), line("2", mine=True), line("3"))]},
     {"Message": [talk("talk-tutorial", "group-z", line("1", call="call-unknown"))]},
@@ -382,6 +440,8 @@ def test_a_damaged_master_changes_nothing(tmp_path, monkeypatch, change):
         (game.kit.master / (table + ".json")).write_text(json.dumps(rows))
     game.open()
     game.refused(NOT_YET, CALL, telephoneId="call-after")
+    with pytest.raises(RpcFailure):  # The media start asks without a request around it.
+        messages.library(game.kit.master)
 
 
 def test_a_conversation_without_an_end_is_an_error_not_a_hang():
