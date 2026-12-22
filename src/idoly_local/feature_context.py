@@ -33,6 +33,9 @@ EVENTS = MappingProxyType({
     "card_rarity_up": ("card_id", "levels"),
     "skill_level_up": ("card_id", "levels"),
     "live_clear": ("quest_id", "count"),
+    # Missions show the rows that count these only while a feature names them in ``emits``.
+    "accessory_fusion": ("count",),
+    "photo_shoot": ("count",),
 })
 
 
@@ -67,11 +70,17 @@ class Feature:
     raises ValueError for a document this version cannot read. It runs whenever
     the document is loaded, stored or imported with an account archive.
     ``home_snapshot`` is False when ``fill_home`` does not use the snapshot.
+    ``emits`` names the later events of EVENTS that this feature really sends.
+    ``tutorials`` names the TutorialType numbers that this feature can play to
+    the end; tutorial_gates finishes the others. It is read for every action, so
+    it may be a property.
     """
 
     media = False
     home_snapshot = True
     observes: frozenset[str] = frozenset()
+    emits: frozenset[str] = frozenset()
+    tutorials: frozenset[int] = frozenset()
     documents: Mapping[str, Callable[[dict], None]] = MappingProxyType({})
 
     def __init__(self, context: FeatureContext):

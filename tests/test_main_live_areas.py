@@ -112,7 +112,7 @@ def test_the_tutorial_repair_stays_off_without_its_tables_and_in_the_media_accou
     assert dump(game) == before
     game.kit.media_mode = True
     game.kit.reopen()
-    assert "MainLiveRules" not in {type(feature).__name__ for feature in game.kit.context.features}
+    assert "TutorialGates" not in {type(feature).__name__ for feature in game.kit.context.features}
 
 
 @pytest.mark.parametrize("damage", (

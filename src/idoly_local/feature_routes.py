@@ -16,12 +16,12 @@ from .gacha import Gacha
 from .gifts import Gifts
 from .lessons import LessonClock
 from .login_bonus import LoginBonuses
-from .main_live_rules import MainLiveRules
 from .missions import Missions
 from .rpc import RpcFailure
+from .tutorial_gates import TutorialGates
 
 LOG = logging.getLogger(__name__)
-FEATURES = (CardGrowth, MainLiveRules, LessonClock, LoginBonuses, Missions, Gifts, Gacha, Diary)
+FEATURES = (CardGrowth, TutorialGates, LessonClock, LoginBonuses, Missions, Gifts, Gacha, Diary)
 
 
 class FeatureRoutes:

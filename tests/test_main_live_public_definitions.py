@@ -7,7 +7,7 @@ import pytest
 from idoly_local.conditions import Conditions
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.live_input import MAIN_QUEST_DEFINITIONS, _LATEST_MASTER_VERSION, _chart
-from idoly_local.main_live_rules import _UNRESTORED_TUTORIALS, access, resolve
+from idoly_local.main_live_rules import access, resolve
 from feature_kit import schema as real_schema
 
 
@@ -44,21 +44,6 @@ def test_areas_open_in_the_order_of_the_official_groups(context):
     groups = sorted(context.catalog.rows("AreaGroup"), key=lambda row: row["order"])
     main = [area["id"] for area in context.catalog.main_areas()]
     assert [identity for group in groups for identity in group["areaIds"] if identity in main] == main
-
-
-def test_every_unrestored_tutorial_has_its_function_lock_and_area(context):
-    locks = {row["type"]: row["unlockConditionId"] for row in context.catalog.rows("FunctionLock", required=True)}
-    tutorials = {row["type"]: max(step["step"] for step in row["stepInfo"]) for row in context.catalog.rows("Tutorial")}
-    snapshot = context.schema.response_type("/api.User/Get")()
-    opened, seen = {}, set()
-    for area in context.catalog.main_areas()[:7]:
-        snapshot.areas.add(areaId=area["id"], clearQuestCount=len(area["questIds"]))
-        found = {kind for lock, (kind, finished) in _UNRESTORED_TUTORIALS.items()
-                 if context.conditions.satisfied(locks[lock], snapshot, 1_800_000_000_000)} - seen
-        seen |= found
-        opened[area["id"][-3:]] = found
-    assert opened == {"001": set(), "002": {2, 46, 48}, "003": {4}, "004": {6}, "005": {8, 12}, "006": {9, 16}, "007": set()}
-    assert all(finished <= tutorials[kind] for kind, finished in _UNRESTORED_TUTORIALS.values())
 
 
 def test_a_new_account_starts_with_the_three_quests_of_area_1(context):

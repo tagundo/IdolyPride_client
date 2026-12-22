@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from . import gifts
 from .card_projection import grow_card
 from .conditions import jst_day
-from .feature_context import Feature
 from .grants import HIERARCHY_POINT, MANAGER_EXP, Resource, write_results
 from .rpc import RpcCode, RpcFailure
 
@@ -24,18 +23,6 @@ _UNRESTORED_QUEST_RULES = (
     "liveBonusGroupId", "QuestCharacterAdvantageId", "moodType", "ticketAmount", "dailyLimitCount",
     "rankAdditionalRewardId", "rankSRewardId", "rankARewardId", "rankBRewardId", "rankCRewardId", "rankDRewardId",
     "achievedRankRewards")
-# FunctionLock type: the tutorial it starts, and the step from which the client
-# counts that tutorial as finished (UserTutorialCollection.IsFinished 0x469cd0c).
-# Home and the live menu start these by themselves (GetHomeTutorialType 0x45f3308,
-# StartLiveTopTutorialIfNeed 0x45f2dbc) and lead into functions that are not
-# restored, so an open function with an unfinished tutorial would trap the player.
-_UNRESTORED_TUTORIALS = {
-    16: (2, 1), 47: (46, 1), 49: (48, 1),  # photo shooting, expression and 360 shooting: area 2
-    2: (4, 1),  # promotion: area 3
-    4: (6, 2),  # high-score lives: area 4
-    5: (8, 2), 14: (12, 1),  # daily lives and the VENUS ranking: area 5
-    6: (9, 2), 10: (16, 1),  # VENUS Tower and accessory enhancement: area 6
-}
 
 
 def fail(detail, code=RpcCode.FAILED_PRECONDITION):
@@ -263,30 +250,3 @@ def _raise_mastery(tx, music_id, owners):
         gifts.post(tx, resources, MASTERY_GIFT_DAYS)
     for row in resources:
         tx.response.reward.musicMasteryRewards.add(resourceType=row.kind, resourceId=row.id, amount=row.amount)
-
-
-class MainLiveRules(Feature):
-    """Finishes the tutorials of functions that open before they are restored.
-
-    Quest.Start and the quest lists stay in main_live.py and quest.py. Running
-    in ``settle`` covers the clear itself, and every account that is already
-    past an area at its next login or other action.
-    """
-
-    def settle(self, tx):
-        steps = {row.tutorialType: row.step for row in tx.snapshot.tutorials}
-        open_ends = {lock: kind for lock, (kind, finished) in _UNRESTORED_TUTORIALS.items()
-                     if steps.get(kind, 0) < finished}
-        catalog = self.context.catalog
-        if not open_ends or not catalog.available("FunctionLock", "Tutorial"):
-            return
-        for lock in catalog.rows("FunctionLock", required=True):
-            kind = open_ends.get(lock["type"])
-            if kind is None or not self.context.conditions.satisfied(lock["unlockConditionId"], tx.snapshot, tx.now_ms):
-                continue
-            master = next(row for row in catalog.rows("Tutorial", required=True) if row["type"] == kind)
-            row = next((row for row in tx.snapshot.tutorials if row.tutorialType == kind), None)
-            if row is None:
-                row = tx.snapshot.tutorials.add(tutorialType=kind)
-            row.step = max(entry["step"] for entry in master["stepInfo"])
-            tx.touch(row)
