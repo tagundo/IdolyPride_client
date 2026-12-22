@@ -164,7 +164,8 @@ class CoinMarket(Feature):
 
     @staticmethod
     def _current(market, now_ms):
-        return market is not None and market["half_day"] == number(Period.HALF_DAY, now_ms)
+        """A stock lasts until its half day is over, also when the clock was moved back, like every other limit."""
+        return market is not None and market["half_day"] >= number(Period.HALF_DAY, now_ms)
 
     @staticmethod
     def _show(response, market, now_ms):
@@ -204,9 +205,10 @@ class CoinMarket(Feature):
                                   list(catalog.DISCOUNTS), list(catalog.DISCOUNTS.values()))[0], "sold": False})
         if not items:  # The screen would fail on an empty list.
             _fail("the masters know nothing that the market sells")
-        market = {"version": 1, "stock": market["stock"] + 1 if market is not None else 1,
-                  "half_day": number(Period.HALF_DAY, tx.now_ms), "items": items,
-                  "resets": market["resets"] if market is not None else {}}
+        last = market if market is not None else {"stock": 0, "half_day": 0, "resets": {}}
+        # A reset under a clock that was moved back must not end the half day that is saved.
+        market = {"version": 1, "stock": last["stock"] + 1, "items": items, "resets": last["resets"],
+                  "half_day": max(last["half_day"], number(Period.HALF_DAY, tx.now_ms))}
         tx.store("market", market)
         return market
 

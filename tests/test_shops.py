@@ -357,13 +357,39 @@ def test_ten_resets_in_half_a_day_the_first_for_free(tmp_path):
         turned_away(kit, app, "3014", RESET, isFree=free)
     saved = kit.snapshot()
     assert kit.send(app, RESET, request_id="109", isFree=False) == reply and kit.snapshot() == saved
-    kit.now -= DAY  # A clock that is moved back returns no reset, only a stock of its own half day.
+    kit.now -= DAY  # A clock that is moved back returns no reset.
     earlier = kit.send(app, STOCK)
     assert (earlier.freeResetRemainCount, earlier.resetRemainCount) == (0, 0)
+    assert earlier.marketItems == reply.marketItems
     kit.now += DAY + 12 * HOUR
     turned_away(kit, app, "3014", RESET, isFree=True)  # An old screen would use up the new free reset.
     later = kit.send(app, STOCK)
     assert (later.freeResetRemainCount, later.resetRemainCount) == (1, 9)
+
+
+def test_a_clock_that_is_moved_back_brings_no_new_stock(tmp_path):
+    kit = loaded(rich(tmp_path))
+    item = next(row for row in market(kit).marketItems if row.number % 100 == 1)
+    kit.rpc(MARKET_BUY, request_id="1", number=item.number)
+    stock = market(kit).marketItems
+    kit.now += 12 * HOUR
+    later = market(kit)
+    assert later.marketItems[0].number == stock[0].number + 100
+    number = later.marketItems[0].number
+    kit.rpc(MARKET_BUY, request_id="2", number=number)
+    later = market(kit).marketItems
+    for back in (12 * HOUR, 40 * DAY):
+        kit.now -= back
+        assert market(kit).marketItems == later
+        assert kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, MARKET_BUY, request_id="3", number=number).error == 3013
+        kit.now += back
+        assert market(kit).marketItems == later
+    kit.now -= 12 * HOUR
+    changed = kit.rpc(RESET, request_id="4", isFree=True).marketItems  # A real reset counts for the saved half day.
+    kit.now += 12 * HOUR
+    assert market(kit).marketItems == changed
+    kit.now += 12 * HOUR
+    assert market(kit).marketItems[0].number == changed[0].number + 100
 
 
 def test_a_reset_needs_free_stones(tmp_path):
