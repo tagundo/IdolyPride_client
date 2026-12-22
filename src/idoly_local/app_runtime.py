@@ -102,7 +102,7 @@ class Runtime:
                       "last_error": self._last_error}
             result["media_mode"] = self._media_mode
             if self._experimental_main_live:
-                from .live_prepare import RULESET
+                from .live_engine import RULESET
                 result["experimental_main_live"] = True
                 result["live_ruleset"] = RULESET
             library = self._library

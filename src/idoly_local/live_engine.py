@@ -14,6 +14,9 @@ import threading
 from .rpc import RpcCode, RpcFailure
 
 
+# The rules of the library that this version ships, stored with every new live.
+# live_input.py is frozen, so the name that it holds no longer counts.
+RULESET = "live-v5"
 _ABI_VERSION = 1
 _MAX_BYTES = 16 * 1024 * 1024
 _LOAD_LOCK = threading.Lock()

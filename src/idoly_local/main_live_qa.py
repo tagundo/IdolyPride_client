@@ -13,7 +13,7 @@ from pathlib import Path
 from google.protobuf.message import DecodeError
 
 from .card_projection import CardProjector
-from .live_prepare import RULESET
+from .live_engine import RULESET
 from .restored_masters import MasterCatalog
 from .state import unpack_response
 

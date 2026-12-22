@@ -19,8 +19,6 @@ from .live_input import _LATEST_MASTER_VERSION, SCHEMA_SHA256, _chart, _identity
 from .public_cohort_support import require_master_cohort
 from .rpc import RpcCode, RpcFailure
 
-# Stored with every new live. live_input.py is frozen, so its own name no longer counts.
-RULESET = "live-v5"
 # ParameterType 1 to 6. Live ability types 1 to 23 have the numbers of the photo
 # ability types that the engine reads: 2p-1 adds to parameter p, 2p multiplies it,
 # and 17 to 23 change a score instead of a stat.

@@ -179,7 +179,7 @@ exact retry gets the stored reply and does not run `change` again; a reused
 identity with another body is refused. The newest 256 replies are kept per
 account. `ruleset="live-v5"` marks a live: it always has a receipt, `change` must
 set `tx.seed`, and the newest 32 replies are kept, compressed. A stored live reply
-survives a ruleset rename, but not another master version. The current name is `live_prepare.RULESET`.
+survives a ruleset rename, but not another master version. The current name is `live_engine.RULESET`.
 
 ### The transaction `tx`
 

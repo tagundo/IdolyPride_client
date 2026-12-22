@@ -11,7 +11,7 @@ import secrets
 from google.protobuf.message import DecodeError
 
 from . import live_prepare, main_live_rules
-from .live_prepare import RULESET
+from .live_engine import RULESET
 from .main_live_rules import fail
 from .rpc import RpcCode
 
