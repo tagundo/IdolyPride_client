@@ -3,4 +3,6 @@ https://github.com/vertesan/solis-server commit 9b67c06939403d7035e1795745f79134
 Original files are copied verbatim; LICENSE is preserved.
 C ABI adapter is independently written for this proof, AGPL-3.0-or-later.
 The iOS framework also links ios/process_guard.c, independently written, AGPL-3.0-or-later.
+Complete corresponding source, with the adapter, process guard and build files:
+https://github.com/tagundo/IdolyPride_client folder native-live-engine/ at the commit this app was built from.
 Scores use explicit local rules; official equivalence is not claimed.

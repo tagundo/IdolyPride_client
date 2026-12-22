@@ -2,9 +2,9 @@
 
 `live-v5` 계산 엔진과 C ABI 어댑터의 최소 소스입니다. **명시적인 로컬 규칙이며 공식 서버와 점수가 같다는 검증은 없습니다.** v0.3.0 개발 소스는 이 라이브러리를 선택적으로 앱에 포함하고, 기본값이 꺼진 실험 기능으로 첫 메인 퀘스트의 `Quest.Start`에 연결합니다. 지원 조건·첫 성공 정산·재시도 저장은 [첫 일반 라이브 안내](../docs/first-live-support.md)를 참고합니다. 현재 배포된 v0.2.16에는 이 연결이 없습니다.
 
-원본은 [vertesan/solis-server](https://github.com/vertesan/solis-server/tree/9b67c06939403d7035e1795745f791340a775868) 커밋 `9b67c06939403d7035e1795745f791340a775868`입니다. Go 엔진 12개·embed YAML 3개·생성 protobuf 4개를 수정 없이 보존했습니다. [source-manifest.json](source-manifest.json)은 이 19개 파일과 원본 LICENSE의 해시, 별도 작성한 어댑터 해시를 기록합니다. `papi_grpc.pb.go`, DB·HTTP·gRPC 서버·인증 코드는 포함하지 않습니다.
+원본은 [vertesan/solis-server](https://github.com/vertesan/solis-server/tree/9b67c06939403d7035e1795745f791340a775868) 커밋 `9b67c06939403d7035e1795745f791340a775868`입니다. Go 엔진 12개·embed YAML 3개·생성 protobuf 4개를 수정 없이 보존했습니다. [source-manifest.json](source-manifest.json)은 이 19개 파일과 원본 LICENSE의 해시, 별도 작성한 어댑터와 iOS용 `ios/process_guard.c`의 해시를 기록합니다. `papi_grpc.pb.go`, DB·HTTP·gRPC 서버·인증 코드는 포함하지 않습니다.
 
-원본 AGPLv3 [LICENSE](LICENSE)·[NOTICE](NOTICE)와 [외부 의존성 고지](third-party-licenses/)를 유지합니다. 어댑터는 AGPL-3.0-or-later입니다. 외부 Go 모듈은 `google.golang.org/protobuf v1.36.12`, `go.yaml.in/yaml/v3 v3.0.5`뿐입니다.
+원본 AGPLv3 [LICENSE](LICENSE)·[NOTICE](NOTICE)와 [외부 의존성 고지](third-party-licenses/)를 유지합니다. 어댑터와 `ios/process_guard.c`는 AGPL-3.0-or-later입니다. NOTICE는 앱을 받은 사람이 어댑터·보호 코드·빌드 파일까지 찾을 수 있도록 이 저장소의 위치를 알려 줍니다. 외부 Go 모듈은 `google.golang.org/protobuf v1.36.12`, `go.yaml.in/yaml/v3 v3.0.5`뿐입니다.
 
 ## 확인한 범위
 

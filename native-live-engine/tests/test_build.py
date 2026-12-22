@@ -74,6 +74,26 @@ runpy.run_path(script, run_name="__main__")
 """
 
 
+class SourcePinTests(unittest.TestCase):
+    def test_changed_guard_adapter_or_upstream_file_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "native-live-engine"
+            shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", "dist", "cache", "__pycache__"))
+            with mock.patch.object(build, "ROOT", root):
+                build.verify_sources()
+                for name, message in (("ios/process_guard.c", "process guard"), ("cmd/livebridge/bridge.go", "adapter"),
+                                      ("internal/makino/live/engine.go", "Upstream source")):
+                    raw = (root / name).read_bytes()
+                    (root / name).write_bytes(raw + b"\n")
+                    with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                        build.verify_sources()
+                    (root / name).write_bytes(raw)
+
+    def test_shipped_notice_leads_to_the_complete_corresponding_source(self):
+        self.assertIn("NOTICE", build.NOTICES)
+        self.assertIn("https://github.com/tagundo/IdolyPride_client folder native-live-engine/", (ROOT / "NOTICE").read_text())
+
+
 class BuildTargetTests(unittest.TestCase):
     def test_android_targets_use_pinned_ndk_api26_and_distinct_architectures(self):
         with tempfile.TemporaryDirectory() as temporary:

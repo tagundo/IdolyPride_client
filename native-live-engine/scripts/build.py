@@ -16,8 +16,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 C_ABI = ("IdolyLiveABIVersion", "IdolyLiveFree", "IdolyLiveSimulate")
-# Every app that contains the library ships these with it. The manifest names
-# the upstream commit and the hashes of the corresponding AGPL source.
+# Every app that contains the library ships these with it. The manifest pins the
+# upstream files, the C ABI adapter and the iOS process guard; NOTICE says where
+# the complete corresponding source is, including the build files.
 NOTICES = ("LICENSE", "NOTICE", "third-party-licenses/Go-LICENSE", "third-party-licenses/Protobuf-LICENSE",
            "third-party-licenses/YAML-LICENSE", "third-party-licenses/YAML-NOTICE", "source-manifest.json")
 IOS_FRAMEWORK = "IdolyLive.framework"
@@ -52,6 +53,8 @@ def verify_sources():
             raise ValueError("Upstream source differs from its pin: " + entry["file"])
     if hashlib.sha256((ROOT / "cmd/livebridge/bridge.go").read_bytes()).hexdigest() != manifest["adapter_sha256"]:
         raise ValueError("C ABI adapter differs from its verified pin")
+    if hashlib.sha256((ROOT / "ios/process_guard.c").read_bytes()).hexdigest() != manifest["ios_process_guard_sha256"]:
+        raise ValueError("iOS process guard differs from its verified pin")
     return manifest
 
 
@@ -249,7 +252,7 @@ def main(argv=None):
     if args.verify_only:
         print(json.dumps({"upstream_commit": manifest["upstream_commit"],
                           "upstream_files_plus_license_verified": len(manifest["copied_files"]),
-                          "adapter_verified": True}))
+                          "adapter_verified": True, "ios_process_guard_verified": True}))
         return
     try:
         target_env, library_name = target_settings(args.target, args.ndk)
