@@ -1,4 +1,8 @@
 """Conditions answer only what is known, on one snapshot and one clock."""
+import json
+import os
+from pathlib import Path
+
 import pytest
 
 from feature_kit import DAY, HOUR, NOON, USER, schema
@@ -52,6 +56,9 @@ def user():
     ("term", {"nowAfter": str(NOON + 1), "nowBefore": "0"}, False),
     ("term", {"nowAfter": "0", "nowBefore": str(NOON)}, True),
     ("term", {"nowAfter": "0", "nowBefore": str(NOON - 1)}, False),
+    ("term", {"nowAfter": "-4389883747419", "nowBefore": "-4389840548419"}, False),  # cd-date-event-sololive-03-end
+    ("term", {"nowAfter": "0", "nowBefore": "-2209194002000"}, False),  # cd-shelf-25-0825-banner
+    ("term", {"nowAfter": "-1000", "nowBefore": "0"}, True),
     ("managerLevel", {"levelGte": 20, "levelLte": 0}, True),
     ("managerLevel", {"levelGte": 1, "levelLte": 19}, False),
     ("gameStartTerm", {"gameStartDatetimeAfter": "1", "gameStartDatetimeBefore": "0"}, True),
@@ -151,7 +158,8 @@ def test_a_mission_band_can_keep_an_earlier_manager_level(user):
     assert user.user.managerLevel == 20
 
 
-@pytest.mark.parametrize("setting", [{"term": {}}, {"term": None}, {"managerLevel": {"levelGte": "x", "levelLte": 0}},
+@pytest.mark.parametrize("setting", [{"term": {}}, {"term": None}, {"term": {"nowAfter": "-0", "nowBefore": "0"}},
+                                     {"managerLevel": {"levelGte": "x", "levelLte": 0}},
                                      {"managerLevel": {"levelGte": -1, "levelLte": 0}},
                                      {"satisfyCondition": {"conditionId": "root"}}])
 def test_malformed_and_circular_masters_fail_instead_of_guessing(user, setting):
@@ -165,3 +173,28 @@ def test_the_calendar_changes_at_midnight_and_on_monday_in_japan():
     assert jst_week(midnight - 1) == jst_week(midnight) == jst_week(midnight + DAY - 1)
     assert jst_week(midnight + DAY) == jst_week(midnight) + 1
     assert jst_day_end(NOON) == midnight - 1 and jst_day_end(midnight, 7) == midnight + 8 * DAY - 1
+
+
+def test_no_original_condition_raises():
+    """An exception in ``settle`` refuses a login, so every original row needs an answer."""
+    folder = os.environ.get("IDOLY_TEST_MASTER_DIR")
+    if not folder:
+        pytest.skip("Set IDOLY_TEST_MASTER_DIR to judge every original condition")
+    catalog = MasterCatalog(Path(folder))
+    conditions, rows = Conditions(catalog), catalog.ids("Condition", required=True)
+    empty, full = (schema().response_type(USER)() for _ in range(2))
+    # Bounds of an owned row are only read when the account has that row.
+    full.user.gameStartTime, full.user.tutorialClearedTime = NOON - DAY, NOON - DAY
+    for table, target, key in (("Character", full.characters, "characterId"), ("Card", full.cards, "cardId"),
+                               ("Mission", full.missions, "missionId"), ("Area", full.areas, "areaId")):
+        for identity in catalog.ids(table, required=True):
+            target.add(**{key: identity})
+    for number in range(1, 100):
+        full.tutorials.add(tutorialType=number)
+    full.hierarchy.bestDetailGradeId = catalog.rows("HierarchyDetailGrade")[0]["id"]
+    before_1970 = {identity for identity, row in rows.items() if '"-' in json.dumps(row["settings"])}
+    assert len(rows) > 9000 and before_1970 >= {f"cd-date-event-sololive-{number:02}-end" for number in (3, 4, 5)}
+    for snapshot in (empty, full):
+        satisfied = {identity for identity in rows if conditions.satisfied(identity, snapshot, NOON)}
+        assert satisfied and not satisfied & before_1970
+    assert not any(conditions.unsupported(identity) for identity in before_1970)

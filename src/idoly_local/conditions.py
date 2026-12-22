@@ -35,14 +35,14 @@ def _fail(reason):
     raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Local condition: " + reason)
 
 
-def _integer(value):
+def _integer(value, *, signed=False):
     if type(value) not in (int, str):
         _fail("a master value is not an integer")
     try:
         result = int(value)
     except ValueError:
         _fail("a master value is not an integer")
-    if result < 0 or isinstance(value, str) and str(result) != value:
+    if result < 0 and not signed or isinstance(value, str) and str(result) != value:
         _fail("a master value is not an integer")
     return result
 
@@ -130,7 +130,10 @@ class Conditions:
         return _all(answers)
 
     def _term(self, value, snapshot, now_ms, level, parents):
-        return _between(now_ms, _integer(value["nowAfter"]), _integer(value["nowBefore"]))
+        """Four original rows end before 1970. Term.ContainsNow (0x50315d4) compares
+        signed times and takes only zero as unbounded, so such a term is simply over.
+        """
+        return _between(now_ms, _integer(value["nowAfter"], signed=True), _integer(value["nowBefore"], signed=True))
 
     def _manager_level(self, value, snapshot, now_ms, level, parents):
         return _between(level, _integer(value["levelGte"]), _integer(value["levelLte"]))
