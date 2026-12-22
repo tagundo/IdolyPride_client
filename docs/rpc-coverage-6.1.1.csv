@@ -1,7 +1,7 @@
 rpc_path,request_type,response_type,default_status,module,media_module,scope_limit
-/api.Accessory/Enhance,api.AccessoryEnhanceRequest,api.AccessoryEnhanceResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Accessory/LimitBreak,api.AccessoryLimitBreakRequest,api.AccessoryLimitBreakResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Accessory/Sell,api.AccessorySellRequest,api.AccessorySellResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Accessory/Enhance,api.AccessoryEnhanceRequest,api.AccessoryEnhanceResponse,restricted_local_handler,accessories,,"any rank of the six ordinary families, one per request, after area 6; missing ranks are made on the way at the original price; copies in a unit are used only with material types 2 and 3; needs x-app-request-id"
+/api.Accessory/LimitBreak,api.AccessoryLimitBreakRequest,api.AccessoryLimitBreakResponse,restricted_local_handler,accessories,,"next phase only, up to 20, after area 83, for Spirit Risers and coins; needs x-app-request-id"
+/api.Accessory/Sell,api.AccessorySellRequest,api.AccessorySellResponse,restricted_local_handler,accessories,,"copies outside the units, at the original price; accessories of one idol cannot be sold; needs x-app-request-id"
 /api.Activity/FetchFanEventSteps,api.ActivityFetchFanEventStepsRequest,api.ActivityFetchFanEventStepsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Activity/FetchPromotionSteps,api.ActivityFetchPromotionStepsRequest,api.ActivityFetchPromotionStepsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Activity/FinishFanEvent,google.protobuf.Empty,api.ActivityFinishFanEventResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -46,10 +46,10 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Card/LimitBreak,api.CardLimitBreakRequest,api.CardLimitBreakResponse,restricted_local_handler,card_growth,,"next star only, up to 10; no restored feature pays Bloom Pieces, except for copies of a ten-star card"
 /api.Card/LiveAbilityEnhance,api.CardLiveAbilityEnhanceRequest,api.CardLiveAbilityEnhanceResponse,restricted_local_handler,card_growth,,one level per request for a learned yell; level 6 needs an unreachable card level; no restored feature pays Yell Powder; needs x-app-request-id
 /api.Card/RankUp,api.CardRankUpRequest,api.CardRankUpResponse,restricted_local_handler,card_growth,,"next rank only, up to 15; needs manager level 100 and the card at its star and rank limit; no restored feature pays Potential Pieces"
-/api.Card/ReleaseSupport,api.CardReleaseSupportRequest,api.CardReleaseSupportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Card/RemoveSupport,api.CardRemoveSupportRequest,api.CardRemoveSupportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Card/Reset,api.CardResetRequest,api.CardResetResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Card/SetSupport,api.CardSetSupportRequest,api.CardSetSupportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Card/ReleaseSupport,api.CardReleaseSupportRequest,api.CardReleaseSupportResponse,restricted_local_handler,card_support,,"one assist slot per request after area 8, up to 250; assist points or free stones, never paid ones; needs x-app-request-id"
+/api.Card/RemoveSupport,api.CardRemoveSupportRequest,api.CardRemoveSupportResponse,restricted_local_handler,card_support,,twelve hours after the card was set; powder for skill levels that the own card level does not allow comes back; needs x-app-request-id
+/api.Card/Reset,api.CardResetRequest,api.CardResetResponse,restricted_local_handler,card_support,,"after area 8 for 50 free stones; returns lesson pieces, both powders and potential pieces, but no stars; an assisted card keeps its slot; needs x-app-request-id"
+/api.Card/SetSupport,api.CardSetSupportRequest,api.CardSetSupportResponse,restricted_local_handler,card_support,,after area 8; an owned card below the assist level that is not one of the five trainers; a repeated request does not start the twelve hours again
 /api.Card/SkillEnhance,api.CardSkillEnhanceRequest,api.CardSkillEnhanceResponse,restricted_local_handler,card_growth,,one level per request for a learned skill; needs x-app-request-id
 /api.Card/UpdateDisplayType,api.CardUpdateDisplayTypeRequest,api.CardUpdateDisplayTypeResponse,restricted_local_handler,profile_preferences,profile_preferences,owned card; explicit picture 1 to 3 that exists for its saved stars and evolution; no unlock or growth
 /api.Company/BulkReceiveEnjoy,api.CompanyBulkReceiveEnjoyRequest,api.CompanyBulkReceiveEnjoyResponse,unsupported_by_default,,,no_imported_user_fixture_assumed

@@ -48,8 +48,8 @@ TLS 패킷을 수집해도 RPC 경로와 본문은 그대로 보이지 않습니
 
 | `default_status` | 경로 수 | 의미 |
 | --- | ---: | --- |
-| `unsupported_by_default` | 295 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
-| `restricted_local_handler` | 92 | 제한된 범위를 로컬에서 처리 |
+| `unsupported_by_default` | 288 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
+| `restricted_local_handler` | 99 | 제한된 범위를 로컬에서 처리 |
 | `needs_enabled_event` | 17 | 모시코이. 서버 설정에서 이벤트를 하나 이상 켜야 응답 |
 | `media_account_only` | 10 | 감상 계정에서만 응답. 사무소 교류, 외출, 360 LIVE |
 | `needs_private_capture` | 9 | 본인 계정에서 보존한 자료가 있어야 응답. 이미지 트레이닝 3개, VENUS 3개, 촬영 확인 3개. 촬영 확인은 감상 계정에서 바로 동작 |
