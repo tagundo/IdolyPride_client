@@ -200,7 +200,7 @@ These original tables are not in the installed payload and are embedded in
 ActivityAbility, CardDuplicateExp, CardDuplicateReward, CardEvolution,
 CardEvolutionLevel, CardEvolutionLevelRelease, CardRank, FunctionLock, LiveAbility,
 LoginBonus, LoginBonusText, MusicMasteryLevel, MusicMasteryReward,
-MusicMasteryRewardSet, PhotoAllInOne, StaffLevel, and only the three ticket banners
+MusicMasteryRewardSet, PhotoAllInOne, StaffLevel, Telephone, and only the three ticket banners
 of Gacha and GachaButton. A shipped table always wins. An older payload fails
 closed; `catalog.available("LoginBonus")` lets a feature stay off there.
 
@@ -317,7 +317,7 @@ names one of these inputs and fails when such a test is skipped for another reas
 
 ## Limits
 
-- The iOS app allows 128 modules and 2 MiB per source file; 118 modules are in use. A new module
+- The iOS app allows 128 modules and 2 MiB per source file; 120 modules are in use. A new module
   must be added to `project_modules` in `ios-unified/runtime_inputs.json` and to
   `STARTUP_FAILURE_FILES` in `ios_host.py` and `ios-unified/probe/smoke_probe.py` (a test compares
   them), must be imported from the server, and must not end in `_qa`, `_capture` or `_build`.

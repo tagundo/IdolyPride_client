@@ -18,6 +18,7 @@ def prepare_media_profile(state, schema, profile, master_dir):
     from .media_scenes import (prepare_media_scenes, unlock_media_musics,
                                prepare_media_photo_poses, apply_media_photo_poses)
     from .media_stories import unlock_media_stories
+    from .messages import unlock_media_messages
     from .media_access import prepare_media_access, apply_media_access
     from .media_panorama import prepare_media_panorama
     from .media_collection import prepare_media_collection, apply_media_collection
@@ -66,6 +67,7 @@ def prepare_media_profile(state, schema, profile, master_dir):
         apply_media_access(snapshot, access)
         unlock_media_musics(snapshot, master_dir)
         unlock_media_stories(snapshot, master_dir)
+        unlock_media_messages(snapshot, master_dir, now)
         tutorials = {row.tutorialType: row for row in snapshot.tutorials}
         if len(tutorials) != len(snapshot.tutorials):
             raise ValueError("Media tutorial state is malformed")
