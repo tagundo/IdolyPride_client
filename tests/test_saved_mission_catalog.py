@@ -1,13 +1,11 @@
 """Persisted mission menus use actual memberships and never manufacture activity."""
 import json
-from types import SimpleNamespace
-
-from google.protobuf import descriptor_pb2, descriptor_pool
 
 import grpc
 import pytest
 
 from idoly_local import card_level_missions as mission
+from idoly_local.grants import resource_types
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import State
 from test_card_level_missions import (PATH, UNKNOWN, USER, change, current, dump, game,
@@ -148,7 +146,7 @@ def test_original_client_resource_enum_supports_inline_item_display(mission_game
     game = mission_game
     enums = [enum for file in game[0].schema.files for enum in file.enum_types_by_name.values()
              if enum.name == "ResourceType"]
-    types = mission._resource_types(game[0].schema)
+    types = resource_types(game[0].schema)
     if not enums:
         assert types == {"stone": 15}
         pytest.skip("Legacy minimal schema intentionally has no ResourceType enum")
@@ -161,32 +159,6 @@ def test_original_client_resource_enum_supports_inline_item_display(mission_game
     before = dump(game[1])
     assert list_result(game).userMissions[0] == current(game).missions[0]
     assert dump(game[1]) == before
-
-
-@pytest.mark.parametrize("prefix", ("", "ResourceType_"))
-def test_resource_display_keys_match_native_member_names_for_bare_and_recovered_enum(prefix):
-    file = descriptor_pb2.FileDescriptorProto(name="resource-display.proto", package="display")
-    enum = file.enum_type.add(name="ResourceType")
-    for name, number in (("Unknown", 0), ("Item", 1), ("Gold", 8), ("ManagerExp", 14), ("Stone", 15)):
-        enum.value.add(name=prefix + name, number=number)
-    pool = descriptor_pool.DescriptorPool()
-    pool.Add(file)
-    schema = SimpleNamespace(files=[pool.FindFileByName(file.name)])
-    assert mission._resource_types(schema) == {
-        "item": 1, "gold": 8, "manager_exp": 14, "stone": 15}
-
-
-def test_resource_display_key_normalization_rejects_ambiguous_enum_aliases():
-    file = descriptor_pb2.FileDescriptorProto(name="ambiguous-resource.proto", package="display")
-    enum = file.enum_type.add(name="ResourceType")
-    enum.value.add(name="ResourceType_Item", number=1)
-    enum.value.add(name="Item", number=2)
-    pool = descriptor_pool.DescriptorPool()
-    pool.Add(file)
-    schema = SimpleNamespace(files=[pool.FindFileByName(file.name)])
-    with pytest.raises(RpcFailure) as failure:
-        mission._resource_types(schema)
-    assert failure.value.code == RpcCode.FAILED_PRECONDITION
 
 
 @pytest.mark.parametrize("problem", (

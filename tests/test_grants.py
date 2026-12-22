@@ -1,7 +1,10 @@
 """Rewards and costs are checked completely before the first change."""
+from types import SimpleNamespace
+
+from google.protobuf import descriptor_pb2, descriptor_pool
 import pytest
 
-from feature_kit import DAY, NOON, Kit, assert_reply_covers_changes
+from feature_kit import DAY, NOON, Kit, assert_reply_covers_changes, masters
 from idoly_local import grants
 from idoly_local.conditions import jst_day_end
 from idoly_local.grants import Resource, merged, write_costs, write_results
@@ -41,6 +44,32 @@ def test_rewards_resolve_inline_names_and_reward_rows(kit):
     for bad in ("", "rd-none", "rd_auto;gold;;0", "rd_auto;gold;;x", "rd_auto;nothing;;1", "rd_auto;gold;1"):
         with pytest.raises(RpcFailure):
             rules.resources(bad)
+
+
+@pytest.mark.parametrize("prefix", ("", "ResourceType_"))
+def test_resource_display_keys_match_native_member_names_for_bare_and_recovered_enum(prefix):
+    file = descriptor_pb2.FileDescriptorProto(name="resource-display.proto", package="display")
+    enum = file.enum_type.add(name="ResourceType")
+    for name, number in (("Unknown", 0), ("Item", 1), ("Gold", 8), ("ManagerExp", 14), ("Stone", 15)):
+        enum.value.add(name=prefix + name, number=number)
+    pool = descriptor_pool.DescriptorPool()
+    pool.Add(file)
+    schema = SimpleNamespace(files=[pool.FindFileByName(file.name)])
+    assert grants.resource_types(schema) == {
+        "item": 1, "gold": 8, "manager_exp": 14, "stone": 15}
+
+
+def test_resource_display_key_normalization_rejects_ambiguous_enum_aliases():
+    file = descriptor_pb2.FileDescriptorProto(name="ambiguous-resource.proto", package="display")
+    enum = file.enum_type.add(name="ResourceType")
+    enum.value.add(name="ResourceType_Item", number=1)
+    enum.value.add(name="Item", number=2)
+    pool = descriptor_pool.DescriptorPool()
+    pool.Add(file)
+    schema = SimpleNamespace(files=[pool.FindFileByName(file.name)])
+    with pytest.raises(RpcFailure) as failure:
+        grants.resource_types(schema)
+    assert failure.value.code == RpcCode.FAILED_PRECONDITION
 
 
 def test_numeric_rewards_report_amounts_and_reach_the_client(kit):
@@ -125,13 +154,50 @@ def test_two_copies_of_an_unowned_card_give_one_card_and_one_duplicate(kit):
     assert next(row for row in saved.cards if row.cardId == "card-new-5").rarityTotalExp == 210
 
 
-def test_an_old_starter_card_first_gets_its_missing_rarity_experience(tmp_path):
+@pytest.mark.parametrize("version", [0, 5])
+def test_an_old_starter_card_first_gets_its_missing_rarity_experience(tmp_path, version):
     def edit(snapshot):
         for row in snapshot.cards:
             row.rarityTotalExp = 0
-    kit = Kit(tmp_path, edit=edit)
+    kit = Kit(tmp_path, edit=edit, starter_version=version)
     _reply, saved = give(kit, Resource(2, "card-c-3", 1))
     assert [row.rarityTotalExp for row in saved.cards] == [0, 0, 40, 0, 0] and saved.cards[2].rarity == 3
+    assert not give.events  # Nothing was gained by writing down the stars the card already had.
+
+
+def test_experience_above_the_last_rarity_becomes_bloom_pieces(kit):
+    # The small master ends at six stars, 210 EXP.
+    reply, saved = give(kit, Resource(2, "card-new-5", 4))
+    results = reply.rewardResults
+    assert shown(results[0].duplicateRewardResults) == [
+        (1, "item-gacha_medal", 0, 55 + 56 + 56, 167, True), (1, "item-card_limit_break", 0, 200, 200, True)]
+    assert shown(row for row in results if row.resourceType == 1) == shown(results[0].duplicateRewardResults)
+    card = next(row for row in saved.cards if row.cardId == "card-new-5")
+    assert (card.rarity, card.rarityTotalExp) == (6, 210) and not kit.context.cards.differences(card, 0)
+    assert give.events == [("card_rarity_up", {"card_id": "card-new-5", "levels": 1})]
+
+    def almost_full(tx):
+        next(item for item in tx.snapshot.items if item.itemId == "item-card_limit_break").amount = 999901
+    kit.mutate(almost_full)
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(2, "card-new-5", 1))
+
+    def almost_done(tx):
+        tx.snapshot.cards[0].rarityTotalExp = 208
+        tx.context.cards.apply(tx.snapshot.cards[0], 0)
+    kit.mutate(almost_done)
+    # The pieces of all copies count against the item limit, 168 for 34 copies.
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(2, "card-a-3", 34))
+    reply, saved = give(kit, Resource(2, "card-a-3", 1))
+    assert reply.rewardResults[0].duplicateRewardResults[1].amountI64 == 3 and saved.cards[0].rarityTotalExp == 210
+
+
+def test_copies_of_an_evolving_card_are_refused_and_its_first_copy_is_not(tmp_path):
+    cards = masters()["Card"]
+    cards[-1].update(cardEvolutionLevelGroupId="bond", cardEvolutionLevelReleaseGroupId="bond-release")
+    kit = Kit(tmp_path, tables={"Card": cards})
+    kit.refused(RpcCode.UNIMPLEMENTED, give, kit, Resource(2, "card-new-5", 2))
+    give(kit, Resource(2, "card-new-5", 1))
+    kit.refused(RpcCode.UNIMPLEMENTED, give, kit, Resource(2, "card-new-5", 1))
 
 
 @pytest.mark.parametrize("code,resources", [

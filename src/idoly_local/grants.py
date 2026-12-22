@@ -4,14 +4,14 @@ Every master reference and limit is checked before the first change, so a
 refused reward leaves the snapshot untouched and its caller may continue with
 the next one. Resource kinds that no restored feature needs raise
 UNIMPLEMENTED. Official captures fix the result order, the merging of equal
-rewards, the duplicate-card medals and the item expiry.
+rewards, the duplicate-card medals and the item expiry. The original gacha text
+turns rarity EXP above a card's maximum into Bloom Pieces.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
 
-from .card_level_missions import _resource_types
 from .card_projection import grow_card
 from .conditions import jst_day_end
 from .rpc import RpcCode, RpcFailure
@@ -31,6 +31,7 @@ KINDS = frozenset((CARD, MANAGER_EXP, STONE, HIERARCHY_POINT, *_POINTS, *_UNIQUE
 _MAX = (1 << 63) - 1
 _I32 = (1 << 31) - 1
 _UNREAD = 1
+_BLOOM_PIECE = "item-card_limit_break"
 _EXPIRY = re.compile(r"有効期限：入手後(7|180)日(?:\r?\n|$)")
 
 
@@ -50,6 +51,29 @@ def _number(value, label, *, positive=False):
     return result
 
 
+def resource_types(schema) -> dict[str, int]:
+    """Inline reward names of the client's ResourceType enum, never guessed numbers."""
+    enums = [enum for file in schema.files for enum in file.enum_types_by_name.values()
+             if enum.name == "ResourceType"]
+    if not enums:
+        # The original supported minimal schema predates reward enum exposure.
+        return {"stone": STONE}
+    if len(enums) != 1:
+        _fail("ambiguous resource enum")
+    result = {}
+    for value in enums[0].values:
+        if value.number <= 0:
+            continue
+        # Recovered descriptors spell ResourceType_Item. The client sees the
+        # member Item and maps it with CamelToLowerSnakeCase.
+        name = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", value.name.removeprefix("ResourceType_"))
+        name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()
+        if not name or name in result:
+            _fail("ambiguous resource display identity")
+        result[name] = value.number
+    return result
+
+
 @dataclass(frozen=True)
 class Resource:
     """One original resource: a ResourceType number, an identity and an amount."""
@@ -61,7 +85,7 @@ class Resource:
 
 @dataclass
 class Granted:
-    """What one merged reward did; ``duplicates`` holds a repeated card's medals."""
+    """What one merged reward did; ``duplicates`` holds what a repeated card brought."""
 
     kind: int
     id: str
@@ -109,7 +133,7 @@ class Grants:
         parts = reward_id.split(";")
         if parts[0] == "rd_auto":
             if self._names is None:
-                self._names = _resource_types(self.schema)
+                self._names = resource_types(self.schema)
             if len(parts) != 4 or parts[1] not in self._names:
                 _fail("unknown inline reward: " + reward_id)
             return (Resource(self._names[parts[1]], parts[2], _number(parts[3], "reward amount", positive=True)),)
@@ -151,7 +175,8 @@ class Grants:
 
         Equal resources are merged first. Results are in the original order: a
         new card is followed by its character, costumes, hairs and first story,
-        and the first repeated card by the total of all medals it brings.
+        and the first repeated card by the total of all medals and Bloom Pieces
+        that this call brings.
         """
         rows, copies, medals = self._plan(tx, resources)
         results, medals_shown = [], False
@@ -365,29 +390,30 @@ class Grants:
                 "staminaUpdatedTime": now_ms}
 
     def _plan_card(self, tx, row):
-        """Final rarity EXP and the medals of every copy beyond the first."""
+        """Final rarity EXP, and the medals and pieces of every copy beyond the first."""
         snapshot = tx.snapshot
         master = self.cards.master(row.id)
         initial = _number(master.get("initialRarity"), "initial rarity", positive=True)
         owned = _find(snapshot.cards, "cardId", row.id)
         copies = row.amount if owned is not None else row.amount - 1
-        start = _number(self.cards.rarities.get(initial), "initial rarity EXP")
+        # Work on a private copy, so that applying the grant cannot fail.
+        trial = type(snapshot)().cards.add(cardId=row.id)
         if owned is None:
             self._limits(tx, self._card_resources(row.id))
-        elif owned.rarityTotalExp or owned.rarity != initial:
-            # A zero is an old local starter row; its card is still at the
-            # initial rarity and gets the missing EXP before this grant.
-            start = owned.rarityTotalExp
+            trial.rarityTotalExp = _number(self.cards.rarities.get(initial), "initial rarity EXP")
+        else:
+            trial.CopyFrom(owned)
+            self.cards.normalize_starter(trial)
+            self.cards.verify(trial)
         medals = []
         if copies:
-            medals, start = self._duplicates(initial, start, copies)
-        # Project a private copy now, so that applying the grant cannot fail.
-        trial = type(snapshot)().cards.add()
-        if owned is not None:
-            trial.CopyFrom(owned)
-        trial.cardId, trial.rarityTotalExp = row.id, start
+            if master.get("cardEvolutionLevelGroupId"):
+                # A copy also raises the evolution level of these cards, which
+                # opens a skill and pays outfits. That rule is not restored.
+                _fail("copies of an evolving card are not supported", RpcCode.UNIMPLEMENTED)
+            medals, trial.rarityTotalExp = self._duplicates(initial, trial.rarityTotalExp, copies)
         self.cards.project(trial, snapshot.user.cardSupportLevel)
-        return start, medals
+        return trial.rarityTotalExp, medals
 
     def _duplicates(self, initial, start, copies):
         exp = [entry.get("exp") for entry in self.catalog.rows("CardDuplicateExp", required=True)
@@ -397,6 +423,7 @@ class Grants:
                    if entry.get("initialRarity") == initial}
         if len(exp) != 1:
             _fail("duplicate card EXP is missing")
+        gained, maximum = _number(exp[0], "duplicate card EXP", positive=True), max(self.cards.rarities.values())
         medals = []
         for _copy in range(copies):
             # Official draws pay by the rarity before this copy raises it.
@@ -405,7 +432,10 @@ class Grants:
             if len(medal) != 1 or medal[0].kind != ITEM:
                 _fail("unsupported duplicate card reward", RpcCode.UNIMPLEMENTED)
             medals.extend(medal)
-            start += _number(exp[0], "duplicate card EXP", positive=True)
+            kept = min(gained, max(maximum - start, 0))
+            start += kept
+            if gained > kept:
+                medals.append(Resource(ITEM, _BLOOM_PIECE, gained - kept))
         return medals, start
 
     def _card_resources(self, identity):
@@ -437,6 +467,7 @@ class Grants:
         if owned is None:
             owned = tx.snapshot.cards.add(cardId=row.id, obtainedTime=tx.now_ms)
             owned.rarityTotalExp = self.cards.rarities[self.cards.master(row.id)["initialRarity"]]
+            self.cards.apply(owned, tx.snapshot.user.cardSupportLevel)
             extras = [entry for entry in self._apply_new_card(tx, row.id) if entry.is_new]
         grow_card(tx, owned, rarity_total_exp=rarity_total_exp)
         result.duplicates = [self._apply_item(tx, medal) for medal in merged(medals)]

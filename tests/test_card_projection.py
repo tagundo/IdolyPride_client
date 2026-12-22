@@ -6,6 +6,7 @@ import pytest
 
 from feature_kit import UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local.card_projection import CardProjector, grow_card
+from idoly_local.grants import CARD, Resource
 from idoly_local.restored_masters import MasterCatalog
 from idoly_local.rpc import RpcCode, RpcFailure
 
@@ -63,8 +64,18 @@ def test_apply_is_idempotent_keeps_unknown_fields_and_reports_differences(kit):
     # Older local starters store zero for skills that are not learned yet.
     row.skillLevel3 = row.baseSkillLevel3 = row.activityAbilityLevel = 0
     assert not projector.differences(row, 0)
-    row.skillLevel1 = row.vocal = 0
-    assert set(projector.differences(row, 0)) == {"skillLevel1", "vocal"}
+    row.baseSkillLevel1 = row.vocal = 0
+    assert set(projector.differences(row, 0)) == {"baseSkillLevel1", "vocal"}
+
+
+def test_a_skill_trained_with_assistance_keeps_the_card_valid_without_it(kit):
+    projector = kit.context.cards
+    row = card(kit, totalExp=1900, supported=True, skillLevel1=2)
+    projector.apply(row, 45)
+    row.supported = False
+    projector.apply(row, 45)
+    assert (row.level, row.skillLevel1, projector.project(row, 45)["skillLevel1"]) == (20, 2, 1)
+    assert not projector.differences(row, 45)
 
 
 def test_caps_combine_manager_rarity_and_rank(kit):
@@ -84,12 +95,45 @@ def test_unknown_or_impossible_cards_are_refused(tmp_path, identity, values):
         kit.context.cards.project(card(kit, identity, **{"totalExp": 0, **values}), 0)
 
 
-@pytest.mark.parametrize("version,normalized", [(None, False), (0, False), (3, False), (4, True), (5, True)])
-def test_only_known_starters_get_their_missing_rarity_experience(kit, version, normalized):
-    row = card(kit, rarityTotalExp=0, rarity=3)
-    assert kit.context.cards.normalize_starter(row, version) is normalized
-    assert row.rarityTotalExp == (35 if normalized else 0)
-    assert not kit.context.cards.normalize_starter(row, version)
+@pytest.mark.parametrize("stored,rarity,expected", [(0, 3, 35), (0, 1, 0), (0, 4, 0), (35, 3, 35), (20, 3, 20)])
+def test_only_an_omitted_initial_rarity_experience_is_restored(kit, stored, rarity, expected):
+    row = card(kit, rarityTotalExp=stored, rarity=rarity)
+    assert kit.context.cards.normalize_starter(row) is (stored != expected)
+    assert row.rarityTotalExp == expected and not kit.context.cards.normalize_starter(row)
+
+
+@pytest.mark.parametrize("version", [None, 0, 3, 5])
+def test_growth_never_lowers_a_starter_card_without_rarity_experience(tmp_path, version):
+    def edit(snapshot):
+        for row in snapshot.cards:
+            row.rarityTotalExp = 0
+    kit = Kit(tmp_path, edit=edit, starter_version=version or 0)
+    if version is None:
+        with kit.state.connect() as db:
+            db.execute("DELETE FROM starter_profiles WHERE profile='player'")
+    grown, events, _reply = grow(kit, "card-a-3", total_exp=100)
+    saved = kit.snapshot().cards[0]
+    assert (grown.levels, grown.rarities, len(events)) == (1, 0, 1)
+    assert (saved.level, saved.rarity, saved.rarityTotalExp) == (2, 3, 35)
+    assert not kit.context.cards.differences(saved, 0)
+
+
+@pytest.mark.parametrize("damage", [{"rarityTotalExp": 0, "rarity": 5}, {"rarityTotalExp": 10}, {"baseLevel": 2},
+                                    {"totalExp": 500}, {"rank": 1}, {"evolutionLevel": 1}])
+def test_a_card_whose_experience_disagrees_is_refused_unchanged(tmp_path, damage):
+    def edit(snapshot):
+        for name, value in damage.items():
+            setattr(snapshot.cards[0], name, value)
+    kit = Kit(tmp_path, edit=edit)
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate,
+                lambda tx: grow_card(tx, tx.snapshot.cards[0], total_exp=1000))
+
+    def give(tx):
+        before = tx.snapshot.SerializeToString()
+        with pytest.raises(RpcFailure, match="disagree"):
+            tx.context.grants.grant(tx, [Resource(CARD, "card-a-3", 1)])
+        assert tx.snapshot.SerializeToString() == before
+    kit.mutate(give)
 
 
 def grow(kit, identity, **experience):
@@ -106,10 +150,11 @@ def grow(kit, identity, **experience):
 
 
 def test_growth_opens_stories_and_counts_each_level(tmp_path):
-    def edit(snapshot):
-        snapshot.cards.add(cardId="card-a-5", rarityTotalExp=110)
-        snapshot.stories.add(storyId="st-card-a-1", statusType=2)
-    kit = Kit(tmp_path, edit=edit)
+    def edit(tx):
+        tx.context.cards.apply(tx.snapshot.cards.add(cardId="card-a-5", rarityTotalExp=110), 0)
+        tx.snapshot.stories.add(storyId="st-card-a-1", statusType=2)
+    kit = Kit(tmp_path)
+    kit.mutate(edit)
     grown, events, reply = grow(kit, "card-a-5", total_exp=4450)
     assert (grown.levels, grown.rarities) == (44, 0)
     assert [(event.name, dict(event.values)) for event in events] == [
@@ -122,14 +167,27 @@ def test_growth_opens_stories_and_counts_each_level(tmp_path):
     assert grown.levels == 35  # A card without stories simply has none to open.
 
 
-def test_growth_raises_the_assist_level_and_the_cards_that_use_it(tmp_path):
-    def edit(snapshot):
-        for row in snapshot.cards:
+def test_growth_opens_a_locked_story_again_and_keeps_its_read_mark(kit):
+    def edit(tx):
+        tx.context.cards.apply(tx.snapshot.cards.add(cardId="card-a-5", rarityTotalExp=110), 0)
+        for number in (1, 2, 3):
+            tx.snapshot.stories.add(storyId="st-card-a-" + str(number), statusType=2, isInvalid=number > 1)
+    kit.mutate(edit)
+    _grown, _events, reply = grow(kit, "card-a-5", total_exp=3400)
+    assert [(row.storyId, row.statusType) for row in reply.commonResponse.updatedData.stories] == [("st-card-a-2", 2)]
+    assert [row.isInvalid for row in kit.snapshot().stories] == [False, False, True]
+
+
+def test_growth_raises_the_assist_level_and_the_cards_that_use_it(kit):
+    def edit(tx):
+        cards = tx.snapshot.cards
+        for row in cards:
             row.totalExp = 1500
-        helper = snapshot.cards.add(cardId="card-new-5", rarityTotalExp=110, supported=True)
-        helper.level = helper.baseLevel = 1
-        snapshot.user.cardSupportLevel = 10
-    kit = Kit(tmp_path, edit=edit)
+        cards.add(cardId="card-new-5", rarityTotalExp=110, supported=True)
+        for row in cards:
+            tx.context.cards.apply(row, 10)
+        tx.snapshot.user.cardSupportLevel = 10
+    kit.mutate(edit)
     _grown, _events, reply = grow(kit, "card-a-3", total_exp=2000)
     updated = reply.commonResponse.updatedData
     assert updated.user.cardSupportLevel == 16

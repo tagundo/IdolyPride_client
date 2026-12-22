@@ -186,6 +186,23 @@ class CardProjector:
             side[level_field] = self._trained(table, identity, getattr(card, level_field), level) if identity else 1
         return side
 
+    def _progress(self, card, master):
+        group = master.get("cardEvolutionLevelGroupId", "")
+        evolution = {row["level"]: _number(row["exp"], "evolution threshold")
+                     for row in self._evolution_levels.get(group, ())} if group else {0: 0}
+        return {"baseLevel": self.base_level(card), "rarity": _reached(self.rarities, card.rarityTotalExp),
+                "rank": _reached(self.ranks, card.rankTotalExp),
+                "evolutionLevel": _reached(evolution, card.evolutionLevelTotalExp)}
+
+    def verify(self, card) -> None:
+        """Refuse a card whose stored EXP does not explain its level or stars.
+
+        ``apply`` follows the EXP, so it would silently lower such a card.
+        """
+        for name, value in self._progress(card, self.master(card.cardId)).items():
+            if getattr(card, name) != value:
+                _fail("the stored experience and " + name + " disagree")
+
     def project(self, card, assist_level: int) -> dict[str, int | str]:
         """Every derived field, plus the trained levels that count at this level.
 
@@ -194,15 +211,11 @@ class CardProjector:
         assisted card lost the level that a skill requires.
         """
         master = self.master(card.cardId)
-        base, rarity = self.base_level(card), _reached(self.rarities, card.rarityTotalExp)
-        group = master.get("cardEvolutionLevelGroupId", "")
-        steps = {row["level"]: _number(row["exp"], "evolution threshold")
-                 for row in self._evolution_levels.get(group, ())} if group else {0: 0}
-        evolution = _reached(steps, card.evolutionLevelTotalExp)
+        progress = self._progress(card, master)
+        base, rarity, evolution = progress["baseLevel"], progress["rarity"], progress["evolutionLevel"]
         level = max(base, assist_level) if card.supported else base
         setting = self.catalog.setting()
-        result = {"level": level, "baseLevel": base, "rarity": rarity,
-                  "rank": _reached(self.ranks, card.rankTotalExp), "evolutionLevel": evolution,
+        result = {"level": level, **progress,
                   "mental": _number(setting.get("cardDefaultMental"), "default mental"),
                   "technique": _number(setting.get("cardDefaultTechnique"), "default technique")}
         result.update(self._side(card, master, level, rarity, evolution))
@@ -213,12 +226,16 @@ class CardProjector:
     def differences(self, card, assist_level: int) -> dict[str, tuple]:
         """Derived fields that disagree, as {field: (expected, saved)}.
 
-        Local starters store level zero for a skill that is not learned yet;
-        the official server stores one. Both mean the same to the client.
+        The trained levels are stored facts, and one can be above the level in
+        effect; read that level from ``project``. Local starters store level
+        zero for a skill that is not learned yet; the official server stores
+        one. Both mean the same to the client.
         """
         expected = self.project(card, assist_level)
         result = {}
         for name, value in expected.items():
+            if name in _TRAINED:
+                continue
             saved = getattr(card, name)
             unlearned = (value, saved) == (1, 0) and expected.get(name.replace("Level", "Id")) == ""
             if saved != value and not unlearned:
@@ -236,12 +253,15 @@ class CardProjector:
                 setattr(card, name, 1)
         return card.SerializeToString() != before
 
-    def normalize_starter(self, card, starter_version: int | None) -> bool:
-        """Restore the rarity EXP that old local starters never stored."""
-        if starter_version is None or starter_version < 4 or card.rarityTotalExp:
-            return False
+    def normalize_starter(self, card) -> bool:
+        """Restore the rarity EXP that old local starters never stored.
+
+        The card itself shows the omission: every captured official card stores
+        at least the threshold of its initial rarity. The starter version cannot
+        tell, because a saved starter may come back as an import, version zero.
+        """
         initial = self.master(card.cardId).get("initialRarity")
-        if card.rarity != initial or not self.rarities.get(initial):
+        if card.rarityTotalExp or card.rarity != initial or not self.rarities.get(initial):
             return False
         card.rarityTotalExp = self.rarities[initial]
         return True
@@ -259,11 +279,13 @@ def grow_card(tx, card, *, total_exp: int | None = None, rarity_total_exp: int |
 
     Reprojects the card, opens its stories, raises the assist level with the
     cards that use it, and sends the mission events. The caller checks cost and
-    caps first. ``tx`` is the FeatureTransaction that owns ``card``.
+    caps first. ``tx`` is the FeatureTransaction that owns ``card``. A card that
+    ``verify`` refuses is not grown.
     """
     projector, user = tx.context.cards, tx.snapshot.user
-    projector.normalize_starter(card, tx.starter_version)
-    old_level, old_rarity = projector.base_level(card), _reached(projector.rarities, card.rarityTotalExp)
+    projector.normalize_starter(card)
+    projector.verify(card)
+    old_level, old_rarity = card.baseLevel, card.rarity
     for name, value in (("totalExp", total_exp), ("rarityTotalExp", rarity_total_exp),
                         ("rankTotalExp", rank_total_exp)):
         if value is not None:
@@ -272,17 +294,25 @@ def grow_card(tx, card, *, total_exp: int | None = None, rarity_total_exp: int |
             setattr(card, name, value)
     levels = projector.base_level(card) - old_level
     if levels:
-        saved = {row.storyId for row in tx.snapshot.stories}
+        saved = {row.storyId: row for row in tx.snapshot.stories}
         for identity in projector.stories(card):
-            if identity not in saved:
+            story = saved.get(identity)
+            if story is None:
                 tx.touch(tx.snapshot.stories.add(storyId=identity, statusType=_UNREAD))
+            elif story.isInvalid:
+                # Story.Read refuses such a row, so it would stay locked for good.
+                story.isInvalid = False
+                tx.touch(story)
         assist = projector.assist_level(tx.snapshot.cards)
         if assist > max(user.cardSupportLevel, 1):
             user.cardSupportLevel = assist
             tx.touch(user)
             for other in tx.snapshot.cards:
-                if other.supported and other.cardId != card.cardId and projector.apply(other, assist):
-                    tx.touch(other)
+                if other.supported and other.cardId != card.cardId:
+                    normalized = projector.normalize_starter(other)
+                    projector.verify(other)
+                    if projector.apply(other, assist) or normalized:
+                        tx.touch(other)
     projector.apply(card, user.cardSupportLevel)
     tx.touch(card)
     rarities = card.rarity - old_rarity
