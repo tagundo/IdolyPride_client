@@ -24,13 +24,19 @@ def office(tmp_path, *others):
                          {"type": 1, "unlockConditionId": "cd-14"}],
         "Tutorial": [{"type": kind, "stepInfo": [{"step": step} for step in (1, last)]}
                      for kind, last in ((41, 1), (44, 1), (10, 2), (3, 1))]},
-        edit=lambda snapshot: (setattr(snapshot.user, "managerLevel", 13), snapshot.tutorials.add(tutorialType=10, step=1)))
+        edit=lambda snapshot: setattr(snapshot.user, "managerLevel", 13))
     kit.context.features = tuple(kind(kit.context) for kind in (TutorialGates, *others))
     return kit
 
 
 def steps(message):
     return {row.tutorialType: row.step for row in message.tutorials if row.tutorialType != 1}
+
+
+def test_a_first_page_that_was_seen_is_enough_for_home(tmp_path):
+    kit = office(tmp_path)
+    kit.mutate(lambda tx: tx.snapshot.tutorials.add(tutorialType=10, step=1), path=LOGIN)
+    assert steps(kit.snapshot()) == {10: 1, 41: 1, 44: 1}  # An official account keeps its second page.
 
 
 def test_one_lock_can_finish_two_tutorials_and_a_closed_one_waits(tmp_path):
@@ -53,7 +59,7 @@ def test_a_feature_keeps_the_tutorials_it_can_play_even_when_that_changes_later(
     kit = office(tmp_path, Assist)
     ready.append(True)
     kit.mutate(lambda tx: None, path=LOGIN)
-    assert steps(kit.snapshot()) == {10: 1, 41: 1, 44: 1}
+    assert steps(kit.snapshot()) == {41: 1, 44: 1}
     ready.clear()
     kit.mutate(lambda tx: None, path=LOGIN)
     assert steps(kit.snapshot())[10] == 2
@@ -84,4 +90,4 @@ def test_every_gate_has_its_lock_tutorial_and_area_in_the_original_master():
     assert opened == {2: {2, 46, 48}, 3: {4}, 4: {6}, 5: {8, 12}, 6: {9, 16}, 7: {3}, 8: {10, 19}, 9: {5}, 11: {7},
                       12: {11, 42}, 13: {41, 44}, "Lv100": {33}}
     assert seen == {gate.tutorial for gate in GATES} and len(GATES) == len(seen)
-    assert all(gate.finished <= last[gate.tutorial] for gate in GATES)
+    assert all(gate.enough <= last[gate.tutorial] for gate in GATES)
