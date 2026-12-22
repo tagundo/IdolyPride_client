@@ -48,14 +48,14 @@ TLS 패킷을 수집해도 RPC 경로와 본문은 그대로 보이지 않습니
 
 | `default_status` | 경로 수 | 의미 |
 | --- | ---: | --- |
-| `unsupported_by_default` | 295 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
-| `restricted_local_handler` | 92 | 제한된 범위를 로컬에서 처리 |
+| `unsupported_by_default` | 291 | 처리기가 없음. 가져온 응답도 없으면 `UNIMPLEMENTED` |
+| `restricted_local_handler` | 101 | 제한된 범위를 로컬에서 처리 |
 | `needs_enabled_event` | 17 | 모시코이. 서버 설정에서 이벤트를 하나 이상 켜야 응답 |
-| `media_account_only` | 10 | 감상 계정에서만 응답. 사무소 교류, 외출, 360 LIVE |
-| `needs_private_capture` | 9 | 본인 계정에서 보존한 자료가 있어야 응답. 이미지 트레이닝 3개, VENUS 3개, 촬영 확인 3개. 촬영 확인은 감상 계정에서 바로 동작 |
+| `media_account_only` | 9 | 감상 계정에서만 응답. 사무소 교류, 외출, 360 LIVE |
+| `needs_private_capture` | 6 | 본인 계정에서 보존한 자료가 있어야 응답. 이미지 트레이닝 3개, VENUS 3개, 촬영 확인 3개. 촬영 확인은 감상 계정에서 바로 동작 |
 | `fixture_only` | 2 | 보존한 공개 약관·도움말만 |
 | `default_off_experiment` | 1 | `Quest.Start`. [메인 라이브 실험 기능](first-live-support.md)을 켠 경우에만 |
-| `recognized_but_unavailable` | 1 | `Photo.CreateShootings`. 새 사진 생성은 항상 거절 |
+| `recognized_but_unavailable` | 0 | `Photo.CreateShootings`. 새 사진 생성은 항상 거절 |
 | `unsupported_streaming` | 1 | `Health.Watch` |
 
 응답하는 경로의 수는 공식 기능을 그만큼 완전히 재현했다는 뜻이 아닙니다. 등록만 된 경로는 구현으로 세지 않습니다. 미지원 경로도 인증 상황에 따라 먼저 `UNAUTHENTICATED`로 멈출 수 있으므로 오류 이름만으로 기능 존재를 판단하지 않습니다.

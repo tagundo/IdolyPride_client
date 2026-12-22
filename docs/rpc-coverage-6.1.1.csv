@@ -261,23 +261,23 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Notice/List,google.protobuf.Empty,api.NoticeListResponse,restricted_local_handler,gameplay,gameplay,always empty
 /api.Photo/ActivateStoryEpisodeShooting,api.PhotoActivateStoryEpisodeShootingRequest,api.PhotoActivateStoryEpisodeShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CheckCardStoryShooting,api.PhotoCheckCardStoryShootingRequest,api.PhotoCheckCardStoryShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CheckExcursionShooting,api.PhotoCheckExcursionShootingRequest,api.PhotoCheckExcursionShootingResponse,media_account_only,,excursion,"four real places with owned styles; gallery session of this device; no cost, progress or rewards"
-/api.Photo/CheckExpressionShooting,api.PhotoCheckExpressionShootingRequest,api.PhotoCheckExpressionShootingResponse,needs_private_capture,photo_shooting,photo_shooting,media account: real scenes with owned styles; ordinary account: only with a preserved private scene list
-/api.Photo/CheckShooting,api.PhotoCheckShootingRequest,api.PhotoCheckShootingResponse,needs_private_capture,photo_shooting,photo_shooting,media account: real scenes with owned styles; ordinary account: only with a preserved private scene list
+/api.Photo/CheckExcursionShooting,api.PhotoCheckExcursionShootingRequest,api.PhotoCheckExcursionShootingResponse,media_account_only,,photo_create,four real places with owned styles; sends the reserved picture ids once the game client can save pictures
+/api.Photo/CheckExpressionShooting,api.PhotoCheckExpressionShootingRequest,api.PhotoCheckExpressionShootingResponse,restricted_local_handler,photo_create,photo_create,pose scenes with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures
+/api.Photo/CheckShooting,api.PhotoCheckShootingRequest,api.PhotoCheckShootingResponse,restricted_local_handler,photo_create,photo_create,live and job scenes with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures
 /api.Photo/CheckSpecialShooting,api.PhotoCheckSpecialShootingRequest,api.PhotoCheckSpecialShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CheckStoryEpisodeShooting,api.PhotoCheckStoryEpisodeShootingRequest,api.PhotoCheckStoryEpisodeShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CreateCardStoryShootings,api.PhotoCreateCardStoryShootingsRequest,api.PhotoCreateCardStoryShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CreateExcursionShootings,api.PhotoCreateExcursionShootingsRequest,api.PhotoCreateExcursionShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CreateExpressionShootings,api.PhotoCreateExpressionShootingsRequest,api.PhotoCreateExpressionShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/CreateShootings,api.PhotoCreateShootingsRequest,api.PhotoCreateShootingsResponse,recognized_but_unavailable,photo_shooting,,always refused: no image upload or film rules
+/api.Photo/CreateExcursionShootings,api.PhotoCreateExcursionShootingsRequest,api.PhotoCreateExcursionShootingsResponse,media_account_only,,photo_create,media account only; as Photo.CreateShootings without using up films
+/api.Photo/CreateExpressionShootings,api.PhotoCreateExpressionShootingsRequest,api.PhotoCreateExpressionShootingsResponse,restricted_local_handler,photo_create,photo_create,"as Photo.CreateShootings; pose, face and position are not part of a photo and are not checked"
+/api.Photo/CreateShootings,api.PhotoCreateShootingsRequest,api.PhotoCreateShootingsResponse,restricted_local_handler,photo_create,photo_create,"needs both uploaded pictures of every shot, one film each and x-app-request-id; stated films follow their text, other qualities and all rarity odds are local rules; photos over the album limit stay in the album"
 /api.Photo/CreateSpecialShootings,api.PhotoCreateSpecialShootingsRequest,api.PhotoCreateSpecialShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/CreateStoryEpisodeShootings,api.PhotoCreateStoryEpisodeShootingsRequest,api.PhotoCreateStoryEpisodeShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Delete,api.PhotoDeleteRequest,api.PhotoDeleteResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Enhance,api.PhotoEnhanceRequest,api.PhotoEnhanceResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/ExtendLimit,google.protobuf.Empty,api.PhotoExtendLimitResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/GetDreamBasePhotoEnhanceLevelInfos,api.GetDreamBasePhotoEnhanceLevelInfosRequest,api.GetDreamBasePhotoEnhanceLevelInfosResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Photo/GetImageURL,api.PhotoGetImageUrlRequest,api.PhotoGetImageUrlResponse,restricted_local_handler,photo_shooting,photo_shooting,only image addresses that the operator supplies; the apps supply none
-/api.Photo/ListShooting,google.protobuf.Empty,api.PhotoListShootingResponse,needs_private_capture,photo_shooting,photo_shooting,media account: real scenes with owned styles; ordinary account: only with a preserved private scene list
+/api.Photo/GetImageURL,api.PhotoGetImageUrlRequest,api.PhotoGetImageUrlResponse,restricted_local_handler,photo_shooting,photo_shooting,address of the local picture route for every owned photo that the player took or the server generated; other ids are left out; pictures of imported photos are not preserved and stay blank
+/api.Photo/ListShooting,google.protobuf.Empty,api.PhotoListShootingResponse,restricted_local_handler,photo_create,photo_shooting,"ordinary account: activities, songs, stages and pose scenes by the original conditions, once the game client can save pictures, otherwise only with a preserved private scene list; media account: all real scenes"
 /api.Photo/ListSpecialShooting,api.PhotoListSpecialShootingRequest,api.PhotoListSpecialShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Report,google.protobuf.Empty,api.PhotoReportResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Photo/Reroll,api.PhotoRerollRequest,api.PhotoRerollResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
@@ -292,9 +292,9 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.PhotoContest/ReceiveSectionRewards,api.PhotoContestReceiveSectionRewardsRequest,api.PhotoContestReceiveSectionRewardsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.PhotoContest/SubmitShooting,api.PhotoContestSubmitShootingRequest,api.PhotoContestSubmitShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.PhotoContest/Top,api.PhotoContestTopRequest,api.PhotoContestTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.PhotoPanorama/CheckShooting,api.PhotoPanoramaCheckShootingRequest,api.PhotoPanoramaCheckShootingResponse,media_account_only,,media_panorama,16 songs with the current masters; no photo creation or rewards
-/api.PhotoPanorama/CreateShootings,api.PhotoPanoramaCreateShootingsRequest,api.PhotoPanoramaCreateShootingsResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.PhotoPanorama/List,google.protobuf.Empty,api.PhotoPanoramaListResponse,media_account_only,,media_panorama,16 songs with the current masters; no photo creation or rewards
+/api.PhotoPanorama/CheckShooting,api.PhotoPanoramaCheckShootingRequest,api.PhotoPanoramaCheckShootingResponse,restricted_local_handler,photo_create,photo_create,16 songs with owned styles; sends the 20 reserved picture ids; the ordinary account needs area 2 and a game client that can save pictures
+/api.PhotoPanorama/CreateShootings,api.PhotoPanoramaCreateShootingsRequest,api.PhotoPanoramaCreateShootingsResponse,restricted_local_handler,photo_create,photo_create,as Photo.CreateShootings; the camera types are not part of a photo and are not checked
+/api.PhotoPanorama/List,google.protobuf.Empty,api.PhotoPanoramaListResponse,restricted_local_handler,photo_create,media_panorama,"16 songs with the current masters; the ordinary account sees them by the original conditions, once the game client can save pictures"
 /api.Profile/ClearTwitterMission,google.protobuf.Empty,api.ProfileClearTwitterMissionResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Profile/FindUser,api.ProfileFindUserRequest,api.ProfileFindUserResponse,restricted_local_handler,profile_directory,profile_directory,the selected local account only
 /api.Profile/Top,google.protobuf.Empty,api.ProfileTopResponse,restricted_local_handler,profile_top,profile_top,saved grade by the Home rules; rank 0 and no friends
@@ -416,7 +416,7 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Tour/DeckSave,api.TourDeckSaveRequest,api.TourDeckSaveResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Tour/Ranking,api.TourRankingRequest,api.TourRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Tour/Top,api.TourTopRequest,api.TourTopResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Tutorial/CreateShooting,api.TutorialPhotoCreateShootingRequest,api.TutorialPhotoCreateShootingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Tutorial/CreateShooting,api.TutorialPhotoCreateShootingRequest,api.TutorialPhotoCreateShootingResponse,restricted_local_handler,photo_create,,one photo of the shot tutorial; uses one Lv.1 film if there is one; finishes tutorial 2; needs x-app-request-id
 /api.Tutorial/Init,api.TutorialInitRequest,api.TutorialInitResponse,restricted_local_handler,gameplay,gameplay,name and first tutorial step
 /api.Tutorial/Progress,api.TutorialProgressRequest,api.TutorialProgressResponse,restricted_local_handler,gameplay,gameplay,"known tutorials and checkpoints, forward only"
 /api.Tutorial/ReceiveLessonReward,google.protobuf.Empty,api.TutorialActivityReceiveLessonRewardResponse,restricted_local_handler,tutorial_progression,tutorial_progression,tutorial lesson reward once
