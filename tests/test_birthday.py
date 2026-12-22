@@ -10,7 +10,7 @@ import pytest
 
 from feature_kit import DAY, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, schema
 from idoly_local import birthday
-from idoly_local.birthday import EVENT_DAYS, NOTICE_DAYS, TEXTS, Birthdays, check_birthday
+from idoly_local.birthday import BANNER_ORDER, EVENT_DAYS, NOTICE_DAYS, TEXTS, Birthdays, check_birthday
 from idoly_local.client_errors import ClientError
 from idoly_local.language_settings import LANGUAGES
 from idoly_local.periods import jst_time
@@ -64,7 +64,7 @@ def home(kit):
     if not message.eventInfo.HasField("homeBirthdayInfo"):
         return None
     info = message.eventInfo.homeBirthdayInfo
-    assert (info.bannerAssetId, info.order) == ("img_banner_l_user-birthday", 1)
+    assert (info.bannerAssetId, info.order) == ("img_banner_l_user-birthday", BANNER_ORDER)
     return info.isRemainingUnwatched, info.isRemainingReceivableReward
 
 
@@ -135,7 +135,7 @@ def test_nothing_changes_before_the_first_scene(kit):
 
 @pytest.mark.parametrize("favorites, expected", [
     ((), ("e", "d", "b")),  # Reliability 90, then the lower order of two equal ones.
-    (("char-a",), ("a", "e", "d")), (("char-new", "char-a", "char-c", "char-b"), ("new", "a", "c")),
+    (("char-a",), ("a", "e", "d")), (("char-new", "char-a", "char-c"), ("new", "a", "c")),
     (("char-stranger", "char-b", "char-e"), ("b", "e", "d"))])
 def test_favorites_come_first_and_reliability_fills_the_three_places(tmp_path, favorites, expected):
     kit = new_kit(tmp_path, born(favorites=favorites))
@@ -150,6 +150,15 @@ def test_an_account_with_few_idols_still_fills_every_place(tmp_path, owned_idols
         del snapshot.characters[owned_idols:]
     # The screen cannot open with fewer than three, so idols that the account lacks come last, by their order.
     assert comes(new_kit(tmp_path, edit)) == ["2027-char-" + name for name in expected]
+
+
+@pytest.mark.parametrize("favorites", ["abcde", "acde"])
+def test_the_five_favorites_of_a_new_account_are_nobodys_choice(tmp_path, favorites):
+    # The game can remove one of the five and save the rest, but it adds none while three or more are left.
+    kit = new_kit(tmp_path, born(favorites=["char-" + name for name in favorites]))
+    assert comes(kit) == ["2027-char-e", "2027-char-d", "2027-char-b"]
+    kit.send(kit.application(), FAVORITES, favoriteCharacterIds=["char-b", "char-a", "char-c"])
+    assert comes(kit) == ["2027-char-b", "2027-char-a", "2027-char-c"]
 
 
 def test_the_idols_wear_the_basic_outfit_or_their_own(tmp_path):
@@ -299,6 +308,16 @@ def test_the_notice_is_shown_once_a_year(tmp_path):
     assert opens(kit.rpc(LOGIN)) == (None, "user-birthday-advance-notice")
 
 
+def test_a_notice_of_a_clock_that_ran_ahead_hides_no_other_year(tmp_path):
+    kit = new_kit(tmp_path, born(1, 16), now=jst_time(2031, 1, 10))
+    kit.rpc(NOTICED)
+    for year in (2027, 2028, 2031):
+        kit.now = jst_time(year, 1, 10)
+        assert opens(kit.rpc(LOGIN)) == (None, "user-birthday-advance-notice")
+        kit.rpc(NOTICED)
+        assert opens(kit.rpc(LOGIN)) == (None, None)
+
+
 def test_a_notice_that_is_answered_after_midnight_is_no_error(kit):
     saved = kit.dump()
     kit.rpc(NOTICED)
@@ -348,12 +367,23 @@ def test_a_payload_of_another_version_has_no_event_and_still_logs_in(tmp_path):
     assert opens(kit.rpc(LOGIN)) == (None, None)
 
 
-def test_registration_stays_with_its_older_handler_while_the_event_is_off(tmp_path):
-    kit = new_kit(tmp_path, born(0, 0), {"Decoration": [{"id": "deco-1"}]})
-    request = kit.schema.request_type(REGISTER)(month=1, day=16).SerializeToString()
-    assert kit.routes.handle(REGISTER, request, None) is None
-    kit.send(kit.application(), REGISTER, month=1, day=16)
-    assert kit.snapshot().profile.birthDay == 16
+@pytest.mark.parametrize("missing", [{"Decoration": [{"id": "deco-1"}]}, {"Decoration": None}, {"Character": None}])
+def test_a_birthday_can_be_registered_while_the_event_is_off(tmp_path, missing):
+    kit = new_kit(tmp_path, born(0, 0), missing)
+    before = kit.snapshot()
+    reply = kit.rpc(REGISTER, month=1, day=16)
+    assert opens(reply) == (None, None)
+    assert_reply_covers_changes(before, kit.snapshot(), reply)
+    assert (kit.snapshot().profile.birthMonth, kit.snapshot().profile.birthDay) == (1, 16)
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, REGISTER, month=3, day=3)
+
+
+def test_an_unreadable_record_does_not_half_register(tmp_path):
+    kit = new_kit(tmp_path, born(0, 0))
+    kit.mutate(lambda tx: tx.store("birthday", good()))
+    with kit.state.connect() as db:
+        db.execute("UPDATE profile_feature_state SET response=? WHERE feature='birthday'", (b'{"version":2}',))
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, REGISTER, month=1, day=16)
 
 
 def test_the_media_account_keeps_its_own_registration(tmp_path):
@@ -434,6 +464,8 @@ def test_the_original_masters_offer_twenty_idols():
         assert idol.costume == birthday.OUTFIT.format(name.removeprefix("char-"))
         assert costumes[idol.costume]["characterId"] == name and costumes[idol.costume]["sdAssetId"]
     assert feature._condition == "cd-function_lock-birthday"
+    start, = (row["tutorialPhotoShootingCharacterIds"] for row in context.catalog.rows("Setting"))
+    assert len(start) == 5  # The favourites of a new account, more than the game lets the player choose.
 
 
 def test_both_resource_catalogues_hold_everything_that_the_event_names():

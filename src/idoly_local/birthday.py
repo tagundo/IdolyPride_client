@@ -25,11 +25,12 @@ from .rpc import RpcCode, RpcFailure
 EVENT_DAYS = 7  # From 00:00 JST of the birthday.
 NOTICE_DAYS = 7  # How long before the birthday Home announces it once.
 OUTFIT = "cos-{}-casl-00"  # What the idols wear on the screen: the basic outfit that all of them have.
+BANNER_ORDER = 1  # The place in the event list of Home.
 TEXTS = {
     # Beside each idol on the birthday screen, in two short lines. A label, not words of the idol.
     "bubble": {"ja": "誕生日\nストーリー", "ko": "생일\n스토리", "en": "Birthday\nStory"},
     "notice_title": {"ja": "誕生日イベントのお知らせ", "ko": "생일 이벤트 안내", "en": "Birthday event"},
-    "notice_button": {"ja": "注力アイドルを設定する", "ko": "주력 아이돌 설정", "en": "Choose Main Idols"},
+    "notice_button": {"ja": "注力アイドルを設定する", "ko": "메인 아이돌 설정", "en": "Choose Main Idols"},
     "closed": {"ja": "誕生日イベントの開催期間外です。", "ko": "생일 이벤트 기간이 아닙니다.",
                "en": "The birthday event is not open."},
 }
@@ -140,7 +141,7 @@ class Birthdays(Feature):
 
     def handle(self, path, plain, request_id):
         if path == _REGISTER:
-            return self._register(plain) if self._idols else None
+            return self._register(plain)
         answers = {_TOP: self._top, _WATCH: self._watch, _REWARD: self._receive, _LOG: self._log,
                    _NOTICED: self._noticed}
         if path not in answers:
@@ -156,7 +157,7 @@ class Birthdays(Feature):
         event = self._event(snapshot, self.context.document(_DOCUMENT), self.context.now_ms())
         if event is not None:
             info = home.eventInfo.homeBirthdayInfo
-            info.bannerAssetId, info.order = _BANNER, 1
+            info.bannerAssetId, info.order = _BANNER, BANNER_ORDER
             info.isRemainingUnwatched = bool(event.unwatched())
             info.isRemainingReceivableReward = bool(self._waiting(event, snapshot))
 
@@ -189,11 +190,16 @@ class Birthdays(Feature):
         return event
 
     def _choose(self, snapshot) -> list[str]:
-        """The player's favourites in their order, then the idols with the most reliability."""
+        """The player's favourites in their order, then the idols with the most reliability.
+
+        A new local account starts with five favourites that nobody chose. The client adds none to a list of
+        three or more (0x4319718), so a longer list is still that start, at most with one removed.
+        """
         reliability = {row.characterId: row.reliability for row in snapshot.characters}
         others = sorted(self._idols, key=lambda idol: (-reliability.get(idol, -1), self._idols[idol].order))
-        favorites = [idol for idol in snapshot.profile.favoriteCharacterIds if idol in self._idols]
-        return list(dict.fromkeys(favorites + others))[:_PLACES]
+        favorites = snapshot.profile.favoriteCharacterIds
+        chosen = [idol for idol in favorites if idol in self._idols] if len(favorites) <= _PLACES else []
+        return list(dict.fromkeys(chosen + others))[:_PLACES]
 
     def _waiting(self, event, snapshot) -> list[str]:
         """The idols whose decoration can be received. An owned one is never given again."""
@@ -219,15 +225,16 @@ class Birthdays(Feature):
                 self._scene(response.birthdayAdvInfo, event, event.idols[0])
             return
         year = self._year(snapshot, now_ms, range(-NOTICE_DAYS, 0))
-        if year is not None and (document is None or document["notice"] < year):
+        if year is not None and (document is None or document["notice"] != year):
             notice = response.birthdayRemindInfo
             notice.assetId, notice.linkType = _NOTICE_IMAGE, _FAVORITES
             notice.description, notice.linkTitle = self._text("notice_title"), self._text("notice_button")
 
     def _register(self, plain):
         """The registration itself stays in profile_directory. On the right day its reply opens the event."""
+        document = self.context.document(_DOCUMENT)  # An unreadable record is refused before the date is saved.
         response = self.context.schema.response_type(_REGISTER).FromString(self._profiles.handle(_REGISTER, plain))
-        self._greet(response, self.context.read(), self.context.document(_DOCUMENT), self.context.now_ms())
+        self._greet(response, self.context.read(), document, self.context.now_ms())
         return response.SerializeToString()
 
     def _top(self, tx):
@@ -269,7 +276,7 @@ class Birthdays(Feature):
     def _noticed(self, tx):
         """The client reports the notice before it opens. After midnight there is nothing left to remember."""
         year, document = self._year(tx.snapshot, tx.now_ms, range(-NOTICE_DAYS, 0)), self._document(tx)
-        if year is not None and document["notice"] < year:
+        if year is not None and document["notice"] != year:
             tx.store(_DOCUMENT, {**document, "notice": year})
 
     @staticmethod
