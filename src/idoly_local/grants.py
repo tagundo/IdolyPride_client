@@ -85,7 +85,10 @@ class Resource:
 
 @dataclass
 class Granted:
-    """What one merged reward did; ``duplicates`` holds what a repeated card brought."""
+    """What one merged reward did; ``duplicates`` holds what a repeated card brought.
+
+    ``truncated`` says that ``amount`` is less than the reward, because of a limit.
+    """
 
     kind: int
     id: str
@@ -93,6 +96,7 @@ class Granted:
     before: int
     after: int
     is_new: bool = False
+    truncated: bool = False
     duplicates: list = field(default_factory=list)
 
 
@@ -100,7 +104,8 @@ def write_results(results, target) -> None:
     """Append grants to a repeated ``RewardResult`` field."""
     for row in results:
         entry = target.add(resourceType=row.kind, resourceId=row.id, amountI64=row.amount,
-                           beforeAmount=row.before, afterAmount=row.after, isNew=row.is_new)
+                           beforeAmount=row.before, afterAmount=row.after, isNew=row.is_new,
+                           isTruncate=row.truncated)
         write_results(row.duplicates, entry.duplicateRewardResults)
 
 
@@ -168,15 +173,22 @@ class Grants:
             _fail("manager levels are missing")
         return max(levels)
 
-    def grant(self, tx, resources) -> list[Granted]:
+    def grant(self, tx, resources, *, truncate=False) -> list[Granted]:
         """Apply all resources or raise RpcFailure with nothing changed.
 
         Equal resources are merged first. Results are in the original order: a
         new card is followed by its character, costumes, hairs and first story,
         and the first repeated card by the total of all medals and Bloom Pieces
         that this call brings.
+
+        ``truncate`` cuts an item, accessory, gold or stone reward to the space
+        below its limit, down to zero, instead of refusing it. What was cut to
+        zero comes last.
         """
-        rows, copies, medals = self._plan(tx, resources)
+        cut = {}
+        if truncate:
+            resources, cut = self._cut(tx, resources)
+        rows, copies, medals = self._plan(tx, resources) if resources or not cut else ([], {}, [])
         results, medals_shown = [], False
         medal_starts = {row.id: self._usable(tx, row.id) for row in medals}
         for row in rows:
@@ -189,7 +201,23 @@ class Grants:
                 results.extend(Granted(ITEM, medal.id, medal.amount, medal_starts[medal.id],
                                        medal_starts[medal.id] + medal.amount, is_new=medal_starts[medal.id] == 0)
                                for medal in medals)
-        return results
+        for row in results:
+            row.truncated = (row.kind, row.id) in cut
+        return results + [Granted(kind, identity, 0, before, before, truncated=True)
+                          for (kind, identity), (before, amount) in cut.items() if not amount]
+
+    def _cut(self, tx, resources):
+        """The resources that still fit, and the saved and paid amount of each one that was cut."""
+        rows, cut = [], {}
+        for row in merged(resources):
+            self._check(row)
+            before, limit = self._space(tx, row) or (0, _MAX)
+            amount = min(row.amount, max(limit - before, 0))
+            if amount < row.amount:
+                cut[row.kind, row.id] = before, amount
+            if amount:
+                rows.append(Resource(row.kind, row.id, amount))
+        return rows, cut
 
     def check(self, tx, resources) -> None:
         """Raise exactly when ``grant`` would, without changing anything.
@@ -237,40 +265,45 @@ class Grants:
         return self.catalog.ids(table, required=True).get(identity)
 
     def _limits(self, tx, totals):
-        setting = self.catalog.setting()
         for row in totals:
-            if row.kind in _UNIQUE:
-                collection, name, _table = _UNIQUE[row.kind]
-                _find(getattr(tx.snapshot, collection), name, row.id)
-                continue
-            if row.kind == ITEM:
-                before, limit = self._usable(tx, row.id), setting.get("itemLimit")
-                expiry = self._expiry(row.id, tx.now_ms)
-                if sum(item.itemId == row.id and item.expiredTime == expiry for item in tx.snapshot.items) > 1:
-                    _fail("the account has ambiguous itemId rows")
-            elif row.kind == ACCESSORY:
-                owned = _find(tx.snapshot.accessories, "accessoryId", row.id)
-                before, limit = owned.amount if owned is not None else 0, setting.get("accessoryLimit")
-            elif row.kind == STONE:
-                before = tx.snapshot.balance.freeBalance
-                limit = min(_I32, _number(setting.get("freeStoneLimit"), "stone limit"))
-            elif row.kind == MANAGER_EXP:
-                before, limit = tx.snapshot.user.managerExp, _MAX
-                if tx.snapshot.user.managerLevel != self.manager_level(before):
-                    _fail("manager level and experience disagree")
-            elif row.kind == HIERARCHY_POINT:
-                before, limit = tx.snapshot.hierarchy.currentFixedPoint, _MAX
-                self._grade(tx.snapshot, row.amount)
-            elif row.kind in _POINTS:
-                owned = _find(tx.snapshot.points, "pointType", _POINTS[row.kind])
-                before = owned.amount if owned is not None else 0
-                limit = setting.get("goldLimit") if row.kind == GOLD else _MAX
-                if row.kind == GOLD:
-                    _number(tx.snapshot.totalCount.pointGoldAmount + row.amount, "lifetime gold")
-            else:
-                continue
-            if _number(before, "saved amount") + row.amount > _number(limit, "resource limit"):
+            before, limit = self._space(tx, row) or (0, _MAX)
+            if before + row.amount > limit:
                 _fail("the reward would exceed the resource limit")
+
+    def _space(self, tx, row):
+        """Saved amount and limit of a counted resource; None for one that is owned or not."""
+        setting = self.catalog.setting()
+        if row.kind in _UNIQUE:
+            collection, name, _table = _UNIQUE[row.kind]
+            _find(getattr(tx.snapshot, collection), name, row.id)
+            return None
+        if row.kind == ITEM:
+            before, limit = self._usable(tx, row.id), setting.get("itemLimit")
+            expiry = self._expiry(row.id, tx.now_ms)
+            if sum(item.itemId == row.id and item.expiredTime == expiry for item in tx.snapshot.items) > 1:
+                _fail("the account has ambiguous itemId rows")
+        elif row.kind == ACCESSORY:
+            owned = _find(tx.snapshot.accessories, "accessoryId", row.id)
+            before, limit = owned.amount if owned is not None else 0, setting.get("accessoryLimit")
+        elif row.kind == STONE:
+            before = tx.snapshot.balance.freeBalance
+            limit = min(_I32, _number(setting.get("freeStoneLimit"), "stone limit"))
+        elif row.kind == MANAGER_EXP:
+            before, limit = tx.snapshot.user.managerExp, _MAX
+            if tx.snapshot.user.managerLevel != self.manager_level(before):
+                _fail("manager level and experience disagree")
+        elif row.kind == HIERARCHY_POINT:
+            before, limit = tx.snapshot.hierarchy.currentFixedPoint, _MAX
+            self._grade(tx.snapshot, row.amount)
+        elif row.kind in _POINTS:
+            owned = _find(tx.snapshot.points, "pointType", _POINTS[row.kind])
+            before = owned.amount if owned is not None else 0
+            limit = setting.get("goldLimit") if row.kind == GOLD else _MAX
+            if row.kind == GOLD:
+                _number(tx.snapshot.totalCount.pointGoldAmount + row.amount, "lifetime gold")
+        else:
+            return None
+        return _number(before, "saved amount"), _number(limit, "resource limit")
 
     @staticmethod
     def _usable(tx, identity):

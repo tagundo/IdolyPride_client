@@ -200,6 +200,27 @@ def test_copies_of_an_evolving_card_are_refused_and_its_first_copy_is_not(tmp_pa
     kit.refused(RpcCode.UNIMPLEMENTED, give, kit, Resource(2, "card-new-5", 1))
 
 
+def test_a_truncated_grant_pays_up_to_each_limit_and_says_so(tmp_path):
+    kit = Kit(tmp_path, edit=lambda snapshot: (setattr(snapshot.balance, "freeBalance", 100_001),  # Past the limit.
+                                               snapshot.points.add(pointType=1, amount=999_995)))
+    before = kit.snapshot()
+    resources = [Resource(15, "", 5), Resource(3, "ac-1", 120), Resource(8, "", 3), Resource(8, "", 4),
+                 Resource(17, "emb-1", 1), Resource(1, "item-card_skill", 7)]
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, *resources)
+    def change(tx):
+        write_results(tx.context.grants.grant(tx, resources, truncate=True), tx.response.rewardResults)
+    reply = kit.mutate(change, path=DRAW)
+    assert [(row.resourceType, row.beforeAmount, row.amountI64, row.afterAmount, row.isTruncate)
+            for row in reply.rewardResults] == [(3, 0, 99, 99, True), (8, 999_995, 5, 1_000_000, True), (17, 0, 1, 1, False),
+                                                (1, 0, 7, 7, False), (15, 100_001, 0, 100_001, True)]
+    after = kit.snapshot()
+    assert after.balance == before.balance and after.points[0].amount == 1_000_000 and after.accessories[0].amount == 99
+    assert_reply_covers_changes(before, after, reply)
+    for bad in ([], [Resource(1, "item-none", 1)], [Resource(8, "", 0)]):
+        kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate,
+                    lambda tx, bad=bad: tx.context.grants.grant(tx, bad, truncate=True), path=DRAW)
+
+
 @pytest.mark.parametrize("code,resources", [
     (RpcCode.UNIMPLEMENTED, [Resource(31, "", 1)]), (RpcCode.UNIMPLEMENTED, [Resource(16, "", 1)]),
     (RpcCode.UNIMPLEMENTED, [Resource(1, "item-dated", 1)]),
