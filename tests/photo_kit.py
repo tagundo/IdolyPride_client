@@ -66,6 +66,7 @@ def server(files, tmp_path):
             connection.close()
 
     try:
+        send.address = listener.server_address[:2]
         yield send
     finally:
         listener.shutdown()

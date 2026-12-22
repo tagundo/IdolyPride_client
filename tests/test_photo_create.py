@@ -132,6 +132,13 @@ def test_the_first_list_brings_the_poses_of_the_start_and_of_each_place_once(kit
     assert not kit.rpc(LIST).commonResponse.updatedData.photoPoses and kit.dump() == saved
 
 
+def test_an_account_with_poses_keeps_them(tmp_path):
+    """An official account may lack a pose of the start reward; only the poses of the places matter."""
+    kit = photo_kit(tmp_path, tables=tables(), edit=lambda snapshot: snapshot.photoPoses.add(photoPoseId="photo-pose-1"))
+    assert not kit.rpc(LIST).commonResponse.updatedData.photoPoses
+    assert [row.photoPoseId for row in kit.snapshot().photoPoses] == ["photo-pose-1"]
+
+
 def test_a_check_sends_twenty_ids_and_keeps_them(kit):
     before = kit.snapshot()
     reply = kit.rpc(CHECK, **LIVE)

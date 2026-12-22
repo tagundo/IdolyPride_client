@@ -1,6 +1,7 @@
 """The picture route and the picture files follow the account, never the caller."""
 import errno
 import os
+import socket
 import threading
 import time
 
@@ -112,6 +113,7 @@ def test_broken_uploads_have_their_own_answers_and_store_nothing(files, tmp_path
         assert send("POST", "/next-1", None, JPEG)[0] == 411
         assert send("POST", "/next-1", jpeg(), {**JPEG, "Content-Length": "x"})[0] == 411
         assert send("POST", "/next-1", None, {**JPEG, "Transfer-Encoding": "chunked"})[0] == 411
+        assert send("POST", "/next-1", jpeg(), {**JPEG, "Transfer-Encoding": "chunked"})[0] == 411
         assert send("POST", "/next-1", None, {**JPEG, "Content-Length": str(MAX_IMAGE + 1)})[0] == 413
         assert send("POST", "/next-1_t", None, {**JPEG, "Content-Length": str(MAX_THUMBNAIL + 1)})[0] == 413
         for kind in (None, "image/png", "application/octet-stream"):
@@ -125,6 +127,11 @@ def test_an_upload_that_stops_early_is_a_broken_body(files, tmp_path, monkeypatc
         started = time.monotonic()
         status, _body, _ = send("POST", "/next-1", jpeg(), {**JPEG, "Content-Length": str(len(jpeg()) + 5)})
         assert status == 400 and time.monotonic() - started < 5
+        with socket.create_connection(send.address, timeout=5) as connection:
+            head = f"POST {photo_store.ROUTE}/next-1 HTTP/1.0\r\nContent-Type: image/jpeg\r\nContent-Length: 999\r\n\r\n"
+            connection.sendall(head.encode() + jpeg())  # A complete picture, but not the announced one.
+            connection.shutdown(socket.SHUT_WR)
+            assert b" 400 " in connection.recv(200)
     assert not files.folder.waiting()
 
 
