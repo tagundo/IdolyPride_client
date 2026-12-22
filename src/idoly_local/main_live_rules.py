@@ -21,9 +21,8 @@ from .rpc import RpcCode, RpcFailure
 MASTERY_GIFT_DAYS = 14
 _HIGHLIGHT_SKIP = 2  # LiveSkipType Always: the scene still plays, unlike type 4.
 _I32 = (1 << 31) - 1
-# Local fan rule, fitted to eight gains in two official clears: 1.31 percent of what is
-# missing up to 3.72 times the capacity of the venue. One twentieth become middle fans.
-_FAN_GOAL_PERCENT, _FAN_GAIN, _MIDDLE_FANS_PERMIL = 372, 131, 50
+# Local fan rule, see ``_new_fans``. One twentieth of the new fans become middle fans, as in official clears.
+_FAN_VENUE, _FAN_CURVE, _FAN_START, _FAN_LOSS, _MIDDLE_FANS_PERMIL = 700, 164_000, 900, 37, 50
 _UNRESTORED_QUEST_RULES = (
     "QuestCharacterAdvantageId", "moodType", "ticketAmount", "dailyLimitCount",
     "rankAdditionalRewardId", "rankSRewardId", "rankARewardId", "rankBRewardId", "rankCRewardId", "rankDRewardId",
@@ -166,7 +165,7 @@ def check_progress(snapshot, live, now_ms) -> None:
 
 
 def perform(context, snapshot, engine, live, deck_number, seed):
-    """Calculate one live with a saved unit; returns the unit, the checked result and the player's score."""
+    """Calculate one live with a saved unit; returns the unit and the checked result."""
     opponent = live_opponents.opponent(context, live.quest, live.rival) if live.rival is not None else None
     unit = live_prepare.prepare(context, snapshot, live, deck_number, seed, opponent)
     raw = engine.simulate(unit.prepared)
@@ -188,7 +187,7 @@ def perform(context, snapshot, engine, live, deck_number, seed):
         fail("engine clear status or card scores are inconsistent", RpcCode.INTERNAL)
     # The client offers the analysis and logs its use under this name, also after a loss.
     result.detailLogId, result.isDisplayDetailAvailable = live.id, True
-    return unit, result, scores[0]
+    return unit, result
 
 
 def _side_score(user, index, user_id, name, identities):
@@ -204,35 +203,32 @@ def _side_score(user, index, user_id, name, identities):
     return score
 
 
-def settle_clear(tx, live, cards, shown, score) -> None:
-    """Record one clear and pay the first one.
-
-    ``cards`` are the owned rows of the unit in lane order, ``shown`` the idols
-    that appeared on stage. ``check_progress`` has accepted this account.
-    """
+def settle_clear(tx, live, unit, result) -> None:
+    """Record one clear and pay the first one. ``check_progress`` has accepted this account."""
     saved = _find(tx.snapshot.quests, "questId", live.id)
     first = saved is None or not saved.lastClearedTime
-    experience = _pay_first_clear(tx, live, cards, shown) if first else {}
+    experience = _pay_first_clear(tx, live, unit.cards, unit.shown) if first else {}
     reward = tx.response.reward
-    record_clear(tx, live, cards, score, reward)
+    record_clear(tx, live, unit.cards, result, reward)
     for row in reward.rewardCards if first else ():
         row.exp = experience[row.cardId]
         row.isExpTruncated = row.exp < live.card_exp
 
 
-def record_clear(tx, live, cards, score, reward, plays=1) -> None:
+def record_clear(tx, live, cards, result, reward, plays=1) -> None:
     """What every clear does: fans, song mastery, the counters, the best score and the event.
 
     ``plays`` is above one for a daily live that was played several times at once.
     Two official accounts count each of these plays for the area, the quest, the
     mastery and the missions, although only one score is saved.
     """
-    snapshot = tx.snapshot
+    snapshot, player = tx.snapshot, result.userInfos[0]
     quest, area = _find(snapshot.quests, "questId", live.id), _find(snapshot.areas, "areaId", live.area["id"])
     quest = quest if quest is not None else snapshot.quests.add(questId=live.id)
     area = area if area is not None else snapshot.areas.add(areaId=live.area["id"])
     owners = [tx.context.cards.master(card.cardId)["characterId"] for card in cards]
-    fans = _raise_fans(tx, _number(live.quest.get("maxCapacity")), owners, plays)
+    audience = sum(card.audienceAmount for card in player.userDeck.cards)
+    fans = _raise_fans(tx, _number(live.quest.get("maxCapacity")), audience, owners, plays)
     for card, owner in zip(cards, owners):
         reward.rewardCards.add(cardId=card.cardId, funAmount=fans[owner])
     _raise_mastery(tx, live.quest["musicId"], owners, reward, plays)
@@ -241,9 +237,10 @@ def record_clear(tx, live, cards, score, reward, plays=1) -> None:
         same_day = row.lastClearedTime and jst_day(row.lastClearedTime) == jst_day(tx.now_ms)
         row.dailyClearCount = (row.dailyClearCount if same_day else 0) + plays
         row.lastClearedTime = tx.now_ms
-    if score > quest.highestScore:
+    if player.userResult.score > quest.highestScore:
         # The saved rank stays zero, also for daily lives; the lists derive it from the score.
-        quest.highestScore, quest.highestScoreTime, quest.highestScoreRank = score, tx.now_ms, 0
+        quest.highestScore, quest.highestScoreTime = player.userResult.score, tx.now_ms
+        quest.highestScoreRank = 0
     tx.touch(quest, area)
     tx.emit("live_clear", quest_id=live.id, count=plays)
 
@@ -254,10 +251,22 @@ def _grade(tx):
                                               saved.bestDetailGradeId)
 
 
-def _raise_fans(tx, capacity, owners, plays):
+def _new_fans(total, capacity, audience):
+    """How many people in the audience an idol wins, by the fans it already has.
+
+    Fitted to twelve gains in three official clears, one of them seen only as the
+    difference of two account records: eleven are exact and one is one too low. They
+    follow the audience of the unit, not the size of the venue. All three venues hold
+    700, so that fans count in proportion to the venue is a guess.
+    """
+    fans = total * _FAN_VENUE // capacity + _FAN_START
+    return max(0, audience * (_FAN_CURVE - _FAN_LOSS * fans) // (1000 * fans))
+
+
+def _raise_fans(tx, capacity, audience, owners, plays):
     """Bring new fans to every idol of the unit, and return their number for each.
 
-    Two cards of one idol bring them once, as in two official clears. Local policy:
+    Two cards of one idol bring them once, as in three official clears. Local policy:
     how many they are, and that every play of any live brings fans.
     """
     setting, rows = tx.context.catalog.setting(), {row.characterId: row for row in tx.snapshot.characters}
@@ -269,7 +278,7 @@ def _raise_fans(tx, capacity, owners, plays):
         total = sum(getattr(row, name) for name in weights)
         gains[owner] = middle = 0
         for _play in range(plays):
-            gain = max(0, (_FAN_GOAL_PERCENT * capacity - 100 * (total + gains[owner])) * _FAN_GAIN // 1_000_000)
+            gain = _new_fans(total + gains[owner], capacity, audience)
             gains[owner] += gain
             middle += gain * _MIDDLE_FANS_PERMIL // 1000
         if gains[owner]:

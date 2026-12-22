@@ -79,8 +79,8 @@ def test_several_plays_at_once_are_one_calculation_with_multiplied_rewards_and_c
     assert progress(daily, GOLD) == progress(daily, "daily-gold") == [(3, NOW)]
     assert (after.quests[-1].highestScore, after.quests[-1].highestScoreRank, after.areas[-1].clearQuestCount) == (3000, 0, 1)
     assert {(row.masteryPoint, row.masteryLevel) for row in after.characterMusics} == {(3, 2)}
-    # Three times 3 fans of the small venue, no card experience and one reported row for each card.
-    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [(0, 9, False)] * 5
+    # Fans of three plays, 6 + 6 + 5 while they grow, no card experience and one reported row for each card.
+    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [(0, 17, False)] * 5
     assert after.cards == before.cards and seen == [("live_clear", GOLD, 3)]
     assert_reply_covers_changes(before, after, reply)
     settled = dump(daily)

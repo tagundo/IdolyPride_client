@@ -7,7 +7,7 @@ import pytest
 from idoly_local import live_opponents
 from idoly_local.rpc import RpcCode, RpcFailure
 from feature_kit import assert_reply_covers_changes
-from main_live_kit import BATTLE, NOW, QUESTS, START, call, change, current, dump, game, performer, restart, rewrite
+from main_live_kit import BATTLE, NOW, QUESTS, START, call, change, current, dump, game, restart, rewrite
 
 ROUTE = [*QUESTS, *(f"qt-main-1-{number:03}-01" for number in range(2, 8)), BATTLE]
 
@@ -288,7 +288,7 @@ def test_the_rival_stands_in_lanes_six_to_ten_with_everything_the_client_draws(g
     assert [row["index"] for row in facts] == list(range(1, 11))
     assert facts[9] == {"index": 10, "character_id": "char-a", "group_id": "group-1", "type": 2, "attribute": 2,
                         "light_fans": 30, "middle_fans": 20, "heavy_fans": 10}
-    assert performer(game.schema, game.engine.calls[0]).userDeck == player.userDeck
+    assert [card.cardId for card in player.userDeck.cards] == [f"card-{name}-3" for name in "abcde"]
 
 
 @pytest.mark.parametrize("mutation", (

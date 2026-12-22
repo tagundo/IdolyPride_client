@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from idoly_local import main_live_rules
 from idoly_local.main_live import MainLives
 from idoly_local.rpc import RpcCode, RpcFailure
 from feature_kit import DAY, UNKNOWN, assert_reply_covers_changes
@@ -36,9 +37,8 @@ def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(
         (1, "item-card_enhance", 290, 100, 390, False), (3, "ac-vocal", 1, 0, 1, True),
         (8, "", 500, 7, 507, False), (15, "", 50, 100, 150, False)]
     assert (after.user.managerExp, after.user.managerLevel) == (10, 2)
-    # Capacity 100: 1.31 percent of what an idol with 101 to 105 fans lacks to 372.
     assert [(row.cardId, row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [
-        (f"card-{name}-3", 40, 3, False) for name in "abcde"]
+        (f"card-{name}-3", 40, 6, False) for name in "abcde"]
     assert [(card.level, card.totalExp, card.vocal, card.lastEnhanceTime) for card in after.cards] == [(2, 40, 132, 456)] * 5
     assert after.user.cardSupportLevel == 2  # The fifth best base level, raised by the card growth.
     assert after.totalCount.pointGoldAmount == 508 and after.balance.paidBalance == 17
@@ -47,7 +47,7 @@ def test_a_first_clear_pays_the_master_rewards_and_only_changes_what_it_reports(
     # Every clear names the idols on stage, not only the clear that finishes an area.
     assert list(after.user.questMainAreaLastClearCharacterIds) == ["char-" + name for name in "abcde"]
     assert_reply_covers_changes(before, after, reply)
-    assert [row.lightFanAmount for row in after.characters] == [104, 105, 106, 107, 108]
+    assert [row.lightFanAmount for row in after.characters] == [107, 108, 109, 110, 111]
     assert after.tutorials == before.tutorials and not reply.HasField("hierarchyChangeInfo")
     assert reply.result.detailLogId == QUEST and reply.result.isDisplayDetailAvailable
     assert UNKNOWN in game.state.snapshot("player")[0] and all(UNKNOWN in card.SerializeToString() for card in after.cards)
@@ -127,20 +127,28 @@ def test_fans_come_with_every_clear_until_the_venue_is_full_and_never_with_a_los
     before = current(game)
     call(game)
     assert current(game) == before
-    game.engine.score = 5000
+    game.engine.score, game.engine.audience = 5000, 100
     reply, after = call(game, "2"), current(game)
-    # 0.0131 * (3.72 * 1000 - fans), of which one twentieth goes to the middle fans.
-    assert [row.funAmount for row in reply.reward.rewardCards] == [48, 46, 44, 43, 43]
+    # 500 people in a venue for 1000: 500 * (164 / 900 - 0.037) for the idol without fans.
+    assert [row.funAmount for row in reply.reward.rewardCards] == [72, 61, 55, 52, 50]
     fans = lambda snapshot: [(row.lightFanAmount, row.middleFanAmount, row.heavyFanAmount, row.audienceCandidateAmount)
                              for row in snapshot.characters]
     # 5, 20 and 50 percent of the fans come to a live, at least 10 of them, and a stored number never falls.
-    assert fans(after) == [(46, 2, 0, 40), (144, 52, 30, 32), (342, 2, 0, 17), (41, 2, 372, 188), (441, 2, 0, 22)]
+    assert fans(after) == [(69, 3, 0, 40), (158, 53, 30, 32), (353, 2, 0, 17), (50, 2, 372, 188), (448, 2, 0, 22)]
     assert_reply_covers_changes(before, after, reply)
-    assert call(game, "3").reward.rewardCards[0].funAmount == 48  # A repeated clear brings fans as well.
-    change(game, lambda snapshot: [setattr(row, "lightFanAmount", 3720) for row in snapshot.characters])
+    assert call(game, "3").reward.rewardCards[0].funAmount == 67  # A repeated clear brings fans as well.
+    change(game, lambda snapshot: [setattr(row, "lightFanAmount", 5100) for row in snapshot.characters])
     full = call(game, "4")
     assert [row.funAmount for row in full.reward.rewardCards] == [0] * 5
     assert not full.commonResponse.updatedData.characters
+
+
+@pytest.mark.parametrize("audience,gains", (
+    (426, ((1075, 19), (1085, 19), (1758, 11), (1809, 10))), (333, ((85, 43), (791, 19), (1094, 15), (1104, 14))),
+    (491, ((1109, 21), (1118, 21), (1769, 12), (1819, 11)))))
+def test_new_fans_are_those_of_three_official_clears_in_a_venue_for_700(audience, gains):
+    off = [main_live_rules._new_fans(fans, 700, audience) - gain for fans, gain in gains]
+    assert off == [0, 0, -1 if audience == 426 else 0, 0]
 
 
 def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game):
@@ -158,8 +166,8 @@ def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game
     assert [(row.characterId, row.masteryPoint) for row in after.characterMusics] == [
         ("char-" + name, 1) for name in "acde"]
     # Its fans grow once too, and both of its cards report them.
-    assert [row.funAmount for row in reply.reward.rewardCards] == [3] * 5
-    assert [row.lightFanAmount for row in after.characters] == [104, 102, 106, 107, 108, 0]
+    assert [row.funAmount for row in reply.reward.rewardCards] == [6] * 5
+    assert [row.lightFanAmount for row in after.characters] == [107, 102, 109, 110, 111, 0]
     assert list(after.user.questMainAreaLastClearCharacterIds) == shown
 
 
@@ -171,7 +179,7 @@ def test_an_exact_retry_is_the_stored_reply_and_a_new_identity_replays_without_r
     replay, snapshot = call(game, "2"), current(game)
     assert len(game.engine.calls) == 2 and replay.highestScore == 6000
     assert not replay.reward.clearRewards
-    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in replay.reward.rewardCards] == [(0, 3, False)] * 5
+    assert [(row.exp, row.funAmount, row.isExpTruncated) for row in replay.reward.rewardCards] == [(0, 6, False)] * 5
     assert snapshot.user.managerExp == 10 and all(card.totalExp == 40 for card in snapshot.cards)
     assert snapshot.items[0].amount == 390 and snapshot.accessories[0].amount == 1
     assert (snapshot.areas[0].clearQuestCount, snapshot.areas[0].dailyClearCount) == (1, 2)

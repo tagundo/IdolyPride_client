@@ -100,8 +100,8 @@ def test_five_plays_and_the_bulk_play_of_the_next_day_with_the_real_calculator(s
     for name in AREAS:
         for quest in context.catalog.ids("Area")[name]["questIds"]:
             live = daily_live.resolve(context, quest)
-            _unit, result, score = perform(context, context.read(), context.live_engine, live, 1, 7)
-            assert result.charts and result.cleared == (score >= live.clear_score)
+            _unit, result = perform(context, context.read(), context.live_engine, live, 1, 7)
+            assert result.charts and result.cleared == (result.userInfos[0].userResult.score >= live.clear_score)
     first = [name.replace("area", "qt") + "-01" for name in AREAS]
     for number, quest in enumerate(first, 1):
         reply = send(server, START, str(number), questId=quest, deckNumber=1, playCount=5)

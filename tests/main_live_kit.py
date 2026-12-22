@@ -172,7 +172,8 @@ class Calculator:
     """Return a consistent timeline of the prepared unit with a chosen score, and one for its rival."""
 
     def __init__(self, schema):
-        self.schema, self.score, self.rival, self.calls, self.mutation = schema, 5000, 4000, [], None
+        self.schema, self.calls, self.mutation = schema, [], None
+        self.score, self.rival, self.audience = 5000, 4000, 20  # Both scores, and the audience of each card.
 
     def simulate(self, prepared):
         self.calls.append(prepared)
@@ -186,6 +187,7 @@ class Calculator:
             user = result.userInfos.add()
             user.CopyFrom(decode(self.schema, "api.LiveUserInfo", side))
             for card in user.userDeck.cards:
+                card.audienceAmount = self.audience
                 share = score // 5 + (score % 5 if card.index % 5 == 1 else 0)
                 user.userResult.cardResults.add(cardId=card.cardId, totalScore=share)
             user.userResult.score = score

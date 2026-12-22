@@ -78,7 +78,7 @@ class MainLives:
         # isSkip only selects the client's playback mode. It gets the same
         # simulation and settlement, never a canned success.
         tx.seed = secrets.randbits(64)
-        unit, result, score = main_live_rules.perform(context, snapshot, self.engine, live, request.deckNumber, tx.seed)
+        unit, result = main_live_rules.perform(context, snapshot, self.engine, live, request.deckNumber, tx.seed)
         response = tx.response
         response.questId = live.id
         response.result.CopyFrom(result)
@@ -88,13 +88,13 @@ class MainLives:
         for rank, plus, threshold in live.rank_patterns:
             response.rankPatterns.add(rankType=rank, plus=plus, thresholdScore=threshold)
         if daily is not None:
-            response.rankType, response.rankPlus = daily.rank(score)
+            response.rankType, response.rankPlus = daily.rank(result.userInfos[0].userResult.score)
         if result.cleared:
             if daily is not None:
-                daily_live.settle_clear(tx, daily, unit.cards, score, response.reward, request.playCount, cost)
-                daily_live.remember(tx, daily, request.deckNumber, score)
+                daily_live.settle_clear(tx, daily, unit.cards, result, response.reward, request.playCount, cost)
+                daily_live.remember(tx, daily, request.deckNumber, result)
             else:
-                main_live_rules.settle_clear(tx, live, unit.cards, unit.shown, score)
+                main_live_rules.settle_clear(tx, live, unit, result)
             live_replays.record(tx, request_id)
         saved = next((row for row in snapshot.quests if row.questId == live.id), None)
         if saved is not None:

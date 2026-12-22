@@ -59,7 +59,7 @@ def test_authenticated_first_clear_cached_retry_new_attempt_and_restart_over_enc
         response = game.schema.response_type(START).FromString(first)
         assert response.result.cleared and response.result.userInfos[0].userResult.score == 5000
         assert [(r.resourceType, r.amountI64) for r in response.reward.clearRewards] == [(1, 290), (3, 1), (8, 500), (15, 50)]
-        assert all(r.exp == 40 and r.funAmount == 3 for r in response.reward.rewardCards)
+        assert all(r.exp == 40 and r.funAmount == 6 for r in response.reward.rewardCards)
         assert response.commonResponse.HasField('updatedData') and response.commonResponse.HasField('deletedData')
         assert invoke(USER, headers=()) == game.state.snapshot('player')[0]
         snapshot = current(game)

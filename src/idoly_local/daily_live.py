@@ -43,7 +43,7 @@ class DailyLive(Live):
         return (*((_S_PLUS, plus, self.clear_score * (plus + 1)) for plus in range(_LAST_PLUS, 0, -1)),
                 *((rank, 0, self.clear_score * tenths // 10) for rank, tenths, _reward in _RANKS), (_D, 0, 0))
 
-    def rank(self, score) -> tuple[int, int]:
+    def rank(self, score: int) -> tuple[int, int]:
         """The rank and plus of a score; every rank above D is a clear."""
         return next((rank, plus) for rank, plus, threshold in self.rank_patterns if score >= threshold)
 
@@ -121,13 +121,13 @@ def _pass_item(context, area) -> str:
     return found[0]
 
 
-def settle_clear(tx, live, cards, score, reward, plays=1, cost=()) -> None:
+def settle_clear(tx, live, cards, result, reward, plays, cost=()) -> None:
     """Take the passes and pay every play: the clear, its rank, and one more reward for each plus.
 
     Only the reached rank pays. The 180 retouch tickets of that official account fit
     ten plays at S+3, with 15 for S and three times 1; the ranks below would add 22.
     """
-    quest, (rank, plus) = live.quest, live.rank(score)
+    quest, (rank, plus) = live.quest, live.rank(result.userInfos[0].userResult.score)
     if cost:
         tx.context.grants.consume(tx, cost)
     _pay(tx, quest.get("clearRewardId"), plays, reward.clearRewards, live.manager_exp * plays)
@@ -135,7 +135,7 @@ def settle_clear(tx, live, cards, score, reward, plays=1, cost=()) -> None:
         if kind == min(rank, _S):
             _pay(tx, quest.get(field), plays, reward.scoreRankRewards)
     _pay(tx, quest.get("rankAdditionalRewardId"), plays * plus, reward.scoreRankAdditionalRewards)
-    record_clear(tx, live, cards, score, reward, plays)
+    record_clear(tx, live, cards, result, reward, plays)
 
 
 def _pay(tx, reward_id, times, target, manager_exp=0):
@@ -148,11 +148,11 @@ def _pay(tx, reward_id, times, target, manager_exp=0):
         write_results([row for row in grants.grant(tx, resources, truncate=True) if row.kind != MANAGER_EXP], target)
 
 
-def remember(tx, live, deck_number, score) -> None:
+def remember(tx, live, deck_number, result) -> None:
     """Keep the unit of an ordinary clear for bulk play, unless a higher stage of its area already has one."""
     deck = next(row for row in tx.snapshot.decks if row.number == deck_number)
     positions = sorted((row for row in tx.snapshot.deckPositions if row.number == deck_number), key=lambda row: row.position)
-    record_unit(tx, live.area, live.id, deck.name, positions, live.rank(score))
+    record_unit(tx, live.area, live.id, deck.name, positions, live.rank(result.userInfos[0].userResult.score))
 
 
 def reset_counters(snapshot, now_ms) -> list:
@@ -273,12 +273,12 @@ class DailyLives(Feature):
         for live, unit, plays in repeatable:
             check_progress(tx.snapshot, live, tx.now_ms)
             _dress(trial, unit)
-            stage, result, score = perform(context, trial, context.live_engine, live, _BULK_DECK, secrets.randbits(64))
-            rank, plus = live.rank(score)
+            stage, result = perform(context, trial, context.live_engine, live, _BULK_DECK, secrets.randbits(64))
+            rank, plus = live.rank(result.userInfos[0].userResult.score)
             # A lost area keeps its plays. The screen shows this number times the price as used passes (0x56fb25c).
             entry = tx.response.results.add(questId=live.id, playCount=plays if result.cleared else 0, rankType=rank,
                                             rankPlus=plus)
             _write_unit(unit, entry.deckPositions)
             entry.reward.SetInParent()
             if result.cleared:
-                settle_clear(tx, live, stage.cards, score, entry.reward, plays)
+                settle_clear(tx, live, stage.cards, result, entry.reward, plays)

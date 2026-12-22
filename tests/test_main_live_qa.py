@@ -44,7 +44,7 @@ def timeline(schema, snapshot, chart_rows, score):
             chart.cardStatuses.add(cardIndex=index)
     player.userResult.score = score
     for index, position in enumerate(positions, 1):
-        player.userDeck.cards.add(index=index, cardId=position.cardId)
+        player.userDeck.cards.add(index=index, cardId=position.cardId, audienceAmount=20)
         player.userResult.cardResults.add(cardId=position.cardId, totalScore=totals[index - 1])
     assert accumulated == score
     return result
@@ -83,7 +83,7 @@ def game(schema, tmp_path):
             setattr(card, name, value)
             setattr(card, "base" + name.capitalize(), value)
     for row in list(first_after.characters)[:5]:
-        row.lightFanAmount, row.audienceCandidateAmount = row.lightFanAmount + 3, 10
+        row.lightFanAmount, row.audienceCandidateAmount = row.lightFanAmount + 6, 10
     first_after.items[0].amount = 390
     first_after.points[0].amount = 507
     first_after.totalCount.pointGoldAmount = 508
@@ -101,7 +101,7 @@ def game(schema, tmp_path):
         highestScore=5000, highestScoreTime=NOW)
     second_after = clone(first_after)
     for row in list(second_after.characters)[:5]:
-        row.lightFanAmount += 3
+        row.lightFanAmount += 6
     for row in second_after.characterMusics:
         row.masteryPoint = 2
     second_after.missions[0].progress = 2
@@ -132,7 +132,7 @@ def game(schema, tmp_path):
             for _idol in "abcd":  # Idol e has no reward row for this song.
                 result.reward.musicMasteryRewards.add(resourceType=15, amount=10)
         for card in snapshot.cards:
-            result.reward.rewardCards.add(cardId=card.cardId, exp=40 if first else 0, funAmount=3)
+            result.reward.rewardCards.add(cardId=card.cardId, exp=40 if first else 0, funAmount=6)
         updated.characters.extend(list(snapshot.characters)[:5])
         updated.characterMusics.extend(snapshot.characterMusics)
         updated.missions.extend(snapshot.missions)

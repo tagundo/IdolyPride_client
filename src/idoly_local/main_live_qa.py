@@ -188,14 +188,16 @@ def _raise_card(cards, card, amount, manager_level, assist_level):
     return gain
 
 
-def _fans(expected, updated, positions, tables):
-    """The local fan rule: 1.31 percent of what an idol lacks to 3.72 times the capacity, once for each idol."""
+def _fans(expected, updated, result, positions, tables):
+    """The local fan rule: a share of the audience that falls with the fans of the idol, once for each idol."""
     owners, setting = {row["id"]: row["characterId"] for row in tables["Card"]}, tables["Setting"][0]
-    goal, gains = _number(tables["quest"]["maxCapacity"]) * 372, {}
+    capacity, gains = _number(tables["quest"]["maxCapacity"]), {}
+    audience = sum(card.audienceAmount for card in result.userInfos[0].userDeck.cards)
     for owner in dict.fromkeys(owners[row.cardId] for row in positions):
         row = _one(expected.characters, "characterId", owner)
         fans = row.lightFanAmount + row.middleFanAmount + row.heavyFanAmount
-        gains[owner] = gain = max(0, (goal - fans * 100) * 131 // 1000000)
+        scaled = fans * 700 // capacity + 900
+        gains[owner] = gain = max(0, audience * (164000 - 37 * scaled) // (scaled * 1000))
         if gain:
             row.lightFanAmount += gain - gain // 20
             row.middleFanAmount += gain // 20
@@ -264,7 +266,7 @@ def _clear_projection(schema, before, response, positions, tables, *, first):
     for rank, goal in ((3, 3600), (2, 3000), (1, 0)):
         answer.rankPatterns.add(rankType=rank, thresholdScore=goal)
     updated = answer.commonResponse.updatedData
-    for position, fans in zip(positions, _fans(expected, updated, positions, tables)):
+    for position, fans in zip(positions, _fans(expected, updated, response.result, positions, tables)):
         answer.reward.rewardCards.add(cardId=position.cardId, funAmount=fans)
     if first:
         for kind, identity, amount in tables["rewards"]:
