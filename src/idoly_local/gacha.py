@@ -79,8 +79,7 @@ _UNITS = {"gacha-limited-26-1030-01": ("1", "4", "6"), "gacha-limited-26-1030-02
 _MOST_DRAWS = 10
 # The history sheet of the client announces up to 100 results of the past 30 days.
 HISTORY_KEPT, HISTORY_MS = 100, 30 * DAY_MS
-# The language of the game is not known here.
-_NO_STONES = "무료 다이아가 부족합니다.\nブルーダイヤが足りません。\nNot enough free gems."
+_NO_STONES = {"ja": "ブルーダイヤが足りません。", "ko": "무료 다이아가 부족합니다.", "en": "Not enough free gems."}
 
 
 def check_gacha(document):
@@ -222,7 +221,7 @@ class Gacha(Feature):
         if stones and grants.missing(tx, cost):
             # The game adds paid stones to its own check, so it can ask for a draw that only they would pay.
             raise ClientRefusal(RpcCode.FAILED_PRECONDITION, "not enough free stones", ClientError.RESOURCE_NOT_ENOUGH,
-                                action="continue_dialog", message=_NO_STONES)
+                                action="continue_dialog", message=_NO_STONES[self.context.runtime.language])
         write_costs(grants.consume(tx, cost), tx.response.consumptionResults)
         groups = self._groups(gacha["id"])
         drawn = self.rng.choices(groups, [group.chance for group in groups], k=button["drawCount"] * times)

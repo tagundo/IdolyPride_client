@@ -16,6 +16,7 @@ from idoly_local.grants import CARD, GOLD, ITEM, PVP_MEDAL, Resource
 from idoly_local.periods import Period, jst_time
 from idoly_local.restored_masters import MasterCatalog
 from idoly_local.rpc import RpcCode, RpcFailure
+from idoly_local.runtime_facts import RuntimeFacts
 from idoly_local.shops import CoinMarket, ExchangeBooths, Shops
 from idoly_local.state import State
 
@@ -214,10 +215,9 @@ def test_the_media_account_has_no_shop(tmp_path):
 
 
 @pytest.mark.parametrize("language,names", [
-    ("ko", ("상점", "캐스팅 피스×10", "아이돌 메달 교환소")), ("fr", ("ショップ", "ガチャ補助券×10", "アイドルメダル交換"))])
+    ("ko", ("상점", "캐스팅 피스×10", "아이돌 메달 교환소")), ("ja", ("ショップ", "ガチャ補助券×10", "アイドルメダル交換"))])
 def test_names_follow_the_language_of_the_running_server(tmp_path, language, names):
-    kit = rich(tmp_path, runtime=SimpleNamespace(language=language, reopened_conditions=frozenset(),
-                                                 photo_pictures=None))
+    kit = rich(tmp_path, runtime=RuntimeFacts(language=language))
     booth = next(row for row in kit.rpc(BOOTHS).booths if row.id == IDLE)
     assert (kit.rpc(LIST).shops[1].name, shop(kit)[PRESENT].name, booth.name) == names
     # The client writes these itself, from the reward and in its own language.

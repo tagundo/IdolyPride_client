@@ -34,8 +34,8 @@ def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
 
 
 def _text(context, text):
-    """The text for the language of the game client, or the Japanese one where the server does not know it."""
-    return getattr(text, getattr(context.runtime, "language", "ja"), text.ja)
+    """The text in the language of the served game texts."""
+    return getattr(text, context.runtime.language)
 
 
 def _counters(document):

@@ -15,3 +15,5 @@ class RuntimeFacts:
     reopened_conditions: frozenset[str] = frozenset()
     # The picture files that the asset server receives and serves. Set by photos.
     photo_pictures: object | None = None
+    # The language of the served texts, one of language_settings.LANGUAGES. The original ones are Japanese.
+    language: str = "ja"

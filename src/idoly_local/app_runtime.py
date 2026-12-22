@@ -544,6 +544,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         from .state import State
 
         facts = RuntimeFacts()  # Reaches the features as context.runtime.
+        facts.language = runtime._effective_language
         stage = "storage"
         checks.storage(root, resource_cache_dir)
         stage = "catalog"

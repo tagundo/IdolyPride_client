@@ -395,13 +395,16 @@ def test_stones_pay_one_or_ten_cards_and_a_retry_pays_nothing(tmp_path):
     assert len(rows) == 21 and {row.gachaId for row in rows} == {BIRTHDAY}
 
 
-def test_paid_stones_are_never_spent_and_the_game_says_why(tmp_path):
+@pytest.mark.parametrize("language,message", [
+    ("ja", "ブルーダイヤが足りません。"), ("ko", "무료 다이아가 부족합니다."), ("en", "Not enough free gems.")])
+def test_paid_stones_are_never_spent_and_the_game_says_why(tmp_path, language, message):
     kit = with_stones(tmp_path, 299, paid=5000)
+    kit.context.runtime.language = language
     refusal = kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="1",
                           gachaButtonId="btn-01-" + BIRTHDAY, execCount=1)
     # Only "continue_dialog" shows a text and stays on the screen (0x47720e8 in the client).
     assert isinstance(refusal, ClientRefusal) and refusal.error == ClientError.RESOURCE_NOT_ENOUGH
-    assert refusal.action == "continue_dialog" and refusal.message
+    assert refusal.action == "continue_dialog" and refusal.message == message
 
 
 def test_the_beginner_banner_announces_and_draws_its_two_cards_more_often(tmp_path, monkeypatch):

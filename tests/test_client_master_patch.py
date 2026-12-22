@@ -193,6 +193,8 @@ def test_the_running_server_lists_the_banners_only_with_the_patched_pack(small, 
     if media_mode:
         kit.state.path.rename(root / "media-state.db")
         monkeypatch.setattr(import_module("idoly_local.media_runtime"), "prepare_media_profile", lambda *args: object())
+    else:
+        (root / "client-language.json").write_text('{"schema": 1, "language": "ko"}')
     if installed == "another":
         (small.root / PACKS / "conditions").write_bytes(small.original[::-1])
     applications, logs, application = [], [], import_module("idoly_local.application")
@@ -209,10 +211,11 @@ def test_the_running_server_lists_the_banners_only_with_the_patched_pack(small, 
     served = next(pack for pack in tag.masterTagPacks if pack.type == "Condition")
     patched = installed == "expected" and not media_mode
     assert facts.reopened_conditions == (REOPENED if patched else frozenset())
+    assert facts.language == ("ja" if media_mode else "ko")
     assert served.fileName == (PACK_NAME if patched else "conditions")
     assert served.downloadUrl.startswith("http://127.0.0.1:")
     assert served.downloadUrl.endswith("/master/" + served.fileName)
-    assert (tag.version == "base-0") == (not patched)
+    assert (tag.version == ("base-0" if media_mode else "base-1")) == (not patched)  # The tag of the chosen language.
     assert any("가챠" in line for line in logs) == (installed == "another" and not media_mode)
 
 
