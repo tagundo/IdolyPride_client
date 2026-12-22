@@ -13,7 +13,7 @@ import time
 
 from google.protobuf.message import DecodeError
 
-from . import live_opponents
+from . import daily_live, live_opponents
 from .conditions import Conditions
 from .gameplay import _Catalog
 from .live_prepare import deck_assets
@@ -256,9 +256,22 @@ class Quest:
         self._inactive_area(result.contestArea, candidates[0], quests,
                             area_progress or {}, progress, rank_values)
 
-    def _other_top_catalogs(self, result, areas, quests, area_progress, quest_progress):
+    def _daily_lives(self, snapshot, result, areas):
+        """The playable daily lives; True while a free play is left.
+
+        The counters of earlier days are only sent as zero. The next login saves them.
+        """
+        now_ms = self.features.now_ms()
+        for row in daily_live.reset_counters(snapshot, now_ms):
+            updated = result.commonResponse.updatedData
+            (updated.quests if hasattr(row, "questId") else updated.areas).add().CopyFrom(row)
+        return daily_live.write_lists(self.features, snapshot, now_ms, areas, result.bulkDailyInfos)
+
+    def _other_top_catalogs(self, result, areas, quests, area_progress, quest_progress, snapshot):
         fields = result.DESCRIPTOR.fields_by_name
-        if "dailyAreas" in fields:
+        if daily_live.enabled(self.features):
+            result.isDailyPlayable = self._daily_lives(snapshot, result, result.dailyAreas)
+        elif "dailyAreas" in fields:
             rank_values = self._rank_values(fields["dailyAreas"].message_type)
             for area in self._ordered_areas(areas, 3):
                 if self._visible_archive_area(area, quests, area_progress, quest_progress, rank_values):
@@ -275,8 +288,7 @@ class Quest:
             if "currentTowerQuestId" in fields:
                 result.currentTowerQuestId = self._tower_position(
                     identities, area, area_progress, quest_progress)
-        # isDailyPlayable and isTowerTopUnlocked stay false: the new read
-        # surfaces do not implement paid/free attempts or tower battle entry.
+        # isTowerTopUnlocked stays false: towers cannot be entered.
 
     def _read_catalog(self, path, snapshot):
         areas = self.catalog.ids("Area", required=True)
@@ -287,6 +299,9 @@ class Quest:
         result = self.schema.response_type(path)()
         if "commonResponse" in result.DESCRIPTOR.fields_by_name:
             result.commonResponse.SetInParent()
+        if path == _LIST_DAILY and daily_live.enabled(self.features):
+            self._daily_lives(snapshot, result, result.areas)
+            return result.SerializeToString()
         if path == _LIST_DAILY:
             rank_values = self._rank_values(result.DESCRIPTOR.fields_by_name["areas"].message_type)
             for area in self._ordered_areas(areas, 3):
@@ -359,7 +374,7 @@ class Quest:
             "quests"].message_type.fields_by_name["rankType"].enum_type.values_by_number
         if path == _TOP:
             self._contest_catalog(result, areas, quests, quest_progress, rank_values, area_progress)
-            self._other_top_catalogs(result, areas, quests, area_progress, quest_progress)
+            self._other_top_catalogs(result, areas, quests, area_progress, quest_progress, snapshot)
         now_ms = self.features.now_ms() if self.features is not None else time.time_ns() // 1_000_000
         opened = access(self.catalog, Conditions(self.catalog), snapshot, now_ms)
         for group, group_areas in groups:

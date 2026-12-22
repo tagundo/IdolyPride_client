@@ -1,4 +1,4 @@
-"""Opt-in main lives of all 125 areas, battles included, with computed results.
+"""Opt-in main and daily lives, battles included, with computed results.
 
 The native engine calculates every result from the saved unit; a win is never
 assumed. The result, the rewards, the progress and the retry receipt are saved in
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from . import live_replays, main_live_rules
+from . import daily_live, live_replays, main_live_rules
 from .live_engine import RULESET
 from .main_live_rules import fail
 from .rpc import RpcCode
@@ -35,8 +35,9 @@ class MainLives:
         request = self.features.request(path, plain)
         if not request.questId or request.deckNumber <= 0 or request.playCount <= 0:
             fail('quest, saved deck and positive play count are required', RpcCode.INVALID_ARGUMENT)
-        if (request.playCount != 1 or request.useDailyTicket or request.isAuto
-                or request.userBuddyDeckPositions):
+        several = request.playCount != 1 or request.useDailyTicket  # Both belong to daily lives.
+        if (request.isAuto or request.userBuddyDeckPositions
+                or several and daily_live.resolve(self.features, request.questId) is None):
             fail('only one ordinary play with a saved deck is supported', RpcCode.UNIMPLEMENTED)
         # A live always has a receipt, so an exact retry never plays again.
         return self.features.mutate(path, plain, lambda tx: self._start(tx, request_id), request_id=request_id,
@@ -46,7 +47,7 @@ class MainLives:
         """Light the LIVE badge while a quest that the lists offer waits for its first clear.
 
         The client copies this flag for the badge of the LIVE button (0x4672a00,
-        0x5250800). Only main lives count, because no other live can be started.
+        0x5250800). Only main lives count; daily lives have a badge of their own.
         """
         if "isUnclearedPlayableQuest" not in home.DESCRIPTOR.fields_by_name:
             return  # Reduced protocols lack the badge.
@@ -67,8 +68,11 @@ class MainLives:
         # The client names the player's own deck here even without a rental.
         if request.buddyDeckName and request.buddyDeckName != deck.name:
             fail('borrowed deck names are not supported', RpcCode.UNIMPLEMENTED)
-        live = main_live_rules.resolve(context, request.questId)
-        if live.id not in main_live_rules.access(context.catalog, context.conditions, snapshot, tx.now_ms).quests:
+        daily = daily_live.resolve(context, request.questId)
+        live = daily or main_live_rules.resolve(context, request.questId)
+        if daily is not None:
+            cost = daily_live.admit(tx, daily, request.playCount, request.useDailyTicket)
+        elif live.id not in main_live_rules.access(context.catalog, context.conditions, snapshot, tx.now_ms).quests:
             fail('this quest is not open yet')
         main_live_rules.check_progress(snapshot, live, tx.now_ms)
         # isSkip only selects the client's playback mode. It gets the same
@@ -83,8 +87,14 @@ class MainLives:
         response.commonResponse.deletedData.SetInParent()
         for rank, plus, threshold in live.rank_patterns:
             response.rankPatterns.add(rankType=rank, plus=plus, thresholdScore=threshold)
+        if daily is not None:
+            response.rankType, response.rankPlus = daily.rank(score)
         if result.cleared:
-            main_live_rules.settle_clear(tx, live, unit.cards, unit.shown, score)
+            if daily is not None:
+                daily_live.settle_clear(tx, daily, unit.cards, score, response.reward, request.playCount, cost)
+                daily_live.remember(tx, daily, request.deckNumber, score)
+            else:
+                main_live_rules.settle_clear(tx, live, unit.cards, unit.shown, score)
             live_replays.record(tx, request_id)
         saved = next((row for row in snapshot.quests if row.questId == live.id), None)
         if saved is not None:

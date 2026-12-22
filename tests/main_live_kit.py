@@ -1,4 +1,4 @@
-"""Seven small main areas with a battle at the end, one saved unit and a scripted engine for live tests.
+"""Seven small main areas with a battle at the end, three daily areas, one saved unit and a scripted engine.
 
 Not a test module. ``game`` runs the real rules, preparation and settlement on
 hand-written masters; only the scores come from ``Calculator``.
@@ -13,7 +13,7 @@ import pytest
 from idoly_local import live_opponents, live_prepare
 from idoly_local.main_live import MainLives
 from idoly_local.state import State
-from feature_kit import UNKNOWN, Kit, masters
+from feature_kit import DAY, UNKNOWN, Kit, masters
 from feature_kit import schema as real_schema
 
 USER = "/api.User/Get"
@@ -41,6 +41,14 @@ def _condition(area):
     return {"id": f"cd-clear-area-main-{area:03}", "settings": [{"clearArea": {"areaId": f"area-main-{area:03}"}}]}
 
 
+def _daily(area, number, **values):
+    """A stage with clear score 1000 that pays gold: 100, and 50, 40 or 30 for the rank S, A or B, and 7 for each plus."""
+    return {**_quest(1, 1), "id": f"daily-{area}-{number}", "areaId": "daily-" + area, "clearScore": "1000", "order": number,
+            "rewardManagerExp": 20, "rewardCardExp": 0, "clearRewardId": "rd_auto;gold;;100", "ticketAmount": 1,
+            "rankSRewardId": "rd_auto;gold;;50", "rankARewardId": "rd_auto;gold;;40", "rankBRewardId": "rd_auto;gold;;30",
+            "rankAdditionalRewardId": "rd_auto;gold;;7", **values}
+
+
 def tables():
     """Master rows on top of ``feature_kit.masters``. Area 5 needs manager level 8."""
     pieces = {"resourceType": 1, "resourceId": "item-card_enhance"}
@@ -57,7 +65,7 @@ def tables():
     return {
         "Setting": [{**masters()["Setting"][0], "liveLightFanAmountWeightPermil": 50,
                      "liveMiddleFanAmountWeightPermil": 200, "liveHeavyFanAmountWeightPermil": 500,
-                     "liveMinimumGuaranteedAudienceAmount": 10}],
+                     "liveMinimumGuaranteedAudienceAmount": 10, "questDailyTicketLimitUseCount": 100}],
         "CardLevel": [{"level": index + 1, "requiredExp": str(value)} for index, value in enumerate(
             (0, 40, 100, 180, 290, 440, 640, 900, 1250, 1720, 2490, 3590))]
         + [{"level": level, "requiredExp": str((level - 12) * 1000 + 3590)} for level in range(13, 121)],
@@ -97,11 +105,30 @@ def tables():
         "Area": [area(1, list(QUESTS))]
         + [area(number, [f"qt-main-1-{number:03}-01"], "cd-level-8" if number == 5 else "") for number in range(2, 7)]
         + [area(7, ["qt-main-1-007-01", BATTLE])]
-        + [{"id": "contest", "type": 2, "questIds": ["contest-1"]}],
+        + [{"id": "contest", "type": 2, "questIds": ["contest-1"]}]
+        # The special area opens after area 1 until NOW + 2 days. The others open with area 1 and level 8.
+        + [{"id": "daily-" + name, "type": 3, "order": order, "questIds": [f"daily-{name}-{number}" for number in stages],
+            "dailyLimitCount": 5, "dailyTicketItemType": kind, "dailySpecialTicketItemId": special, "viewConditionId": shown,
+            "unlockConditionId": shown} for name, order, stages, kind, special, shown in (
+                ("gold", 2, (1, 2, 3), 2001, "", ""), ("film", 3, (1,), 2003, "", ""),
+                ("special", 1, (1, 2), 0, "pass-special", "cd-special"))],
         "Quest": [_quest(1, 1, clearScore="3000"), _quest(1, 2, clearScore="5400"), _quest(1, 3, clearScore="10000")]
         + [_quest(number, 1, unlockConditionId="cd-level-8" if number == 5 else "") for number in range(2, 8)]
-        + [{**_quest(7, 1), "id": BATTLE, "clearScore": "0"}] + [{"id": "contest-1", "areaId": "contest"}],
-        "Condition": [{"id": "cd-level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
+        + [{**_quest(7, 1), "id": BATTLE, "clearScore": "0"}] + [{"id": "contest-1", "areaId": "contest"}]
+        + [_daily("gold", 1, unlockConditionId="cd-clear-area-main-001"),
+           _daily("gold", 2, viewConditionId="cd-gold-1", unlockConditionId="cd-level-8"),
+           _daily("gold", 3, viewConditionId="cd-gold-2", unlockConditionId="cd-level-8"),
+           _daily("film", 1, unlockConditionId="cd-level-8", clearRewardId="reward-films",
+                  rankCRewardId="rd_auto;gold;;5"), _daily("special", 1), _daily("special", 2)],
+        "Item": masters()["Item"] + [{"id": identity, "type": kind, "value": 1, "salePrice": 0, "description": ""}
+                                     for identity, kind in (("pass-gold", 2001), ("pass-film", 2003), ("pass-special", 2006),
+                                                            ("pass-older", 2006), ("film-1", 10), ("film-2", 10))],
+        "Condition": [
+            {"id": "cd-special", "settings": [{"term": {"nowAfter": str(NOW - 1000), "nowBefore": str(NOW + 2 * DAY)},
+                                               "satisfyCondition": {"conditionId": "cd-clear-area-main-001"}}]},
+            *({"id": f"cd-gold-{number}", "settings": [{"clearQuest": {"questId": f"daily-gold-{number}"}}]}
+              for number in (1, 2)),
+            {"id": "cd-level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
                       # The real FunctionLock table ends in these two for area 2.
                       {**_condition(2), "id": "cd-function_lock-photo_expression_shooting"},
                       {**_condition(2), "id": "cd-photo_panorama_music-start"},
@@ -113,7 +140,9 @@ def tables():
             {"resourceType": 15, "resourceId": "", "amount": 50},
             {"resourceType": 3, "resourceId": "ac-vocal", "amount": 1}]}]
         + [{"id": f"reward-{number}", "resources": [{**pieces, "amount": number}]} for number in (2, 3, 4, 5, 7)]
-        + [{"id": "reward-6", "resources": [{"resourceType": 22, "resourceId": "", "amount": 100}]}],
+        + [{"id": "reward-6", "resources": [{"resourceType": 22, "resourceId": "", "amount": 100}]},
+           {"id": "reward-films", "resources": [{"resourceType": 1, "resourceId": identity, "amount": 0}
+                                                for identity in ("film-1", "film-2")]}],
         "Music": [{"id": f"music-{number}", "comboAdvantageId": "combo"} for number in (1, 2, 3)],
         "MusicMasteryLevel": [{"level": 1, "requiredMasteryPoint": 0}, {"level": 2, "requiredMasteryPoint": 1},
                               {"level": 3, "requiredMasteryPoint": 4}],
@@ -208,7 +237,7 @@ def provider(game, engine=None, state=None):
     if state is not None:
         kit.state = state
     kit.reopen()
-    game.state = kit.state
+    game.state, kit.context.live_engine = kit.state, engine
     return MainLives(kit.schema, kit.state, "player", kit.master, engine, True, features=kit.context)
 
 

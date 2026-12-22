@@ -686,7 +686,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
                                   **media_options, **live_options)
         runtime._experimental_main_live = experimental_main_live
         if experimental_main_live:
-            runtime._log("일반 라이브 실험 기능 사용: 메인 영역 1~125 · 로컬 계산 규칙")
+            runtime._log("일반 라이브 실험 기능 사용: 메인 영역 1~125, 데일리 라이브 · 로컬 계산 규칙")
         stage = "grpc"
         runtime._grpc = create_server(application, host=grpc_host, port=grpc_port, log_callback=runtime._log)
         runtime._grpc_address = f"{runtime._grpc.address[0]}:{runtime._grpc.address[1]}"
