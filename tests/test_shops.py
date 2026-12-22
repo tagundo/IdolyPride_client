@@ -60,6 +60,7 @@ def tables(*missing):
     settings |= {name: {"managerLevel": {"levelGte": int(name.rpartition("-")[2]), "levelLte": 0}}
                  for line in lines for name in (line.view, line.unlock) if name.startswith("cd-manager_level")}
     settings |= {
+        "cd-exchange-photo-medal-22-0624": {"term": {"nowAfter": str(NOON - DAY), "nowBefore": "0"}},
         "cd-exchange-acc-limit-001": {"itemAmount": {"itemId": "item-exchange-acc-limit-001", "amountGte": "1"}},
         **{name: {"clearArea": {"areaId": "area-main-002"}} for name in (
             "cd-time-exchange-pvp-open", "cd-time-exchange-league-open",
@@ -120,6 +121,9 @@ def test_nothing_in_the_shop_costs_money_or_paid_stones(tmp_path):
     assert list(rows) == [PRESENT, PACK] and not any(row.productId for row in rows.values())
     assert [row.consumptionId for row in rows.values()] == ["", "con-stone-500"]
     assert all(row.unlocked and row.purchaseLimit == row.leftCount for row in rows.values())
+    assert [(row.order, row.thumbnailAssetId, row.colorCode, row.backgroundColorCode) for row in rows.values()] == [
+        (1, "img_shop_item_thumb_normal-pack-01", "FEC440", "FD9125"),
+        (13, "img_shop_item_thumb_normal-monthly-stone-08", "FEC440", "FD9125")]
     assert [row.nextResetTime for row in rows.values()] == [jst_time(2027, 1, 17), jst_time(2027, 2)]
     for closed in ("shop_top_dia", "", "shop_other"):
         kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, ITEMS, shopId=closed)
@@ -289,6 +293,9 @@ def test_a_stock_stays_until_noon_and_midnight(tmp_path):
     saved = kit.dump()
     kit.now = NOON - 1
     assert market(kit).marketItems == first.marketItems and kit.dump() == saved
+    kit.context.document = lambda name: None  # Another request has saved the stock in the meantime.
+    assert market(kit).marketItems == first.marketItems and kit.dump() == saved
+    kit.reopen()
     kit.now = NOON
     second = market(kit)
     assert {row.number // 100 for row in second.marketItems} == {2} and second.nextResetTime == NOON + 12 * HOUR
@@ -321,12 +328,11 @@ def test_an_old_screen_cannot_buy_from_a_new_stock(tmp_path):
     app = kit.application()
     old = kit.send(app, STOCK).marketItems[0].number
     kit.send(app, MARKET_BUY, request_id="2", number=old)
-    stale = [old]  # Sold already.
+    turned_away(kit, app, "3013", MARKET_BUY, number=old)  # Sold already.
     kit.send(app, RESET, request_id="3", isFree=True)
-    stale += [old + 1, old + 100 + 50, 0, -1]
     current = kit.send(app, STOCK).marketItems[0].number
     assert current == old + 100
-    for number in stale:
+    for number in (old, old + 1, current + 50, 0, -1):
         turned_away(kit, app, "3013", MARKET_BUY, number=number)
     kit.now += 12 * HOUR
     turned_away(kit, app, "3013", MARKET_BUY, number=current)
@@ -436,6 +442,7 @@ def test_booths_appear_with_their_conditions(tmp_path):
     rows = booths(kit)
     assert set(rows) == standing | {SPIRIT, VENUS, "exchange-league_medal"} == {row.id for row in catalog.BOOTHS}
     assert (rows[VENUS].requiredResourceType, rows[VENUS].requiredResourceId) == (9, "")
+    assert set(booths(rich(tmp_path / "early", now=NOON - 2 * DAY))) == standing - {"exchange-photo-medal"}
 
 
 def test_a_monthly_booth_shows_its_next_reset_and_the_others_no_timer(tmp_path):
