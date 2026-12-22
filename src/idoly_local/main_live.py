@@ -10,7 +10,7 @@ import secrets
 
 from google.protobuf.message import DecodeError
 
-from . import live_opponents, live_prepare, main_live_rules
+from . import live_opponents, live_prepare, live_replays, main_live_rules
 from .live_engine import RULESET
 from .main_live_rules import fail
 from .rpc import RpcCode
@@ -41,7 +41,7 @@ class MainLives:
                 or request.userBuddyDeckPositions):
             fail('only one ordinary play with a saved deck is supported', RpcCode.UNIMPLEMENTED)
         # A live always has a receipt, so an exact retry never plays again.
-        return self.features.mutate(path, plain, self._start, request_id=request_id,
+        return self.features.mutate(path, plain, lambda tx: self._start(tx, request_id), request_id=request_id,
                                     ruleset=RULESET)
 
     def fill_home(self, home, snapshot):
@@ -57,7 +57,7 @@ class MainLives:
         home.isUnclearedPlayableQuest = bool(offered.difference(
             row.questId for row in snapshot.quests if row.lastClearedTime))
 
-    def _start(self, tx):
+    def _start(self, tx, request_id):
         request, snapshot, context = tx.request, tx.snapshot, tx.context
         if not callable(getattr(self.engine, 'simulate', None)):
             fail('a compatible native live engine must be configured')
@@ -89,6 +89,7 @@ class MainLives:
             response.rankPatterns.add(rankType=rank, thresholdScore=threshold)
         if result.cleared:
             main_live_rules.settle_clear(tx, live, unit.cards, unit.shown, score)
+            live_replays.record(tx, request_id)
         saved = next((row for row in snapshot.quests if row.questId == live.id), None)
         if saved is not None:
             response.highestScore, response.highestRank = saved.highestScore, saved.highestRank
