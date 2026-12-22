@@ -1,0 +1,338 @@
+"""Read finished conversations again and answer their phone calls.
+
+Everything comes from the account's own rows, so both modes share one rule: a
+conversation marked Finished can be opened and replayed. The opening tutorial,
+and any account that has finished nothing else, stay with ``tutorial_messages``.
+
+What the 6.1.1 client does with each reply (Android addresses):
+
+* MessageTop 0x58ef138 lists ``ListGroup.infos`` and needs ``latestTimelineInfo``
+  in every row. An empty ``lastMessageDetailId`` marks a group as unread.
+* MessageDetail 0x58dfda8 asks ``Timeline`` once with cursor 0 and never reads
+  ``hasNext``, so one reply must hold the whole group. 0x58d0fa8 builds the screen
+  from the last row to the first, hence newest first, and the first row must have
+  the ``timelineId`` that ListGroup gave.
+* ``selectMessageDetailIds`` picks between several replies. A single reply needs
+  no entry. A ``finished`` row is never saved or finished again (0x58dbf7c).
+* The history sheets show ``UserMessage`` rows with status Finished and
+  ``UserTelephone`` rows with status Received or Finished, not the replies.
+* A replayed conversation sends ``SaveHistory`` with every reply chosen in it.
+  The screen marks the replies found in ``UserMessage.selectMessageDetailIds``.
+* A call from the history sheet sends ``CallHistory`` before it plays. An unheard
+  call has status Received until then. A call that rings by itself sends
+  ``Receive`` while ringing and ``Finishes`` when it ends.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from functools import cached_property, lru_cache
+from pathlib import Path
+import time
+from typing import NamedTuple
+
+from google.protobuf.message import DecodeError
+
+from .restored_masters import MasterCatalog
+from .rpc import RpcCode, RpcFailure
+
+_USER = "/api.User/Get"
+_TABLES = ("Message", "MessageGroup", "Telephone")
+# Message and call states share these values in the original protocol.
+_SCHEDULED, _RECEIVED, _FINISHED = 2, 3, 4
+_NANOSECONDS = 1_000_000
+_LAST_ARRIVAL = ((1 << 63) - 1) // _NANOSECONDS - 1
+
+
+def _fail(detail, code=RpcCode.FAILED_PRECONDITION):
+    raise RpcFailure(code, detail)
+
+
+def _now_ms():
+    return time.time_ns() // 1_000_000
+
+
+class Talk(NamedTuple):
+    """One master conversation, reduced to the order of its lines."""
+
+    group: str
+    order: int
+    first: str
+    following: Mapping[str, tuple[str, ...]]
+    replies: frozenset[str]
+
+    def read(self, picks):
+        """Follow the earliest stored reply at each branch, else the first one.
+
+        Returns the replies chosen between several and the last line.
+        """
+        rank = {pick: index for index, pick in enumerate(picks)}
+        chosen, line = [], self.first
+        for _ in self.following:
+            options = self.following[line]
+            if not options:
+                return chosen, line
+            line = min(options, key=lambda option: rank.get(option, len(picks)))
+            if len(options) > 1:
+                chosen.append(line)
+        _fail("A master conversation has no end")
+
+
+class Library:
+    """Conversations and calls of one master directory, without their texts."""
+
+    def __init__(self, directory):
+        self.directory = directory
+        catalog = MasterCatalog(directory)
+        groups = catalog.ids("MessageGroup", required=True)
+        calls = catalog.ids("Telephone", required=True)
+        self.conditions = {identity: row.get("unlockConditionId", "") for identity, row in calls.items()}
+        self.talks, self.embedded = {}, {}
+        for order, (identity, row) in enumerate(catalog.ids("Message", required=True).items()):
+            lines = row.get("details")
+            if row.get("messageGroupId") not in groups or not isinstance(lines, list) or not lines:
+                _fail("Malformed master conversation: " + identity)
+            following = {line["messageDetailId"]: tuple(line.get("nextMessageDetailIds", ())) for line in lines}
+            replies = frozenset(line["messageDetailId"] for line in lines if not line.get("characterId"))
+            if (len(following) != len(lines)
+                    or any(option not in following for options in following.values() for option in options)
+                    or any(len(options) > 1 and not replies.issuperset(options) for options in following.values())):
+                _fail("Malformed master conversation: " + identity)
+            self.talks[identity] = Talk(row["messageGroupId"], order, lines[0]["messageDetailId"], following, replies)
+            for line in lines:
+                if call := line.get("telephoneId"):
+                    if call not in calls or call in self.embedded:
+                        _fail("Malformed master call: " + call)
+                    self.embedded[call] = identity
+
+    @cached_property
+    def sources(self):
+        """Map each call to (conversation, heard): the conversation that brings it.
+
+        A call inside a conversation was heard while reading it; in the original
+        table none of them can be skipped. The others wait for a finished
+        conversation. One birthday call has no source and maps to nothing.
+        """
+        sources = {call: (identity, True) for call, identity in self.embedded.items()}
+        conditions = MasterCatalog(self.directory).ids("Condition", required=True)
+        for call, condition in self.conditions.items():
+            match conditions.get(condition, {}).get("settings"):
+                case [{"finishedMessage": {"messageId": str(identity)}, **others}] if not others:
+                    sources.setdefault(call, (identity, False))
+        return sources
+
+
+@lru_cache(maxsize=1)
+def _load(directory, _stamp):
+    try:
+        return Library(directory)
+    except (AttributeError, KeyError, TypeError):
+        _fail("Malformed master conversations")
+
+
+def library(directory):
+    """Return the shared library, or None for a payload without these tables."""
+    directory = Path(directory)
+    if not MasterCatalog(directory).available(*_TABLES):
+        return None
+    source = (directory / "Message.json").stat()
+    return _load(directory, (source.st_size, source.st_mtime_ns))
+
+
+def _index(rows, field):
+    found = {getattr(row, field): row for row in rows}
+    if len(found) != len(rows):
+        _fail("Local message state has ambiguous identities")
+    return found
+
+
+class Messages:
+    """Message and Telephone RPCs for conversations the account has finished."""
+
+    def __init__(self, schema, state, profile, catalog):
+        self.schema, self.state, self.profile, self.catalog = schema, state, profile, catalog
+
+    def handle(self, path, plain):
+        """Return a reply, or None when the tutorial handler has to answer."""
+        action = self._ACTIONS.get(path)
+        if action is None or self.catalog.directory is None:
+            return None
+        try:
+            request = self.schema.request_type(path).FromString(plain)
+        except DecodeError:
+            _fail("Malformed message request", RpcCode.INVALID_ARGUMENT)
+        result = self.schema.response_type(path)()
+        result.commonResponse.SetInParent()
+        answered = False
+
+        def mutate(raw):
+            nonlocal answered
+            try:
+                snapshot = self.schema.response_type(_USER).FromString(raw)
+            except DecodeError:
+                _fail("Local profile snapshot is malformed")
+            changed = action(self, request, result, snapshot)
+            answered = changed is not None
+            for name, row in changed or ():
+                getattr(result.commonResponse.updatedData, name).add().CopyFrom(row)
+            return snapshot.SerializeToString() if changed else raw
+
+        try:
+            self.state.mutate_snapshot(self.profile, self.schema.fingerprint, mutate)
+        except ValueError:
+            _fail("Local profile snapshot is missing or uses another schema")
+        return result.SerializeToString() if answered else None
+
+    @cached_property
+    def _source(self):
+        return library(self.catalog.directory)
+
+    def _library(self):
+        return self._source or _fail("This master payload has no message and call tables")
+
+    def _finished(self, snapshot):
+        """Finished conversations by identity, or None while only the tutorial counts."""
+        tutorial = self.catalog.rows("Setting", required=True)[0].get("tutorialMessageId")
+        finished = {row.messageId: row for row in snapshot.messages if row.messageStatusType == _FINISHED}
+        if tutorial not in finished or len(finished) == 1 or self._source is None:
+            return None
+        talks = self._library().talks
+        return {identity: row for identity, row in finished.items() if identity in talks}
+
+    def _timeline_id(self, row):
+        """Arrival in nanoseconds like the official server, unique through master order."""
+        arrived = min(max(row.arrivedTime, 0), _LAST_ARRIVAL)
+        return arrived * _NANOSECONDS + self._library().talks[row.messageId].order + 1
+
+    def _group(self, snapshot, group):
+        """One group's finished conversations, newest first, or None without any."""
+        rows = [row for identity, row in (self._finished(snapshot) or {}).items()
+                if self._library().talks[identity].group == group]
+        return sorted(rows, key=self._timeline_id, reverse=True) or None
+
+    def _fill(self, info, row):
+        talk = self._library().talks[row.messageId]
+        choices, last = talk.read(row.selectMessageDetailIds)
+        info.messageGroupId, info.messageId, info.timelineId = talk.group, row.messageId, self._timeline_id(row)
+        info.arrivedTime, info.finished = row.arrivedTime, True
+        info.selectMessageDetailIds.extend(choices)
+        # The time of the last line is unknown and the client never reads it.
+        info.lastMessageDetailId = last
+
+    def _list_groups(self, request, result, snapshot):
+        finished = self._finished(snapshot)
+        if finished is None:
+            return None
+        talks, latest = self._library().talks, {}
+        for row in sorted(finished.values(), key=self._timeline_id):
+            latest[talks[row.messageId].group] = row
+        for group in sorted(latest):
+            self._fill(result.infos.add(messageGroupId=group).latestTimelineInfo, latest[group])
+        return self._arrivals(snapshot)
+
+    def _timeline(self, request, result, snapshot):
+        if request.timelineId < 0:
+            _fail("A valid local message timeline is required", RpcCode.INVALID_ARGUMENT)
+        rows = self._group(snapshot, request.messageGroupId)
+        if rows is None:
+            return None
+        for row in rows:
+            if not request.timelineId or self._timeline_id(row) < request.timelineId:
+                self._fill(result.infos.add(), row)
+        return []
+
+    def _receive(self, request, result, snapshot):
+        finished = self._finished(snapshot)
+        return [] if finished and request.messageIds and finished.keys() >= set(request.messageIds) else None
+
+    def _finish(self, request, result, snapshot):
+        """Confirm a conversation that is already finished; nothing is left to store."""
+        row = next((row for row in self._group(snapshot, request.messageGroupId) or ()
+                    if self._timeline_id(row) == request.timelineId), None)
+        if row is None:
+            return None
+        if not self._library().talks[row.messageId].replies.issuperset(request.selectMessageDetailIds):
+            _fail("The chosen replies do not belong to this conversation", RpcCode.INVALID_ARGUMENT)
+        return []
+
+    def _save(self, request, result, snapshot):
+        """Refuse to move a finished conversation back to an earlier line."""
+        return None if self._finish(request, result, snapshot) is None else _fail(
+            "This conversation is already finished")
+
+    def _save_history(self, request, result, snapshot):
+        """Remember replies chosen in a replay.
+
+        Local policy: replies add up, so every branch once read stays marked. New
+        ones go last and ``Talk.read`` prefers earlier ones, which keeps the
+        conversation screen on the branch that was chosen first.
+        """
+        talk = self._library().talks.get(request.messageId)
+        picks = list(dict.fromkeys(request.selectMessageDetailIds))
+        if talk is None or not picks or not talk.replies.issuperset(picks):
+            _fail("The chosen replies do not belong to this conversation", RpcCode.INVALID_ARGUMENT)
+        row = _index(snapshot.messages, "messageId").get(request.messageId)
+        if row is None or row.messageStatusType != _FINISHED:
+            _fail("Only a finished conversation can be read again")
+        new = [pick for pick in picks if pick not in row.selectMessageDetailIds]
+        row.selectMessageDetailIds.extend(new)
+        return [("messages", row)] if new else []
+
+    def _arrivals(self, snapshot):
+        """Add the calls that finished conversations bring and the account lacks.
+
+        Local policy: a call arrives with its conversation, because no master
+        states the original delay. It waits as an unheard call and does not ring.
+        A call that is already scheduled keeps its time.
+        """
+        source, owned = self._library(), _index(snapshot.telephones, "telephoneId")
+        lacking = [call for call in source.conditions
+                   if call not in owned or owned[call].telephoneStatusType < _SCHEDULED]
+        if not lacking:
+            return []
+        messages, changed = _index(snapshot.messages, "messageId"), []
+        for call in lacking:
+            identity, heard = source.sources.get(call, ("", False))
+            message = messages.get(identity)
+            if message is None or message.messageStatusType != _FINISHED:
+                continue
+            row = owned[call] if call in owned else snapshot.telephones.add(telephoneId=call)
+            row.telephoneStatusType = _FINISHED if heard else _RECEIVED
+            row.unlockedTime = row.unlockedTime or message.arrivedTime
+            row.scheduledTime = row.scheduledTime or message.arrivedTime
+            changed.append(("telephones", row))
+        return changed
+
+    def _advance(self, calls, target, snapshot):
+        """Move calls that have arrived to Received or Finished, never back."""
+        if not calls or not self._library().conditions.keys() >= set(calls):
+            _fail("Unknown phone call", RpcCode.INVALID_ARGUMENT)
+        changed = self._arrivals(snapshot)
+        owned, new, now = _index(snapshot.telephones, "telephoneId"), {row.telephoneId for _, row in changed}, _now_ms()
+        for call in calls:
+            row = owned.get(call)
+            if (row is None or row.telephoneStatusType < _SCHEDULED
+                    or row.telephoneStatusType == _SCHEDULED and row.scheduledTime > now):
+                _fail("This phone call has not arrived in this account")
+            if row.telephoneStatusType < target:
+                row.telephoneStatusType = target
+                if call not in new:
+                    new.add(call)
+                    changed.append(("telephones", row))
+        return changed
+
+    def _receive_calls(self, request, result, snapshot):
+        return self._advance(request.telephoneIds, _RECEIVED, snapshot)
+
+    def _finish_calls(self, request, result, snapshot):
+        # isReliabilityUp stays false: the Telephone table carries no reliability.
+        return self._advance(request.telephoneIds, _FINISHED, snapshot)
+
+    def _replay_call(self, request, result, snapshot):
+        return self._advance([request.telephoneId], _FINISHED, snapshot)
+
+    _ACTIONS = {
+        "/api.Message/ListGroup": _list_groups, "/api.Message/Timeline": _timeline,
+        "/api.Message/Receive": _receive, "/api.Message/Save": _save, "/api.Message/Finish": _finish,
+        "/api.Message/SaveHistory": _save_history, "/api.Telephone/Receive": _receive_calls,
+        "/api.Telephone/Finishes": _finish_calls, "/api.Telephone/CallHistory": _replay_call,
+    }

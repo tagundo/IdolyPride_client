@@ -300,7 +300,7 @@ directory) and `IDOLY_OFFICIAL_USER_GET_DIR` (decoded official `User.Get` files)
 
 ## Limits
 
-- The iOS app allows 128 modules and 2 MiB per source file; 118 modules are in use. A new module
+- The iOS app allows 128 modules and 2 MiB per source file; 119 modules are in use. A new module
   must be added to `project_modules` in `ios-unified/runtime_inputs.json`, must be imported from the
   server, and must not end in `_qa`, `_capture` or `_build`. Android packs every module by itself.
 - The account ZIP has schema 3 and accepts schemas 1 and 2. An older app cannot list, export or
