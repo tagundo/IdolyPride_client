@@ -14,6 +14,8 @@ def test_initialize_hook_copies_original_selection_before_loader_mutation_and_pr
     begin=source.index('struct Mp4UniTask {')
     end=source.index('// BEGIN_MP4_PHOTOGRAPHY_HOOKS',begin)
     wrappers=source[begin:end]
+    runtime=(ROOT/'client-presentation/native/mp4_runtime.hpp').read_text()
+    request=next(line for line in runtime.splitlines() if line.startswith('struct FreshFactoryRequest {'))
     fixture=r'''
 #include <atomic>
 #include <cassert>
@@ -33,6 +35,11 @@ namespace idoly_mp4_runtime {
 void observe_player_initializing(void*p,void*q){assert(p==player&&q==param&&!mp4_original_lifecycle_depth);order.push_back(1);}
 void observe_presenter_ended(void*){assert(false);}
 void observe_source_handoff_failed(void*){assert(false);}
+'''+request+r'''
+bool fresh_factory_request(void*p,FreshFactoryRequest*out){
+ assert(p==player&&out&&!out->serial&&!out->identity&&!out->player&&!mp4_original_lifecycle_depth);
+ order.push_back(3);*out={5,6,p};return true;
+}
 }
 '''+wrappers+r'''
 Mp4UniTask original(void*p,void*q,bool setup,Mp4CancellationToken ct,Method*m){
@@ -48,7 +55,7 @@ int main(){
   assert(result.source==reinterpret_cast<void*>(11)&&result.token==-13);
   for(unsigned i=0;i<6;++i)assert(result.padding[i]==i+20);
   assert(!mp4_original_lifecycle_depth);
-  assert(order==(test==0?std::vector<int>{10,11,12,1,2}:test==1?std::vector<int>{11,12,2}:std::vector<int>{10,11,12,2}));
+  assert(order==(test==0?std::vector<int>{10,11,12,1,3,2}:test==1?std::vector<int>{11,12,2}:std::vector<int>{10,11,12,2}));
  }
 }
 '''

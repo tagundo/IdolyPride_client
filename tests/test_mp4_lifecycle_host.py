@@ -28,6 +28,8 @@ def lifecycle_host(tmp_path_factory):
     types = source[at:source.index(";", at) + 1] + "\n"
     types += "\n".join(definition(source, name) + ";" for name in
                        ("struct Mp4UniTask", "struct Mp4CancellationToken", "struct Mp4LifecycleOriginalDepth"))
+    runtime = (ROOT / "client-presentation/native/mp4_runtime.hpp").read_text()
+    types += "\nnamespace idoly_mp4_runtime {\n" + definition(runtime, "struct FreshFactoryRequest") + ";\n}\n"
     (directory / "lifecycle_types.inc").write_text(types)
     signatures = ["template<class Observer> void mp4_lifecycle_observe_noexcept",
                   "Mp4UniTask mp4_player_initialize_hook", "Mp4UniTask mp4_presenter_end_hook",
@@ -44,10 +46,10 @@ def lifecycle_host(tmp_path_factory):
 
 CASES = [(route, failure) for route in ("player", "end", "photo", "photo_player", "photo_end")
          for failure in ("none", "globals", "scene", "actor", "original")]
-CASES += [("player", "runtime"), ("player", "player_observe"),
+CASES += [("player", "runtime"), ("player", "player_observe"), ("player", "factory_request"),
           ("end", "end_observe"), ("photo", "source_observe"), ("photo", "runtime"), ("photo", "presenter_set"),
           ("photo_player", "source_observe"), ("photo_player", "runtime"), ("photo_player", "descriptors"),
-          ("photo_player", "photo_observe"), ("photo_end", "presenter_get"),
+          ("photo_player", "photo_observe"), ("photo_player", "factory_request"), ("photo_end", "presenter_get"),
           ("photo_end", "presenter_clear"), ("photo_end", "end_observe")]
 
 

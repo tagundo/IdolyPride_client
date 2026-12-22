@@ -30,6 +30,11 @@ void observe_source_will_change(void* source){assert(source==self);step("source_
 void observe_player_initializing(void* source,void* param){assert(source==self&&param==parameter);step("player_observe");}
 void observe_presenter_ended(void* source){assert(source==self);step("end_observe");}
 void observe_photography_initializing(void* source,void* data,void* frozen){assert(source==self&&data==parameter&&frozen==descriptors);step("photo_observe");}
+// The shipping request matches the selection recorded immediately before it.
+bool fresh_factory_request(void* source,FreshFactoryRequest* out){
+ assert(source==self&&out&&!out->serial&&!out->identity&&!out->player);
+ assert(!events.empty()&&(events.back()=="player_observe"||events.back()=="photo_observe"));
+ step("factory_request");*out={5,6,source};return true;}
 }
 void* mp4_normalize_photography_descriptors(void* data){assert(data==parameter);step("descriptors");return descriptors;}
 struct Presenter {void* object=self;void set(void* source){assert(source==self);step("presenter_set");object=source;}
@@ -72,5 +77,9 @@ int main(int argc,char** argv){assert(argc==3);const std::string route=argv[1];f
  assert(poisons==(observed_exception?1u:0u));
  if(!threw&&route!="photo_end")assert(!std::memcmp(&result,&expected,sizeof result));
  if(observed_exception){unsigned calls=0;for(const auto& event:events)if(event==fail_at)++calls;assert(calls==1);}
+ // Only the two factory initializers claim a pending fresh request, once each.
+ unsigned requests=0;for(const auto& event:events)if(event=="factory_request")++requests;
+ const bool reaches_request=(route=="player"||route=="photo_player")&&(!observed_exception||fail_at=="factory_request");
+ assert(requests==(reaches_request?1u:0u));
  return 0;
 }
