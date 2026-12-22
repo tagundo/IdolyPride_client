@@ -164,11 +164,14 @@ class DeferredLiveEngine:
                     detail = detail.replace(str(path), path.name)
                 self._reason = detail[:240]
                 raise
-            self._reason = None
+            self._reason = self._verified = None
         return self._engine
 
     def simulate(self, prepared: dict) -> bytes:
-        return self._load().simulate(prepared)
+        result = self._load().simulate(prepared)
+        if self._verified is False:  # This live outdates an earlier failed check.
+            self._reason = self._verified = None
+        return result
 
     def check(self) -> dict:
         """Complete one real call without live data: an empty input must be refused."""
@@ -178,6 +181,8 @@ class DeferredLiveEngine:
         except RpcFailure as error:
             failure = error
         self._verified = failure.code == RpcCode.INVALID_ARGUMENT
-        if not self._verified and self._reason is None:
+        if self._verified:
+            self._reason = None
+        elif self._engine is not None:  # A failed load recorded the loader's reason.
             self._reason = failure.details[:240]
         return self.status()

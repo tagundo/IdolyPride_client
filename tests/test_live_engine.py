@@ -338,6 +338,43 @@ def test_deferred_engine_check_requires_the_empty_input_to_be_refused(fake_loade
     assert (observed["reason"] is None) is verified and not native.buffers
 
 
+def test_deferred_engine_drops_an_old_failure_after_a_good_check_or_live(fake_loader):
+    native, path, _loads = fake_loader()
+    engine = live_engine.DeferredLiveEngine(path)
+    works = {"included": True, "state": "loaded", "verified": True, "reason": None}
+
+    def reply(status, result=None, error=None):
+        native.status, native.result, native.error = status, result, error
+        native.freed.clear()  # A later allocation may reuse a released address.
+
+    for detail in (b"panic", b"another panic"):
+        reply(4, error=detail)
+        assert engine.check() == {**works, "verified": False, "reason": "Native live engine: " + detail.decode()}
+    reply(1, error=b"refused")
+    assert engine.check() == works
+    reply(4, error=b"panic")
+    failure(lambda: engine.simulate({}), RpcCode.INTERNAL)
+    assert engine.status() == works  # A refused live says nothing about the check.
+    reply(4, error=b"panic")
+    engine.check()
+    reply(0, result=b"live")
+    assert engine.simulate({}) == b"live"
+    assert engine.status() == {**works, "verified": None}
+    reply(1, error=b"refused")
+    engine.check(); reply(0, result=b"live"); engine.simulate({})
+    assert engine.status() == works
+
+
+def test_deferred_engine_forgets_a_failed_check_once_the_library_loads(fake_loader):
+    native, path, _loads = fake_loader(FakeNative(status=2, result=None, error=b"unsupported"))
+    raw = path.read_bytes(); path.unlink()
+    engine = live_engine.DeferredLiveEngine(path)
+    assert engine.check()["verified"] is False and engine.status()["state"] == "failed"
+    path.write_bytes(raw)
+    failure(lambda: engine.simulate({}), RpcCode.UNIMPLEMENTED)
+    assert engine.status() == {"included": True, "state": "loaded", "verified": None, "reason": None}
+
+
 @pytest.fixture(scope="module")
 def real_library():
     path = Path("/workspace/shared/artifacts/live-native-bridge/linux/libidoly_live.so")
