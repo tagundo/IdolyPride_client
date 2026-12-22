@@ -2,8 +2,9 @@
 
 This independently implemented ARM64 addon consumes the server's presentation
 preferences inside the original 6.1.1 game process. It contains no game assets,
-account information, HTTP client or Java launcher. The separate Java provider
-owns loading this library and forwarding validated loopback preferences.
+account information or Java launcher. The separate Java provider owns loading
+this library and forwarding validated loopback preferences; only the call
+subtitles are fetched from the loopback server by the library itself.
 
 `libidoly_presentation.so` exports these static JNI methods on
 `game.qualiarts.idolypride.presentation.NativePresentation`:
@@ -126,6 +127,45 @@ library is required. Dynamic dependencies are ShadowHook, dl, m and libc. The pa
 addon builder owns signing and APK packaging. No runtime/device verification
 or installer is included in these native tests.
 
+## Phone call subtitles
+
+`phone_subtitles.hpp` shows timed lines on the original phone call screen,
+on Android and iOS alike. An incoming call, a call from a card, a call from a
+message and a replay from the message history all use the same
+`Solis.Common.TelephonePresenter`, so one place covers them.
+
+| Hook | Original function | Added after the original |
+| --- | --- | --- |
+| `phone_talk_step` | `StartTalkModeAsync` step (`MoveNext`) | Note the presenter, the clip name and the sound identity that the step just started. |
+| `phone_view_frame` | `TelephoneView.PlayBgLayerAnimation`, once per frame while a call is open | Read the position and show, change or hide the line. |
+| `phone_view_finish` | `TelephoneView.ShowFinishTalkView`, when the voice ended | Hide the line. |
+
+The position is `AudioSource.time` of that exact sound. Paused audio, for example
+in the background, therefore keeps the same line. The original screen has no
+seek, skip or loop, so the position never goes back, even if a stopped source
+reports 0 before the screen ends. The line disappears when the talk flag is
+cleared, when the sound is no longer active, or when it plays another clip.
+Closing a call and opening the next one starts from the new sound identity.
+
+The label is a copy of the original call timer under the same parent, so it has
+the game's font, Korean fallback, material and canvas scaling. Its box is
+960x140 canvas units at y -232. The canvas always covers 1080x1920 units around
+its center, the idol icon ends at -150, the timer starts at -310 and the buttons
+at -496, so nothing is covered at any aspect ratio. Text wraps and shrinks from
+44 to 30 units. `{user}` becomes the player's name with the game's own
+`String.Replace`, as in its messages.
+
+`loopback_http.hpp` downloads the catalog from `/client/phone-subtitles` every two
+seconds with the revision in use; the server then normally repeats one header
+line. The library does this itself on Android as well, because the unified
+package keeps the Java classes of its pinned base client. A failed or invalid
+reply keeps the previous catalog. On Android the three hooks are optional: when
+one cannot be installed, all three are removed and everything else stays active.
+Any exception in the added work ends the subtitles of that call only.
+
+`tools/audit_phone_subtitles.py` derives all 17 functions and 11 field offsets of
+each platform from the original clients, and compares or rewrites both profiles.
+How the label looks, and calls on a real device, have not been checked yet.
 
 ## Shared resource reads in unified applications
 

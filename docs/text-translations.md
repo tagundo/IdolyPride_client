@@ -77,10 +77,27 @@ Korean data comes from the CyleAR-linked translation repository at
 revision, input/output hashes and `NOASSERTION` data terms are retained. The
 runtime module license is not used to invent a license for all translation data.
 
-The separate phone subtitle feed is preserved as source/provenance. It requires
-an additional display feature because the original telephone voice has no
-corresponding built-in subtitle asset. Prepared phone data is not reported as
-connected subtitles. ADV story text uses the game's existing story display.
+ADV story text uses the game's existing story display. The original phone voice
+has no subtitle asset, so calls use the display described below.
+
+## Phone call subtitles
+
+The phone subtitle feed becomes the `phone` group of `text.json`: audio clip
+name to timed lines. The source lists 539 clips, but 131 of them have no text.
+408 clips with 5,008 lines remain. 404 of the 549 calls in the original
+`Telephone` master have Korean subtitles; the other 145 keep the original
+screen. There is no Japanese or English data.
+
+At start the server takes the group of the selected game language and serves it
+to the client on `GET /client/phone-subtitles?revision=<16 hex digits>`
+(loopback only). A client that already has the revision only gets the header
+line again. `src/idoly_local/phone_subtitles.py` describes the format and
+refuses a catalog that the client would reject. A refused catalog is logged and
+replaced by an empty one; the server still starts.
+
+The native bridge shows the line while the call plays. See "Phone call
+subtitles" in [its README](../client-presentation/native/README.md). There is
+no separate on/off setting: Japanese and English show no subtitles.
 
 Host tests verify CSV semantics, manifest consistency, offline cache import,
 corrupt-data rejection and language revision changes. They do not establish
