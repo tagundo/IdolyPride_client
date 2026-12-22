@@ -312,18 +312,18 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Pvp/ListRanking,api.PvpListRankingRequest,api.PvpListRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Pvp/Start,api.PvpStartRequest,api.PvpStartResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Pvp/Top,google.protobuf.Empty,api.PvpTopResponse,needs_private_capture,pvp,pvp,a preserved private capture of the same account only; no battles or rewards
-/api.Quest/GetLatestClearLiveResult,api.QuestGetLatestClearLiveResultRequest,api.QuestGetLatestClearLiveResultResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
+/api.Quest/GetLatestClearLiveResult,api.QuestGetLatestClearLiveResultRequest,api.QuestGetLatestClearLiveResultResponse,restricted_local_handler,live_replays,live_replays,the stored result of the player's own latest clear while it is among the newest 32 lives; error 3019 for everything else
 /api.Quest/GetRankingLiveResult,api.QuestGetRankingLiveResultRequest,api.QuestGetRankingLiveResultResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Quest/ListAsset,api.QuestListAssetRequest,api.QuestListAssetResponse,restricted_local_handler,quest,quest,styles of the saved five-idol deck; a second card of one idol shows another owned idol; no borrowed cards
 /api.Quest/ListContest,google.protobuf.Empty,api.QuestListContestResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
 /api.Quest/ListContestRanking,api.QuestListContestRankingRequest,api.QuestListContestRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Quest/ListDaily,google.protobuf.Empty,api.QuestListDailyResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
-/api.Quest/ListLatestClear,api.QuestListLatestClearRequest,api.QuestListLatestClearResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/ListMain,google.protobuf.Empty,api.QuestListMainResponse,restricted_local_handler,quest,quest,saved progress and original conditions; only quests of main areas 1 to 6 are playable; the list does not know the live switch
+/api.Quest/ListLatestClear,api.QuestListLatestClearRequest,api.QuestListLatestClearResponse,restricted_local_handler,live_replays,live_replays,the player's own latest clear while its result is still kept; no other managers
+/api.Quest/ListMain,google.protobuf.Empty,api.QuestListMainResponse,restricted_local_handler,quest,quest,"saved progress and original conditions of all 125 areas, with the opponents of the 24 battles; the list does not know the live switch"
 /api.Quest/ListTower,google.protobuf.Empty,api.QuestListTowerResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
 /api.Quest/ListTowerRanking,api.QuestListTowerRankingRequest,api.QuestListTowerRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/OutputLiveResultDetailLog,api.OutputLiveResultDetailLogRequest,api.OutputLiveResultDetailLogResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/Start,api.QuestStartRequest,api.QuestStartResponse,default_off_experiment,main_live,main_live,"main live switch, off by default; the 21 score lives of main areas 1 to 6 with a saved unit, photos included; local live-v6 scores; no tickets, auto play or borrowed idols; needs x-app-request-id"
+/api.Quest/OutputLiveResultDetailLog,api.OutputLiveResultDetailLogRequest,api.OutputLiveResultDetailLogResponse,restricted_local_handler,live_replays,live_replays,acknowledged for a known quest; the view log goes nowhere
+/api.Quest/Start,api.QuestStartRequest,api.QuestStartResponse,default_off_experiment,main_live,main_live,"main live switch, off by default; the 915 score lives and 24 NPC battles of all main areas with a saved unit; local live-v6 scores, opponent strength and fan gain; no auto play or borrowed idols; needs x-app-request-id"
 /api.Quest/StartBulkDaily,google.protobuf.Empty,api.QuestStartBulkDailyResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Quest/Top,google.protobuf.Empty,api.QuestTopResponse,restricted_local_handler,quest,quest,"main areas as in Quest/ListMain; daily, high-score and tower parts are locked; no VENUS season"
 /api.Quest/TowerTop,google.protobuf.Empty,api.QuestTowerTopResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
