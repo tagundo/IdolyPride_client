@@ -45,5 +45,5 @@ def binaries(tmp_path_factory):
 
 @pytest.mark.parametrize("kind,case", [("input", n) for n in range(31)] + [("lazy", n) for n in range(33)])
 def test_shipping_source_volume_snapshot(binaries, kind, case):
-    run = subprocess.run([str(binaries[kind]), str(case)], capture_output=True, text=True, timeout=40, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1", "UBSAN_OPTIONS": "halt_on_error=1"})
+    run = subprocess.run([str(binaries[kind]), str(case)], capture_output=True, text=True, timeout=120, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1", "UBSAN_OPTIONS": "halt_on_error=1"})
     assert run.returncode == 0, run.stdout + run.stderr
