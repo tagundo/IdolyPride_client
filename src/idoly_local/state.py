@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import base64
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -12,7 +13,7 @@ import time
 import uuid
 import zlib
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -183,6 +184,7 @@ class State:
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._keep_older_copy()
         with self.connect() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -262,6 +264,40 @@ class State:
                                       (kept,)).fetchall():
                     self._retain(db, row["profile"], table, kept, newest)
         path.chmod(0o600)
+
+    def _keep_older_copy(self):
+        """Copy a database once as an older app left it, before this version changes it.
+
+        That change cannot be undone, and an older app may be unable to export
+        its accounts at all. Nothing in the app reads the copy. Without room
+        for it the database stays as it is and does not open.
+        """
+        folder = self.path.parent / "account-management"
+        target = folder / f"before-schema-{ACCOUNT_SCHEMA}-{self.path.name}"
+        if not self.path.is_file() or target.exists():
+            return
+
+        def older(db):
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return ("profiles" in tables and not {row[0] for row in _ACCOUNT_TABLES} <= tables
+                    and db.execute("SELECT 1 FROM profiles").fetchone() is not None)
+
+        with closing(sqlite3.connect(self.path, timeout=_BUSY_SECONDS)) as source:
+            if not older(source):
+                return
+            folder.mkdir(mode=0o700, exist_ok=True)
+            temporary = folder / f".{uuid.uuid4().hex}.tmp"
+            try:
+                with closing(sqlite3.connect(temporary)) as copy:
+                    source.backup(copy)
+                    complete = older(copy)  # Another thread may have updated the database meanwhile.
+                if complete:
+                    temporary.chmod(0o600)
+                    with temporary.open("rb+") as saved:
+                        os.fsync(saved.fileno())
+                    os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
 
     @staticmethod
     def _retain(db, profile, table, kept, newest="rowid DESC"):

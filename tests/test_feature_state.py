@@ -159,6 +159,53 @@ def test_a_database_from_an_older_version_opens_with_every_row_unchanged(state):
     assert reopened.account_snapshot("player") == before and reopened.authenticated(token, "player")
 
 
+def older(state):
+    """Make the database look like one that an older app left; returns its content."""
+    with state.connect() as db:
+        db.execute("DROP TABLE profile_feature_state")
+    return dump(state)
+
+
+def copy_of(state):
+    path = state.path.parent / "account-management" / ("before-schema-3-" + state.path.name)
+    with closing(sqlite3.connect(path)) as db:
+        return path, tuple(db.iterdump())
+
+
+def test_an_older_database_is_copied_once_as_the_older_app_left_it(state):
+    assert not (state.path.parent / "account-management").exists()  # Nothing to protect in a new database.
+    before = older(state)
+    State(state.path)
+    path, content = copy_of(state)
+    assert content == before and dump(state) != before
+    assert path.stat().st_mode & 0o777 == 0o600 and list(path.parent.iterdir()) == [path]
+    raw = path.read_bytes()
+    state.mutate_feature("player", FP, everything)
+    State(state.path)
+    older(state)  # An older app that still opens the database must not replace the first copy.
+    State(state.path)
+    assert path.read_bytes() == raw and list(path.parent.iterdir()) == [path]
+
+
+def test_a_failed_copy_leaves_the_older_database_untouched(state, monkeypatch):
+    before = older(state)
+    monkeypatch.setattr(state_module.os, "replace", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left")))
+    with pytest.raises(OSError):
+        State(state.path)
+    assert dump(state) == before and list((state.path.parent / "account-management").iterdir()) == []
+    monkeypatch.undo()
+    State(state.path)
+    assert copy_of(state)[1] == before
+
+
+def test_threads_that_open_an_older_database_together_copy_it_before_any_change(state):
+    before = older(state)
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        list(executor.map(lambda _: State(state.path), range(16)))
+    path, content = copy_of(state)
+    assert content == before and list(path.parent.iterdir()) == [path]
+
+
 @pytest.mark.parametrize("version,tables", [(1, _ACCOUNT_TABLES_V1), (2, _ACCOUNT_TABLES_V2)])
 def test_older_bundles_upgrade_without_inventing_rows(state, version, tables):
     state.mutate_feature("player", FP, everything)

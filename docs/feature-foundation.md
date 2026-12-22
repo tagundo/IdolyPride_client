@@ -321,7 +321,11 @@ directory) and `IDOLY_OFFICIAL_USER_GET_DIR` (decoded official `User.Get` files)
   them), must be imported from the server, and must not end in `_qa`, `_capture` or `_build`.
   Android packs every module by itself.
 - The account ZIP has schema 3 and accepts schemas 1 and 2. An older app cannot list, export or
-  restore accounts in a database that this version has opened. Say so in the release notes.
+  restore accounts in a database that this version has opened, and opens Home only for accounts
+  that have not cleared area 1. Say so in the release notes.
+- Before `State` changes a database of an older app, it copies it once to
+  `account-management/before-schema-3-<name>`. A new account table needs a new schema number, so
+  that the next update makes its own copy.
 - `State` lists the tables that never leave the device in `_LOCAL_TABLES`. Any other unknown
   table stops account management for the whole server, so a feature must not add one.
 - An account ZIP holds at most 64 MiB, 20,000 rows and 64 MiB of unpacked live replies.
