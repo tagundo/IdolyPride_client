@@ -43,7 +43,7 @@ struct Game{idoly_mp4_playback::Phase phase=idoly_mp4_playback::Phase::held;
 bool bootstrap_proof=true,history_sealed=false;
 bool mp4_source_bootstrap_roots_current(const Mp4SceneWitness&w){return bootstrap_proof&&mp4_scene_same_source(w,selected);}
 bool mp4_root_history_initial_sealed(uint64_t epoch){return epoch==selected.generation&&history_sealed;}
-void mp4_bind_source_prepass(){}
+unsigned prepass_binds=0;void mp4_bind_source_prepass(){++prepass_binds;}
 enum class Mp4TimelineVerdict:uint8_t{unrecognized,closed,unclosed};
 struct Mp4TimelineContext{Mp4TimelineProofPhase phase=Mp4TimelineProofPhase::admission;Mp4SceneWitness witness{};mp4world::DirectorGraphIdentity identity{16,32,2};void*director=reinterpret_cast<void*>(9),*asset=reinterpret_cast<void*>(10);};
 struct Mp4TimelineRuntime{};
@@ -56,18 +56,43 @@ bool mp4_audio_outer_output_closed(const Mp4SceneWitness&w,const mp4world::Direc
 bool mp4_timeline_script_output_closed(Mp4TimelineProofPhase phase,const Mp4SceneWitness&w,const mp4world::DirectorGraphIdentity&id,uintptr_t output){++script_calls;last_phase=phase;if(throw_payload)throw 17;return script_proof&&mp4_scene_same_source(w,selected)&&same_identity(id,expected)&&output==56;}
 bool mp4_persistent_or_rebuilt_animation_output_closed(const mp4world::DirectorGraphIdentity&id,uintptr_t output){return animation_proof&&same_identity(id,expected)&&output==64;}
 bool mp4_timeline_current(const Mp4TimelineContext&c){return context_current&&same_identity(c.identity,expected);}
-Mp4TimelineVerdict target_node(const Mp4TimelineContext&,mp4actor::Handle,void*){return Mp4TimelineVerdict::closed;}
-bool target_data(const Mp4TimelineContext&,mp4actor::Handle,void*,void*){return false;}
-Mp4TimelineVerdict target_runtime(const Mp4TimelineContext&,const Mp4TimelineRuntime&){return Mp4TimelineVerdict::unrecognized;}
-Mp4TimelineProducer mp4_target_image_producer(){return {target_node,target_data,target_runtime};}
+// The two World producers behind the shipping dispatcher; each has its own suite.
+struct WorldProducer{Mp4TimelineVerdict verdict=Mp4TimelineVerdict::unrecognized;bool data=false;unsigned verdicts=0,userdatas=0;}target,volume;
+int world_script=0,world_data=0;Mp4TimelineContext world_context;Mp4TimelineRuntime world_runtime;
+Mp4TimelineVerdict world_node(WorldProducer&p,const Mp4TimelineContext&c,mp4actor::Handle node,void*script){assert(&c==&world_context&&node.handle==80&&node.version==3&&script==&world_script);++p.verdicts;return p.verdict;}
+bool world_userdata(WorldProducer&p,const Mp4TimelineContext&c,mp4actor::Handle node,void*script,void*data){assert(&c==&world_context&&node.handle==80&&node.version==3&&script==&world_script&&data==&world_data);++p.userdatas;return p.data;}
+Mp4TimelineVerdict world_clip(WorldProducer&p,const Mp4TimelineContext&c,const Mp4TimelineRuntime&r){assert(&c==&world_context&&&r==&world_runtime);++p.verdicts;return p.verdict;}
+Mp4TimelineVerdict mp4_target_image_node(const Mp4TimelineContext&c,mp4actor::Handle n,void*s){return world_node(target,c,n,s);}
+bool mp4_target_image_userdata(const Mp4TimelineContext&c,mp4actor::Handle n,void*s,void*d){return world_userdata(target,c,n,s,d);}
+Mp4TimelineVerdict mp4_target_image_runtime(const Mp4TimelineContext&c,const Mp4TimelineRuntime&r){return world_clip(target,c,r);}
+Mp4TimelineVerdict mp4_world_volume_node(const Mp4TimelineContext&c,mp4actor::Handle n,void*s){return world_node(volume,c,n,s);}
+bool mp4_world_volume_userdata(const Mp4TimelineContext&c,mp4actor::Handle n,void*s,void*d){return world_userdata(volume,c,n,s,d);}
+Mp4TimelineVerdict mp4_world_volume_runtime(const Mp4TimelineContext&c,const Mp4TimelineRuntime&r){return world_clip(volume,c,r);}
 Mp4TimelineVerdict mp4_timeline_actor_node(const Mp4TimelineContext&,mp4actor::Handle,void*){return Mp4TimelineVerdict::unrecognized;}
 bool mp4_timeline_actor_userdata(const Mp4TimelineContext&,mp4actor::Handle,void*,void*){return false;}
 Mp4TimelineVerdict mp4_timeline_actor_runtime(const Mp4TimelineContext&,const Mp4TimelineRuntime&){return Mp4TimelineVerdict::unrecognized;}
 // SHIPPING_PHASE_WITNESS
 // SHIPPING_NATIVE_OUTPUT_ROUTES
+// A recognized TargetImage answers alone; only an unrecognized one reaches Volume.
+void world_dispatch(){
+ const auto&hook=mp4_timeline_hooks.world;const mp4actor::Handle node{80,3};
+ for(auto t:{Mp4TimelineVerdict::unrecognized,Mp4TimelineVerdict::closed,Mp4TimelineVerdict::unclosed})
+ for(auto v:{Mp4TimelineVerdict::unrecognized,Mp4TimelineVerdict::closed,Mp4TimelineVerdict::unclosed})
+ for(unsigned data=0;data<4;++data){
+  const bool fallback=t==Mp4TimelineVerdict::unrecognized;const auto expect=fallback?v:t;
+  target={t,(data&1u)!=0};volume={v,(data&2u)!=0};
+  assert(hook.node(world_context,node,&world_script)==expect&&target.verdicts==1&&volume.verdicts==unsigned(fallback));
+  assert(hook.runtime(world_context,world_runtime)==expect&&target.verdicts==2&&volume.verdicts==2*unsigned(fallback));
+  assert(!target.userdatas&&!volume.userdatas);
+  assert(hook.userdata(world_context,node,&world_script,&world_data)==(fallback?volume.data:t==Mp4TimelineVerdict::closed&&target.data));
+  assert(target.userdatas==unsigned(t==Mp4TimelineVerdict::closed)&&volume.userdatas==unsigned(fallback)&&volume.verdicts==2*unsigned(fallback));
+ }
+}
 int main(int argc,char**argv){assert(argc==2);const std::string mode=argv[1];mp4_bind_native_output_routes();
+ assert(prepass_binds==1);
  assert(mp4_director_output_closed[0]==mp4_persistent_or_rebuilt_animation_output_closed&&mp4_director_output_closed[1]==mp4_native_audio_output_closed&&mp4_director_output_closed[2]==mp4_native_script_output_closed);
- assert(mp4_timeline_hooks.actor.node==mp4_timeline_actor_node&&mp4_timeline_hooks.actor.userdata==mp4_timeline_actor_userdata&&mp4_timeline_hooks.actor.runtime==mp4_timeline_actor_runtime&&mp4_timeline_hooks.world.node==target_node&&mp4_timeline_hooks.world.userdata==target_data&&mp4_timeline_hooks.world.runtime==target_runtime);
+ assert(mp4_timeline_hooks.actor.node==mp4_timeline_actor_node&&mp4_timeline_hooks.actor.userdata==mp4_timeline_actor_userdata&&mp4_timeline_hooks.actor.runtime==mp4_timeline_actor_runtime&&mp4_timeline_hooks.world.node==mp4_world_timeline_node&&mp4_timeline_hooks.world.userdata==mp4_world_timeline_userdata&&mp4_timeline_hooks.world.runtime==mp4_world_timeline_runtime);
+ if(mode=="world_dispatch"){world_dispatch();return 0;}
  if(mode=="payload_refused"){audio_proof=script_proof=false;}
  if(mode=="audio_only_refused")audio_proof=false;
  if(mode=="script_only_refused")script_proof=false;
@@ -116,8 +141,8 @@ int main(int argc,char**argv){assert(argc==2);const std::string mode=argv[1];mp4
  return 0;
 }
 '''
-def function(text,name):
-    m=re.search(r'bool\s+'+name+r'\(',text);assert m
+def function(text,name,returns='bool'):
+    m=re.search(returns+r'\s+'+name+r'\(',text);assert m
     a=text.index('{',m.start());depth=1;b=a+1
     while depth:
         depth+=(text[b]=='{')-(text[b]=='}');b+=1
@@ -128,6 +153,11 @@ def binary(tmp_path_factory):
     if not compiler:pytest.skip('C++ compiler required')
     text=(ROOT/'client-presentation/native/bridge.cpp').read_text()
     routes=text.split('// BEGIN_MP4_NATIVE_OUTPUT_ROUTE_HOST',1)[1].split('// END_MP4_NATIVE_OUTPUT_ROUTE_HOST',1)[0]
+    # The Volume host sits inside the route block but runs in test_mp4_world_volume_common.
+    # Keep only its shipping TargetImage/Volume dispatcher, which the routes bind.
+    before,volume=routes.split('// BEGIN_MP4_WORLD_VOLUME_PINS',1);volume,after=volume.split('// END_MP4_WORLD_VOLUME_ENDPOINTS',1)
+    dispatcher='\n'.join(function(volume,'mp4_world_timeline_'+name,returns)for name,returns in (('node','Mp4TimelineVerdict'),('userdata','bool'),('runtime','Mp4TimelineVerdict'),('producer','Mp4TimelineProducer')))
+    routes=before+dispatcher+after
     declaration=text[text.index('enum class Mp4TimelineProofPhase'):text.index('enum class Mp4TimelineVerdict')]
     declaration=declaration[:declaration.index('bool mp4_source_bootstrap_roots_current')]
     source=HARNESS.replace('// SHIPPING_PHASE_DECLARATION',declaration).replace('// SHIPPING_PHASE_WITNESS',function(text,'mp4_timeline_phase_witness_current')).replace('// SHIPPING_NATIVE_OUTPUT_ROUTES',routes)
@@ -135,7 +165,7 @@ def binary(tmp_path_factory):
     built=subprocess.run([compiler,'-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie',str(cpp),'-o',str(out)],capture_output=True,text=True)
     assert built.returncode==0,built.stderr
     return out
-@pytest.mark.parametrize('mode','''bootstrap bootstrap_roots_refused bootstrap_sealed bootstrap_payload_refused admission after_stage_cleanup missing_stage_receipt unpublished_admission wrong_source foreign_thread no_selection source_unverified releasing invalidated selection_throw payload_throw payload_refused audio_only_refused script_only_refused bad_output bad_graph wrong_payload_identity active active_clock_only active_clock_missing active_stage_lost active_source_lost active_idle restore_plan restore_final restore_final_payload_refused restore_unheld restore_uncaptured animation_context animation_context_lost animation_payload_lost'''.split())
+@pytest.mark.parametrize('mode','''bootstrap bootstrap_roots_refused bootstrap_sealed bootstrap_payload_refused admission after_stage_cleanup missing_stage_receipt unpublished_admission wrong_source foreign_thread no_selection source_unverified releasing invalidated selection_throw payload_throw payload_refused audio_only_refused script_only_refused bad_output bad_graph wrong_payload_identity active active_clock_only active_clock_missing active_stage_lost active_source_lost active_idle restore_plan restore_final restore_final_payload_refused restore_unheld restore_uncaptured animation_context animation_context_lost animation_payload_lost world_dispatch'''.split())
 def test_only_complete_payload_proofs_close_native_outputs(binary,mode):
     result=subprocess.run([str(binary),mode],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
