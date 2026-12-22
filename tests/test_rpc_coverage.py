@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from feature_kit import masters
+from idoly_local import photo_create
+from idoly_local.restored_master_data import TABLES
 from photo_kit import photo_kit
 from tools import rpc_coverage as tool
 
@@ -53,7 +56,8 @@ def test_the_ordinary_account_answers_as_the_table_says(tmp_path):
     mission = {"id": "ms", "categoryType": 3, "missionType": 48, "targetIds": [], "viewConditionId": "",
                "eventMissionId": "", "companyEnjoyCharacterId": "", "companyEnjoyCharacterMissionCategoryType": 0,
                "companyTrustMissionCategoryType": 0, "progresses": [{"threshold": "5", "rewardSetId": ""}]}
-    kit = photo_kit(tmp_path, tables={"Mission": [mission], "EventMission": []})
+    scenes = {name: [] for name in photo_create._MASTERS if name not in masters() and name not in TABLES}
+    kit = photo_kit(tmp_path, tables={"Mission": [mission], "EventMission": [], **scenes})
     served = kit.schema.response_type("/api.Master/Get")()
     served.masterTag.version = "served"
     options = {"master_response": served.SerializeToString()}

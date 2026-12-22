@@ -382,6 +382,16 @@ def test_a_server_without_picture_files_hides_the_photo_missions(tmp_path):
     assert PhotoCreation.emits == {"photo_shoot"}
 
 
+def test_an_incomplete_payload_opens_nothing_and_traps_nobody(tmp_path):
+    kit = photo_kit(tmp_path, tables=tables(PhotoQuestStage=None))
+    assert kit.routes.handle(LIST, b"", "1") is None and creation(kit).tutorials == creation(kit).emits == frozenset()
+    home = kit.schema.response_type(HOME)()
+    creation(kit).fill_home(home, kit.snapshot())
+    assert not home.photoMusics
+    reply = kit.mutate(lambda tx: None)
+    assert {row.tutorialType for row in reply.commonResponse.updatedData.tutorials} == {2, 46, 48}
+
+
 def creation(kit):
     return next(feature for feature in kit.context.features if isinstance(feature, PhotoCreation))
 

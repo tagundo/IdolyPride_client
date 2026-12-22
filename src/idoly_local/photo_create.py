@@ -43,6 +43,9 @@ _LOCKS = {_CHECK: 16, _CREATE: 16, _TUTORIAL_CREATE: 16, _POSE_CHECK: 47, _POSE_
           _PANORAMA_CHECK: 49, _PANORAMA_CREATE: 49}
 _TUTORIAL, _POSE_TUTORIAL, _PANORAMA_TUTORIAL = 2, 46, 48
 _TUTORIAL_VISITS = 4
+_MASTERS = ("Setting", "Item", "Character", "Condition", "FunctionLock", "Music", "Stage", "PhotoActivity",
+            "PhotoQuestMusic", "PhotoQuestStage", "PhotoExpression", "PhotoExpressionStagePosition", "PhotoPose",
+            "PhotoAbility", "PhotoAbilitySet")
 
 _DOCUMENT = "photos"
 MAX_PHOTOS = 2000
@@ -96,7 +99,9 @@ class PhotoCreation(Feature):
 
     def __init__(self, context):
         super().__init__(context)
-        if context.runtime.photo_pictures is None:
+        # An older payload lacks some of them. Then nothing opens and no tutorial waits for a photo.
+        self._complete = context.master_dir is not None and context.catalog.available(*_MASTERS)
+        if context.runtime.photo_pictures is None or not self._complete:
             self.emits = frozenset()  # Keep the photo missions hidden where no photo can be saved.
         self.rng = random.SystemRandom()
         self._visits = 0
@@ -109,7 +114,7 @@ class PhotoCreation(Feature):
     @property
     def _pictures(self):
         pictures = self.context.runtime.photo_pictures
-        return pictures if pictures is not None and pictures.ready else None
+        return pictures if self._complete and pictures is not None and pictures.ready else None
 
     @property
     def home_snapshot(self):
@@ -122,7 +127,7 @@ class PhotoCreation(Feature):
         Home restarts an unfinished one every time. So the shot tutorial is given
         up for this start when its scene was opened again and again without a photo.
         """
-        pictures = self.context.runtime.photo_pictures
+        pictures = self._pictures
         if pictures is None or not pictures.asked:
             return frozenset()
         return frozenset({_POSE_TUTORIAL, _PANORAMA_TUTORIAL}
@@ -135,7 +140,7 @@ class PhotoCreation(Feature):
         if path not in _ROUTES[media] or path not in self.context.schema.methods:
             return None
         pictures = self._pictures
-        if pictures is None or self.context.master_dir is None:
+        if pictures is None:
             return None
         try:
             slot = pictures.folder.slot()
@@ -156,7 +161,7 @@ class PhotoCreation(Feature):
 
     def fill_home(self, home, snapshot):
         """The pose screen reads its scenes from here, as in the official Home reply."""
-        if self.context.media_mode or self._pictures is None or self.context.master_dir is None:
+        if self.context.media_mode or self._pictures is None:
             return
         listing = self.context.schema.response_type(_LIST)()
         self._shootings._list(listing, self._access(snapshot, self.context.now_ms()))
