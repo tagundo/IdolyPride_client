@@ -53,7 +53,24 @@
       ],
       "learnable_skill_levels_compiled": 13053
     },
-    "android_cross_build_tested": false,
+    "android_cross_builds": [
+      {
+        "android_abi": "arm64-v8a",
+        "ndk_revision": "26.3.11579264",
+        "library_bytes": 11177824,
+        "library_sha256": "b3ff2676bdd351c6923962c0eca73ae80ffd2dc718e594bf30387b63389bc83d",
+        "elf_16k_load_alignment_verified": true,
+        "device_execution_tested": false
+      },
+      {
+        "android_abi": "x86_64",
+        "ndk_revision": "26.3.11579264",
+        "library_bytes": 11514272,
+        "library_sha256": "879f36fae1d4ba11426d68e8b1d40e0c0d12d80c8a64146b9126d80853ddaaa2",
+        "elf_16k_load_alignment_verified": true,
+        "device_execution_tested": false
+      }
+    ],
     "macos_build_tested": false,
     "ios_build_tested": false
   },
