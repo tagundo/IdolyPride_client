@@ -24,7 +24,8 @@ MAX_SETTINGS_BYTES = 8192
 MAX_ARCHIVE_BYTES = 512 * 1024**3
 MAX_EXPORT_FILES = 4
 DEFAULT_OPTIONS = {"schema": 1, "media_mode": True, "download_missing_resources": True,
-                   "interface_language": "system"}
+                   "experimental_main_live": False, "interface_language": "system"}
+LIVE_ENGINE = "Frameworks/IdolyLive.framework/IdolyLive"
 
 
 STARTUP_FAILURE_FILE = "ios-startup-failure.json"
@@ -247,6 +248,14 @@ def _atomic_json(path, value, *, only_missing=False):
         Path(temporary).unlink(missing_ok=True)
 
 
+def _write_options(data, options, *, only_missing=False):
+    # Apps built before the live switch refuse to start with a key they do not
+    # know. Only a user who turned it on is affected by going back to one.
+    if not options["experimental_main_live"]:
+        options = {key: value for key, value in options.items() if key != "experimental_main_live"}
+    _atomic_json(data / "ios-host.json", options, only_missing=only_missing)
+
+
 def _directory(value, *, create=False):
     path = Path(value)
     if not path.is_absolute() or path.is_symlink():
@@ -349,6 +358,7 @@ class _Host:
         self._account_status = None
         self._game_prepared = False
         self._prepared_account = None
+        self._live_engine = None
         self._startup_observations = None
         self._startup_failure = None
         self._official_import = None
@@ -386,10 +396,12 @@ class _Host:
             value = _decode(path.read_text("utf-8"), MAX_SETTINGS_BYTES)
             required = {"schema", "media_mode", "download_missing_resources"}
             if (not isinstance(value, dict) or not required <= value.keys()
-                    or value.keys() - required - {"language", "interface_language"}
+                    or value.keys() - required - {"language", "interface_language", "experimental_main_live"}
                     or type(value["schema"]) is not int or value["schema"] != 1):
                 raise ValueError("Invalid host preferences")
-            if any(type(value[k]) is not bool for k in ("media_mode", "download_missing_resources")):
+            value.setdefault("experimental_main_live", False)
+            if any(type(value[k]) is not bool for k in
+                    ("media_mode", "download_missing_resources", "experimental_main_live")):
                 raise ValueError("Invalid host preferences")
         except FileNotFoundError:
             value = dict(DEFAULT_OPTIONS)
@@ -432,7 +444,7 @@ class _Host:
             observed["event_settings"] = event_settings_status(paths[1], media_mode=event_mode)
         observed["logs"] = [str(x)[:512] for x in observed.get("logs", [])[-20:]]
         restart = effective is not None and any(options.get(key) != effective.get(key)
-            for key in ("media_mode", "download_missing_resources", "language"))
+            for key in ("media_mode", "download_missing_resources", "experimental_main_live", "language"))
         events = observed.get("event_settings", {})
         if isinstance(events, dict) and events.get("restart_required") is True:
             restart = True
@@ -449,6 +461,7 @@ class _Host:
             "invalid_options_file": invalid, "runtime": observed, "last_error": error,
             "resource_operation": operation, "paths": None,
             "account_management_available": paths is not None, "accounts": self._account_status,
+            "live_engine": self._live_engine.status() if self._live_engine is not None else None,
             "official_import_available": paths is not None,
             "official_import": _official_job(self._official_import.status(public=True), errors=self._official_errors) if self._official_import is not None else None}
         if paths is not None:
@@ -538,8 +551,11 @@ class _Host:
             selected_ports = ports or PortParams()
             if not isinstance(selected_ports, PortParams):
                 raise ValueError("Invalid listener configuration")
+            from .live_engine import DeferredLiveEngine
             with self._condition:
                 self._paths = (bundle, data, resources); self._ports = selected_ports
+                if self._live_engine is None:
+                    self._live_engine = DeferredLiveEngine(bundle.parent / LIVE_ENGINE)
             native = self._native()
             payload_pin = _bundled_payload_pin(bundle)
             self._installer(bundle / "ServerData.zip", data, self._log, **payload_pin)
@@ -547,7 +563,7 @@ class _Host:
             _register_app_startup_receipt(bundle)
             self._translations(bundle / "ServerData.zip", resources, self._log, data_dir=data)
             wrapper_stage = "storage"
-            _atomic_json(data / "ios-host.json", DEFAULT_OPTIONS, only_missing=True)
+            _write_options(data, DEFAULT_OPTIONS, only_missing=True)
             _atomic_json(data / "client-language.json", {"schema": 1, "language": "ko"}, only_missing=True)
             _directory(data / "imports", create=True); _directory(data / "tmp/exports", create=True)
             options = self._options()
@@ -565,6 +581,11 @@ class _Host:
                 from .app_runtime import start as factory
             else:
                 factory = self._factory
+            live_options = {}
+            if options["experimental_main_live"]:
+                live_options = {"experimental_main_live": True, "live_engine": self._live_engine}
+                if not self._live_engine.status()["included"]:
+                    self._log("라이브 계산 엔진이 이 앱에 포함되지 않아 라이브 시작 요청만 거절합니다.")
             factory_entered = True
             candidate = factory(data, profile="sandbox", log_callback=self._log,
                 grpc_host="127.0.0.1", grpc_port=selected_ports.grpc_port,
@@ -572,7 +593,8 @@ class _Host:
                 resource_platform="ios", resource_cache_dir=resources,
                 shared_resource_dir=data,
                 aes_cbc=native.aes_cbc, resource_fetcher=native.open_url,
-                media_mode=options["media_mode"], download_missing_resources=options["download_missing_resources"])
+                media_mode=options["media_mode"], download_missing_resources=options["download_missing_resources"],
+                **live_options)
             if not self._listeners_ready(candidate):
                 raise RuntimeError("Both loopback listeners must be ready")
             with self._condition:
@@ -775,6 +797,16 @@ class _Host:
         else:
             value["revision"] = max(value["revision"] + 1, time.time_ns() // 1_000_000)
             _atomic_json(path, module.validate_settings(value))
+
+    def _check_live_engine(self):
+        """Load the bundled engine on request and complete one real call."""
+        with self._condition:
+            engine = self._live_engine
+        if engine is None:
+            raise ValueError("Live engine location is unavailable")
+        result = engine.check()
+        self._log("라이브 계산 엔진 확인: " + ("정상" if result["verified"] else str(result["reason"])))
+        return result
 
     def _archive(self, library, action, source=None):
         with self._condition:
@@ -1028,7 +1060,8 @@ class _Host:
     def _dispatch(self, value):
         action = value.get("action")
         fields = {"status": set(), "save_interface_language": {"interface_language"},
-            "save_options": {"media_mode", "download_missing_resources", "language", "interface_language"},
+            "save_options": {"media_mode", "download_missing_resources", "experimental_main_live",
+                             "language", "interface_language"},
             "save_presentation": {"settings"}, "save_playback": {"settings"}, "save_media": {"settings"},
             "resources_preview": set(), "resources_download": {"parallelism"}, "resources_cancel": {"job_id"},
             "resources_import": {"path"}, "resources_export": set(),
@@ -1040,7 +1073,7 @@ class _Host:
             "accounts_preview": {"path"},
             "accounts_import": {"token", "mode", "profile", "replace", "expected_revision"},
             "accounts_restore": {"restore_id", "mode", "profile", "expected_revision"},
-            "diagnostics_clear": set(),
+            "diagnostics_clear": set(), "live_engine_check": set(),
             "official_inspect": {"user_id", "password", "platform"},
             "official_fetch": {"job_id"}, "official_apply": {"job_id", "profile", "replace", "expected_revision"},
             "official_cancel": {"job_id"}, "official_status": set(),
@@ -1049,6 +1082,8 @@ class _Host:
             raise ValueError("Unknown command or fields")
         if action == "status":
             return self.status()
+        if action == "live_engine_check":
+            return self._check_live_engine()
         if action == "save_interface_language":
             if (value.keys() != {"id", "action", "interface_language"}
                     or value["interface_language"] not in ("system", "ko", "ja", "en")):
@@ -1057,7 +1092,7 @@ class _Host:
                 raise ValueError("Server preference storage is unavailable")
             options = self._options()
             options["interface_language"] = value["interface_language"]
-            _atomic_json(self._paths[1] / "ios-host.json", options)
+            _write_options(self._paths[1], options)
             return {"interface_language": options["interface_language"]}
         if action == "diagnostics_clear":
             if self._paths is None:
@@ -1100,7 +1135,7 @@ class _Host:
         runtime = self._ready_runtime()
         if action == "save_options":
             options = self._options()
-            for name in ("media_mode", "download_missing_resources"):
+            for name in ("media_mode", "download_missing_resources", "experimental_main_live"):
                 if name in value:
                     if type(value[name]) is not bool:
                         raise ValueError("Invalid option switch")
@@ -1113,7 +1148,7 @@ class _Host:
                 if value["interface_language"] not in ("system", "ko", "ja", "en"):
                     raise ValueError("Invalid interface language")
                 options["interface_language"] = value["interface_language"]
-            _atomic_json(self._paths[1] / "ios-host.json", options)
+            _write_options(self._paths[1], options)
         elif action.startswith("save_"):
             self._save(action, value.get("settings"))
         else:

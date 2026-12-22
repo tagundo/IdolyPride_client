@@ -44,7 +44,7 @@ PREFIXES = {name: "optimized-release-" + name + "-" for name in JOBS[:-1]}
 PREFIXES["ios-unified"] = "ios-unified-prototype-"
 ARCHIVE_LIMITS = {"portable": 32*MIB, "performance": 32*MIB,
                   "android": 900*MIB, "macos": 640*MIB, "ios-unified": 768*MIB}
-BINARY_LIMITS = {APK: 384*MIB, QA_APK: 384*MIB, MAC: 600*MIB, IPA: 600*MIB}
+BINARY_LIMITS = {APK: 384*MIB, QA_APK: 384*MIB, MAC: 600*MIB, IPA: 700*MIB}
 COMMON_SOURCES = tuple(["tools/release_interface_contract.py","tools/build_startup_translation_receipt.py","src/idoly_local/startup_receipt.py","src/idoly_local/app_runtime.py","src/idoly_local/diagnostics.py","src/idoly_local/resource_translation_runtime.py","src/idoly_local/account_manager.py","src/idoly_local/state.py","src/idoly_local/runtime_history.py","src/idoly_local/startup_checks.py","src/idoly_local/profile_directory.py","src/idoly_local/love_catalog.py","tools/release_account_contract.py","tools/release_event_contract.py","tools/build_server_payload.py","LICENSE","tools/prepare_love_server_data.py","tools/love_server_data_pin.py","data/love-server-data-pin.json","data/love-server-overlay.zip","data/love-reference.json","data/love-adv-proof.json","data/love-reference-NOTICE.txt"])
 TRANSLATION_SOURCES = ("public_payload.py", "bundled_translations.py", "resource_translation.py",
                        "resource_translation_runtime.py", "octo_manifest.py", "octo_runtime.py")
@@ -294,7 +294,7 @@ def number(value, maximum, *, positive=False):
             and (value > 0 if positive else value >= 0) and value <= maximum)
 
 
-def record(value, *, name=None, maximum=600*MIB):
+def record(value, *, name=None, maximum=700*MIB):
     need(type(value) is dict and set(value) == {"name", "bytes", "sha256"}, "file_record_invalid")
     safe_relative(value["name"])
     need("/" not in value["name"] and (name is None or value["name"] == name)
@@ -303,7 +303,7 @@ def record(value, *, name=None, maximum=600*MIB):
     return value
 
 
-def verified_file(directory, row, *, name=None, maximum=600*MIB):
+def verified_file(directory, row, *, name=None, maximum=700*MIB):
     row = record(row, name=name, maximum=maximum)
     path = directory / row["name"]
     info = path.lstat()

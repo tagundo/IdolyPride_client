@@ -81,7 +81,7 @@ def required_entries():
     names = (delivery.IPA,delivery.PACKAGE_REPORT,"SHA256SUMS","README.txt","simulator-smoke.json",
              "keyboard-lifecycle-native-test.json","local-http-native-test.json","octo-budget-native-test.json",
              "unity-host-native-test.json","probe-build.json","server-data-upgrade.json",
-             "server-data-korean-refresh.json","startupTranslations.json")
+             "server-data-korean-refresh.json","startupTranslations.json","device-live-engine-build.json")
     return [entry(name) for name in names]
 
 

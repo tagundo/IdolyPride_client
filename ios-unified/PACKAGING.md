@@ -36,7 +36,7 @@ python ios-unified/package_unified.py --base-ipa INPUTS/base.ipa --patched-unity
 
 The package adds `LocalServer/ServerData.zip`, `bundledTranslations.zip`, verified selection metadata and local settings files. It preserves the client's identifier and protocol version; the display name is 아이프라 로컬 and CFBundleVersion is156.9103. File Sharing and opening Documents in place are enabled. The original small executable and SDK members remain byte-identical. The Unity comparison streams the entire input and patched file, permitting only the two load-command counters and the exact new command in previously zero header padding. No code or presentation gateways move.
 
-The explicit unified package capacity is600MiB compressed and1GiB expanded. Large files are streamed in64KiB chunks. All output members are read back through CRC/SHA verification before the owned partial is promoted. Existing output paths are preserved.
+The explicit unified package capacity is700MiB compressed and1GiB expanded. Large files are streamed in64KiB chunks. All output members are read back through CRC/SHA verification before the owned partial is promoted. Existing output paths are preserved.
 
 For the independent Simulator probe, omit all original game inputs:
 
@@ -49,3 +49,18 @@ Stage-only mode supplies no executable or app Info.plist. It permits the explici
 
 
 The multilingual package additionally includes LocalServer/client-languages.zip and its SHA-256 descriptor. The ZIP stores only the language-dependent serialized assets and native metadata, with a manifest binding every common/variant member to the pinned original and Korean-base IPA inputs. Build verification reconstructs and reuses all three complete Data bundles. The Simulator app receives the original base Data as non-executable files to exercise this preparation path; it never runs original device game code.
+
+## Live calculation engine
+
+`ci_build.py` builds the engine from this checkout with Go 1.27.3 before its long preparation steps and passes the result on; `--without-live-engine` is the explicit way to package none. By hand:
+
+```sh
+python native-live-engine/scripts/build.py --target ios --go GO --output ENGINE
+python ios-unified/package_unified.py ... --live-engine ENGINE/IdolyLive.framework --output Unified.ipa
+```
+
+Order: `build.py` links and ad-hoc signs the framework, inspects the signed bytes and records them in `ENGINE/build-report.json`. The packager then repeats the Mach-O checks, requires the report to match the binary and the pinned source, and copies the signed framework unchanged. The Simulator stage takes the `ios-simulator` build instead and the probe builder signs its copies again.
+
+The framework must contain exactly `IdolyLive`, `Info.plist` and `_CodeSignature/CodeResources`, at most 32MiB. The package adds `LocalServer/licenses/native-live-engine/` with the AGPL LICENSE, NOTICE, the four third-party notices and `source-manifest.json`. The manifest has the upstream commit and the SHA-256 of each copied upstream file, the C ABI adapter (`bridge.go`) and `ios/process_guard.c`; `build.py` refuses to build when one differs. It does not list `go.mod`, `go.sum` or the build script: NOTICE points to this repository's `native-live-engine/` at the app's source commit for the complete corresponding source. `live_engine` in the package report states whether the engine is included, that it is off by default, and its hashes, exports and dependencies. `delivery.py` and the preview stager `tools/stage_mp4_preview.py` bind all of these to the committed source and `device-live-engine-build.json`; they reject an IPA without the engine or its notices and any other file in either folder. `ci_build.py` stops when the finished package differs from what was requested. The binary is about 10MB, 3MB compressed.
+
+There is no x86_64 Simulator build. On an Intel host the probe app has no engine and the smoke test requires the server to report exactly that.

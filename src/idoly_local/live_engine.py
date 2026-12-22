@@ -53,9 +53,10 @@ def _load(path: Path) -> ctypes.CDLL:
             library.IdolyLiveSimulate.restype = ctypes.c_int
             if library.IdolyLiveABIVersion() != _ABI_VERSION:
                 raise ValueError("Unsupported native live ABI")
-        except Exception:
+        except Exception as error:
+            # The loader's own reason stays local; only the fixed text is sent.
             raise RpcFailure(RpcCode.FAILED_PRECONDITION,
-                             "Native live engine cannot load C ABI version 1") from None
+                             "Native live engine cannot load C ABI version 1") from error
         _LIBRARIES[canonical] = library
         return library
 
@@ -132,3 +133,56 @@ class NativeLiveEngine:
                         failed = True
             if failed:
                 raise RpcFailure(RpcCode.INTERNAL, "Native live engine could not release its response") from None
+
+
+class DeferredLiveEngine:
+    """Load the library for the first live instead of at server start.
+
+    A host that shares its process with the game uses this: Go's runtime and
+    fault handlers appear only when a live needs them, and a missing or rejected
+    library refuses that request without ever stopping the server.
+    """
+
+    def __init__(self, library: Path):
+        self._path = Path(library)
+        self._engine = self._reason = self._verified = None
+
+    def status(self) -> dict:
+        state = "loaded" if self._engine is not None else "failed" if self._reason is not None else "not_loaded"
+        return {"included": self._path.is_file(), "state": state, "verified": self._verified,
+                "reason": self._reason}
+
+    def _load(self) -> NativeLiveEngine:
+        if self._engine is None:
+            try:
+                self._engine = NativeLiveEngine(self._path)
+            except RpcFailure as failure:
+                # Name the signing or platform problem without the container
+                # path. The next live retries the load.
+                detail = str(failure.__cause__ or failure.details)
+                for path in (self._path.resolve(), self._path):
+                    detail = detail.replace(str(path), path.name)
+                self._reason = detail[:240]
+                raise
+            self._reason = self._verified = None
+        return self._engine
+
+    def simulate(self, prepared: dict) -> bytes:
+        result = self._load().simulate(prepared)
+        if self._verified is False:  # This live outdates an earlier failed check.
+            self._reason = self._verified = None
+        return result
+
+    def check(self) -> dict:
+        """Complete one real call without live data: an empty input must be refused."""
+        try:
+            self._load().simulate({})
+            failure = _invalid_response()
+        except RpcFailure as error:
+            failure = error
+        self._verified = failure.code == RpcCode.INVALID_ARGUMENT
+        if self._verified:
+            self._reason = None
+        elif self._engine is not None:  # A failed load recorded the loader's reason.
+            self._reason = failure.details[:240]
+        return self.status()

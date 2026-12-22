@@ -292,6 +292,89 @@ def test_missing_directory_or_unloadable_library_is_failed_precondition(monkeypa
     failure(lambda: NativeLiveEngine(path), RpcCode.FAILED_PRECONDITION)
 
 
+def test_deferred_engine_loads_once_on_the_first_live(fake_loader):
+    native, path, loads = fake_loader()
+    engine = live_engine.DeferredLiveEngine(path)
+    assert engine.status() == {"included": True, "state": "not_loaded", "verified": None, "reason": None}
+    assert not loads
+    assert engine.simulate({"input_version": 1}) == native.result
+    assert engine._load() is engine._load() and engine.status()["state"] == "loaded"
+    assert loads == [str(path.resolve())]
+
+
+def test_deferred_engine_reports_a_missing_library_without_loading(tmp_path):
+    engine = live_engine.DeferredLiveEngine(tmp_path / "IdolyLive.framework/IdolyLive")
+    failure(lambda: engine.simulate({}), RpcCode.FAILED_PRECONDITION)
+    assert engine.status() == {"included": False, "state": "failed", "verified": None,
+                               "reason": "Native live engine library is unavailable"}
+
+
+def test_deferred_engine_names_the_loader_error_without_the_app_path_and_retries(fake_loader, monkeypatch):
+    native, path, _loads = fake_loader()
+    working = live_engine.ctypes.CDLL
+
+    def rejected(name):
+        raise OSError(f"dlopen({name}, 0x0006): tried: '{name}' (code signature not valid)")
+
+    monkeypatch.setattr(live_engine.ctypes, "CDLL", rejected)
+    engine = live_engine.DeferredLiveEngine(path)
+    error = failure(lambda: engine.simulate({}), RpcCode.FAILED_PRECONDITION)
+    assert error.details == "Native live engine cannot load C ABI version 1"
+    observed = engine.status()
+    assert observed["state"] == "failed" and "code signature not valid" in observed["reason"]
+    assert str(path.parent) not in observed["reason"] and path.name in observed["reason"]
+    monkeypatch.setattr(live_engine.ctypes, "CDLL", working)
+    assert engine.simulate({}) == native.result
+    assert engine.status() == {"included": True, "state": "loaded", "verified": None, "reason": None}
+
+
+@pytest.mark.parametrize("status,verified", [(1, True), (0, False), (4, False)])
+def test_deferred_engine_check_requires_the_empty_input_to_be_refused(fake_loader, status, verified):
+    native = FakeNative(status=status, result=b"result" if status == 0 else None,
+                        error=None if status == 0 else b"refused")
+    native, path, _loads = fake_loader(native)
+    observed = live_engine.DeferredLiveEngine(path).check()
+    assert observed["state"] == "loaded" and observed["verified"] is verified
+    assert (observed["reason"] is None) is verified and not native.buffers
+
+
+def test_deferred_engine_drops_an_old_failure_after_a_good_check_or_live(fake_loader):
+    native, path, _loads = fake_loader()
+    engine = live_engine.DeferredLiveEngine(path)
+    works = {"included": True, "state": "loaded", "verified": True, "reason": None}
+
+    def reply(status, result=None, error=None):
+        native.status, native.result, native.error = status, result, error
+        native.freed.clear()  # A later allocation may reuse a released address.
+
+    for detail in (b"panic", b"another panic"):
+        reply(4, error=detail)
+        assert engine.check() == {**works, "verified": False, "reason": "Native live engine: " + detail.decode()}
+    reply(1, error=b"refused")
+    assert engine.check() == works
+    reply(4, error=b"panic")
+    failure(lambda: engine.simulate({}), RpcCode.INTERNAL)
+    assert engine.status() == works  # A refused live says nothing about the check.
+    reply(4, error=b"panic")
+    engine.check()
+    reply(0, result=b"live")
+    assert engine.simulate({}) == b"live"
+    assert engine.status() == {**works, "verified": None}
+    reply(1, error=b"refused")
+    engine.check(); reply(0, result=b"live"); engine.simulate({})
+    assert engine.status() == works
+
+
+def test_deferred_engine_forgets_a_failed_check_once_the_library_loads(fake_loader):
+    native, path, _loads = fake_loader(FakeNative(status=2, result=None, error=b"unsupported"))
+    raw = path.read_bytes(); path.unlink()
+    engine = live_engine.DeferredLiveEngine(path)
+    assert engine.check()["verified"] is False and engine.status()["state"] == "failed"
+    path.write_bytes(raw)
+    failure(lambda: engine.simulate({}), RpcCode.UNIMPLEMENTED)
+    assert engine.status() == {"included": True, "state": "loaded", "verified": None, "reason": None}
+
+
 @pytest.fixture(scope="module")
 def real_library():
     path = Path("/workspace/shared/artifacts/live-native-bridge/linux/libidoly_live.so")

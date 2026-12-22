@@ -32,7 +32,7 @@ PACKAGE_REPORT = IPA.replace(".ipa", ".report.json")
 MIB = 1024 * 1024
 CHUNK = 128 * 1024
 MAX_ARCHIVE = 768 * MIB
-MAX_IPA = 600 * MIB
+MAX_IPA = 700 * MIB
 MAX_SMALL = 8 * MIB
 MAX_METADATA = 32 * MIB
 MAX_PROOF = 8 * MIB
@@ -65,6 +65,8 @@ DELIVERY_SOURCES = ("ios-unified/delivery.py", ".github/workflows/build-server-a
                     "tools/publish_binary_bundle_lfs.py",
                     "ios-unified/delivery-pins/client-languages-real-v3.manifest.json",
                     "ios-unified/ci_build.py", "ios-unified/package_unified.py", "ios-unified/runtime_inputs.json",
+                    "native-live-engine/scripts/build.py", "native-live-engine/ios/process_guard.c",
+                    "native-live-engine/source-manifest.json",
                     "tools/build_startup_translation_receipt.py", "src/idoly_local/startup_receipt.py",
                     "tools/prepare_latest_server_data.py", "tools/latest_server_data_pin.py", "data/latest-server-data-pin.json",
                     "data/latest-server-overlay.zip", "data/love-server-data-pin.json", "data/love-reference.json", "data/love-adv-proof.json",
@@ -440,6 +442,41 @@ def verify_bundled_startup_receipt(archive, prefix, package_report, members, gua
              "startup_receipt_layer_binding_invalid")
 
 
+def verify_live_engine(archive, prefix, package_report, members):
+    """Bind the packaged engine and its AGPL notices to this source and build."""
+    engine = ROOT / "native-live-engine"
+    builder = load_module("delivery_live_engine_build", engine / "scripts/build.py")
+    manifest, build = small_json(engine / "source-manifest.json"), small_json(members / "device-live-engine-build.json")
+    reported = package_report.get("live_engine")
+    need(type(reported) is dict and reported.get("included") is True and reported.get("default_enabled") is False
+         and reported.get("upstream_commit") == build.get("upstream_commit") == manifest["upstream_commit"]
+         and reported.get("adapter_sha256") == manifest["adapter_sha256"]
+         and build.get("process_guard_sha256") == sha(engine / "ios/process_guard.c")
+         and build.get("target") == "ios" and reported.get("sha256") == build.get("library_sha256"),
+         "live_engine_report_differs")
+    folder = prefix + "Frameworks/IdolyLive.framework/"
+    framework = {folder + name for name in ("IdolyLive", "Info.plist", "_CodeSignature/CodeResources")}
+    notices = {prefix + "LocalServer/licenses/native-live-engine/" + name: engine / name for name in builder.NOTICES}
+    entries = [item for item in archive.infolist() if not item.is_dir()
+               and item.filename.startswith((folder, prefix + "LocalServer/licenses/native-live-engine/"))]
+    need(len(entries) == len(framework) + len(notices)
+         and {item.filename for item in entries} == framework | set(notices)
+         and all(0 < item.file_size <= builder.MAX_IOS_LIBRARY and not item.flag_bits & 1
+                 and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG) for item in entries),
+         "live_engine_inventory_differs")
+    for item in entries:
+        raw = archive.read(item)
+        digest = hashlib.sha256(raw).hexdigest()
+        need(package_report.get("member_sha256", {}).get(item.filename) == digest, "live_engine_member_sha256_differs")
+        need(item.filename not in notices or digest == sha(notices[item.filename]), "live_engine_notice_differs")
+        if item.filename == folder + "IdolyLive":
+            need(digest == build["library_sha256"], "live_engine_binary_differs")
+            try:
+                builder.check_ios_library(raw, "ios")
+            except ValueError:
+                raise DeliveryError("live_engine_binary_invalid") from None
+
+
 def check_proof_budget(report_bytes, existing_generated_bytes):
     need(type(report_bytes) is int and report_bytes >= 0
          and type(existing_generated_bytes) is int and existing_generated_bytes >= 0
@@ -625,6 +662,7 @@ def verify_members(members, proof, source, run, artifact, guard):
      assert json.loads(z.read(prefix+'LocalServer/client-languages.json'))==descriptor
      verify_bundled_payload_pin(z,prefix,report)
      verify_bundled_startup_receipt(z,prefix,report,members,guard)
+     verify_live_engine(z,prefix,report,members)
      zipped=z.getinfo(prefix+'LocalServer/client-languages.zip');assert zipped.file_size==descriptor['bytes']
      with z.open(zipped) as incoming:
       digest=hashlib.sha256()
@@ -916,7 +954,7 @@ def selected_members(archive):
             metadata += item.file_size
             need(metadata <= MAX_METADATA, "metadata_total_bound")
         files[base] = item
-    need({IPA, PACKAGE_REPORT, "SHA256SUMS", "README.txt", "simulator-smoke.json", "keyboard-lifecycle-native-test.json", "local-http-native-test.json", "octo-budget-native-test.json", "unity-host-native-test.json", "probe-build.json", "server-data-upgrade.json", "server-data-korean-refresh.json", "startupTranslations.json"} <= files.keys(), "required_artifact_members_missing")
+    need({IPA, PACKAGE_REPORT, "SHA256SUMS", "README.txt", "simulator-smoke.json", "keyboard-lifecycle-native-test.json", "local-http-native-test.json", "octo-budget-native-test.json", "unity-host-native-test.json", "probe-build.json", "server-data-upgrade.json", "server-data-korean-refresh.json", "startupTranslations.json", "device-live-engine-build.json"} <= files.keys(), "required_artifact_members_missing")
     return files
 
 

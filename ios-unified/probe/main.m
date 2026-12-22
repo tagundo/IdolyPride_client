@@ -201,6 +201,18 @@ static NSDictionary *ProbeHostStatus(NSString *reply) {
                 @"asset_url":ProbeScalar(runtime, @"asset_url")}}};
 }
 
+// Copies the server's own reply and adds what loading Go must not have changed.
+static NSDictionary *ProbeLiveEngine(NSString *reply, NSString *directoryBefore) {
+    NSDictionary *value = ProbeObject(reply);
+    NSDictionary *result = [value[@"result"] isKindOfClass:NSDictionary.class] ? value[@"result"] : @{};
+    NSMutableDictionary *observed = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"included", @"state", @"verified", @"reason"]) observed[key] = ProbeScalar(result, key);
+    observed[@"reply_ok"] = ProbeScalar(value, @"ok");
+    observed[@"sigpipe_still_ignored"] = @(ProbeSignalValid(ProbeSignalObservation(), YES));
+    observed[@"working_directory_unchanged"] = @([NSFileManager.defaultManager.currentDirectoryPath isEqualToString:directoryBefore]);
+    return observed;
+}
+
 static BOOL ProbeWrite(NSString *name, NSDictionary *value) {
     if ([name hasPrefix:@"embedded-probe"])
         name = [ProbeReportStem() stringByAppendingString:[name substringFromIndex:@"embedded-probe".length]];
@@ -1726,6 +1738,7 @@ static NSDictionary *ProbeKeyboardObservation(void) {
 - (void)observeMenuDismissal:(UINavigationController *)navigation report:(NSMutableDictionary *)report
                        menu:(NSMutableDictionary *)menu started:(NSTimeInterval)started observations:(NSUInteger)observations;
 - (void)finishReport:(NSDictionary *)report;
+- (void)writeFinalReport:(NSMutableDictionary *)complete;
 @end
 
 @implementation IDProbeCoordinator
@@ -2225,7 +2238,17 @@ static NSDictionary *ProbeKeyboardObservation(void) {
     });
 }
 - (void)finishReport:(NSDictionary *)report {
-    NSMutableDictionary *complete=[report mutableCopy];
+    // Last, so the engine loads beside CPython, WebKit and the running server.
+    // This calls the server command directly: the settings page's button also
+    // passes the action list in IdolySettings.m, which only unit tests cover.
+    NSString *directory = NSFileManager.defaultManager.currentDirectoryPath;
+    IdolyEmbeddedServerCommand(@"{\"id\":3,\"action\":\"live_engine_check\"}", ^(NSString *reply) {
+        NSMutableDictionary *complete=[report mutableCopy];
+        complete[@"live_engine"]=ProbeLiveEngine(reply, directory);
+        [self writeFinalReport:complete];
+    });
+}
+- (void)writeFinalReport:(NSMutableDictionary *)complete {
     complete[@"unity_host_probe"]=probeHostProof.copy;
     complete[@"interface_language_cycle"]=self.interfaceLanguageCycle.copy ?: @[];
     complete[@"language_save"]=self.languageSave ?: @{};

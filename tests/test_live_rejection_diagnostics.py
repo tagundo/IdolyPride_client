@@ -69,6 +69,17 @@ def test_fixed_symbols_and_korean_labels_never_copy_error_detail(detail, reason,
     assert len("RPC " + START + " -> UNIMPLEMENTED [" + result + "]") < 400
 
 
+@pytest.mark.parametrize('detail,reason,label', [
+    ("Native live engine library is unavailable", "engine_missing", "포함되지 않음"),
+    ("Native live engine cannot load C ABI version 1", "engine_load_failed", "불러오지 못함"),
+])
+def test_deferred_engine_failures_have_a_fixed_reason_only_for_quest_start(detail, reason, label):
+    result = format_quest_start_rejection(START, RpcCode.FAILED_PRECONDITION, detail)
+    assert result.startswith("live_rejection=" + reason + " · ") and label in result
+    assert format_quest_start_rejection('/api.Deck/Save', RpcCode.FAILED_PRECONDITION, detail) is None
+    assert format_quest_start_rejection(START, RpcCode.FAILED_PRECONDITION, detail + CANARY) is None
+
+
 @pytest.mark.parametrize('detail', [CANARY, "Native live engineX: " + CANARY, None, 123])
 def test_unclassified_future_or_malformed_detail_is_fixed(detail):
     assert format_quest_start_rejection(START, RpcCode.UNIMPLEMENTED, detail) == (

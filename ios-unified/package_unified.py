@@ -21,6 +21,7 @@ UNITY = 'Frameworks/UnityFramework.framework/UnityFramework'
 PRESENTATION = 'Frameworks/IdolyPresentation.dylib'
 PACKAGED_SERVER_DATA = {'pin':'../data/latest-server-data-pin.json','policy':'latest-cohort-overlay-v1'}
 KOREAN_MASTER_REFRESH = {'pin':'../data/korean-master-data-pin.json','policy':'korean-master-refresh-v1'}
+LIVE_ENGINE_ROOT = HERE.parent / 'native-live-engine'
 
 def candidate_bundle_version():
     value=os.environ.get('IDOLY_RELEASE_VERSION')
@@ -236,7 +237,40 @@ def startup_translation_files(archive_path, metadata_path):
     return {'LocalServer/startupTranslations.zip':archive_path}, {'LocalServer/startupTranslations.json':raw}, metadata
 
 
-def bundle_files(runtime_root, native_framework, server_data, translations, target, manifest, web_root=None, *, allow_unsigned_native=False, client_languages=None, client_languages_metadata=None, server_data_upgrade_proof=None,server_data_korean_refresh_proof=None,startup_translations=None,startup_translations_metadata=None):
+def live_engine_files(framework, target):
+    """Admit only the audited, source-built engine framework with its notices."""
+    if framework is None:
+        return {}, {'schema':1,'included':False}
+    framework = Path(framework)
+    require(framework.name == 'IdolyLive.framework' and framework.is_dir() and not framework.is_symlink(), 'Exact live engine framework required')
+    require(not any(p.is_symlink() for p in framework.rglob('*')), 'Live engine framework contains a symlink')
+    names = {str(p.relative_to(framework)) for p in framework.rglob('*') if p.is_file()}
+    require(names == {'IdolyLive', 'Info.plist', '_CodeSignature/CodeResources'}, 'Live engine framework inventory differs')
+    require(regular(framework / 'Info.plist').st_size <= 128 * 1024, 'Live engine Info.plist exceeds bound')
+    info = plistlib.loads((framework / 'Info.plist').read_bytes())
+    require(info.get('CFBundleExecutable') == 'IdolyLive' and info.get('CFBundlePackageType') == 'FMWK'
+            and info.get('CFBundleSupportedPlatforms') == ['iPhoneOS' if target == 'device' else 'iPhoneSimulator'], 'Live engine metadata differs')
+    spec = importlib.util.spec_from_file_location('idoly_live_engine_build', LIVE_ENGINE_ROOT / 'scripts/build.py')
+    builder = importlib.util.module_from_spec(spec); spec.loader.exec_module(builder)
+    engine_target = 'ios' if target == 'device' else 'ios-simulator'
+    image = audit_macho(framework / 'IdolyLive', target, require_signature=True, maximum=builder.MAX_IOS_LIBRARY)
+    checked = builder.check_ios_library((framework / 'IdolyLive').read_bytes(), engine_target)
+    report_path = framework.parent / 'build-report.json'
+    require(regular(report_path).st_size <= 256 * 1024, 'Live engine build report exceeds bound')
+    report = json.loads(report_path.read_bytes())
+    manifest = builder.verify_sources()
+    require(report.get('target') == engine_target and report.get('library_sha256') == image['sha256'] and report.get('library_bytes') == image['bytes']
+            and report.get('abi_version') == 1 and report.get('upstream_commit') == manifest['upstream_commit'] and report.get('no_db_or_server_dependencies') is True
+            and all(report.get(key) == value for key, value in checked.items()), 'Live engine build report differs from its binary')
+    files = {'Frameworks/IdolyLive.framework/' + name: framework / name for name in sorted(names)}
+    files.update({'LocalServer/licenses/native-live-engine/' + name: LIVE_ENGINE_ROOT / name for name in builder.NOTICES})
+    proof = {'schema':1,'included':True,'default_enabled':False,'sha256':image['sha256'],'bytes':image['bytes'],'go_version':report.get('go_version'),
+             'upstream_commit':manifest['upstream_commit'],'adapter_sha256':manifest['adapter_sha256'],'ruleset':report.get('ruleset'),
+             **checked,'notices':sorted(builder.NOTICES),'device_execution_tested':False}
+    return files, proof
+
+
+def bundle_files(runtime_root, native_framework, server_data, translations, target, manifest, web_root=None, *, allow_unsigned_native=False, client_languages=None, client_languages_metadata=None, server_data_upgrade_proof=None,server_data_korean_refresh_proof=None,startup_translations=None,startup_translations_metadata=None,live_engine=None):
     files, runtime = runtime_files(runtime_root, target, manifest)
     data_provenance=server_data_provenance(server_data,manifest,server_data_upgrade_proof,server_data_korean_refresh_proof)
     verify_file(translations, manifest['inputs']['translations'])
@@ -251,6 +285,8 @@ def bundle_files(runtime_root, native_framework, server_data, translations, targ
         require(not p.is_symlink(), 'Native framework contains a symlink')
         if p.is_file():
             relative = 'Frameworks/IdolyEmbeddedServer.framework/' + str(p.relative_to(native_framework)); require(relative not in files, 'Native framework overlaps runtime'); files[relative] = p
+    engine_files, engine_proof = live_engine_files(live_engine, target)
+    require(not set(engine_files) & set(files), 'Live engine overlaps runtime'); files.update(engine_files)
     files['LocalServer/ServerData.zip'] = Path(server_data); files['LocalServer/bundledTranslations.zip'] = Path(translations)
     language_files, language_proof = client_language_files(client_languages, client_languages_metadata, manifest)
     files.update(language_files)
@@ -267,7 +303,7 @@ def bundle_files(runtime_root, native_framework, server_data, translations, targ
         require(0 < len(raw_pin) <= 4096, 'Bundled payload pin exceeds bound')
         generated['LocalServer/payload-pin.json'] = raw_pin
     require(len(files) <= manifest['capacity']['max_archive_entries'], 'Unified app inventory exceeds bound')
-    return files, generated, {'runtime':runtime,'native':native,'client_languages':language_proof,'server_data_provenance':data_provenance,'startup_translations':startup_proof}
+    return files, generated, {'runtime':runtime,'native':native,'client_languages':language_proof,'server_data_provenance':data_provenance,'startup_translations':startup_proof,'live_engine':engine_proof}
 
 
 def verify_unity_patch(incoming, patched, original_sha256):
@@ -298,10 +334,10 @@ def verify_unity_patch(incoming, patched, original_sha256):
     return {'original_sha256':old_hash.hexdigest(),'patched_sha256':new_hash.hexdigest(),'bytes':size,'changed_ranges':[[16,24],[32 + old_size,32 + old_size + length]],'load_path':LOAD_PATH,'code_moved':False,'all_other_Unity_bytes_equal':True}
 
 
-def stage_app(runtime_root,native_framework,server_data,translations,output,*,target='simulator',manifest=None,web_root=None,client_languages=None,client_languages_metadata=None,base_ipa=None,server_data_upgrade_proof=None,server_data_korean_refresh_proof=None,startup_translations=None,startup_translations_metadata=None):
+def stage_app(runtime_root,native_framework,server_data,translations,output,*,target='simulator',manifest=None,web_root=None,client_languages=None,client_languages_metadata=None,base_ipa=None,server_data_upgrade_proof=None,server_data_korean_refresh_proof=None,startup_translations=None,startup_translations_metadata=None,live_engine=None):
     manifest = _packaging_manifest(manifest)
     renderer_program_proof=renderer_program_assets(base_ipa,client_languages,manifest); require(target == 'simulator', 'Stage-only app is reserved for the Simulator probe'); output = Path(output); require(not output.exists(), 'Fresh prepared app output required')
-    files, generated, proofs = bundle_files(runtime_root,native_framework,server_data,translations,target,manifest,web_root,allow_unsigned_native=True,client_languages=client_languages,client_languages_metadata=client_languages_metadata,server_data_upgrade_proof=server_data_upgrade_proof,server_data_korean_refresh_proof=server_data_korean_refresh_proof,startup_translations=startup_translations,startup_translations_metadata=startup_translations_metadata); output.mkdir(parents=True)
+    files, generated, proofs = bundle_files(runtime_root,native_framework,server_data,translations,target,manifest,web_root,allow_unsigned_native=True,client_languages=client_languages,client_languages_metadata=client_languages_metadata,server_data_upgrade_proof=server_data_upgrade_proof,server_data_korean_refresh_proof=server_data_korean_refresh_proof,startup_translations=startup_translations,startup_translations_metadata=startup_translations_metadata,live_engine=live_engine); output.mkdir(parents=True)
     for name,path in files.items():
         dest = output / name; dest.parent.mkdir(parents=True,exist_ok=True)
         with path.open('rb') as incoming,dest.open('xb') as outgoing: stream_copy(incoming,outgoing,regular(path).st_size)
@@ -311,16 +347,17 @@ def stage_app(runtime_root,native_framework,server_data,translations,output,*,ta
     data = stage_base_data(base_ipa,output,proofs['client_languages']['manifest'],manifest) if proofs['client_languages'] else None
     report = {'schema':1,'target':target,'prepared_app':str(output),'files':len(files)+len(generated)+(data['files'] if data else 0),'client_languages':proofs['client_languages'],'base_Data':data,'renderer_program_assets':renderer_program_proof,'executable_and_Info_provided_by_probe':True,'actual_simulator_execution':False,'native_signing_deferred_to_probe':True}
     if proofs['startup_translations'] is not None: report['startup_translations']=proofs['startup_translations']
+    report['live_engine']=proofs['live_engine']
     return report
 
 
-def package(base_ipa,patched_unity,runtime_root,native_framework,server_data,translations,output,*,source_commit,manifest=None,web_root=None,client_languages=None,client_languages_metadata=None,server_data_upgrade_proof=None,server_data_korean_refresh_proof=None,startup_translations=None,startup_translations_metadata=None,stock_ipa=None,presentation_library=None,presentation_plan=None):
+def package(base_ipa,patched_unity,runtime_root,native_framework,server_data,translations,output,*,source_commit,manifest=None,web_root=None,client_languages=None,client_languages_metadata=None,server_data_upgrade_proof=None,server_data_korean_refresh_proof=None,startup_translations=None,startup_translations_metadata=None,stock_ipa=None,presentation_library=None,presentation_plan=None,live_engine=None):
     manifest = _packaging_manifest(manifest)
     require(re.fullmatch('[0-9a-f]{40}',source_commit or ''), 'Exact unified source commit required')
     verify_file(base_ipa,manifest['inputs']['base_ipa'])
     renderer_program_proof=renderer_program_assets(base_ipa,client_languages,manifest)
     output = Path(output); partial = output.with_suffix(output.suffix + '.partial'); require(not output.exists() and not partial.exists(), 'Fresh unified IPA output required')
-    files, generated, proofs = bundle_files(runtime_root,native_framework,server_data,translations,'device',manifest,web_root,client_languages=client_languages,client_languages_metadata=client_languages_metadata,server_data_upgrade_proof=server_data_upgrade_proof,server_data_korean_refresh_proof=server_data_korean_refresh_proof,startup_translations=startup_translations,startup_translations_metadata=startup_translations_metadata)
+    files, generated, proofs = bundle_files(runtime_root,native_framework,server_data,translations,'device',manifest,web_root,client_languages=client_languages,client_languages_metadata=client_languages_metadata,server_data_upgrade_proof=server_data_upgrade_proof,server_data_korean_refresh_proof=server_data_korean_refresh_proof,startup_translations=startup_translations,startup_translations_metadata=startup_translations_metadata,live_engine=live_engine)
     fresh = any(value is not None for value in (stock_ipa,presentation_library,presentation_plan))
     require(not fresh or all(value is not None for value in (stock_ipa,presentation_library,presentation_plan)),
             'Stock IPA, fresh presentation library and plan are all required')
@@ -410,14 +447,15 @@ def package(base_ipa,patched_unity,runtime_root,native_framework,server_data,tra
         report['fresh_presentation_source_build'] = unity['presentation_library']
     if proofs['server_data_provenance'] is not None: report['server_data_provenance']=proofs['server_data_provenance']
     if proofs['startup_translations'] is not None: report['startup_translations']=proofs['startup_translations']
+    report['live_engine']=proofs['live_engine']
     output.with_suffix('.report.json').write_text(json.dumps(report,indent=2)+'\n'); return report
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__); p.add_argument('--runtime-root',type=Path,required=True); p.add_argument('--native-framework',type=Path,required=True); p.add_argument('--server-data',type=Path,required=True); p.add_argument('--server-data-upgrade-proof',type=Path); p.add_argument('--server-data-korean-refresh-proof',type=Path); p.add_argument('--startup-translations',type=Path); p.add_argument('--startup-translations-metadata',type=Path); p.add_argument('--translations',type=Path,required=True); p.add_argument('--output',type=Path,required=True); p.add_argument('--client-languages',type=Path); p.add_argument('--client-languages-metadata',type=Path); p.add_argument('--stage-only',action='store_true'); p.add_argument('--target',choices=tuple(PLATFORMS),default='device'); p.add_argument('--base-ipa',type=Path); p.add_argument('--patched-unity',type=Path); p.add_argument('--source-commit'); p.add_argument('--stock-ipa',type=Path); p.add_argument('--presentation-library',type=Path); p.add_argument('--presentation-plan',type=Path); a = p.parse_args()
-    if a.stage_only: report = stage_app(a.runtime_root,a.native_framework,a.server_data,a.translations,a.output,target=a.target,client_languages=a.client_languages,client_languages_metadata=a.client_languages_metadata,base_ipa=a.base_ipa,server_data_upgrade_proof=a.server_data_upgrade_proof,server_data_korean_refresh_proof=a.server_data_korean_refresh_proof,startup_translations=a.startup_translations,startup_translations_metadata=a.startup_translations_metadata)
+    p = argparse.ArgumentParser(description=__doc__); p.add_argument('--runtime-root',type=Path,required=True); p.add_argument('--native-framework',type=Path,required=True); p.add_argument('--server-data',type=Path,required=True); p.add_argument('--server-data-upgrade-proof',type=Path); p.add_argument('--server-data-korean-refresh-proof',type=Path); p.add_argument('--startup-translations',type=Path); p.add_argument('--startup-translations-metadata',type=Path); p.add_argument('--translations',type=Path,required=True); p.add_argument('--output',type=Path,required=True); p.add_argument('--client-languages',type=Path); p.add_argument('--client-languages-metadata',type=Path); p.add_argument('--stage-only',action='store_true'); p.add_argument('--target',choices=tuple(PLATFORMS),default='device'); p.add_argument('--base-ipa',type=Path); p.add_argument('--patched-unity',type=Path); p.add_argument('--source-commit'); p.add_argument('--stock-ipa',type=Path); p.add_argument('--presentation-library',type=Path); p.add_argument('--presentation-plan',type=Path); p.add_argument('--live-engine',type=Path,help='Optional IdolyLive.framework next to its build-report.json'); a = p.parse_args()
+    if a.stage_only: report = stage_app(a.runtime_root,a.native_framework,a.server_data,a.translations,a.output,target=a.target,client_languages=a.client_languages,client_languages_metadata=a.client_languages_metadata,base_ipa=a.base_ipa,server_data_upgrade_proof=a.server_data_upgrade_proof,server_data_korean_refresh_proof=a.server_data_korean_refresh_proof,startup_translations=a.startup_translations,startup_translations_metadata=a.startup_translations_metadata,live_engine=a.live_engine)
     else:
         require(a.target == 'device' and a.base_ipa and a.patched_unity and a.source_commit, 'Device IPA requires exact source, base IPA and patched Unity')
-        report = package(a.base_ipa,a.patched_unity,a.runtime_root,a.native_framework,a.server_data,a.translations,a.output,source_commit=a.source_commit,client_languages=a.client_languages,client_languages_metadata=a.client_languages_metadata,server_data_upgrade_proof=a.server_data_upgrade_proof,server_data_korean_refresh_proof=a.server_data_korean_refresh_proof,startup_translations=a.startup_translations,startup_translations_metadata=a.startup_translations_metadata,stock_ipa=a.stock_ipa,presentation_library=a.presentation_library,presentation_plan=a.presentation_plan)
+        report = package(a.base_ipa,a.patched_unity,a.runtime_root,a.native_framework,a.server_data,a.translations,a.output,source_commit=a.source_commit,client_languages=a.client_languages,client_languages_metadata=a.client_languages_metadata,server_data_upgrade_proof=a.server_data_upgrade_proof,server_data_korean_refresh_proof=a.server_data_korean_refresh_proof,startup_translations=a.startup_translations,startup_translations_metadata=a.startup_translations_metadata,stock_ipa=a.stock_ipa,presentation_library=a.presentation_library,presentation_plan=a.presentation_plan,live_engine=a.live_engine)
     print(json.dumps({'status':'PASS_PREPARED_UNIFIED_IOS_PACKAGE','output':str(a.output),'physical_execution_verified':False}))
 if __name__ == '__main__': main()

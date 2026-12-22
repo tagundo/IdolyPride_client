@@ -2,6 +2,7 @@
   "upstream_repository": "https://github.com/vertesan/solis-server",
   "upstream_commit": "9b67c06939403d7035e1795745f791340a775868",
   "ruleset": "live-v5",
+  "ios_process_guard_sha256": "0e00c18e6cde0e82c5d5060b9a2575245d6165cb0fe10115b1940b16425e8257",
   "copied_files": [
     {
       "file": "internal/makino/live/beat_coefficient.go",
