@@ -126,7 +126,8 @@ def package_fixture(tmp_path,target='device'):
     replacement=tmp_path/'Unity';replacement.write_bytes(patched(unity));manifest={'inputs':{'base_ipa':{'bytes':source.stat().st_size,'sha256':sha(source.read_bytes())},'original_unity':{'sha256':sha(unity)},'server_data':{'bytes':data.stat().st_size,'sha256':sha(data.read_bytes())},'translations':{'bytes':trans.stat().st_size,'sha256':sha(trans.read_bytes()),'manifest_sha256':'a'*64,'version':'0.3.31'}},'capacity':{'max_runtime_bytes':2*1024**2,'max_archive_entries':8192,'max_ipa_bytes':8*1024**2,'max_expanded_bytes':16*1024**2}}
     return root,native_root,data,trans,source,replacement,manifest,web
 
-def test_full_small_package_preserves_original_main_and_sdk(tmp_path):
+def test_full_small_package_preserves_original_main_and_sdk(tmp_path,monkeypatch):
+    monkeypatch.delenv("IDOLY_RELEASE_VERSION",raising=False)
     runtime_root,nat,data,trans,source,replacement,manifest,web=package_fixture(tmp_path);out=tmp_path/'unified.ipa';report=package.package(source,replacement,runtime_root,nat,data,trans,out,source_commit='b'*40,manifest=manifest,web_root=web)
     assert report['original_SDK_members_unchanged'] and report['max_stream_chunk_bytes']==65536 and not report['actual_device_or_PlayCover_execution']
     with ZipFile(out) as z:
