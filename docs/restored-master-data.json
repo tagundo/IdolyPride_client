@@ -1,0 +1,227 @@
+{
+  "master_version": "6b77e0d8a64b26d5bebd09a7c19a47f2dfad2af914c5160418aa2e7292e13a11",
+  "module": "src/idoly_local/restored_master_data.py",
+  "policy": "restored-master-tables-v1",
+  "schema": 1,
+  "schema_sha256": "c82cee62abdca7144d11e710a6f773211464a89d2ddede207999a0a5e7aec8ad",
+  "source": {
+    "bytes": 198675046,
+    "sha256": "3ea45bd9fba07d35cf366d50e8bc7604aeb67ea0aa1cd55f751474a75724dbce"
+  },
+  "tables": {
+    "ActivityAbility": {
+      "json_bytes": 23463,
+      "json_sha256": "dfd041697829e55ced18d81a9534261b4cb485cd1e0a35cfe7a541e613eb98a2",
+      "pack": {
+        "bytes": 24576,
+        "file_name": "67370e42959300419dd5fda3158e424882271462af3ed1d880a01be767fa7fde",
+        "sha256": "9e8c6bbb8a778fb8d0847b8df72980310c21554ca6ac2494cd2110efffbf496f"
+      },
+      "rows": 23,
+      "source_rows": 23
+    },
+    "CardDuplicateExp": {
+      "json_bytes": 145,
+      "json_sha256": "d0357484327f91ba6b57a9c4191256eade9ffaefdd0feccaa2f5f746675f28b2",
+      "pack": {
+        "bytes": 8192,
+        "file_name": "bb15de6aeb9f8439016a9d3056afbd297fa0fcae5ee15b7124a870611416f128",
+        "sha256": "618b9c2e771c2f5d81680d9cebd40d1f8ba40fe967b47abbbfa32c4ec37874ff"
+      },
+      "rows": 5,
+      "source_rows": 5
+    },
+    "CardDuplicateReward": {
+      "json_bytes": 3340,
+      "json_sha256": "5213da39260845e179b631cee698b52b579fdecd643d990dc0990799a3d6f465",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "32f10ecd41d0abb4640b984a5d40f122e08e205b5c2ef28dc9ac9d4a11807ea2",
+        "sha256": "1778eac66710b7afbe1309a423f96e6f96d3d4c8cbf22e5618800025028b0f3f"
+      },
+      "rows": 40,
+      "source_rows": 40
+    },
+    "CardEvolution": {
+      "json_bytes": 953,
+      "json_sha256": "6ec001f1b57a82bc510b95978dbf1a3d23d92f0d723b10ffbd72a5d2985c3ac6",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "a6ea29f4050f75238c6e2a9084692c80945c9e8404b99f5810817f7e6204eea6",
+        "sha256": "debad6ee873634a5c8ab9884b7465e427db49ea18236e4477fe68da384c4656b"
+      },
+      "rows": 9,
+      "source_rows": 9
+    },
+    "CardEvolutionLevel": {
+      "json_bytes": 169,
+      "json_sha256": "46bee1b2ef23da242528a5c449b8965a331077dcaa86359d10d64805ae29fe4e",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "df7d64a330afdb94b566bfec9f82310a6c462edcf998f607621c6e7a38a27180",
+        "sha256": "c2beb901f75376aa3d299843cf87017d6a3df8eb344a406b2ddc71d04a6826a7"
+      },
+      "rows": 2,
+      "source_rows": 2
+    },
+    "CardEvolutionLevelRelease": {
+      "json_bytes": 93,
+      "json_sha256": "fcbf202d9fa786716f30bf5fb7cab00ba52962877fb4dcaa42a81b5b882f0231",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "3d4e78edb4d5a50d3fd6b48ffca1cb55d68692f4bb89c1d31a2a818fd0903f09",
+        "sha256": "a200a805b79d022e22839573bee651abbabfdcad7663ce3f18905dce31b6b275"
+      },
+      "rows": 1,
+      "source_rows": 1
+    },
+    "CardRank": {
+      "json_bytes": 1149,
+      "json_sha256": "79340e69083b0bc28bfc8dba6f47316fdcfde1d18bf8c126023cea2f020086c8",
+      "pack": {
+        "bytes": 8192,
+        "file_name": "872be4be6e97c76c58cc06bc391957f1606d9e38a103612d919a2f522d3bf520",
+        "sha256": "169653b1943fb28b6f165b0ed8a673394c3d895a905705a722fe60b0e22172de"
+      },
+      "rows": 16,
+      "source_rows": 16
+    },
+    "FunctionLock": {
+      "json_bytes": 4549,
+      "json_sha256": "b2af1051fab43e24544c855c0e04a60ffbd5ba24fb22b6579672f03fff7241be",
+      "pack": {
+        "bytes": 8192,
+        "file_name": "515cc3286936ed2b15426cb1ecf4ed3bab3557bd17b292bf8be881c68472fc63",
+        "sha256": "37d9b66899d1a758319c053ce09b9aa64c759c17c896c8d221229b31f48d168e"
+      },
+      "rows": 52,
+      "source_rows": 52
+    },
+    "Gacha": {
+      "filter": {
+        "field": "id",
+        "values": [
+          "gacha-item-21-0624-03-ticket-piece",
+          "gacha-item-21-0624-04-ticket-r5-piece",
+          "gacha-ticket-21-0816-01-r5"
+        ]
+      },
+      "json_bytes": 5559,
+      "json_sha256": "50cd74ab7c4fc823b0a6dfc7f86a392e0be5d8418703ae011819ae3a44f5ced9",
+      "pack": {
+        "bytes": 8839168,
+        "file_name": "edf94e748310a29111a48287354b70f778ffa949b9f292de33cc57e3647ad869",
+        "sha256": "133727df52771dfe18db2280cca4464b3a7bb3b48f8c62ada462d36ee331d64b"
+      },
+      "rows": 3,
+      "source_rows": 1644
+    },
+    "GachaButton": {
+      "filter": {
+        "field": "gachaId",
+        "values": [
+          "gacha-item-21-0624-03-ticket-piece",
+          "gacha-item-21-0624-04-ticket-r5-piece",
+          "gacha-ticket-21-0816-01-r5"
+        ]
+      },
+      "json_bytes": 1133,
+      "json_sha256": "85b1c3a2110ac48c7efabdd91fed9d1a15015afe89389aba4abc32c18639abff",
+      "pack": {
+        "bytes": 860160,
+        "file_name": "eb1e382b5c743b11ba3dd65df5f3d46cd6ce86b065077468380bac17460f516a",
+        "sha256": "6eb8a20c8cf1fe2d70bdefa246cc8dceba46f5e1ed9e7415bac58c4b18c5c842"
+      },
+      "rows": 3,
+      "source_rows": 3580
+    },
+    "LiveAbility": {
+      "json_bytes": 803329,
+      "json_sha256": "5534fa3b71569089e4e896ea595f45268edc3b2908724ca65909aa8b1659a395",
+      "pack": {
+        "bytes": 405504,
+        "file_name": "22c31d6373c2ee81a09bb31ebee47450867792f7b84c9cd7d930f19dff7bf591",
+        "sha256": "6927d0d997f0c594e9bd6e78174426b7565a6d64485d04fe267b7aedcb4f9997"
+      },
+      "rows": 544,
+      "source_rows": 544
+    },
+    "LoginBonus": {
+      "json_bytes": 101234,
+      "json_sha256": "9f46ae742720dc99f2499761b0491ade0ed83192ceb7599d68b77581def25aa9",
+      "pack": {
+        "bytes": 114688,
+        "file_name": "41acd9bfa97348fff8d57c0aff3b688357e208a3e91cc51e05ede3260eb29d8f",
+        "sha256": "07e651491f3cfd494ab1f4edd3242079ed366c58234304501a290a5144e6eaad"
+      },
+      "rows": 161,
+      "source_rows": 161
+    },
+    "LoginBonusText": {
+      "json_bytes": 2444,
+      "json_sha256": "a2e5a20c4b70e9fc3de7df442cc6ab2b89ac239b44ae169d851f0396e3ee8abb",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "1ba25f6c42f525286699ddae10c1c4f47c077cb09b5a6c124b692060e3d0d1ad",
+        "sha256": "cea964b8db82536264fc708820c1679051f5f702833e4d3e7f9b4750419e7993"
+      },
+      "rows": 20,
+      "source_rows": 20
+    },
+    "MusicMasteryLevel": {
+      "json_bytes": 783,
+      "json_sha256": "f2db2549d03e3e52d02b0849a68fd3bb10bc17c2de0d1ae737b0114e1fe551a6",
+      "pack": {
+        "bytes": 8192,
+        "file_name": "42c8bdc09d9eb4a9faf9fb281b5fbad4155cbccb08c1ccf342bd7fdc83b2c052",
+        "sha256": "81792cd21ba0a0a02d80bdd6bf2fc089c77ad3d4f2413671b644e30f06a3ce16"
+      },
+      "rows": 20,
+      "source_rows": 20
+    },
+    "MusicMasteryReward": {
+      "json_bytes": 233251,
+      "json_sha256": "9e12d26c157d9b66676eabaf4b4594f1e1e2c92c60df412bf2e874cf8b19997d",
+      "pack": {
+        "bytes": 270336,
+        "file_name": "4e638b7d8a6214c28aa59897640808472ea974a96b40b7ebecf3db2fcd779c87",
+        "sha256": "6fa3fcd72c47b7b8cd35e9b3bdcb717cfafeacb92bd39f55986cc8bccfdfb669"
+      },
+      "rows": 2520,
+      "source_rows": 2520
+    },
+    "MusicMasteryRewardSet": {
+      "json_bytes": 1608,
+      "json_sha256": "efd0e6053284420877bede4286288b0cf221e3aa2bde228d6d31c1c1e2066725",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "0d15937406a3def163bc952c9a7ac20dd97ce1b8d11d01d0ae95f3c59d0231bd",
+        "sha256": "d9e65e9ca79b1001ccc767bad46bc95dab8ec55f1320b5ebf11968cd01e46ae8"
+      },
+      "rows": 19,
+      "source_rows": 19
+    },
+    "PhotoAllInOne": {
+      "json_bytes": 195037,
+      "json_sha256": "c16f87276f96d3d6fe02af73b98bb190f25d13bb7aef27c1d06f19fcf04696bb",
+      "pack": {
+        "bytes": 122880,
+        "file_name": "f2848422ab69e22ef4ca9e246d4c3f551159cc8a0c2e10cbcd83e92a56fa7a01",
+        "sha256": "229fefc4aa4d9543d9a0a86bee3a3bed65f5e35a3173cb44dc2fd330165bee78"
+      },
+      "rows": 262,
+      "source_rows": 262
+    },
+    "StaffLevel": {
+      "json_bytes": 44441,
+      "json_sha256": "a9d4d64160148e8777f350ff9e144f3469db5fb946db4038a3af93ec7c1f9b89",
+      "pack": {
+        "bytes": 36864,
+        "file_name": "98af4709410bf5fe1e95df44c9a1d48513a467958bd4c37ae390ae3be45ea7da",
+        "sha256": "2615b2f00e12b8d35b67d5f1f7b9a2dbdb19d3f6cd9934c461e98460222e6440"
+      },
+      "rows": 420,
+      "source_rows": 420
+    }
+  }
+}
