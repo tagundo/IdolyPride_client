@@ -20,6 +20,7 @@ from .conditions import Conditions, jst_day, jst_week
 from .grants import Grants
 from .restored_masters import MasterCatalog
 from .rpc import RpcCode, RpcFailure
+from .runtime_facts import RuntimeFacts
 from .state import AttemptConflict, FeatureChange, LiveReceipt, Receipt, State, decode_feature, encode_feature
 
 _USER = "/api.User/Get"
@@ -217,9 +218,11 @@ class FeatureContext:
     ``live_engine`` is None while the experimental live switch is off.
     """
 
-    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None):
+    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None,
+                 runtime: RuntimeFacts | None = None):
         self.schema, self.state, self.profile = schema, state, profile
         self.master_dir, self.media_mode, self.live_engine = master_dir, media_mode, live_engine
+        self.runtime = runtime if runtime is not None else RuntimeFacts()
         self.now_ms = clock if clock is not None else lambda: time.time_ns() // 1_000_000
         self.catalog = MasterCatalog(master_dir)
         self.conditions = Conditions(self.catalog)

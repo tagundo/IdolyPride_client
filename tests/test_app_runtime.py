@@ -1,6 +1,7 @@
 """Exercise embedded startup, real listeners, persistence and cleanup ownership."""
 from __future__ import annotations
 
+from importlib import import_module
 import json
 from pathlib import Path
 import socket
@@ -142,6 +143,16 @@ class EmbeddedRuntimeTests(unittest.TestCase):
         self.assertEqual(_Application.created[-1].master_dir, self.root / "master-json")
         self.assertEqual(len(self.seed_calls), 1)
         self.assertEqual(json.loads(json.dumps(status))["running"], True)
+
+    def test_the_facts_for_the_features_exist_before_the_master_tag_is_chosen(self):
+        # setUp restores sys.modules, so take the modules that start() will find there.
+        facts, menu = (import_module("idoly_local." + name) for name in ("runtime_facts", "master_sort"))
+        make, select, order = facts.RuntimeFacts, menu.select_sorted_master_tag, []
+        with (mock.patch.object(facts, "RuntimeFacts", lambda: order.append(make()) or order[-1]),
+              mock.patch.object(menu, "select_sorted_master_tag", lambda *args: order.append("tag") or select(*args))):
+            self.start()
+        self.assertEqual(order, [make(), "tag"])
+        self.assertIs(_Application.created[-1].options["runtime"], order[0])
 
     def test_media_mode_uses_an_independent_database_and_live_response_store(self):
         ordinary = State(self.root / "state.db")

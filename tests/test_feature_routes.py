@@ -21,6 +21,7 @@ from idoly_local.grants import GOLD, Resource
 from idoly_local.lessons import LessonClock, OrdinaryLessons
 from idoly_local.missions import Missions, check_missions
 from idoly_local.rpc import RpcCode
+from idoly_local.runtime_facts import RuntimeFacts
 from idoly_local.state import State
 from idoly_local.tutorial_gates import GATES
 
@@ -378,6 +379,19 @@ def test_the_ios_runtime_lists_every_feature_module():
              "periods", "photo_store", "restored_master_data", "restored_masters", "shop_catalog"}
     assert {"idoly_local." + name for name in names} <= listed
     assert {kind.__module__ for kind in feature_routes.FEATURES} <= listed
+
+
+def test_features_see_the_facts_of_the_running_server_and_none_without_one(tmp_path):
+    facts = RuntimeFacts(reopened_conditions=frozenset({"cd-banner"}))
+    kit = Kit(tmp_path, runtime=facts)
+    assert kit.context.runtime is facts and kit.application().features.context.runtime is facts
+    facts.photo_pictures = pictures = object()
+    assert all(feature.context.runtime.photo_pictures is pictures for feature in kit.context.features)
+    # The command line server and the tools pass nothing, and one account never sees the facts of another.
+    alone = [kit.application(runtime=None).features.context.runtime for _ in range(2)]
+    assert alone[0] == RuntimeFacts() == RuntimeFacts(frozenset(), None) and alone[0] is not alone[1]
+    with pytest.raises(AttributeError):
+        facts.reopened = frozenset()  # A new fact is declared in runtime_facts.py.
 
 
 def test_a_feature_sees_the_live_engine_only_while_the_switch_is_on(kit):

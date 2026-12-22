@@ -16,6 +16,7 @@ from idoly_local.catalog import FixtureStore
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.restored_master_data import MASTER_VERSION
 from idoly_local.rpc import RpcCode, RpcFailure
+from idoly_local.runtime_facts import RuntimeFacts
 from idoly_local.schema import Schema
 from idoly_local.state import State
 
@@ -125,8 +126,10 @@ def masters() -> dict[str, list]:
 class Kit:
     """One seeded account, its feature routes and a clock that tests can move."""
 
-    def __init__(self, tmp_path, *, tables=None, edit=None, starter_version=5, media_mode=False, now=NOON):
+    def __init__(self, tmp_path, *, tables=None, edit=None, starter_version=5, media_mode=False, now=NOON,
+                 runtime=None):
         self.schema, self.now = schema(), now
+        self.runtime = runtime if runtime is not None else RuntimeFacts()  # What app_runtime would fill in.
         self.master = tmp_path / "master-json"
         self.master.mkdir(parents=True)
         (self.master / "!version.txt").write_text(MASTER_VERSION)
@@ -164,7 +167,7 @@ class Kit:
         """Rebuild every service from disk, as a server restart does."""
         self.state = State(self.state.path)
         self.routes = FeatureRoutes(self.schema, self.state, "player", self.master, media_mode=self.media_mode,
-                                    clock=lambda: self.now)
+                                    clock=lambda: self.now, runtime=self.runtime)
         self.context = self.routes.context
 
     def snapshot(self):
@@ -199,7 +202,7 @@ class Kit:
         """A full Application over the same database; call it with ``send``."""
         fixtures = FixtureStore(self.master.parent / "no-fixtures", self.schema)
         app = Application(self.schema, self.state, fixtures, "player", master_dir=self.master,
-                          media_mode=self.media_mode, **options)
+                          media_mode=self.media_mode, **{"runtime": self.runtime, **options})
         app.features.context.now_ms = lambda: self.now
         return app
 

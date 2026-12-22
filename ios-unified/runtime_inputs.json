@@ -270,6 +270,7 @@
     "idoly_local.restored_master_data",
     "idoly_local.restored_masters",
     "idoly_local.rpc",
+    "idoly_local.runtime_facts",
     "idoly_local.runtime_history",
     "idoly_local.salary",
     "idoly_local.schema",

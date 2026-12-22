@@ -56,9 +56,9 @@ STARTUP_FAILURE_FILES = frozenset("""
     profile_messages.py profile_names.py profile_preferences.py profile_top.py public_cohort_support.py
     public_payload.py public_payload_transaction.py pvp.py quest.py render_probe.py resource_archive.py
     resource_library.py resource_routes.py resource_translation.py resource_translation_cache.py
-    resource_translation_runtime.py restored_master_data.py restored_masters.py rpc.py runtime_history.py
-    salary.py schema.py shared_resource_broker.py shared_resource_store.py shared_resource_views.py
-    shop_catalog.py shops.py social.py startup_cache.py startup_checks.py startup_receipt.py state.py
+    resource_translation_runtime.py restored_master_data.py restored_masters.py rpc.py runtime_facts.py
+    runtime_history.py salary.py schema.py shared_resource_broker.py shared_resource_store.py
+    shared_resource_views.py shop_catalog.py shops.py social.py startup_cache.py startup_checks.py startup_receipt.py state.py
     story_catalog.py story_read_rules.py story_reads.py tutorial_gates.py tutorial_messages.py
     tutorial_progression.py tutorial_replay.py venus_rank.py wardrobe_diagnostics.py
 """.split())

@@ -539,9 +539,11 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         from .gameplay import (repair_starter_home_positions, repair_starter_inventory,
                                repair_starter_roster, repair_starter_card_level_mission,
                                seed_starter_profile)
+        from .runtime_facts import RuntimeFacts
         from .startup_cache import load_startup_schema
         from .state import State
 
+        facts = RuntimeFacts()  # Reaches the features as context.runtime.
         stage = "storage"
         checks.storage(root, resource_cache_dir)
         stage = "catalog"
@@ -680,7 +682,8 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             media_options.update(media_mode=True, photo_scene_access=media_scenes)
         application = Application(schema, state, fixtures, profile=profile, master_response=master_response,
                                   master_dir=master_dir, event_settings=runtime._active_events,
-                                  love_display_text=text_pack["generic"], **media_options, **live_options)
+                                  love_display_text=text_pack["generic"], runtime=facts,
+                                  **media_options, **live_options)
         runtime._experimental_main_live = experimental_main_live
         if experimental_main_live:
             runtime._log("일반 라이브 실험 기능 사용: 메인 영역 1~6 · 로컬 계산 규칙")

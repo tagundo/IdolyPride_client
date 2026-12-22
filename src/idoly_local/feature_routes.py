@@ -48,9 +48,10 @@ FEATURES = (
 class FeatureRoutes:
     """Dispatch to the features that belong to this account's mode."""
 
-    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None):
+    def __init__(self, schema, state, profile, master_dir, *, media_mode=False, live_engine=None, clock=None,
+                 runtime=None):
         self.context = FeatureContext(schema, state, profile, master_dir, media_mode=media_mode,
-                                      live_engine=live_engine, clock=clock)
+                                      live_engine=live_engine, clock=clock, runtime=runtime)
         self.context.features = tuple(kind(self.context) for kind in FEATURES if kind.media or not media_mode)
 
     def handle(self, path: str, plain: bytes, request_id: str | None) -> bytes | None:
