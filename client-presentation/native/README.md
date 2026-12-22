@@ -143,7 +143,8 @@ message and a replay from the message history all use the same
 The position is `AudioSource.time` of that exact sound. Paused audio, for example
 in the background, therefore keeps the same line. The original screen has no
 seek, skip or loop, so the position never goes back, even if a stopped source
-reports 0 before the screen ends. The line disappears when the talk flag is
+reports 0 before the screen ends. A line without text is a pause and shows
+nothing until the next line. The line also disappears when the talk flag is
 cleared, when the sound is no longer active, or when it plays another clip.
 Closing a call and opening the next one starts from the new sound identity.
 

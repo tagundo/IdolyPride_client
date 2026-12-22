@@ -16,13 +16,14 @@ from idoly_local.text_translation_build import compile_catalog
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = {"repository": "https://github.com/public/translations", "revision": "a" * 40}
 CLIPS = {"sud_vo_phone_tel-b": [{"milliseconds": 500, "text": "다른 통화"}],
-         "sud_vo_phone_tel-a": [{"milliseconds": 0, "text": "{user} 씨!"}, {"milliseconds": 1500, "text": "둘째\n줄\n"}]}
+         "sud_vo_phone_tel-a": [{"milliseconds": 0, "text": "{user} 씨!"}, {"milliseconds": 1500, "text": "둘째\n줄\n"},
+                                {"milliseconds": 3000, "text": ""}, {"milliseconds": 4000, "text": "끝"}]}
 
 
 def test_document_is_stable_sorted_and_keeps_every_line():
     revision, document = encode(CLIPS)
-    assert document.decode() == (f"IDOLY-PHONE-SUBTITLES 1 {revision} 2 3\n"
-        "@sud_vo_phone_tel-a\n0 {user} 씨!\n1500 둘째\v줄\n@sud_vo_phone_tel-b\n500 다른 통화\n")
+    assert document.decode() == (f"IDOLY-PHONE-SUBTITLES 1 {revision} 2 5\n"
+        "@sud_vo_phone_tel-a\n0 {user} 씨!\n1500 둘째\v줄\n3000 \n4000 끝\n@sud_vo_phone_tel-b\n500 다른 통화\n")
     assert encode(dict(reversed(CLIPS.items()))) == (revision, document)
     changed = {**CLIPS, "sud_vo_phone_tel-b": [{"milliseconds": 501, "text": "다른 통화"}]}
     assert encode(changed)[0] != revision
@@ -32,8 +33,8 @@ def test_document_is_stable_sorted_and_keeps_every_line():
     [], {"Bad": CLIPS["sud_vo_phone_tel-b"]}, {"a\n": CLIPS["sud_vo_phone_tel-b"]}, {"a": []}, {"a": {}},
     {"a": [{"milliseconds": 0}]}, {"a": [{"milliseconds": 0, "text": "x", "more": 1}]},
     {"a": [{"milliseconds": True, "text": "x"}]}, {"a": [{"milliseconds": -1, "text": "x"}]},
-    {"a": [{"milliseconds": 86_400_001, "text": "x"}]}, {"a": [{"milliseconds": 0, "text": ""}]},
-    {"a": [{"milliseconds": 0, "text": "\n"}]}, {"a": [{"milliseconds": 0, "text": "x\ty"}]},
+    {"a": [{"milliseconds": 86_400_001, "text": "x"}]}, {"a": [{"milliseconds": 0, "text": None}]},
+    {"a": [{"milliseconds": 0, "text": "x\ty"}]},
     {"a": [{"milliseconds": 0, "text": "가" * 342}]}, {"a": [{"milliseconds": 0, "text": "\ud800"}]},
     {"a": [{"milliseconds": 5, "text": "x"}, {"milliseconds": 5, "text": "y"}]},
     {f"a{i}": [{"milliseconds": 0, "text": "x" * 1024}] for i in range(1024)}])
@@ -141,12 +142,15 @@ def test_native_client_reads_back_every_line_of_a_compiled_catalog(tmp_path):
     if compiler is None:
         pytest.skip("A host C++ compiler is unavailable")
     lines = [{"time": i * 1.13, "line": i, "text": f"{{user}} 씨, {i}번째\\n줄 ♪ 𝄞" + " " * (i % 2)} for i in range(200)]
+    for i in range(4, 200, 9):
+        lines[i]["text"] = ""  # A pause.
     clips = {f"sud_vo_phone_tel-card-{i:03}": lines[:3 * i + 1] for i in range(60)}
     (tmp_path / "phoneSubtitles.json").write_text(json.dumps({**clips, "sud_vo_phone_empty": [
         {"time": 0, "line": 1, "text": ""}]}))
     compile_catalog(tmp_path, tmp_path, language="ko", source=SOURCE)
     pack = json.loads((tmp_path / "text.json").read_text())["phone"]
     assert "sud_vo_phone_empty" not in pack
+    assert pack["sud_vo_phone_tel-card-002"][4] == {"milliseconds": 4520, "text": ""}
     (tmp_path / "document").write_bytes(encode(pack)[1])
     program = tmp_path / "phone-subtitles"
     subprocess.run([compiler, "-std=c++17", str(ROOT / "client-presentation/native/tests/phone_subtitles_test.cpp"),

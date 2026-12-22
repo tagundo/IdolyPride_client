@@ -50,7 +50,7 @@ class Catalog {
             for (++at;rest;--rest,++at) if ((static_cast<unsigned char>(*at)&0xc0)!=0x80) return false;
         }
         const auto size=static_cast<size_t>(at-start);
-        *at++=0;return size>0 && size<=max_text;
+        *at++=0;return size<=max_text;
     }
     void clear() { ::free(bytes_);::free(clips_);::free(cues_);bytes_=nullptr;clips_=nullptr;cues_=nullptr;clip_count_=0; }
     // The document ends with a line feed and is NUL terminated: every scan stops.
@@ -111,7 +111,8 @@ public:
     // Takes over a loaded catalog and leaves the previous one in it. A known
     // revision changes nothing: the server then sends only its header.
     void take(Catalog &loaded) { if (::strcmp(revision_,loaded.revision_)) swap(loaded); }
-    // Identity of the line at this position, or 0. It changes with the catalog.
+    // Identity of the line at this position, or 0 before the first line and in a
+    // pause (a line without text). It changes with the catalog.
     uint64_t find(const char *clip,double seconds,const char *&text) const {
         if (!(seconds>=0 && seconds<100000)) return 0;
         const auto position=static_cast<uint32_t>(seconds*1000+.5);
@@ -124,8 +125,9 @@ public:
             else {
                 const Clip &found=clips_[middle];uint32_t index=0;
                 while (index<found.count && cues_[found.first+index].milliseconds<=position) ++index;
-                if (!index) return 0;
-                text=bytes_+cues_[found.first+index-1].text;
+                const char *found_text=index?bytes_+cues_[found.first+index-1].text:"";
+                if (!*found_text) return 0;
+                text=found_text;
                 return (static_cast<uint64_t>(serial_)<<32)|(found.first+index);
             }
         }

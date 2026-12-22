@@ -19,8 +19,9 @@ All 667 existing translated image bundles and their proofs are checked and
 preserved. No image is drawn or re-encoded. English bundle members retain their
 exact bytes. Existing static startup UI images keep their separately pinned
 source. The new Korean text catalog supplies generic display strings, including
-`サキュ×まほ` → `서큐×마법`. Phone subtitles are retained in the catalog, but this
-change does not introduce a phone subtitle renderer.
+`サキュ×まほ` → `서큐×마법`. It also holds the [phone call
+subtitles](text-translations.md#phone-call-subtitles), including the pauses
+between their lines.
 
 The Android input stage downloads the pinned archive next to its unchanged
 donor APK. The packager applies the separate frozen Korean master overlay,

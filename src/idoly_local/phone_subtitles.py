@@ -6,6 +6,8 @@ bridge checks it with the same rules before it replaces the previous one:
     IDOLY-PHONE-SUBTITLES 1 <revision> <clips> <lines>
     @<audio clip name>
     <milliseconds> <text, with line breaks as U+000B>
+
+A line without text is a pause: it ends the previous line.
 """
 from __future__ import annotations
 
@@ -42,8 +44,7 @@ def encode(clips):
             if type(at) is not int or not previous < at <= MAX_MILLISECONDS or type(text) is not str:
                 raise ValueError(f"Invalid phone subtitle line in {clip}")
             text = text.strip("\n").replace("\n", "\v")
-            if (not text or _CONTROL.search(text.replace("\v", ""))
-                    or len(text.encode("utf-8")) > MAX_TEXT):
+            if _CONTROL.search(text.replace("\v", "")) or len(text.encode("utf-8")) > MAX_TEXT:
                 raise ValueError(f"Invalid phone subtitle text in {clip} at {at} ms")
             body.append(f"{at} {text}\n")
             previous, count = at, count + 1

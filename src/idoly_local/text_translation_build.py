@@ -111,21 +111,25 @@ def compile_catalog(source_dir, output_dir, *, language, source):
                 if not isinstance(lines, list):
                     raise ValueError("Phone subtitle clip must contain lines")
                 # Original data uses line number to order equal timestamps. The
-                # last line at one instant is the visible one in the game.
+                # last line at one instant is the visible one in the game. A
+                # line without text after the first one is a pause in the call.
                 timed = {}
                 for line in lines:
                     if (not isinstance(line, dict) or type(line.get("time")) not in (int, float)
                             or type(line.get("line")) is not int or not 0 <= line["time"] <= 86400):
                         raise ValueError("Invalid phone subtitle line")
                 for line in sorted(lines, key=lambda row: (row["time"], row["line"])):
-                    if line.get("text"):
-                        timed[round(line["time"] * 1000)] = line["text"].replace("\\n", "\n")
+                    timestamp, text = round(line["time"] * 1000), line.get("text") or ""
+                    if text or (timed and timestamp not in timed):
+                        timed[timestamp] = text.replace("\\n", "\n")
                 for timestamp, text in timed.items():
-                    entries.append((3, clip, text, timestamp)); counts["phone_lines"] += 1
+                    entries.append((3, clip, text, timestamp)); counts["phone_lines"] += bool(text)
                 counts["phone_clips"] += bool(timed)
     catalog = {"schema": 1, "language": language, "ui": {}, "generic": {}, "split": {}, "phone": {}}
     for kind, key, value, milliseconds in entries:
-        _text(key, 4096); _text(value, 16384)
+        _text(key, 4096)
+        if value:  # Only a pause in a call has no text.
+            _text(value, 16384)
         if kind == 3:
             catalog["phone"].setdefault(key, []).append({"milliseconds": milliseconds, "text": value})
         else:

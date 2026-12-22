@@ -85,8 +85,8 @@ bool load(const std::string &text) {
 std::string document(const char *revision,const std::string &counts,const std::string &body) {
     return "IDOLY-PHONE-SUBTITLES 1 "+std::string(revision)+" "+counts+"\n"+body;
 }
-const std::string first=document("00000000000000a1","2 4",
-    "@sud_vo_phone_tel-a\n0 {user} 씨!\n1500 둘째\v줄\n4000 끝\n@sud_vo_phone_tel-b\n500 다른 통화\n");
+const std::string first=document("00000000000000a1","2 5",
+    "@sud_vo_phone_tel-a\n0 {user} 씨!\n1500 둘째\v줄\n3000 \n4000 끝\n@sud_vo_phone_tel-b\n500 다른 통화\n");
 
 // The original second async step: it plays the voice and drops its closure.
 void talk(phone::Overlay &overlay,uint32_t id,Object &played) {
@@ -116,6 +116,9 @@ void catalog_rules() {
     assert(!catalog.find("sud_vo_phone_tel-b",.4,text) && catalog.find("sud_vo_phone_tel-b",.5,text));
     assert(!catalog.find("sud_vo_phone_tel-a",-1,text) && !catalog.find("sud_vo_phone_tel-a",std::numeric_limits<double>::quiet_NaN(),text));
     assert(!catalog.find("sud_vo_phone_tel-c",1,text) && !catalog.find("",1,text));
+    text="untouched"; // A line without text is a pause: nothing is said until the next line.
+    assert(!catalog.find("sud_vo_phone_tel-a",3,text) && std::string(text)=="untouched");
+    assert(!catalog.find("sud_vo_phone_tel-a",3.999,text) && catalog.find("sud_vo_phone_tel-a",4,text) && std::string(text)=="끝");
     // The reply for a known revision is only a header and keeps every line.
     assert(load(document("00000000000000a1","0 0","")) && catalog.find("sud_vo_phone_tel-a",0,text)==zero);
     const std::string clip="@sud_vo_phone_tel-a\n";
@@ -123,7 +126,7 @@ void catalog_rules() {
             "X"+first,document("00000000000000A1","0 0",""),document("00000000000000a2","1 0",clip),
             document("00000000000000a2","1 2",clip+"0 a\n"),document("00000000000000a2","2 1",clip+"0 a\n"),
             document("00000000000000a2","0 1","0 a\n"),document("00000000000000a2","1 2",clip+"5 a\n5 b\n"),
-            document("00000000000000a2","1 1",clip+"00 a\n"),document("00000000000000a2","1 1",clip+"0 \n"),
+            document("00000000000000a2","1 1",clip+"00 a\n"),document("00000000000000a2","1 1",clip+"0\n"),
             document("00000000000000a2","1 1",clip+"86400001 a\n"),document("00000000000000a2","1 1",clip+"0 a\tb\n"),
             document("00000000000000a2","1 1",clip+"0 \xed\xa0\x80\n"),document("00000000000000a2","1 1",clip+"0 \xc0\xaf\n"),
             document("00000000000000a2","1 1",clip+"0 \xea\xb0\n"),document("00000000000000a2","1 1",clip+"0 "+std::string(1025,'a')+"\n"),
@@ -152,7 +155,9 @@ void one_call() {
     // Paused audio (background): the same position keeps the same line.
     for (int i=0;i<5;++i) at(overlay,1.6f);
     assert(shows("둘째\n줄"));
-    at(overlay,4.2f);assert(shows("끝"));
+    at(overlay,2.9f);assert(shows("둘째\n줄"));
+    at(overlay,3.1f);assert(hidden());at(overlay,3.9f);assert(hidden()); // The player's turn to speak.
+    at(overlay,4.2f);assert(shows("끝") && clones==1);
     at(overlay,0);assert(shows("끝")); // The stopped source reports 0 before the call ends.
     overlay.after_finish();assert(hidden());
     at(overlay,0);assert(hidden() && clones==1);

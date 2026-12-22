@@ -117,9 +117,9 @@
       "sha256": "37dbf0fb9bac5d860991753d2e41ff0c269684bfca673ba41e1bcb897651c223"
     },
     "translations": {
-      "bytes": 126145109,
-      "manifest_sha256": "f49c39d490ab8e70d79dd223ad6e3c7a2e29523d8dbbe874c8cd30aef405e099",
-      "sha256": "ad3ffddd7ebdb2b3278f79293a11073d2beb15fef53c6ad095dbce51a0e42304",
+      "bytes": 126145241,
+      "manifest_sha256": "4a9c2f9b981b4d7e8649f7a9f50f5caa2adc7e9377db7a3f8212d88b9009dbe0",
+      "sha256": "1a624592a0092565076cecb72c7450d1c04b6ca0fc9ef4437fff2e04cfb73f6a",
       "platform": "ios",
       "version": "ko-2026.11.16-11ecceb451833"
     },
