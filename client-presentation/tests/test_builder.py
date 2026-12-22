@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 from pathlib import Path
+import re
 import struct
 import sys
 import time
@@ -67,6 +68,58 @@ def test_frozen_inventory_covers_both_rotation_headers_and_rejects_drift(frozen_
     (root / "client-presentation/native/orientation.hpp").write_text("changed")
     with pytest.raises(ValueError, match="frozen commit"):
         tool.frozen_sources(commit, root=root)
+
+
+def test_real_tree_native_profile_counts_match_profile_and_hook_tables():
+    """The shipped sources, not a fixture: growth or drift must fail here first."""
+    native = tool.ROOT / "client-presentation/native"
+    aliases = json.loads((native / "profile.json").read_bytes())["aliases"]
+    bridge = (native / "bridge.cpp").read_text(encoding="utf-8")
+    # Count the installed table rows between each macro's #define and #undef,
+    # independently of the whole-file scan inside native_profile_counts.
+    rows = []
+    for macro in ("SHARED_HOOK", "HOOK"):
+        table = re.findall(r"^#define " + macro + r"\([^\n]*\n(.*?)^#undef " + macro + r"$", bridge, re.M | re.S)
+        assert len(table) == 1
+        names = re.findall(r"(?<!\w)" + macro + r"\((\w+),", table[0])
+        assert names
+        rows += names
+    assert len(rows) == len(set(rows)) and set(rows) <= aliases.keys()
+    assert tool.native_profile_counts() == (len(aliases), len(rows))
+
+
+def test_real_tree_frozen_sources_fit_their_read_and_git_bounds(monkeypatch):
+    seen = {}
+    def git(root, action, ref, *, limit):
+        name = ref.split(":", 1)[1]
+        raw = (root / name).read_bytes()
+        assert len(raw) <= limit, name
+        seen[name] = limit
+        return raw
+    monkeypatch.setattr(tool.pybundle, "_git", git)
+    sources = tool.frozen_sources("a" * 40)
+    assert seen.keys() == sources.keys() >= set(tool.native_source_paths())
+    assert {name for name, limit in seen.items() if limit != 2 * 1024 * 1024} == {tool.NATIVE_BRIDGE_SOURCE}
+    assert seen[tool.NATIVE_BRIDGE_SOURCE] == 8 * 1024 * 1024
+
+
+def test_only_the_bridge_source_may_pass_the_common_bound(frozen_fixture, monkeypatch):
+    root, commit = frozen_fixture
+    monkeypatch.setattr(tool.pybundle, "_git", lambda where, action, ref, *, limit:
+                        (where / ref.split(":", 1)[1]).read_bytes())
+    bridge = root / tool.NATIVE_BRIDGE_SOURCE
+    header = root / "client-presentation/native/orientation.hpp"
+    source = b"HOOK(one, a, b)\n"
+    bridge.write_bytes(source.ljust(tool.MAX_BRIDGE_SOURCE, b"/"))
+    header.write_bytes(b"/" * tool.MAX_SOURCE)
+    assert tool.NATIVE_BRIDGE_SOURCE in tool.frozen_sources(commit, root=root)
+    assert tool.native_profile_counts(root) == (1, 1)
+    header.write_bytes(b"/" * (tool.MAX_SOURCE + 1))
+    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
+    header.write_bytes(b"/")
+    bridge.write_bytes(source.ljust(tool.MAX_BRIDGE_SOURCE + 1, b"/"))
+    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
+    with pytest.raises(ValueError, match="bounded"): tool.native_profile_counts(root)
 
 
 def test_native_receipt_requires_exact_commit_sources_artifact_and_profile(frozen_fixture, tmp_path, monkeypatch):

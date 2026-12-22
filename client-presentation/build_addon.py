@@ -38,6 +38,11 @@ MARKER = "assets/idoly-presentation.json"
 BOOTSTRAP = "lib/arm64-v8a/libil2cpp.so"
 BOOTSTRAP_SHA256 = "4517381b0dbeae559d79832797f0c57c78ba6f37cf7d3544a58d0f31f2b8def3"
 MAX_ADDON = 1024 * 1024
+NATIVE_BRIDGE_SOURCE = "client-presentation/native/bridge.cpp"
+# This single translation unit holds the generated binding tables and passed
+# 2 MiB in 3922993. Every other frozen source keeps the smaller bound.
+MAX_SOURCE = 2 * 1024 * 1024
+MAX_BRIDGE_SOURCE = 8 * 1024 * 1024
 SHADOW_AAR_SHA256 = "2cad01ff4d59542958775e19f281981a7e84b39670b5fae75905b8511e10c7cd"
 SHADOW_HASHES = {
     "lib/arm64-v8a/libshadowhook.so": "fc84287eac46e3bade2f7e07e3c9efdca005822e21191d6db5b8cb222d53e8a0",
@@ -118,6 +123,10 @@ def native_source_paths(root=ROOT):
         if path.suffix in (".cpp", ".hpp") or path.name == "profile.json"))
 
 
+def source_limit(name):
+    return MAX_BRIDGE_SOURCE if name == NATIVE_BRIDGE_SOURCE else MAX_SOURCE
+
+
 def frozen_sources(commit, *, root=ROOT, extra=()):
     """Verify local compile inputs against an exact local Git commit, no fetch."""
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -135,8 +144,9 @@ def frozen_sources(commit, *, root=ROOT, extra=()):
         if not isinstance(name, str) or name.startswith("/") or ".." in Path(name).parts:
             raise ValueError("Invalid frozen source path")
         path = root / name
-        raw = read_regular_public(path, 2 * 1024 * 1024)
-        if raw != pybundle._git(root, "show", commit + ":" + name, limit=2 * 1024 * 1024):
+        limit = source_limit(name)
+        raw = read_regular_public(path, limit)
+        if raw != pybundle._git(root, "show", commit + ":" + name, limit=limit):
             raise ValueError("A public build source differs from the frozen commit")
         result[name] = hashlib.sha256(raw).hexdigest()
     return result
@@ -148,7 +158,8 @@ def native_profile_counts(root=ROOT):
     aliases = profile.get("aliases")
     if not isinstance(aliases, dict) or not 1 <= len(aliases) <= 512:
         raise ValueError("Invalid frozen native profile")
-    hooks = re.findall(r"\b(?:HOOK|SHARED_HOOK)\(\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*,", read_regular_public(directory / "bridge.cpp", 2 * 1024 * 1024).decode("utf-8"))
+    bridge = read_regular_public(Path(root) / NATIVE_BRIDGE_SOURCE, source_limit(NATIVE_BRIDGE_SOURCE)).decode("utf-8")
+    hooks = re.findall(r"\b(?:HOOK|SHARED_HOOK)\(\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*,", bridge)
     hooks = [name for name in hooks if name != "entry"]  # Macro declaration.
     if not hooks or len(set(hooks)) != len(hooks) or not set(hooks) <= aliases.keys():
         raise ValueError("Native hook inventory differs from the profile")
