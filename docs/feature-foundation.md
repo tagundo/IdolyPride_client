@@ -19,10 +19,10 @@ so `tests/test_quest*.py` belong to `lives`; the last column names those that th
 | `lives` Main lives 7 to 125, battles, fans, replays, then daily lives and bulk play | `main_live.py`, `main_live_rules.py`, `quest.py`, `live_opponents.py`, `live_replays.py`, `daily_live.py` | `main_live_qa.py`, `live_rejection_diagnostics.py` and its test |
 | `shops` Shop, coin market, booths | `shops.py`, `shop_catalog.py` | `NOTICE` entry for the booth list |
 | `gacha` Stone and ticket banners | `gacha.py`, `client_master_patch.py` | |
-| `messages` New conversations | `message_arrivals.py`, `messages.py`, `tutorial_messages.py` | `lesson_qa.py`, `tutorial_qa.py`, `android-server/ci/qa_emulator.py` |
+| `messages` New conversations | `message_arrivals.py`, `messages.py`, `tutorial_messages.py` | `lesson_qa.py`, `tutorial_qa.py`, the account checks in `android-server/ci/qa_emulator.py` and `macos-server/engine.py` |
 | `growth` Level assist, card reset, accessories | `card_support.py`, `accessories.py`, `card_growth.py` | |
 | `company` Salary, VENUS rank; birthday and fish game if time allows | `salary.py`, `venus_rank.py`, `birthday.py`, `fish_heaven.py` | |
-| `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py`, the photo test in `tests/test_event_application.py` |
+| `photos` Saving photos on the server | `photo_store.py`, `photo_create.py`, `photo_shooting.py`, `assets.py` | `account_manager.py`, `state.py`, `tools/rpc_coverage.py`, the photo test in `tests/test_event_application.py`, the size of an account ZIP in the apps (see [Limits](#limits)) |
 | `client` Photo upload and Korean labels in the game | `client-presentation/`, `ios_presentation.py` | the pin and gateway tools in `tools/`, `ios-unified/presentation_candidate.py` |
 
 - `lives` and daily lives share their code, so one owner does them in that order. Both changes of the
@@ -192,9 +192,9 @@ Use `receipt=True` when the request does not say which state it wants (sell,
 draw, claim, one more skill level). The client then sends `x-app-request-id`. An
 exact retry gets the stored reply and does not run `change` again; a reused
 identity with another body is refused. The newest 256 replies are kept per
-account. `ruleset="live-v5"` marks a live: it always has a receipt, `change` must
+account. `ruleset=live_engine.RULESET` marks a live: it always has a receipt, `change` must
 set `tx.seed`, and the newest 32 replies are kept, compressed. A stored live reply
-survives a ruleset rename, but not another master version. The current name is `live_engine.RULESET`.
+survives a ruleset rename, but not another master version.
 
 ### Facts of the running server
 
@@ -487,7 +487,7 @@ large one with 413 and another type with 415. The library treats every status ex
 photo exists, because the game caches by URL. `Photo.GetImageURL` returns it for every owned photo of type 2 and 3 and never
 fails a batch. The five RPCs that create a photo check that both files of every shot exist before the first
 change. Pictures are files, not table rows: a new account table would stop account management in older apps.
-The account ZIP holds at most 64 MiB, so `photos` gives pictures their own size rule and a clear refusal.
+The account data in a ZIP holds at most 64 MiB, so `photos` gives pictures their own size rule and a clear refusal.
 `PhotoCreation` is asked before `photo_shooting.py`, so it can open scenes for the ordinary account by itself;
 the media account reaches the scenes today and needs `media = True` to save there.
 
@@ -539,4 +539,7 @@ names one of these inputs and fails when such a test is skipped for another reas
   that the next update makes its own copy.
 - `State` lists the tables that never leave the device in `_LOCAL_TABLES`. Any other unknown
   table stops account management for the whole server, so a feature must not add one.
-- An account ZIP holds at most 64 MiB, 20,000 rows and 64 MiB of unpacked live replies.
+- An account ZIP holds at most 64 MiB of account data, 20,000 rows and 64 MiB of unpacked live replies.
+- The ZIP itself may have 128 MiB. `MAX_ARCHIVE` in `account_manager.py` says so, and the apps repeat the number in
+  `AccountTransfers.java`, `android_server_runtime.py` and `macos-server/engine.py`. With about 0.5 MB for a photo
+  that is room for roughly a hundred. Whoever raises it changes all four, else an app refuses its own export.
