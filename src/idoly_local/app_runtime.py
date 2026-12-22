@@ -562,6 +562,11 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         master_tag = select_language_tag(master_tag, runtime._effective_language)
         from .master_sort import select_sorted_master_tag
         master_tag = select_sorted_master_tag(master_tag, runtime._active_media.settings())
+        if not media_mode:
+            from .client_master_patch import reopen_conditions
+            master_tag = reopen_conditions(master_tag, archive / "assets" / "master", facts)
+            if not facts.reopened_conditions:
+                runtime._log("조건 마스터의 사본을 준비하지 못해 기간이 끝난 가챠는 열지 않습니다.")
         if media_mode:
             # Detect incomplete/invalid media data before inventory seeding.
             # The final response is rebased to the bound HTTP port below.

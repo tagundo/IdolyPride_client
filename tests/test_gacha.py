@@ -1,20 +1,23 @@
-"""The three ticket gachas charge once, draw what they announce and remember it."""
+"""Every gacha charges once, draws what it announces and remembers it."""
 import os
 import random
 from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters
+from feature_kit import DAY, HOUR, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters
 from idoly_local import gacha
+from idoly_local.client_errors import ClientError, ClientRefusal
+from idoly_local.client_master_patch import REOPENED
 from idoly_local.conditions import jst_day_end
-from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gacha import RATES, WHOLE, Gacha, check_gacha
 from idoly_local.rpc import RpcCode
+from idoly_local.runtime_facts import RuntimeFacts
 
 LIST, DRAW, HISTORY, PROBABILITY = (
     "/api.Gacha/" + name for name in ("List", "Draw", "History", "Probability"))
-PIECE, PIECE5, TICKET = RATES
+PIECE, PIECE5, TICKET = TICKETS = [name for name in RATES if "ticket" in name]
+BEGINNER, *MEMORIAL = [name for name in RATES if "ticket" not in name]
 PIECE_BUTTON, PIECE5_BUTTON, TICKET_BUTTON = "piece-01-" + PIECE, "piece-01-" + PIECE5, "ticket-01-" + TICKET
 ITEMS = {PIECE: "item-gacha_ticket_piece", PIECE5: "item-gacha_ticket_piece-r5", TICKET: "item-gacha_ticket-r5"}
 VIEWS = {PIECE: "cd-gacha_ticket_piece", PIECE5: "cd-gacha_ticket_piece-r5", TICKET: "cd-gacha-ticket-r5-0816"}
@@ -33,7 +36,7 @@ def tables():
     rows["Card"][-2].update(rewardCostumeId="cos-a-star", stories=[{"storyId": "st-card-a-1"}])
     rows["Item"] += [{**rows["Item"][0], "id": ITEMS[name], "description": ""} for name in (PIECE, PIECE5)]
     rows["Condition"] += [{"id": VIEWS[name], "settings": [{"itemAmount": {"itemId": ITEMS[name], "amountGte": "1"}}]}
-                          for name in RATES]
+                          for name in TICKETS]
     rows["Consumption"] += [{"id": identity, "resources": [{"resourceType": 1, "resourceIds": [ITEMS[name]],
                                                             "amount": amount, "subResourceIds": []}]}
                             for name, (identity, amount) in COSTS.items()]
@@ -75,12 +78,14 @@ class Loaded:
     def __init__(self, rarity):
         self.rarity = rarity
 
-    def choices(self, population, weights, k):
-        self.weights = dict(zip(population, weights))
-        return [self.rarity] * k
+    def choices(self, groups, weights, k):
+        self.weights = {}
+        for group, weight in zip(groups, weights):
+            self.weights[group.rarity] = self.weights.get(group.rarity, 0) + weight
+        return [next(group for group in groups if group.rarity == self.rarity)] * k
 
     def choice(self, cards):
-        self.cards = list(cards)
+        self.cards = cards
         return cards[0]
 
 
@@ -190,7 +195,7 @@ def test_a_duplicate_pays_by_the_rarity_before_it_and_raises_the_card(tmp_path):
     assert not kit.context.cards.differences(new, 0) and new.vocal > old.vocal
 
 
-@pytest.mark.parametrize("banner", RATES)
+@pytest.mark.parametrize("banner", TICKETS)
 def test_the_announced_odds_are_the_ones_that_are_drawn(tmp_path, banner):
     kit = with_items(tmp_path, **{name: 300 for name in ("PIECE", "PIECE5", "TICKET")})
     before = kit.dump()
@@ -204,7 +209,7 @@ def test_the_announced_odds_are_the_ones_that_are_drawn(tmp_path, banner):
         feature(kit).rng = die = Loaded(rarity)
         kit.rpc(DRAW, request_id=str(number), gachaButtonId=button, execCount=1)
         assert die.weights == {key: value.probability for key, value in groups.items()}
-        assert die.cards == [entry.resourceId for entry in row.probabilityInfos]
+        assert list(die.cards) == [entry.resourceId for entry in row.probabilityInfos]
         assert {(entry.resourceType, entry.amount, entry.probability, entry.isRatioUp)
                 for entry in row.probabilityInfos} == {(2, 1, row.probability // 2, False)}
 
@@ -300,14 +305,237 @@ def test_an_unreadable_history_is_refused(damage):
             check_gacha({name: value for name, value in SAVED.items() if name != key})
 
 
-def test_the_original_masters_give_the_captured_pools(tmp_path):
+BUTTONS = ("btn-01-", "btn-10-", "ticket-01-")
+
+
+def stone_tables():
+    """The two idols of ``tables`` with cards for the birthday and beginner banners."""
+    rows = tables()
+    sample = next(row for row in rows["Card"] if row["id"] == "card-b-05-idol-00")
+    rows["Card"] += [{**sample, "id": f"card-{name}-00", "characterId": "char-b"}
+                     for name in ("a-05-birt", "b-05-birt", "chs-05-seik", "kkr-05-seik")]
+    rows["Item"].append({**rows["Item"][0], "id": "item-gacha_ticket", "description": ""})
+    rows["Consumption"] += [{"id": f"con-stone-{amount}", "resources": [
+        {"resourceType": 15, "resourceIds": [], "amount": amount, "subResourceIds": []}]} for amount in (300, 2700)]
+    rows["Consumption"].append({"id": "con-item-gacha-ticket-normal-1", "resources": [
+        {"resourceType": 1, "resourceIds": ["item-gacha_ticket"], "amount": 1, "subResourceIds": []}]})
+    rows["Condition"].append({"id": "cd-time-" + BEGINNER, "settings": [
+        {"startHours": {"hoursLte": 72}, "term": {"nowAfter": "1637895600000", "nowBefore": "0"}}]})
+    rows["Condition"] += [{"id": "cd-time-" + name, "settings": [
+        {"term": {"nowAfter": "1793350800000", "nowBefore": "1796050799000"}}]} for name in MEMORIAL]
+    return rows
+
+
+def with_stones(tmp_path, free, paid=0, tickets=0, reopened=REOPENED, new=False):
+    def fill(snapshot):
+        snapshot.balance.freeBalance, snapshot.balance.paidBalance = free, paid
+        if tickets:
+            snapshot.items.add(itemId="item-gacha_ticket", amount=tickets)
+        if new:
+            snapshot.user.tutorialClearedTime = NOON
+    return Kit(tmp_path, tables=stone_tables(), edit=fill, runtime=RuntimeFacts(reopened_conditions=reopened))
+
+
+BIRTHDAY = "gacha-birthday-26-1030-01"
+
+
+def test_the_memorial_banners_exist_only_while_the_game_shows_them_too(tmp_path):
+    kit = with_stones(tmp_path, 3000, reopened=frozenset())
+    assert set(MEMORIAL) == {condition.removeprefix("cd-time-") for condition in REOPENED} and not listed(kit)
+    draw = {"gachaButtonId": "btn-01-" + BIRTHDAY, "execCount": 1}
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="1", **draw)
+    kit.runtime.reopened_conditions = frozenset(("cd-time-" + BIRTHDAY,))
+    assert list(listed(kit)) == [BIRTHDAY]
+    kit.runtime.reopened_conditions = REOPENED
+    rows = listed(kit)
+    assert list(rows) == MEMORIAL and all(row.unlocked and not row.itemGachaRewards for row in rows.values())
+    assert [button.id for button in rows[BIRTHDAY].buttons] == [name + BIRTHDAY for name in BUTTONS]
+    assert kit.rpc(DRAW, request_id="1", **draw).button.totalCount == 1
+    # During the original period the game needs no patch.
+    kit.runtime.reopened_conditions, kit.now = frozenset(), 1_794_000_000_000
+    assert list(listed(kit)) == MEMORIAL
+
+
+def test_the_beginner_banner_is_open_for_72_hours_after_the_tutorial(tmp_path):
+    kit = with_stones(tmp_path, 600, reopened=frozenset(), new=True)
+    assert list(listed(kit)) == [BEGINNER]
+    kit.now = NOON + 72 * HOUR
+    assert list(listed(kit)) == [BEGINNER]
+    kit.now += 1
+    assert not listed(kit)
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="1", gachaButtonId="btn-01-" + BEGINNER,
+                execCount=1)
+
+
+def test_stones_pay_one_or_ten_cards_and_a_retry_pays_nothing(tmp_path):
+    kit = with_stones(tmp_path, 3300, paid=700, tickets=12)
+    button = "btn-10-" + BIRTHDAY
+    before = kit.snapshot()
+    reply = kit.rpc(DRAW, request_id="1", gachaButtonId=button, execCount=1)
+    assert_reply_covers_changes(before, kit.snapshot(), reply)
+    paid, = reply.consumptionResults
+    assert (paid.resourceType, paid.resourceId, paid.amount, paid.beforeAmount, paid.afterAmount) == (
+        15, "", 2700, 3300, 600)
+    assert len(reply.rewards) == 10 and (reply.button.todayCount, reply.button.totalCount) == (1, 1)
+    kit.reopen()
+    after = kit.dump()
+    assert kit.rpc(DRAW, request_id="1", gachaButtonId=button, execCount=1) == reply and kit.dump() == after
+    assert len(kit.rpc(DRAW, request_id="2", gachaButtonId="btn-01-" + BIRTHDAY, execCount=1).rewards) == 1
+    # The game asks for one execution of a stone button and for up to ten tickets.
+    for count in (0, 2, 10):
+        kit.refused(RpcCode.INVALID_ARGUMENT, kit.rpc, DRAW, request_id="3", gachaButtonId=button, execCount=count)
+    ticket = "ticket-01-" + BIRTHDAY
+    kit.refused(RpcCode.INVALID_ARGUMENT, kit.rpc, DRAW, request_id="3", gachaButtonId=ticket, execCount=11)
+    assert len(kit.rpc(DRAW, request_id="3", gachaButtonId=ticket, execCount=10).rewards) == 10
+    assert owned(kit, "item-gacha_ticket") == 2
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="4", gachaButtonId=ticket, execCount=3)
+    balance = kit.snapshot().balance
+    assert (balance.freeBalance, balance.paidBalance) == (300, 700)
+    rows = kit.rpc(HISTORY, gachaType=1).histories
+    assert len(rows) == 21 and {row.gachaId for row in rows} == {BIRTHDAY}
+
+
+def test_paid_stones_are_never_spent_and_the_game_says_why(tmp_path):
+    kit = with_stones(tmp_path, 299, paid=5000)
+    refusal = kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="1",
+                          gachaButtonId="btn-01-" + BIRTHDAY, execCount=1)
+    # Only "continue_dialog" shows a text and stays on the screen (0x47720e8 in the client).
+    assert isinstance(refusal, ClientRefusal) and refusal.error == ClientError.RESOURCE_NOT_ENOUGH
+    assert refusal.action == "continue_dialog" and refusal.message
+
+
+def test_the_beginner_banner_announces_and_draws_its_two_cards_more_often(tmp_path, monkeypatch):
+    monkeypatch.setattr(gacha, "_PERMANENT", {"a": "idol-00", "b": "idol-00"})
+    kit = with_stones(tmp_path, 3000, new=True)
+    first, *others = kit.rpc(PROBABILITY, gachaId=BEGINNER).rarityProbabilityInfos
+    assert [(row.rarity, row.probability) for row in (first, *others)] == [(5, 3_500), (4, 15_000), (3, 81_500)]
+    assert [(row.resourceId, row.probability, row.isRatioUp) for row in first.probabilityInfos] == [
+        ("card-chs-05-seik-00", 750, True), ("card-kkr-05-seik-00", 750, True),
+        ("card-a-05-idol-00", 1_000, False), ("card-b-05-idol-00", 1_000, False)]
+    assert not any(entry.isRatioUp for row in others for entry in row.probabilityInfos)
+    asked = []
+
+    class Die:
+        def choices(self, groups, weights, k):
+            asked.extend((group.cards, weight) for group, weight in zip(groups, weights))
+            return [groups[0]] * k
+
+        def choice(self, cards):
+            return cards[-1]
+    feature(kit).rng = Die()
+    reply = kit.rpc(DRAW, request_id="1", gachaButtonId="btn-01-" + BEGINNER, execCount=1)
+    assert [row.resourceId for row in reply.rewards] == ["card-kkr-05-seik-00"]
+    assert asked[:2] == [
+        (("card-chs-05-seik-00", "card-kkr-05-seik-00"), 1_500), (("card-a-05-idol-00", "card-b-05-idol-00"), 2_000)]
+    assert sum(weight for _cards, weight in asked) == WHOLE
+
+
+@pytest.mark.parametrize("banner", ["gacha-fes-26-1030-01", "gacha-limited-26-1030-02", "gacha-link-26-1030-01",
+                                    "gacha-normal-26-1030-01"])
+def test_a_stone_banner_without_its_cards_never_falls_back_to_others(tmp_path, banner):
+    rows = stone_tables()
+    rows["Character"] = [{**row, "characterGroupId": "character_group_1"} for row in rows["Character"]]
+    kit = Kit(tmp_path, tables=rows, runtime=RuntimeFacts(reopened_conditions=REOPENED),
+              edit=lambda snapshot: setattr(snapshot.balance, "freeBalance", 3000))
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="1", gachaButtonId="btn-01-" + banner,
+                execCount=1)
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, PROBABILITY, gachaId=banner)
+
+
+def original(tmp_path):
     folder = os.environ.get("IDOLY_TEST_MASTER_DIR")
     if not folder:
         pytest.skip("Set IDOLY_TEST_MASTER_DIR to check the original pools")
     kit = Kit(tmp_path)
-    routes = FeatureRoutes(kit.schema, kit.state, "player", Path(folder), clock=lambda: NOON)
-    pool = next(row for row in routes.context.features if isinstance(row, Gacha))._pool
+    kit.master, kit.runtime = Path(folder), RuntimeFacts(reopened_conditions=REOPENED)
+    kit.reopen()
+    return kit
+
+
+def test_the_original_masters_give_the_captured_pools(tmp_path):
+    groups = feature(original(tmp_path))._groups
     names = "ai aoi chs hrk kkr ktn mei ngs rei rio rui ski skr smr suz szk yu".split()
-    assert {banner: pool(banner) for banner in RATES} == {
-        banner: {rarity: [f"card-{name}-{dict(SERIES)[rarity]}" for name in names] for rarity in rates}
-        for banner, rates in RATES.items()}
+    base = {rarity: tuple(f"card-{name}-{series}" for name in names) for rarity, series in SERIES}
+    for banner, rates in RATES.items():
+        rows = groups(banner)
+        assert sum(row.chance for row in rows) == WHOLE
+        assert {row.rarity: row.cards for row in rows if row.rarity < 5 or banner in TICKETS} == {
+            rarity: base[rarity] for rarity in rates if rarity < 5 or banner in TICKETS}
+    assert {banner: [len(row.cards) for row in groups(banner) if row.rarity == 5] for banner in RATES
+            if banner not in TICKETS} == {
+        BEGINNER: [2, 102], "gacha-birthday-26-1030-01": [69], "gacha-fes-26-1030-01": [47],
+        "gacha-limited-26-1030-01": [84], "gacha-limited-26-1030-02": [64], "gacha-link-26-1030-01": [9],
+        "gacha-normal-26-1030-01": [102]}
+
+
+def test_the_five_star_pools_follow_the_original_banner_history(tmp_path):
+    archive = os.environ.get("IDOLY_LATEST_SERVER_DATA")
+    if not archive:
+        pytest.skip("Set IDOLY_LATEST_SERVER_DATA to the pinned latest ServerData.zip")
+    pytest.importorskip("sqlcipher3")
+    from tools import build_restored_masters as tool
+    kit = original(tmp_path)
+    catalog, groups = kit.context.catalog, feature(kit)._groups
+    history = {}
+    for row in tool.decode(Path(archive))[0]["Gacha"]:
+        for identity in (*row["pickupCardIds"], *row["selectCardIds"]):
+            history.setdefault(identity, []).append(row["id"])
+
+    def offered(identity, *kinds):
+        return any(banner.startswith(tuple(f"gacha-{kind}-" for kind in kinds)) for banner in history.get(identity, ()))
+    five = {identity for identity, row in catalog.ids("Card").items() if row["initialRarity"] == 5}
+    pools = {banner: set(groups(banner)[-3].cards) for banner in (BEGINNER, *MEMORIAL)}
+    birthday, fes, first, second, link, normal = (pools[banner] for banner in MEMORIAL)
+    # Birthday and fes pools are the pickups of those banners. Reruns of permanent and link cards stay out.
+    assert birthday == {identity for identity in five if offered(identity, "birthday")}
+    assert link == {identity for identity in five if "-link-" in identity} and all(map(history.get, link))
+    assert fes == {identity for identity in five
+                   if offered(identity, "fs-set-bloom", "fs-select", "fes")} - normal - link
+    # Permanent cards were offered as such, or belong to the first cards of every idol.
+    assert normal == pools[BEGINNER] == {
+        identity for identity in five if offered(identity, "normal", "pick-set-bloom", "pickup")
+        or identity.endswith("-05-idol-00")}
+    # What is left was offered in limited banners, except for guests, whom the banners do not name.
+    limited = {identity for identity in five if offered(identity, "limited", "rev-limited", "lm-set-bloom",
+               "rev-lm-set-bloom", "all-star-01", "excursion-01", "excursion-02")} - normal - link - birthday
+    owners, idols = catalog.ids("Card"), catalog.ids("Character")
+    unit = {identity: idols[owners[identity]["characterId"]]["characterGroupId"][-1] for identity in five}
+    guests = {identity for identity in limited if not unit[identity].isdigit()}
+    assert (first, second) == ({identity for identity in limited - guests if unit[identity] in "146"},
+                               {identity for identity in limited - guests if unit[identity] in "235"})
+    left = five - birthday - fes - first - second - link - normal - guests
+    assert {identity for identity in left if "-prem-" not in identity} == {"card-ktn-05-add-00", "card-mna-05-casl-04"}
+    assert not any(map(history.get, {"card-ktn-05-add-00", "card-mna-05-casl-04"}))
+    # Every banner shows only pictures of cards that it really holds.
+    for banner in (BEGINNER, *MEMORIAL):
+        cards = {card for group in groups(banner) for card in group.cards}
+        assert set(catalog.ids("Gacha")[banner]["pickupCardIds"]) <= cards
+
+
+def test_every_card_of_every_pool_can_be_received_twice(tmp_path):
+    kit, turn = original(tmp_path), []
+
+    class InTurn:
+        def choices(self, groups, weights, k):
+            self.cards = iter(turn[:k])
+            groups = [next(group for group in groups if card in group.cards) for card in turn[:k]]
+            del turn[:k]
+            return groups
+
+        def choice(self, _cards):
+            return next(self.cards)
+    feature(kit).rng = InTurn()
+    kit.mutate(lambda tx: setattr(tx.snapshot.balance, "freeBalance", 5_000_000))
+    pools, draws = [[card for group in feature(kit)._groups(banner) for card in group.cards] for banner in MEMORIAL], 0
+    for banner, cards in zip(MEMORIAL, pools):
+        wanted = 2 * (cards + cards[:-len(cards) % 10])
+        turn[:], got = wanted, []
+        while turn:
+            draws += 1
+            reply = kit.rpc(DRAW, request_id=str(draws), gachaButtonId="btn-10-" + banner, execCount=1)
+            got += [row.resourceId for row in reply.rewards]
+        assert got == wanted
+    snapshot, original_cards = kit.snapshot(), kit.context.catalog.ids("Card")
+    rows = {row.cardId: row for row in snapshot.cards if row.cardId in original_cards}
+    assert set(sum(pools, [])) <= set(rows) and snapshot.balance.freeBalance == 5_000_000 - 2_700 * draws
+    assert not any(kit.context.cards.differences(row, snapshot.user.cardSupportLevel) for row in rows.values())
