@@ -323,7 +323,7 @@ rpc_path,request_type,response_type,default_status,module,media_module,scope_lim
 /api.Quest/ListTower,google.protobuf.Empty,api.QuestListTowerResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
 /api.Quest/ListTowerRanking,api.QuestListTowerRankingRequest,api.QuestListTowerRankingResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Quest/OutputLiveResultDetailLog,api.OutputLiveResultDetailLogRequest,api.OutputLiveResultDetailLogResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
-/api.Quest/Start,api.QuestStartRequest,api.QuestStartResponse,default_off_experiment,main_live,main_live,"main live switch, off by default; the 21 score lives of main areas 1 to 6 with a saved unit without photos; local live-v5 scores; no tickets, auto play or borrowed idols; needs x-app-request-id"
+/api.Quest/Start,api.QuestStartRequest,api.QuestStartResponse,default_off_experiment,main_live,main_live,"main live switch, off by default; the 21 score lives of main areas 1 to 6 with a saved unit, photos included; local live-v6 scores; no tickets, auto play or borrowed idols; needs x-app-request-id"
 /api.Quest/StartBulkDaily,google.protobuf.Empty,api.QuestStartBulkDailyResponse,unsupported_by_default,,,no_imported_user_fixture_assumed
 /api.Quest/Top,google.protobuf.Empty,api.QuestTopResponse,restricted_local_handler,quest,quest,"main areas as in Quest/ListMain; daily, high-score and tower parts are locked; no VENUS season"
 /api.Quest/TowerTop,google.protobuf.Empty,api.QuestTowerTopResponse,restricted_local_handler,quest,quest,"locked list and saved results only; no attempts, battles or rewards"
