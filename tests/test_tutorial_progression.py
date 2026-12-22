@@ -8,6 +8,7 @@ from google.protobuf.internal.encoder import _VarintBytes
 import pytest
 
 from idoly_local import tutorial_progression as module
+from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.schema import Schema
 from idoly_local.state import State
@@ -53,6 +54,10 @@ def small_schema(path):
     message("Reward", [("resourceType", 5, False), ("resourceId", 9, False), ("amount", 3, False)])
     message("LessonResponse", [("rewards", "Reward", True), ("commonResponse", "CommonResponse", False)])
     message("EnhanceRequest", [("cardId", 9, False), ("level", 5, False)])
+    message("OwnedStory", [("storyId", 9, False), ("statusType", 5, False), ("isInvalid", 8, False)])
+    for name in ("UserGetResponse", "UpdatedData"):
+        target = next(row for row in file.message_type if row.name == name)
+        target.field.add(name="stories", number=len(target.field) + 1, label=3, type=11, type_name=".api.OwnedStory")
     next(row for row in file.service if row.name == "Tutorial").method.add(
         name="ReceiveLessonReward", input_type=".api.Empty", output_type=".api.LessonResponse")
     file.service.add(name="Card").method.add(name="Enhance", input_type=".api.EnhanceRequest", output_type=".api.ActionResponse")
@@ -75,7 +80,7 @@ def game(schema, tmp_path):
     master = tmp_path / "master"
     master.mkdir()
     rows = {
-        "Setting": [{"cardDefaultMental": 100, "cardDefaultTechnique": 100,
+        "Setting": [{"cardDefaultMental": 100, "cardDefaultTechnique": 100, "cardSupportLevelLimit": 215,
             "tutorialActivityLessonPromoteMinutes": 10, "tutorialActivityLessonRewardGoldPerMinute": 100,
             "tutorialActivityLessonRewardManagerExpPerMinute": 5,
             "tutorialActivityLessonRewardCardEnhanceItemPerMinute": 100,
@@ -97,6 +102,7 @@ def game(schema, tmp_path):
                           {"id": "parameter-a", "level": 2, "value": "300", "staminaValue": "852"},
                           {"id": "parameter-a", "level": 3, "value": "400", "staminaValue": "854"}],
         "CardRarity": [{"rarity": 3, "requiredExp": "35", "parameterBonusPermil": 1100, "levelLimit": 60}],
+        "CardRank": [{"rank": 0, "requiredExp": 0, "levelLimitUpAmount": 0}],
         "CardLevelRelease": [{"id": "release-a", "level": 1, "targets": [{"type": 1, "number": 1},
             {"type": 4, "number": 1}, {"type": 7, "number": 2}]},
             {"id": "release-a", "level": 20, "targets": [{"type": 1, "number": 2}]}],
@@ -132,10 +138,20 @@ def current(game):
     return provider.schema.response_type(USER).FromString(state.snapshot("player")[0])
 
 
+def answer(game, path, plain):
+    """The tutorial enhancement is an ordinary one, so the restored feature answers it."""
+    provider, state, master, *_ = game
+    if path != ENHANCE:
+        return provider.handle(path, plain)
+    routes = FeatureRoutes(provider.schema, state, "player", master)
+    routes.context.catalog.loaded = provider.catalog.loaded  # Tests change these rows in place.
+    return routes.handle(path, plain, None)
+
+
 def call(game, path, **kwargs):
     provider = game[0]
     request = provider.schema.request_type(path)(**kwargs)
-    return provider.schema.response_type(path).FromString(provider.handle(path, request.SerializeToString()))
+    return provider.schema.response_type(path).FromString(answer(game, path, request.SerializeToString()))
 
 
 def change(game, callback):
@@ -266,23 +282,24 @@ def test_concurrent_enhancement_charges_once_and_keeps_unknown_card_fields(game)
         responses = list(pool.map(lambda _: call(game, ENHANCE, cardId="card-a", level=2), range(2)))
     assert current(game).items[0].amount == 1060
     assert unknown in current(game).cards[0].SerializeToString()
-    assert responses[0] == responses[1]
+    first, second = (response.commonResponse.updatedData for response in responses)
+    assert first.cards == second.cards and first.items == second.items
 
 
-def test_imported_zero_rarity_experience_is_not_silently_reinterpreted(game):
+def test_a_starter_card_without_rarity_experience_is_completed_even_after_an_import(game):
     call(game, LESSON)
     state, schema = game[1], game[0].schema
     state.save_snapshot("player", state.snapshot("player")[0], schema.fingerprint)
-    before = dump(state)
-    with pytest.raises(RpcFailure):
-        call(game, ENHANCE, cardId="card-a", level=2)
-    assert dump(state) == before
+    assert state.starter_version("player") == 0
+    call(game, ENHANCE, cardId="card-a", level=2)
+    assert (current(game).cards[0].rarityTotalExp, current(game).items[0].amount) == (35, 1060)
 
 
 def test_disabled_handler_is_lazy_and_malformed_request_is_invalid(game):
     assert module.TutorialProgression(None, None, "none").handle(LESSON, b"") is None
     assert game[0].handle("/api.Quest/Start", b"") is None
+    assert game[0].handle(ENHANCE, b"") is None  # card_growth answers it.
     for path in (LESSON, ENHANCE):
         with pytest.raises(RpcFailure) as error:
-            game[0].handle(path, b"\x0a\x80")
+            answer(game, path, b"\x0a\x80")
         assert error.value.code == RpcCode.INVALID_ARGUMENT

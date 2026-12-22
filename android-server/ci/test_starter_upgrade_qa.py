@@ -180,6 +180,15 @@ def test_both_native_legacy_fixture_cycles_preserve_all_allowed_state(fixture, t
         qa.assert_starter_home_positions(user)
         qa.assert_starter_roster(user)
         qa.assert_initial_inventory(user, master)
+        rarities = json.loads((master / "CardRarity.json").read_text())
+        (master / "CardRarity.json").write_text(json.dumps([row | {"requiredExp": "35"} for row in rarities]))
+        completed = type(user).FromString(user.SerializeToString())
+        for card in completed.cards:  # As CardGrowth.on_login stores them.
+            card.rarityTotalExp, card.displayType = 35, 0
+        qa.assert_initial_inventory(completed, master)
+        completed.cards[0].displayType = 1
+        with pytest.raises(RuntimeError, match="Initial UserCard fields differ"):
+            qa.assert_initial_inventory(completed, master)
         assert [row.SerializeToString() for row in user.missions] == original_missions
         projected = qa._without_initial_inventory(user)
         if legacy_roster:

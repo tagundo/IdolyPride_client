@@ -21,8 +21,7 @@ from idoly_local.rpc import RpcCode
 from idoly_local.state import State
 
 PATH = "/api.Card/Enhance"
-RESTORED = ("/api.Card/LimitBreak", "/api.Card/SkillEnhance", "/api.Card/LiveAbilityEnhance",
-            "/api.Card/ActivityAbilityEnhance", "/api.Card/RankUp", "/api.Item/Sell", "/api.Mission/Receive",
+RESTORED = ("/api.Mission/Receive",
             "/api.Mission/Event", "/api.LoginBonus/List", "/api.LoginBonus/Receive", "/api.Gift/Receive",
             "/api.Gacha/List", "/api.Gacha/Draw", "/api.Gacha/History", "/api.Gacha/Probability",
             "/api.Diary/GetInfos", "/api.Diary/Read")
