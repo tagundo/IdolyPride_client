@@ -1,7 +1,9 @@
 """Read-only lists for this server's empty local inbox and social graph.
 
-These six 6.1.1 RPCs describe local collections only. They do not import an
+These seven 6.1.1 RPCs describe local collections only. They do not import an
 official inbox, discover remote players, grant gifts or change relationships.
+The buddy list offers cards that other managers lend. Nobody else plays here,
+so both of its lists are empty and starts with a borrowed card stay refused.
 Story catalogs are deliberately separate because even a fresh official user
 has nonempty archived event stories.
 """
@@ -16,6 +18,7 @@ _GIFT_LIST = "/api.Gift/List"
 _ROUTES = frozenset((
     _GIFT_LIST, "/api.Gift/ListHistory", "/api.Friend/List",
     "/api.Friend/ListApplying", "/api.Friend/ListApplied", "/api.Friend/Search",
+    "/api.Deck/BuddyList",
 ))
 
 
