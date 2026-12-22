@@ -280,7 +280,7 @@ env.elements.get('language').value = 'en';
 env.elements.get('options-form').fire('change');
 env.elements.get('options-form').fire('submit');
 const options = env.posted.at(-1);
-assert.deepEqual(options, {id: options.id, action: 'save_options', media_mode: false, download_missing_resources: false, language: 'en', interface_language: 'system'});
+assert.deepEqual(options, {id: options.id, action: 'save_options', media_mode: false, download_missing_resources: false, experimental_main_live: false, language: 'en', interface_language: 'system'});
 const saved = status();
 saved.options = {schema: 1, media_mode: false, download_missing_resources: false, language: 'en'};
 saved.restart_required = true;
@@ -298,6 +298,56 @@ const media = env.posted.at(-1);
 assert.deepEqual(media.settings, {...initial.runtime.media_options.settings, hide_video_mv: true, mv_sort: 'old', outfit_sort: 'title'});
 env.respond(media, saved);
 await flush();
+app.dispose();
+""")
+
+
+def test_live_switch_is_off_by_default_and_autosaves_with_the_other_options() -> None:
+    run_js(r"""
+const env = environment();
+const app = api.createSettingsApp(env.scope, env.document, env.timers);
+const loaded = status(); loaded.options.experimental_main_live = false; loaded.effective_options.experimental_main_live = false;
+env.respond(env.posted[0], loaded); await flush();
+const input = env.elements.get('experimental_main_live');
+assert.equal(input.checked, false);
+assert.match(env.elements.get('effective-options').textContent, /라이브 실험 꺼짐$/);
+input.checked = true; input.fire('change'); await env.tick(1000);
+const saving = env.posted.find(request => request.action === 'save_options');
+assert.equal(saving.experimental_main_live, true); assert.equal(saving.media_mode, true);
+const saved = status(); saved.options.experimental_main_live = true; saved.restart_required = true;
+env.respond(saving, saved); await flush();
+assert.equal(input.checked, true);
+assert.equal(env.elements.get('restart-notice').hidden, false);
+app.dispose();
+""")
+
+
+def test_live_engine_state_is_honest_and_the_check_is_explicit() -> None:
+    run_js(r"""
+const env = environment(); env.scope.navigator = {language: 'ko-KR'};
+const app = api.createSettingsApp(env.scope, env.document, env.timers);
+const show = async engine => { const value = status(); value.live_engine = engine;
+  env.elements.get('refresh').fire('click'); await flush();
+  env.respond(env.posted.filter(request => request.action === 'status').at(-1), value); await flush(); };
+const label = env.elements.get('live-engine-state'), button = env.elements.get('live-engine-check');
+env.respond(env.posted[0], status()); await flush();
+assert.equal(button.disabled, true);
+await show({included: false, state: 'not_loaded', verified: null, reason: null});
+assert.match(label.textContent, /엔진이 없습니다/);
+await show({included: true, state: 'not_loaded', verified: null, reason: null});
+assert.match(label.textContent, /첫 라이브를 시작할 때/); assert.equal(button.disabled, false);
+assert.equal(env.posted.some(request => request.action === 'live_engine_check'), false);
+button.fire('click'); await flush();
+const request = env.posted.at(-1);
+assert.deepEqual(request, {id: request.id, action: 'live_engine_check'});
+assert.equal(button.disabled, true); assert.match(label.textContent, /확인하고 있습니다/);
+env.respond(request, {included: true, state: 'loaded', verified: true, reason: null, native: {large: 'NATIVE'}}); await flush();
+assert.match(label.textContent, /이 기기에서 동작합니다/); assert.equal(button.disabled, false);
+await show({included: true, state: 'failed', verified: null, reason: 'code signature <b>invalid</b>'});
+assert.match(label.textContent, /사용하지 못했습니다.*<b>invalid/);
+for (const language of ['en', 'ja']) for (const source of ['첫 메인 라이브 실험 기능 사용', '계산 엔진 확인',
+    '이 앱에는 라이브 계산 엔진이 없습니다. 라이브 시작만 사용할 수 없습니다.', '라이브 계산 엔진이 이 기기에서 동작합니다.'])
+  assert.notEqual(api.translateUI(source, language), source);
 app.dispose();
 """)
 
@@ -458,7 +508,7 @@ assert.equal(env.elements.get('download_missing_resources').checked, true);
 env.elements.get('options-form').fire('submit');
 const request = env.posted.at(-1);
 assert.deepEqual(request, {id: request.id, action: 'save_options', media_mode: true,
-  download_missing_resources: true, language: 'ko', interface_language: 'ja'});
+  download_missing_resources: true, experimental_main_live: false, language: 'ko', interface_language: 'ja'});
 const saved = status(); saved.options.interface_language = 'ja';
 env.respond(request, saved);
 await flush();

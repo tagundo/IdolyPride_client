@@ -442,7 +442,7 @@ def _profile_fixture_directory(root, profile, legacy_profile, media_mode):
 def start(data_dir, profile="sandbox", log_callback=None, *,
           grpc_host="127.0.0.1", grpc_port=50051,
           asset_host="127.0.0.1", asset_port=8080, aes_cbc=None,
-          experimental_main_live=False, live_engine_library=None,
+          experimental_main_live=False, live_engine_library=None, live_engine=None,
           download_missing_resources=True, resource_fetcher=None, media_mode=False,
           resource_platform="android", resource_cache_dir=None,
           shared_resource_dir=None) -> Runtime:
@@ -457,6 +457,8 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
     ``aes_cbc``, when supplied, configures the launcher's Java AES bridge before
     the engine is imported. An already configured backend is preserved when it
     is omitted. The macOS launcher uses the normal Python AES backend.
+    ``live_engine`` replaces ``live_engine_library`` for the iOS host, which
+    must not load native code before the first live.
     """
     if type(experimental_main_live) is not bool:
         raise ValueError("Experimental main live must be an explicit boolean")
@@ -655,13 +657,14 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         fixtures = FixtureStore(fixture_dir, schema)
         live_options = {}
         if experimental_main_live:
-            import sys
-            from .live_engine import NativeLiveEngine
-            if live_engine_library is None:
-                library_name = "libidoly_live.dylib" if sys.platform == "darwin" else "libidoly_live.so"
-                live_engine_library = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / library_name
-            live_options = {"experimental_main_live": True,
-                            "live_engine": NativeLiveEngine(Path(live_engine_library))}
+            if live_engine is None:
+                import sys
+                from .live_engine import NativeLiveEngine
+                if live_engine_library is None:
+                    library_name = "libidoly_live.dylib" if sys.platform == "darwin" else "libidoly_live.so"
+                    live_engine_library = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / library_name
+                live_engine = NativeLiveEngine(Path(live_engine_library))
+            live_options = {"experimental_main_live": True, "live_engine": live_engine}
         from .love import load_display_text
         love_display_text = load_display_text(resource_cache_root(root, resource_cache_dir),
             language=runtime._effective_language, platform=resource_platform)

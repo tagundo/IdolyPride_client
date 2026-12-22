@@ -37,7 +37,14 @@ _REASONS = {
     "Card enhancement: trained skills are not supported": "card_skill_training_unsupported",
     "Card enhancement: learned abilities are not supported": "card_abilities_unsupported",
 }
+# A host that defers loading reports these for its first live, not at startup.
+_ENGINE_REASONS = {
+    "Native live engine library is unavailable": "engine_missing",
+    "Native live engine cannot load C ABI version 1": "engine_load_failed",
+}
 _LABELS = {
+    "engine_missing": "라이브 계산 엔진이 앱에 포함되지 않음",
+    "engine_load_failed": "라이브 계산 엔진을 불러오지 못함",
     "no_handler_or_disabled": "실험 라이브 처리기 없음 또는 꺼짐",
     _REQUEST_MODE: "첫 메인 영역·일반 1회·모드 조건 미지원",
     "deck_name_unsupported": "저장 덱 이름과 요청 이름 불일치",
@@ -99,6 +106,9 @@ def quest_start_facts(path, code, details, schema, raw):
 def format_quest_start_rejection(path, code, details, facts=None):
     """Return a fixed safe log suffix, or None outside the narrowly scoped RPC."""
     try:
+        if path == _PATH and code == RpcCode.FAILED_PRECONDITION and type(details) is str and details in _ENGINE_REASONS:
+            reason = _ENGINE_REASONS[details]
+            return "live_rejection=" + reason + " · " + _LABELS[reason]
         if path != _PATH or code != RpcCode.UNIMPLEMENTED:
             return None
         reason = _reason(code, details)

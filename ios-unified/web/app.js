@@ -513,11 +513,37 @@
   Object.assign(UI_TRANSLATIONS.ja, {"도움말": "ヘルプ", "감상 계정은 처음에 모든 이벤트가 켜집니다.": "鑑賞アカウントは最初からすべてのイベントが有効です。", "끄더라도 진행은 유지됩니다.": "無効にしても進行は保持します。", "일본 공식 계정 가져오기는 현재 작동하지 않습니다.": "日本公式アカウントの取り込みは現在利用できません。", "검사 후 가져오기를 눌러야 계정이 바뀝니다.": "検査後に「取り込み」を押すまでアカウントは変更しません。", "현재 적용: ": "適用中: ", "현재 적용: 대기": "適用中: 待機", "다음 실행: ": "次回起動: ", "다음 실행: 대기": "次回起動: 待機"});
   Object.assign(UI_TRANSLATIONS.en, {"목록에 보관한 MV는 다시 재생하지 않고 내보낼 수 있습니다.": "Export saved queue entries without playing the MV again.", "저장된 목록을 내보낼 수 있습니다.": "The saved queue is ready to export."});
   Object.assign(UI_TRANSLATIONS.ja, {"목록에 보관한 MV는 다시 재생하지 않고 내보낼 수 있습니다.": "保存したリストのMVは、再生し直さずに書き出せます。", "저장된 목록을 내보낼 수 있습니다.": "保存したリストを書き出せます。"});
+  Object.assign(UI_TRANSLATIONS.en, {
+    "첫 메인 라이브 실험 기능 사용": "Enable the first main live experiment",
+    "라이브 실험 기능은 첫 메인 영역의 세 퀘스트만 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "The live experiment supports only the three quests of the first main area. Scores use local rules and may differ from the official server. Off by default.",
+    " · 라이브 실험 ": " · Live experiment ",
+    "라이브 계산 엔진 상태 확인 중": "Checking the live calculation engine",
+    "계산 엔진 확인": "Check the engine",
+    "계산 엔진을 확인하고 있습니다…": "Checking the engine…",
+    "이 앱에는 라이브 계산 엔진이 없습니다. 라이브 시작만 사용할 수 없습니다.": "This app has no live calculation engine. Only starting a live is unavailable.",
+    "라이브 계산 엔진 포함 · 첫 라이브를 시작할 때 불러옵니다.": "Live calculation engine included · Loads when the first live starts.",
+    "라이브 계산 엔진을 불러왔습니다.": "The live calculation engine is loaded.",
+    "라이브 계산 엔진이 이 기기에서 동작합니다.": "The live calculation engine works on this device.",
+    "라이브 계산 엔진을 사용하지 못했습니다. 라이브 시작만 사용할 수 없습니다.": "The live calculation engine could not be used. Only starting a live is unavailable."
+  });
+  Object.assign(UI_TRANSLATIONS.ja, {
+    "첫 메인 라이브 실험 기능 사용": "初回メインライブの実験機能を使用",
+    "라이브 실험 기능은 첫 메인 영역의 세 퀘스트만 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "ライブの実験機能は最初のメインエリアの3クエストのみ対応しています。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。",
+    " · 라이브 실험 ": "・ライブ実験 ",
+    "라이브 계산 엔진 상태 확인 중": "ライブ計算エンジンを確認中",
+    "계산 엔진 확인": "計算エンジンを確認",
+    "계산 엔진을 확인하고 있습니다…": "計算エンジンを確認しています…",
+    "이 앱에는 라이브 계산 엔진이 없습니다. 라이브 시작만 사용할 수 없습니다.": "このアプリにはライブ計算エンジンがありません。ライブの開始のみ利用できません。",
+    "라이브 계산 엔진 포함 · 첫 라이브를 시작할 때 불러옵니다.": "ライブ計算エンジンを同梱・最初のライブを開始するときに読み込みます。",
+    "라이브 계산 엔진을 불러왔습니다.": "ライブ計算エンジンを読み込みました。",
+    "라이브 계산 엔진이 이 기기에서 동작합니다.": "ライブ計算エンジンはこの端末で動作します。",
+    "라이브 계산 엔진을 사용하지 못했습니다. 라이브 시작만 사용할 수 없습니다.": "ライブ計算エンジンを使用できませんでした。ライブの開始のみ利用できません。"
+  });
   const integer = value => Number.isSafeInteger(value) && value >= 0;
   const choice = (value, values) => values.includes(value);
   const exact = (value, keys) => object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key));
   const identity = value => object(value) && value.schema === 1 && integer(value.revision);
-  const validOptions = value => object(value) && typeof value.media_mode === "boolean" && typeof value.download_missing_resources === "boolean" && choice(value.language, ["ko", "ja", "en"]) && (value.interface_language === undefined || choice(value.interface_language, INTERFACE_LANGUAGES));
+  const validOptions = value => object(value) && typeof value.media_mode === "boolean" && typeof value.download_missing_resources === "boolean" && (value.experimental_main_live === undefined || typeof value.experimental_main_live === "boolean") && choice(value.language, ["ko", "ja", "en"]) && (value.interface_language === undefined || choice(value.interface_language, INTERFACE_LANGUAGES));
   const validPresentation = value => exact(value, ["schema", "revision", "custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"]) && identity(value) && typeof value.custom_graphics === "boolean" && typeof value.expand_photography === "boolean" && choice(value.quality, [0, 10, 20, 30, 40, 100]) && choice(value.target_fps, [0, 30, 60, 90, 120]) && typeof value.render_scale === "number" && Number.isFinite(value.render_scale) && value.render_scale >= 0.25 && value.render_scale <= 2 && integer(value.max_buffer_pixel) && value.max_buffer_pixel >= 256 && value.max_buffer_pixel <= 4096 && value.max_buffer_pixel % 2 === 0 && choice(value.anti_aliasing, [-1, 0, 1, 2]) && choice(value.shadow_resolution, [0, 512, 1024, 2048, 4096]);
   const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation"]) && identity(value) && typeof value.wait_for_orientation === "boolean";
   const validMedia = value => exact(value, ["schema", "revision", "hide_video_mv", "mv_sort", "outfit_sort"]) && identity(value) && typeof value.hide_video_mv === "boolean" && choice(value.mv_sort, ["recent", "old", "title", "id"]) && choice(value.outfit_sort, ["original", "recent", "old", "title", "id"]);
@@ -684,7 +710,7 @@
       && mode(payload.mode) && profile(payload.profile) && revision(payload.expected_revision) && revision(payload.selection_revision);
     if (action === "accounts_export") return exact(payload, ["mode", "profile", "expected_revision"])
       && mode(payload.mode) && profile(payload.profile) && revision(payload.expected_revision);
-    if (action === "accounts_preview" || action === "diagnostics_clear") return exact(payload, []);
+    if (["accounts_preview", "diagnostics_clear", "live_engine_check"].includes(action)) return exact(payload, []);
     if (action === "accounts_import") return exact(payload, ["token", "mode", "profile", "replace", "expected_revision"])
       && typeof payload.token === "string" && /^[0-9a-f]{32}$/.test(payload.token) && mode(payload.mode) && profile(payload.profile)
       && typeof payload.replace === "boolean" && (payload.replace ? revision(payload.expected_revision) : payload.expected_revision === null);
@@ -700,7 +726,7 @@
     if (action === "diagnostics_copy") return exact(payload, ["text"]) && typeof payload.text === "string"
       && payload.text.length <= MAX_DIAGNOSTIC_BYTES && utf8Length(payload.text) <= MAX_DIAGNOSTIC_BYTES
       && utf8Length(JSON.stringify(payload)) <= MAX_DIAGNOSTIC_WIRE_BYTES + 16;
-    if (action === "save_options") return exact(payload, ["media_mode", "download_missing_resources", "language", "interface_language"]) && validOptions(payload);
+    if (action === "save_options") return exact(payload, ["media_mode", "download_missing_resources", "experimental_main_live", "language", "interface_language"]) && validOptions(payload);
     if (action === "save_presentation") return exact(payload, ["settings"]) && validPresentation(payload.settings);
     if (action === "save_playback") return exact(payload, ["settings"]) && validPlayback(payload.settings);
     if (action === "save_media") return exact(payload, ["settings"]) && validMedia(payload.settings);
@@ -861,7 +887,7 @@
       for (const name of Object.keys(forms)) renderSaveFeedback(name);
       if (accountSnapshot) renderAccounts(accountSnapshot);
       renderAccountPreview(); accountFeedback(accountFeedbackSource,accountFeedbackDetail);
-      if (snapshot) renderServerChecks(snapshot.runtime);
+      if (snapshot) { renderServerChecks(snapshot.runtime); renderLiveEngine(snapshot.live_engine); }
       renderOfficial(); renderEvents(false);
       renderMP4();
     }
@@ -919,7 +945,7 @@
     }
     let eventMode = "normal", eventModeSelected = false, eventModeLoading = false, eventModeGeneration = 0;
     const forms = {
-      options: {fields: ["media_mode", "download_missing_resources", "language"], valid: validOptions},
+      options: {fields: ["media_mode", "download_missing_resources", "experimental_main_live", "language"], valid: validOptions},
       presentation: {fields: ["custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"], valid: validPresentation},
       playback: {fields: ["wait_for_orientation"], valid: validPlayback},
       media: {fields: ["hide_video_mv", "mv_sort", "outfit_sort"], valid: validMedia},
@@ -942,7 +968,7 @@
     let launchFlushing = false;
     let flushNonce = null;
     let flushGeneration = 0;
-    let accountSnapshot = null, accountPreview = null, accountPending = false, accountProgress = null, accountRequested = false, historyPending = false;
+    let accountSnapshot = null, accountPreview = null, accountPending = false, accountProgress = null, accountRequested = false, historyPending = false, liveEnginePending = false;
     let officialJob = null, officialPending = false, officialFeedbackSource = "", officialWarnings = [];
     const officialBusy = () => Boolean(officialJob && officialJob.busy === true);
     let accountFeedbackSource = "", accountFeedbackDetail = "";
@@ -1430,7 +1456,7 @@
         return;
       }
       if (name === "events" && form.value && settings.revision < form.value.revision) return;
-      settings = name === "options" ? {interface_language: "system", ...settings} : settings;
+      settings = name === "options" ? {interface_language: "system", experimental_main_live: false, ...settings} : settings;
       form.value = {...settings};
       if (name === "events") {
         const sync = !form.dirty && !form.busy;
@@ -1848,6 +1874,36 @@
       }
     }
 
+    function renderLiveEngine(engine) {
+      const available = object(engine);
+      el("live-engine-check").disabled = liveEnginePending || !available;
+      if (liveEnginePending) return;
+      const label = !available ? "라이브 계산 엔진 상태 확인 중"
+        : engine.included !== true ? "이 앱에는 라이브 계산 엔진이 없습니다. 라이브 시작만 사용할 수 없습니다."
+        : engine.verified === true ? "라이브 계산 엔진이 이 기기에서 동작합니다."
+        : engine.verified === false || engine.state === "failed" ? "라이브 계산 엔진을 사용하지 못했습니다. 라이브 시작만 사용할 수 없습니다."
+        : engine.state === "loaded" ? "라이브 계산 엔진을 불러왔습니다."
+        : "라이브 계산 엔진 포함 · 첫 라이브를 시작할 때 불러옵니다.";
+      const reason = available && engine.included === true ? plain(engine.reason, 300) : "";
+      text("live-engine-state", t(label) + (reason ? " · " + reason : ""), false);
+    }
+    async function checkLiveEngine() {
+      if (!visible || disposed || liveEnginePending || !snapshot) return;
+      liveEnginePending = true; el("live-engine-check").disabled = true;
+      text("live-engine-state", "계산 엔진을 확인하고 있습니다…");
+      let result = snapshot.live_engine;
+      try {
+        // The native host adds its own status to every reply; keep the engine's.
+        const {included, state, verified, reason} = await bridge.request("live_engine_check");
+        result = {included, state, verified, reason};
+      }
+      catch (error) { if (visible && !disposed) message(error.message, true); }
+      finally {
+        liveEnginePending = false;
+        if (snapshot && object(result)) snapshot.live_engine = result;
+        if (!disposed) renderLiveEngine(result);
+      }
+    }
     async function clearDiagnostics() {
       if (!visible || disposed || historyPending) return;
       historyPending = true; el("diagnostics-clear").disabled = true; mutationVersion++;
@@ -1870,6 +1926,7 @@
           "game_hook_error", "error", "game_error", "client_data", "http_readiness", "resource_import_progress", "mp4"
         ].filter(key => Object.prototype.hasOwnProperty.call(snapshot.native, key)).map(key => [key, snapshot.native[key]])) : null,
         official_import: object(snapshot.official_import) ? snapshot.official_import : null,
+        live_engine: object(snapshot.live_engine) ? snapshot.live_engine : null,
         startup_checks: runtime.startup_checks || null,
         durable_history: runtime.durable_history || null,
         http_requests: runtime.http_requests || null,
@@ -1939,7 +1996,8 @@
         updateForm("events", eventSnapshot && eventSnapshot.saved);
       }
       const effective = value.effective_options;
-      text("effective-options", validOptions(effective) ? t("현재: ") + t(effective.media_mode ? "감상 모드" : "일반 모드") + " · " + LANGUAGES[effective.language] + t(" · 자동 받기 ") + t(effective.download_missing_resources ? "켜짐" : "꺼짐") : "현재 적용 값은 서버 준비 후 표시됩니다.");
+      text("effective-options", validOptions(effective) ? t("현재: ") + t(effective.media_mode ? "감상 모드" : "일반 모드") + " · " + LANGUAGES[effective.language] + t(" · 자동 받기 ") + t(effective.download_missing_resources ? "켜짐" : "꺼짐") + t(" · 라이브 실험 ") + t(effective.experimental_main_live ? "켜짐" : "꺼짐") : "현재 적용 값은 서버 준비 후 표시됩니다.");
+      renderLiveEngine(value.live_engine);
       const graphics = object(runtime.presentation) && object(runtime.presentation.client) ? runtime.presentation.client : {};
       const graphicsLabels = {waiting: "적용 대기", applied: "게임 적용 확인", disabled: "원본 설정", unsupported: "미지원", waiting_for_scene: "장면 대기", init_failed: "초기화 실패"};
       text("graphics-state", graphicsLabels[graphics.status] || "대기");
@@ -2278,6 +2336,7 @@
     updateCopyButton();
     el("diagnostics-copy").addEventListener("click", copyDiagnostics);
     el("diagnostics-clear").addEventListener("click", clearDiagnostics);
+    el("live-engine-check").addEventListener("click", checkLiveEngine);
     el("accounts-refresh").addEventListener("click", () => account("status"));
     for (const action of ["create","clone","select","export","preview","import","restore"]) el("accounts-"+action).addEventListener("click", () => account(action));
     el("accounts-current").addEventListener("change", () => {renderAccountControls();renderOfficial();});

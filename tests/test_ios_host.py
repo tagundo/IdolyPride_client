@@ -162,7 +162,8 @@ def test_existing_preferences_and_both_databases_are_preserved(harness):
     (h.data / "ios-host.json").write_text(json.dumps(options))
     (h.data / "client-language.json").write_text('{"schema":1,"language":"en"}')
     result = start(h)
-    assert result["options"] == {**options, "language": "en", "interface_language": "system"}
+    assert result["options"] == {**options, "language": "en", "interface_language": "system",
+                                 "experimental_main_live": False}
     assert h.calls[0]["media_mode"] is False and h.calls[0]["download_missing_resources"] is False
     assert normal.read_bytes() == b"normal account" and media.read_bytes() == b"gallery account"
     assert json.loads((h.data / "ios-host.json").read_text()) == options
@@ -454,6 +455,114 @@ def tiny_core(h, monkeypatch):
     monkeypatch.setattr(application, "Application", Application)
     monkeypatch.setattr(gameplay, "seed_starter_profile", lambda *_args: None)
     h.subject._installer = install; h.subject._factory = None
+
+
+def unary(address, path):
+    """One empty unary call; the tiny application needs no encrypted request."""
+    from h2.config import H2Configuration
+    from h2.connection import H2Connection
+    from h2.events import StreamEnded, TrailersReceived
+    connection = H2Connection(H2Configuration(client_side=True, header_encoding="utf-8"))
+    connection.initiate_connection()
+    connection.send_headers(1, [(":method", "POST"), (":scheme", "http"), (":authority", address),
+        (":path", path), ("content-type", "application/grpc+proto"), ("te", "trailers")])
+    connection.send_data(1, b"\0" * 5, end_stream=True)
+    trailers, ended = {}, False
+    host_name, port = address.rsplit(":", 1)
+    with socket.create_connection((host_name, int(port)), timeout=3) as stream:
+        stream.sendall(connection.data_to_send())
+        while not ended:
+            for event in connection.receive_data(stream.recv(65536)):
+                headers = dict(getattr(event, "headers", None) or ())
+                trailers.update({k: v for k, v in headers.items() if k.startswith("grpc-")})
+                ended = ended or isinstance(event, StreamEnded)
+            pending = connection.data_to_send()
+            if pending:
+                stream.sendall(pending)
+    return trailers
+
+
+def test_live_switch_is_off_by_default_and_applies_at_the_next_launch_without_loading(harness, monkeypatch):
+    from idoly_local import live_engine
+    monkeypatch.setattr(live_engine, "NativeLiveEngine", lambda _path: pytest.fail("native code loaded at startup"))
+    library = harness.bundle.parent / host.LIVE_ENGINE
+    library.parent.mkdir(parents=True); library.write_bytes(b"engine")
+    h = harness; result = start(h)
+    assert result["options"]["experimental_main_live"] is False
+    assert "experimental_main_live" not in h.calls[0] and "live_engine" not in h.calls[0]
+    assert result["live_engine"] == {"included": True, "state": "not_loaded", "verified": None, "reason": None}
+    saved = command(h, "save_options", experimental_main_live=True)["result"]
+    assert saved["options"]["experimental_main_live"] is True and saved["restart_required"]
+    assert saved["effective_options"]["experimental_main_live"] is False and len(h.calls) == 1
+    h.runtimes[0].alive = False; h.subject._runtime = None; h.subject._state = "idle"
+    relaunched = start(h)
+    assert relaunched["running"] and relaunched["effective_options"]["experimental_main_live"] is True
+    assert h.calls[1]["experimental_main_live"] is True and h.calls[1]["live_engine"].status()["state"] == "not_loaded"
+    assert not any("엔진이 이 앱에 포함되지 않아" in str(event) for event in h.bridge.events)
+
+
+@pytest.mark.parametrize("value", [1, "true", None])
+def test_live_switch_rejects_non_boolean_values(harness, value):
+    h = harness; start(h); before = (h.data / "ios-host.json").read_bytes()
+    assert not command(h, "save_options", experimental_main_live=value)["ok"]
+    assert (h.data / "ios-host.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("contents,included,state,label", [
+    (None, False, "failed", "engine_missing"),
+    (b"not a Mach-O image", True, "failed", "engine_load_failed")])
+def test_missing_or_unloadable_engine_keeps_the_real_server_running_and_refuses_only_lives(
+        harness, monkeypatch, contents, included, state, label):
+    from google.protobuf import descriptor_pb2
+    from idoly_local import application
+    from idoly_local.rpc import RpcFailure
+    h = harness; tiny_core(h, monkeypatch); install = h.subject._installer
+    def install_with_live(source, root, log):
+        install(source, root, log)
+        path = root / "protocol/idolypride-6.1.1.pb"
+        descriptor = descriptor_pb2.FileDescriptorSet.FromString(path.read_bytes())
+        descriptor.file[0].service.add(name="Quest").method.add(name="Start", input_type=".api.Empty",
+                                                                output_type=".api.Empty")
+        path.write_bytes(descriptor.SerializeToString())
+        options = json.loads((root / "ios-host.json").read_text())
+        (root / "ios-host.json").write_text(json.dumps({**options, "experimental_main_live": True}))
+    h.subject._installer = install_with_live
+    class Application:
+        def __init__(self, schema, *_args, **options): self.schema, self.engine = schema, options["live_engine"]
+        def handle(self, path, _raw, context):
+            if path == "/api.Quest/Start":
+                try: self.engine.simulate({"input_version": 1})
+                except RpcFailure as error: context.abort(error.code, error.details)
+            return self.schema.response_type(path)().SerializeToString()
+    monkeypatch.setattr(application, "Application", Application)
+    if contents is not None:
+        library = h.bundle.parent / host.LIVE_ENGINE
+        library.parent.mkdir(parents=True); library.write_bytes(contents)
+    result = start(h)
+    assert result["state"] == "ready" and result["running"], startup_reason(result)
+    assert result["live_engine"]["included"] is included and result["live_engine"]["state"] == "not_loaded"
+    assert result["runtime"]["experimental_main_live"] is True
+    logged = " ".join(event.get("message", "") for event in h.bridge.events)
+    assert ("엔진이 이 앱에 포함되지 않아" in logged) is not included
+    address = result["runtime"]["grpc_address"]
+    assert unary(address, "/api.System/Check")["grpc-status"] == "0"
+    refused = unary(address, "/api.Quest/Start")
+    assert refused["grpc-status"] == "9" and refused["grpc-message"].startswith("Native%20live%20engine")
+    assert unary(address, "/api.System/Check")["grpc-status"] == "0"
+    observed = command(h, "status")["result"]
+    assert observed["running"] and observed["live_engine"]["state"] == state
+    assert any("live_rejection=" + label in line for line in observed["runtime"]["logs"])
+    checked = command(h, "live_engine_check")["result"]
+    assert checked["verified"] is False and checked["included"] is included
+    assert str(h.bundle.parent) not in json.dumps(checked)
+
+
+def test_live_engine_check_needs_a_started_host_and_accepts_no_path(harness):
+    h = harness
+    assert not command(h, "live_engine_check")["ok"]
+    start(h)
+    assert not command(h, "live_engine_check", path="/tmp/other")["ok"]
+    assert command(h, "live_engine_check")["result"]["included"] is False
 
 
 def startup_reason(result, opened=None):
