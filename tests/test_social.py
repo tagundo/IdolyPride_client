@@ -12,8 +12,13 @@ from idoly_local.state import State
 
 ROUTES = (
     "/api.Gift/List", "/api.Gift/ListHistory", "/api.Friend/List",
-    "/api.Friend/ListApplying", "/api.Friend/ListApplied", "/api.Friend/Search",
+    "/api.Friend/ListApplying", "/api.Friend/ListApplied", "/api.Friend/Search", "/api.Deck/BuddyList",
 )
+
+
+def rows(response):
+    """Every list of a reply, which this server must keep empty."""
+    return [row for field in response.DESCRIPTOR.fields if field.is_repeated for row in getattr(response, field.name)]
 
 
 def small_schema(path):
@@ -33,7 +38,7 @@ def small_schema(path):
                 field.type = 14 if kind in ("GiftSortType", "GiftFilterType") else 11
                 field.type_name = ".api." + kind
 
-    for name in ("Empty", "UpdatedData", "DeletedData", "GiftRow", "ProfileRow"):
+    for name in ("Empty", "UpdatedData", "DeletedData", "GiftRow", "ProfileRow", "BuddyRow"):
         message(name, ())
     message("CommonResponse", ((1, "updatedData", "UpdatedData", False), (2, "deletedData", "DeletedData", False)))
     message("GiftRequest", ((1, "offset", 5, False), (3, "sortType", "GiftSortType", False),
@@ -42,7 +47,10 @@ def small_schema(path):
         (3, "count", 5, False), (9999, "commonResponse", "CommonResponse", False)))
     message("HistoryResponse", ((1, "gifts", "GiftRow", True), (9999, "commonResponse", "CommonResponse", False)))
     message("FriendResponse", ((1, "profiles", "ProfileRow", True), (9999, "commonResponse", "CommonResponse", False)))
+    message("BuddyResponse", ((1, "friendBuddyUserCardInfos", "BuddyRow", True),
+        (2, "notFriendBuddyUserCardInfos", "BuddyRow", True), (9999, "commonResponse", "CommonResponse", False)))
     for name, methods in (
+        ("Deck", (("BuddyList", "Empty", "BuddyResponse"),)),
         ("System", (("Check", "Empty", "Empty"),)),
         ("Gift", (("List", "GiftRequest", "GiftResponse"), ("ListHistory", "Empty", "HistoryResponse"))),
         ("Friend", tuple((method, "Empty", "FriendResponse") for method in ("List", "ListApplying", "ListApplied", "Search"))),
@@ -76,8 +84,7 @@ def call(schema, path, **values):
 @pytest.mark.parametrize("path", ROUTES)
 def test_empty_lists_keep_common_parent_without_constructing_account_deltas(schema, path):
     response = call(schema, path)
-    rows = response.gifts if path.startswith("/api.Gift/") else response.profiles
-    assert not rows
+    assert not rows(response)
     assert response.HasField("commonResponse")
     assert not response.commonResponse.HasField("updatedData")
     assert not response.commonResponse.HasField("deletedData")

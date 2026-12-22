@@ -65,6 +65,7 @@ def test_real_media_startup_repairs_transition_image_ids_without_photos_or_film_
     state.mutate_snapshot("media", schema.fingerprint, lambda _: value.SerializeToString())
     ordinary_before = state.snapshot("ordinary")
     photos_before = tuple(row.SerializeToString() for row in value.photos)
+    assert not photos_before
     items_before = tuple(row.SerializeToString() for row in value.items)
     # Exact original failure: even selection index zero cannot be read when
     # startup left this array empty. A partly populated old account also fails
@@ -83,7 +84,8 @@ def test_real_media_startup_repairs_transition_image_ids_without_photos_or_film_
     assert list(response.user.nextPhotoImageIds[:len(existing_ids)]) == list(existing_ids)
     assert response.user.nextPhotoImageId == "legacy-kept"
     assert UNKNOWN in response.user.SerializeToString() and UNKNOWN in response.SerializeToString()
-    assert tuple(row.SerializeToString() for row in response.photos) == photos_before
+    # Only the fixed memorial photos of the master (image type Asset) may join.
+    assert {row.imageType for row in response.photos} <= {1}
     assert tuple(row.SerializeToString() for row in response.items) == items_before
     assert state.snapshot("ordinary") == ordinary_before
     assert state.authenticated(token, "media")

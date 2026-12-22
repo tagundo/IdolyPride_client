@@ -8,7 +8,7 @@ from idoly_local.catalog import FixtureStore
 from idoly_local.h2_server import create_server
 from idoly_local.state import State
 
-from test_social import ROUTES, schema
+from test_social import ROUTES, rows, schema
 
 
 def database(state):
@@ -16,7 +16,7 @@ def database(state):
         return tuple(db.iterdump())
 
 
-def test_six_local_lists_require_auth_and_validate_requests_over_real_http2(schema, tmp_path):
+def test_local_lists_require_auth_and_validate_requests_over_real_http2(schema, tmp_path):
     state = State(tmp_path / "profiles.sqlite")
     state.save_snapshot("local", b"untouched local snapshot", schema.fingerprint, starter_version=4)
     token, _ = state.login("local")
@@ -44,7 +44,7 @@ def test_six_local_lists_require_auth_and_validate_requests_over_real_http2(sche
                 assert not result.commonResponse.HasField("updatedData")
                 assert not result.commonResponse.HasField("deletedData")
                 assert result.commonResponse.SerializeToString() == b""
-                assert not (result.gifts if path.startswith("/api.Gift/") else result.profiles)
+                assert not rows(result)
                 if path == "/api.Gift/List":
                     assert result.count == 0 and result.hasNext is False
                 assert schema.response_type(path).FromString(invoke(
