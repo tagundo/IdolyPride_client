@@ -226,6 +226,7 @@
     "idoly_local.official_roots",
     "idoly_local.official_transport",
     "idoly_local.panorama_rules",
+    "idoly_local.phone_subtitles",
     "idoly_local.photo_names",
     "idoly_local.photo_preferences",
     "idoly_local.photo_shooting",

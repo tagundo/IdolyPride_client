@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from idoly_local.love import Love, load_display_text
+from idoly_local.love import Love, load_text_pack
 from test_love import game, schema, settings, invoke, register, finish_first, progress, database, EV
 
 
@@ -28,14 +28,14 @@ def pack(tmp_path, *, language="ko", generic=None, raw=None):
 def test_existing_prepared_generic_pack_is_selected_exactly_once(tmp_path, platform, language):
     root = pack(tmp_path, language=language, generic={"原文":"Available translation", "空":""})
     before = {p.name:p.read_bytes() for p in root.iterdir()}
-    result = load_display_text(tmp_path, language=language, platform=platform)
+    result = load_text_pack(tmp_path, language=language, platform=platform)["generic"]
     assert result == {"原文":"Available translation"}
     assert before == {p.name:p.read_bytes() for p in root.iterdir()}
 
 
 def test_japanese_and_absent_optional_text_group_retain_original(tmp_path):
-    assert load_display_text(tmp_path / "absent", language="ja", platform="ios") == {}
-    assert load_display_text(tmp_path, language="ko", platform="android") == {}
+    assert load_text_pack(tmp_path / "absent", language="ja", platform="ios") is None
+    assert load_text_pack(tmp_path, language="ko", platform="android") is None
 
 
 @pytest.mark.parametrize("damage", ["digest", "size", "language", "schema", "duplicate", "map",
@@ -67,7 +67,7 @@ def test_corrupt_or_unsafe_text_group_is_rejected_with_fixed_code(tmp_path, dama
     elif damage == "oversize":
         with (root / "text.json").open("r+b") as stream:stream.truncate(4 * 1024 * 1024 + 1)
     with pytest.raises(ValueError, match="^love_display_text_invalid$"):
-        load_display_text(tmp_path, language="ko", platform="android")
+        load_text_pack(tmp_path, language="ko", platform="android")
 
 
 @pytest.mark.parametrize("media", [False, True])

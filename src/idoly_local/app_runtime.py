@@ -665,15 +665,21 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
                     live_engine_library = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / library_name
                 live_engine = NativeLiveEngine(Path(live_engine_library))
             live_options = {"experimental_main_live": True, "live_engine": live_engine}
-        from .love import load_display_text
-        love_display_text = load_display_text(resource_cache_root(root, resource_cache_dir),
-            language=runtime._effective_language, platform=resource_platform)
+        from .love import load_text_pack
+        text_pack = load_text_pack(resource_cache_root(root, resource_cache_dir),
+            language=runtime._effective_language, platform=resource_platform) or {"generic": {}, "phone": {}}
+        from .phone_subtitles import PhoneSubtitles
+        try:
+            runtime._asset.phone_subtitles = PhoneSubtitles(text_pack["phone"])
+        except ValueError:
+            runtime._asset.phone_subtitles = PhoneSubtitles()
+            runtime._log("Phone subtitles unavailable; calls keep their original screen")
         media_options = {"media_settings": runtime._active_media.settings}
         if media_mode:
             media_options.update(media_mode=True, photo_scene_access=media_scenes)
         application = Application(schema, state, fixtures, profile=profile, master_response=master_response,
                                   master_dir=master_dir, event_settings=runtime._active_events,
-                                  love_display_text=love_display_text, **media_options, **live_options)
+                                  love_display_text=text_pack["generic"], **media_options, **live_options)
         runtime._experimental_main_live = experimental_main_live
         if experimental_main_live:
             runtime._log("일반 라이브 실험 기능 사용: 첫 메인 퀘스트 · 로컬 계산 규칙")
