@@ -682,6 +682,9 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         except ValueError:
             runtime._asset.phone_subtitles = PhoneSubtitles()
             runtime._log("Phone subtitles unavailable; calls keep their original screen")
+        from .photo_store import PictureFiles
+        facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(
+            root, state, schema, profile, media_mode, log=runtime._log)
         media_options = {"media_settings": runtime._active_media.settings}
         if media_mode:
             media_options.update(media_mode=True, photo_scene_access=media_scenes)

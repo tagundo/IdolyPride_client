@@ -16,7 +16,7 @@ import java.util.UUID;
 
 /** Only native document-picker URIs cross this boundary; never WebView paths. */
 final class AccountTransfers {
-    static final long MAX_ARCHIVE_BYTES = 128L * 1024 * 1024;
+    static final long MAX_ARCHIVE_BYTES = 1024L * 1024 * 1024;
     private static final int CHUNK = 64 * 1024;
     interface Progress { void copied(String phase, long bytes, long total); }
     static final class Failure extends IOException {

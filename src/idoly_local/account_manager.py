@@ -2,6 +2,11 @@
 
 Every replacement captures all owned target rows under the same SQLite write
 lock before changing them. Resource archives and account archives are distinct.
+
+The pictures of saved photos are files beside the database (photo_store.py). An
+exported ZIP carries them as extra members; without pictures it is the same two
+members as before. Pictures of a photo are never removed from the folder of an
+account slot, so a restore point needs no copy of them.
 """
 from __future__ import annotations
 
@@ -22,12 +27,18 @@ import time
 import uuid
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED, BadZipFile
 
+from . import photo_store
 from .rpc import RpcFailure
 from .state import (ACCOUNT_SCHEMA, State, decode_feature, unpack_response, _ACCOUNT_MAX_BYTES, _ACCOUNT_SCHEMAS,
                     _ACCOUNT_TABLES, _RESPONSE_MAX_BYTES, _ROW_MAX_BYTES)
 
-MAX_ARCHIVE = 128 * 1024 * 1024
+MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_ACCOUNT_JSON = 96 * 1024 * 1024
+# Leaves room for the account itself. About 0.5 MB for a photo, so some 1,700 of them.
+MAX_PICTURES = 896 * 1024 * 1024
+_PICTURES_KEPT = 2 * 2000  # A picture and a thumbnail for every photo of the largest album.
+_PICTURE_LIST = "pictures.json"
+_PICTURE_LIST_BYTES = 2 * 1024 * 1024
 KIND = "idoly-local-account"
 _MODES = ("normal", "media")
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -223,8 +234,8 @@ def _zip_directory_bound(stream, size):
     _need(offset >= 0 and offset+22 <= len(tail), "account_archive_directory_invalid")
     fields = struct.unpack("<4s4H2LH", tail[offset:offset+22])
     _signature, disk, directory_disk, disk_entries, entries, extent, start, comment = fields
-    _need(disk == directory_disk == 0 and disk_entries == entries == 2
-          and 0 < extent <= 16384 and start+extent <= size
+    _need(disk == directory_disk == 0 and disk_entries == entries and (entries == 2 or 4 <= entries <= 3+_PICTURES_KEPT)
+          and 0 < extent <= 8192*min(entries, 128) and start+extent <= size
           and offset+22+comment == len(tail), "account_archive_directory_invalid")
     stream.seek(0)
     _need(stream.read(4) == b"PK\x03\x04", "account_archive_directory_invalid")
@@ -262,6 +273,43 @@ def _unpack(raw):
     return value
 
 
+def _picture_member(name):
+    return "pictures/" + name + ".jpg"
+
+
+def _picture_names(schema, bundle):
+    """The names of all pictures that belong to photos of this account."""
+    if photo_store.field_numbers(schema) is None:
+        return set()
+    snapshot = schema.response_type("/api.User/Get").FromString(bundle["tables"]["snapshots"][0]["response"])
+    photos = {photo.assetId for photo in snapshot.photos if photo.imageType == photo_store.USER_IMAGE}
+    return {name for photo in photos for name in photo_store.names(photo) if photo_store.valid_name(name)}
+
+
+def _picture_rows(archive):
+    """The checked list of pictures in an account ZIP: name, size and SHA-256."""
+    rows = _decode(archive.read(_PICTURE_LIST))
+    _need(type(rows) is list and 0 < len(rows) <= _PICTURES_KEPT, "account_archive_pictures_invalid")
+    for row in rows:
+        _need(type(row) is list and len(row) == 3 and photo_store.valid_name(row[0])
+              and type(row[1]) is int and 0 < row[1] <= photo_store.limit(row[0])
+              and type(row[2]) is str and _HEX.fullmatch(row[2]) is not None, "account_archive_pictures_invalid")
+    _need([row[0] for row in rows] == sorted({row[0] for row in rows})
+          and sum(row[1] for row in rows) <= MAX_PICTURES, "account_archive_pictures_invalid")
+    return rows
+
+
+def _picture(archive, row):
+    name, size, digest = row
+    raw = archive.read(_picture_member(name))
+    _need(len(raw) == size and hashlib.sha256(raw).hexdigest() == digest, "account_archive_hash_differs")
+    try:
+        photo_store.check_jpeg(raw)
+    except ValueError:
+        raise AccountError("account_archive_pictures_invalid") from None
+    return raw
+
+
 class AccountManager:
     def __init__(self, root, default_profile="sandbox", *, schema=None):
         self.root = Path(root).resolve()
@@ -289,7 +337,10 @@ class AccountManager:
         return path
 
     def _temporary_directory(self, name):
-        """Keep at most eight owned temporary copies; durable backups never rotate."""
+        """Keep at most eight owned temporary copies, and no more bytes than one ZIP may have.
+
+        Durable backups never rotate.
+        """
         _need(name in ("imports", "exports"), "account_storage_invalid")
         directory = self._directory(name)
         pattern = r"[0-9a-f]{32}\.zip" if name == "imports" else r"IdolyPride-Account-[0-9a-f]{32}\.zip"
@@ -298,13 +349,13 @@ class AccountManager:
             if re.fullmatch(pattern, path.name):
                 info = path.lstat()
                 _need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "account_storage_invalid")
-                copies.append((info.st_mtime_ns, path))
+                copies.append((info.st_mtime_ns, path, info.st_size))
                 _need(len(copies) <= 128, "account_temporary_storage_bound")
         copies.sort(key=lambda entry: (entry[0], entry[1].name))
-        keep = copies[-7:]
-        cutoff = time.time_ns()-24*60*60*1_000_000_000
-        for modified, path in copies:
-            if (modified, path) not in keep or modified < cutoff:
+        cutoff, kept = time.time_ns()-24*60*60*1_000_000_000, 0
+        for number, (modified, path, size) in enumerate(reversed(copies)):
+            kept += size
+            if number >= 7 or modified < cutoff or kept > MAX_ARCHIVE:
                 if name == "imports":
                     for suffix in (".json", ".consumed.json"):
                         receipt = path.with_suffix(suffix)
@@ -509,7 +560,79 @@ class AccountManager:
         self._validate(bundle)
         return state, bundle, revision
 
-    def _write_archive(self, path, mode, bundle, revision):
+    def _folder(self, mode, profile):
+        return photo_store.PictureFolder(self.root, _mode(mode) == "media", profile)
+
+    def _saved_pictures(self, mode, bundle):
+        """Yield (name, bytes) of every picture of the account that is on this device.
+
+        A damaged file is as good as a missing one, and would only block the import.
+        """
+        folder = self._folder(mode, bundle["profile"])
+        for name in sorted(_picture_names(self._schema(), bundle)):
+            raw = folder.read(name)
+            try:
+                photo_store.check_jpeg(raw or b"")
+            except ValueError:
+                continue
+            yield name, raw
+
+    def _picture_bytes(self, mode, bundle):
+        folder = self._folder(mode, bundle["profile"])
+        found = map(folder.find, _picture_names(self._schema(), bundle))
+        return sum(path.stat().st_size for path in found if path is not None)
+
+    @staticmethod
+    def _write_pictures(archive, pictures):
+        """Add the pictures and their list, and return the list member's SHA-256."""
+        rows = []
+        for name, raw in pictures:
+            archive.writestr(_picture_member(name), raw, compress_type=ZIP_STORED)
+            rows.append([name, len(raw), hashlib.sha256(raw).hexdigest()])
+        if not rows:
+            return None
+        listed = _json(rows)
+        archive.writestr(_PICTURE_LIST, listed)
+        return hashlib.sha256(listed).hexdigest()
+
+    @staticmethod
+    def _receive_pictures(folder, pictures):
+        """Bring pictures into the slot of an account that is about to be installed.
+
+        They wait in the upload folder until the account is there. Return the new
+        names, which ``discard`` removes when the installation fails.
+        """
+        received = []
+        try:
+            for name, raw in pictures:
+                saved = folder.saved(name)
+                if saved is not None:
+                    if saved.read_bytes() == raw:
+                        continue
+                    try:
+                        photo_store.check_jpeg(saved.read_bytes())
+                    except ValueError:
+                        saved.unlink()  # Damaged on this device; the incoming copy repairs it.
+                    else:
+                        raise AccountError("account_picture_conflict")
+                received.append(name)
+                folder.put(name, raw)
+            # A new identity makes the server replace the reserved picture ids, which may be used elsewhere.
+            folder.renew()
+        except BaseException:
+            folder.discard(received)
+            raise
+        return received
+
+    @staticmethod
+    def _finish_pictures(folder, received):
+        """After the commit; an interrupted move is made up for when the server starts."""
+        try:
+            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in received})
+        except OSError:
+            pass
+
+    def _write_archive(self, path, mode, bundle, revision, pictures=()):
         bundle = State.upgrade_account(bundle)
         self._validate(bundle)
         _need(revision == State.account_revision(bundle), "account_archive_binding_invalid")
@@ -523,6 +646,9 @@ class AccountManager:
             with Path(path).open("xb") as outgoing:
                 os.chmod(path, 0o600)
                 with ZipFile(outgoing, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
+                    listed = self._write_pictures(archive, pictures)
+                    if listed is not None:
+                        manifest["pictures_sha256"] = listed
                     archive.writestr("manifest.json", _json(manifest))
                     archive.writestr("account.json", raw)
                 outgoing.flush(); os.fsync(outgoing.fileno())
@@ -536,7 +662,7 @@ class AccountManager:
                 Path(path).unlink()
             raise
 
-    def _archive(self, path, *, expected=None):
+    def _archive(self, path, *, expected=None, read_pictures=True):
         stream, before = _file(path, MAX_ARCHIVE)
         try:
             with stream, _bounded_zip(stream, before.st_size) as archive:
@@ -553,18 +679,23 @@ class AccountManager:
                         value.update(block)
                     _need(received == before.st_size and value.hexdigest() == expected["sha256"], "account_preview_changed")
                 members = archive.infolist()
-                _need(len(members) == 2 and {row.filename for row in members} == {"manifest.json", "account.json"},
+                named = {row.filename: row for row in members}
+                _need(len(named) == len(members) and {"manifest.json", "account.json"} <= set(named),
                       "account_archive_kind_invalid")
-                for row in members:
+                documents = [named[name] for name in ("manifest.json", "account.json", _PICTURE_LIST) if name in named]
+                _need(len(members) == 2 or _PICTURE_LIST in named, "account_archive_kind_invalid")
+                for row in documents:
                     mode = (row.external_attr >> 16) & 0xffff
                     _need(not row.is_dir() and stat.S_IFMT(mode) in (0, stat.S_IFREG)
                           and not row.flag_bits & 1 and row.compress_type in (ZIP_STORED, ZIP_DEFLATED)
-                          and 0 < row.file_size <= (16384 if row.filename == "manifest.json" else MAX_ACCOUNT_JSON),
+                          and 0 < row.file_size <= {"manifest.json": 16384, "account.json": MAX_ACCOUNT_JSON,
+                                                    _PICTURE_LIST: _PICTURE_LIST_BYTES}[row.filename],
                           "account_archive_member_invalid")
                 raw_manifest = archive.read("manifest.json")
                 manifest = _decode(raw_manifest)
                 _need(type(manifest) is dict and set(manifest) == {"kind", "schema", "mode", "profile", "schema_sha256",
                       "account_bytes", "account_sha256", "revision", "created_at"}
+                      | ({"pictures_sha256"} if _PICTURE_LIST in named else set())
                       and manifest["kind"] == KIND and type(manifest["schema"]) is int and manifest["schema"] in _ACCOUNT_SCHEMAS,
                       "account_archive_kind_invalid")
                 _mode(manifest["mode"]); _profile(manifest["profile"])
@@ -586,6 +717,8 @@ class AccountManager:
                 bundle = State.upgrade_account(bundle)
                 self._validate(bundle)
                 self._readable_features(bundle)
+                if _PICTURE_LIST in named:
+                    self._check_pictures(archive, named, manifest, bundle, read_pictures)
                 after = os.fstat(stream.fileno())
                 _need((before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
                     after.st_size, after.st_mtime_ns, after.st_ctime_ns), "account_file_changed")
@@ -594,6 +727,28 @@ class AccountManager:
         except (BadZipFile, RuntimeError, EOFError):
             raise AccountError("account_archive_invalid") from None
         return manifest, bundle
+
+    def _check_pictures(self, archive, named, manifest, bundle, read):
+        rows = _picture_rows(archive)
+        _need(hashlib.sha256(archive.read(_PICTURE_LIST)).hexdigest() == _revision(manifest["pictures_sha256"]),
+              "account_archive_hash_differs")
+        _need(set(named) == {"manifest.json", "account.json", _PICTURE_LIST, *(_picture_member(row[0]) for row in rows)}
+              and {row[0] for row in rows} <= _picture_names(self._schema(), bundle), "account_archive_pictures_invalid")
+        for row in rows:
+            member = named[_picture_member(row[0])]
+            _need(stat.S_IFMT((member.external_attr >> 16) & 0xffff) in (0, stat.S_IFREG) and not member.flag_bits & 1
+                  and member.compress_type == ZIP_STORED and member.file_size == member.compress_size == row[1],
+                  "account_archive_member_invalid")
+            if read:
+                _picture(archive, row)
+
+    @contextmanager
+    def _archived_pictures(self, path):
+        """The pictures of a ZIP that ``_archive`` has accepted, read one by one."""
+        stream, before = _file(path, MAX_ARCHIVE)
+        with stream, _bounded_zip(stream, before.st_size) as archive:
+            rows = _picture_rows(archive) if _PICTURE_LIST in archive.namelist() else []
+            yield ((row[0], _picture(archive, row)) for row in rows)
 
     def _backup(self, mode, bundle, revision):
         points = self._index()
@@ -731,7 +886,14 @@ class AccountManager:
                     _revision(payload.get("expected_revision"))
                     state, bundle, _ = self._account(mode, payload.get("source_profile"), payload["expected_revision"])
                     _need(state.profile(profile) is None, "account_target_exists")
-                    revision = state.replace_account(profile, bundle)
+                    folder = self._folder(mode, profile)
+                    received = self._receive_pictures(folder, self._saved_pictures(mode, bundle))
+                    try:
+                        revision = state.replace_account(profile, bundle)
+                    except BaseException:
+                        folder.discard(received)
+                        raise
+                    self._finish_pictures(folder, received)
                     cloned, _ = state.account_snapshot(profile)
                     result = {"account": self._summary(mode, cloned, revision)}
                 elif action == "accounts_select":
@@ -748,8 +910,9 @@ class AccountManager:
                     result = {"restart_required": True}
                 elif action == "accounts_export":
                     _state, bundle, revision = self._account(mode, profile, payload.get("expected_revision"))
+                    _need(self._picture_bytes(mode, bundle) <= MAX_PICTURES, "account_pictures_too_large")
                     path = self._temporary_directory("exports")/("IdolyPride-Account-" + uuid.uuid4().hex + ".zip")
-                    result = self._write_archive(path, mode, bundle, revision)
+                    result = self._write_archive(path, mode, bundle, revision, self._saved_pictures(mode, bundle))
                 elif action in ("accounts_import", "accounts_restore"):
                     token = payload.get("token" if action == "accounts_import" else "id")
                     _need(type(token) is str and _TOKEN.fullmatch(token) is not None, "account_import_token_invalid")
@@ -771,7 +934,8 @@ class AccountManager:
                         _need(point is not None and point["mode"] == mode and point["profile"] == profile,
                               "account_restore_point_invalid")
                         path = self._directory("restore-points")/(token+".zip")
-                    manifest, bundle = self._archive(path, expected=receipt if action == "accounts_import" else None)
+                    manifest, bundle = self._archive(path, expected=receipt if action == "accounts_import" else None,
+                                                     read_pictures=False)
                     if action == "accounts_import":
                         _need(all(manifest[key] == receipt[key] for key in ("mode", "profile", "revision")),
                               "account_preview_changed")
@@ -798,6 +962,7 @@ class AccountManager:
                     summary = self._summary(mode, installed, State.account_revision(installed))
                     before_status = self.status()
                     backup, committed_revision, consumed = [], [], None
+                    folder, received = self._folder(mode, profile), []
                     if action == "accounts_import":
                         receipt_path, consumed_path = path.with_suffix(".json"), path.with_suffix(".consumed.json")
                         _need(not consumed_path.exists() and not consumed_path.is_symlink(), "account_preview_changed")
@@ -807,6 +972,8 @@ class AccountManager:
                         consumed = consumed_path
                     try:
                         if consumed is not None: _sync_directory(path.parent)
+                        with self._archived_pictures(path) as pictures:
+                            received = self._receive_pictures(folder, pictures)
                         revision = state.replace_account(profile, bundle, expected_revision=expected,
                             before_replace=lambda old, old_revision: backup.append(self._backup(mode, old, old_revision)),
                             after_commit=lambda value: committed_revision.append(value))
@@ -815,6 +982,7 @@ class AccountManager:
                             revision = committed_revision[0]
                             warnings.append("account_status_refresh_required")
                         else:
+                            folder.discard(received)
                             if consumed is not None:
                                 try:
                                     os.replace(consumed, receipt_path)
@@ -826,6 +994,7 @@ class AccountManager:
                     # Expendable-copy cleanup/status refresh cannot turn that
                     # success into a retry of an already-applied replacement.
                     committed_status = before_status
+                    self._finish_pictures(folder, received)
                     summary["revision"] = revision
                     result = {"account": summary, "restore_point": backup[0] if backup else None,
                               "restart_required": True}

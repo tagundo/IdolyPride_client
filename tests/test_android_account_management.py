@@ -107,7 +107,7 @@ def test_picker_preview_accepts_only_owned_bounded_regular_copies(native, tmp_pa
         source.write_bytes(b"")
     elif case == "oversize":
         with source.open("wb") as stream:
-            stream.truncate(128 * 1024 * 1024 + 1)
+            stream.truncate(1024 * 1024 * 1024 + 1)
     else:
         target = tmp_path/"linked-inbox"
         inbox.rename(target)

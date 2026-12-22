@@ -1,11 +1,12 @@
-"""Photo scene checks and image reservations without fabricated photographs.
+"""Photo scene checks, image addresses and image reservations.
 
 The 6.1.1 protocol separates scene unlocks, reserved upload IDs and UserPhoto
 records.  A master scene is not proof of normal-profile ownership and an upload
-ID is not an image. Callers provide scene access from preserved ownership or
-an explicit separate media-mode policy, and finalized image URLs.
-Creation remains blocked until the local upload/generation flow is available;
-this module never consumes film or creates a placeholder PhotoImageType.User.
+ID is not an image. Callers provide scene access from the original conditions,
+from preserved ownership or from an explicit separate media-mode policy.
+``photo_create.py`` answers first and creates the photos. The create route here
+is what an account meets while the game client cannot save: it checks the scene
+and refuses, without consuming film or creating a placeholder photo.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from google.protobuf.message import DecodeError
 from .appearance import _owned
 from .gameplay import _Catalog
 from .live_assets import _wearable
+from .photo_store import picture_urls
 from .rpc import RpcCode, RpcFailure
 
 
@@ -127,9 +129,10 @@ class PhotoShootings:
     """Read/check photo endpoints; unsupported creation fails before any writes.
 
     ``scene_access`` may be a PhotoSceneAccess or a callback accepting the local
-    profile name and returning one.  ``image_urls(profile, asset_id)`` must return
-    (original_url, thumbnail_url) for a finalized image owned by that profile,
-    or None.  A missing original image must not be replaced with a stock asset.
+    profile name and returning one.  ``image_urls(profile, asset_id)`` may return
+    (original_url, thumbnail_url) for an image owned by that profile, or None to
+    use the picture route of this server.  A missing original image must not be
+    replaced with a stock asset.
     """
 
     def __init__(self, schema, state, profile, master_dir=None, *, scene_access=None, image_urls=None,
@@ -408,22 +411,28 @@ class PhotoShootings:
                             snapshot, expression, active_count=min(len(characters), max(amounts)))
 
     def _urls(self, request, result, snapshot):
+        """Give every owned photo of type User or Generated its address, and leave out the rest.
+
+        The client asks for all its generated photos before each photo scene and
+        then reads the reply without checking it (0x46efa64), so one bad id must
+        not fail the others. A picture that was never preserved, as for an
+        imported photo, stays blank: its address answers with 404.
+        """
         if request.type not in (1, 2, 3):
             _fail("Unsupported photo image request type", RpcCode.INVALID_ARGUMENT)
-        assets = list(request.assetIds)
-        if any(not valid_image_id(value) for value in assets):
-            _fail("Invalid photo image asset IDs", RpcCode.INVALID_ARGUMENT)
-        photos = {}
-        for photo in snapshot.photos:
-            if photo.assetId in assets and photo.imageType == 2:
-                photos[photo.assetId] = photo
-        for asset in assets:
-            if asset not in photos:
-                _fail("The requested user photo image is not owned", RpcCode.PERMISSION_DENIED)
+        report = snapshot.photoReport.photos if "photoReport" in snapshot.DESCRIPTOR.fields_by_name else ()
+        owned = {photo.assetId for photo in (*snapshot.photos, *report) if photo.imageType in (2, 3)}
+        for asset in dict.fromkeys(request.assetIds):
+            if asset not in owned or not valid_image_id(asset):
+                continue
             urls = self.image_urls(self.profile, asset) if self.image_urls is not None else None
+            if urls is None:
+                urls = picture_urls(asset)
+            if urls is None:
+                continue
             if (not isinstance(urls, tuple) or len(urls) != 2 or not isinstance(urls[0], str)
                     or not urls[0] or not isinstance(urls[1], str)):
-                _fail("The original photo image has not been preserved locally", RpcCode.NOT_FOUND)
+                _fail("The operator's photo image address is malformed")
             entry = result.urlList.add(assetId=asset)
             if request.type in (1, 3):
                 entry.origUrl = urls[0]
@@ -450,7 +459,7 @@ class PhotoShootings:
             activity = self._scene(request, self._access())
             self._styles(request, snapshot, activity)
             if path == _CREATE:
-                _fail("Local photo creation requires finalized image upload and verified film generation rules")
+                _fail("The game client has not shown that it can save pictures")
             self._common(result)
         return result.SerializeToString()
 

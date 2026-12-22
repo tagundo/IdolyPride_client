@@ -78,7 +78,7 @@ def _install_payload(server_data, data_dir, log=None):
 
 _ACCOUNT_ACTIONS = frozenset(("accounts_status", "accounts_create", "accounts_clone", "accounts_select",
     "accounts_export", "accounts_preview", "accounts_import", "accounts_restore", "settings_clear_history"))
-_ACCOUNT_ARCHIVE_LIMIT = 128 * 1024 * 1024
+_ACCOUNT_ARCHIVE_LIMIT = 1024 * 1024 * 1024
 
 
 _EVENT_ACTIONS = frozenset(("events_status", "events_save"))

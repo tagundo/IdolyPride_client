@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from google.protobuf.json_format import ParseDict, ParseError
 
-from . import phone_subtitles
+from . import phone_subtitles, photo_store
 
 _LOG = logging.getLogger(__name__)
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)\Z")
@@ -136,7 +136,8 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
     its downloads never enter the master-file transfer callback. A caller may
     bind port zero, set ``server.octo_gateway`` using the bound port, and then
     start serving. Replacing the gateway after serving starts is not supported.
-    ``server.phone_subtitles`` is set the same way and serves call subtitles.
+    ``server.phone_subtitles`` is set the same way and serves call subtitles, and
+    ``server.photo_pictures`` receives and serves the pictures of saved photos.
     ``runtime_status_callback`` optionally exposes a safe snapshot over the
     loopback-only GET endpoint ``/diagnostics/runtime``. It receives no input;
     its JSON response is limited to 1 MiB and never cached.
@@ -252,6 +253,9 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                 else:
                     self._body(200, subtitles.reply(self.path), "text/plain; charset=utf-8")
                 return
+            if self._photo_route():
+                self._send_photo()
+                return
             if _render_probe_route(self.path):
                 if self.path != "/client/render-probe" or render_probe is None:
                     self._json(404, {"error": "not_found"})
@@ -299,7 +303,8 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
 
         def do_HEAD(self):
             from . import resource_routes
-            if resource_routes.handles(self.path) or unquote(urlsplit(self.path).path).startswith(("/client/media", "/client/wardrobe", phone_subtitles.ROUTE)):
+            if resource_routes.handles(self.path) or unquote(urlsplit(self.path).path).startswith(
+                    ("/client/media", "/client/wardrobe", phone_subtitles.ROUTE, photo_store.ROUTE)):
                 self._json(404, {"error": "not_found"})
                 return
             if _render_probe_route(self.path):
@@ -325,6 +330,68 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                 return ipaddress.ip_address(self.client_address[0]).is_loopback
             except ValueError:
                 return False
+
+        def _photo_route(self):
+            return unquote(urlsplit(self.path).path).startswith(photo_store.ROUTE)
+
+        def _photo_name(self):
+            name = self.path.removeprefix(photo_store.ROUTE + "/")
+            return name if name != self.path and photo_store.valid_name(name) else None
+
+        def _send_photo(self):
+            pictures = self.server.photo_pictures
+            if pictures is None:
+                self._json(404, {"error": "not_found"})
+            elif not self._loopback():
+                self._json(403, {"error": "loopback_required"})
+            elif self.path == photo_store.ROUTE:
+                self._json(200, pictures.ask())
+            else:
+                name = self._photo_name()
+                picture = pictures.picture(name) if name is not None else None
+                try:
+                    stream = picture.open("rb") if picture is not None else None
+                except OSError:
+                    stream = None
+                if stream is None:
+                    self._json(404, {"error": "not_found"})
+                else:
+                    self._stream(stream, "image/jpeg", True)
+
+        def _receive_photo(self):
+            pictures, name = self.server.photo_pictures, self._photo_name()
+            if pictures is None or name is None:
+                self._json(404, {"error": "not_found"})
+                return
+            if not self._loopback():
+                self._json(403, {"error": "loopback_required"})
+                return
+            size = self.headers.get("Content-Length", "")
+            if self.headers.get("Transfer-Encoding") is not None or not re.fullmatch(r"[0-9]{1,12}", size):
+                self._json(411, {"error": "content_length_required"})
+                return
+            if int(size) > photo_store.limit(name):
+                self._json(413, {"error": "photo_image_size_limit"})
+                return
+            raw = self._body_bytes(int(size))
+            if raw is None:
+                self._json(400, {"error": "photo_image_broken"})
+            elif self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "image/jpeg":
+                self._json(415, {"error": "image_jpeg_required"})
+            else:
+                self._json(*pictures.receive(name, raw))
+
+        def _body_bytes(self, size):
+            """The whole request body, or None when it does not arrive in time."""
+            previous_timeout = self.connection.gettimeout()
+            try:
+                self.connection.settimeout(3)
+                raw = self.rfile.read(size)
+            except (TimeoutError, OSError):
+                return None
+            finally:
+                self.connection.settimeout(previous_timeout)
+            return raw if len(raw) == size else None
 
         def _json(self, status, value):
             body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -375,6 +442,9 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
         def do_POST(self):
             from . import resource_routes
             if resource_routes.post(self, self.server.resource_library):
+                return
+            if self._photo_route():
+                self._receive_photo()
                 return
             visual = self.path == "/client/presentation/status" and presentation is not None
             playback_report = self.path == "/client/playback/status" and playback is not None
@@ -432,6 +502,15 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
             except (OSError, ValueError, RuntimeError):
                 self.send_error(404)
                 return
+            self._stream(stream, _STATIC_MIME_TYPES.get(source.suffix.lower(), "application/octet-stream"),
+                         send_body, path)
+
+        def _stream(self, stream, content_type, send_body, observed=None):
+            """Answer with an open file. ``observed`` names a transfer for the status view."""
+            def observe(phase, sent):
+                if observed is not None:
+                    self._transfer(observed, phase, sent, length, status)
+
             with stream:
                 # Use the opened file's identity/size for headers and transfer.
                 info = os.fstat(stream.fileno())
@@ -449,8 +528,7 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                     status = 206
                 length = max(0, end - start + 1)
                 self.send_response(status)
-                self.send_header("Content-Type", _STATIC_MIME_TYPES.get(
-                    source.suffix.lower(), "application/octet-stream"))
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(length))
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Last-Modified", self.date_time_string(info.st_mtime))
@@ -461,7 +539,7 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                     stream.seek(start)
                     remaining = length
                     sent, last_update = 0, time.monotonic()
-                    self._transfer(path, "started", 0, length, status)
+                    observe("started", 0)
                     try:
                         while remaining:
                             block = stream.read(min(64 * 1024, remaining))
@@ -471,16 +549,17 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                             sent += len(block)
                             remaining -= len(block)
                             if time.monotonic() - last_update >= 0.5:
-                                self._transfer(path, "progress", sent, length, status)
+                                observe("progress", sent)
                                 last_update = time.monotonic()
                     except OSError:
                         self._http_observation_failed = True
-                        self._transfer(path, "failed", sent, length, status)
+                        observe("failed", sent)
                         return
-                    self._transfer(path, "completed", sent, length, status)
+                    observe("completed", sent)
 
     server = ThreadingHTTPServer((host, port), Handler)
     server.octo_gateway = octo
     server.resource_library = resource_library
     server.phone_subtitles = None
+    server.photo_pictures = None
     return server
