@@ -628,6 +628,14 @@ class Original:
     def open_talks(self):
         return [row.messageId for row in self.kit.snapshot().messages if row.messageStatusType in (2, 3)]
 
+    def talk_at_home(self, idol):
+        """A first Home talk, which pays 5 reliability."""
+        read = {row.homeTalkId for row in self.kit.snapshot().homeTalks}
+        rows = json.loads((self.kit.master / "HomeTalk.json").read_text())
+        return self.send("/api.Home/ReadTalk", homeTalkId=next(
+            row["homeTalkId"] for row in rows if row["characterId"] == idol and row["reliability"] == 5
+            and row["homeTalkId"] not in read and not row["cardId"] and not row["conditionId"]))
+
     def read(self, identity, *, save=True):
         """Take the first reply everywhere, save the lines as the game does, and finish."""
         group, talk_, picks = self.talks[identity].group, self.talks[identity], []
@@ -702,11 +710,7 @@ def test_the_captured_talk_plans_the_captured_conversation(original, tmp_path):
     snapshot = official("first")
     game = Original(tmp_path, original, snapshot.SerializeToString(), snapshot.user.lastLoginTime)
     game.send(LOGIN)
-    owned = {row.homeTalkId for row in snapshot.homeTalks}
-    home = next(row["homeTalkId"] for row in json.loads((original / "HomeTalk.json").read_text())
-                if row["characterId"] == "char-smr" and row["reliability"] == 5 and row["homeTalkId"] not in owned
-                and not row["cardId"] and not row["conditionId"])
-    updated = game.send("/api.Home/ReadTalk", homeTalkId=home).commonResponse.updatedData
+    updated = game.talk_at_home("char-smr").commonResponse.updatedData
     assert [(row.messageId, row.messageStatusType, row.arrivedTime) for row in updated.messages] == [
         ("message-story-smr-000-001", 2, 0)]
     assert HOUR <= updated.messageSchedules[0].scheduledTime - game.kit.now <= 2 * HOUR
@@ -763,19 +767,13 @@ def test_a_new_local_account_gets_its_first_conversations_by_playing(original, t
     game = Original(tmp_path, original, snapshot.SerializeToString(), NOON, starter_version=5)
     game.send(LOGIN)
     assert game.states() == {} and game.document()["backlog"] == []
-
-    def close(tx):
-        for row in tx.snapshot.characters[:4]:
-            row.reliability = 3
-            tx.touch(row)
-
-    game.app.features.context.mutate(LOGIN, b"", close)
-    game.send(LOGIN)
+    for row in snapshot.characters[:4]:
+        game.talk_at_home(row.characterId)
     planned = game.states()
     assert len(planned) == 4 and set(planned.values()) == {2}
     came = game.play(2)
     assert [identity for _time, identity in came] == sorted(planned, key=lambda identity: dict(
         (name, time) for time, name in came)[identity])
-    assert {row.reliability for row in game.kit.snapshot().characters if row.reliability} == {5}
+    assert {row.reliability for row in game.kit.snapshot().characters if row.reliability} == {7}
     calls = game.kit.snapshot().telephones
     assert {messages.library(original).sources[row.telephoneId][0] for row in calls} <= set(planned)

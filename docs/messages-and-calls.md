@@ -57,7 +57,8 @@ The local server judges the conditions at the end of every action, plans what is
 and schedule rows with the reply of that action. When the time comes the game sends `Message.Receive`. The game
 keeps its own list of plans on the device and drops one whose time was already over when it heard of it
 (`0x46262e4`), for example after a new installation. The server therefore receives a due conversation with its next
-action by itself; `Receive` then only repeats the row.
+action by itself; `Receive` then only repeats the row. The number on the Home screen counts what the device has
+received (`0x58ea8b8`), so such a conversation is counted once the message screen has been open.
 
 ### Local rules
 
