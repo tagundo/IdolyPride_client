@@ -1,0 +1,7 @@
+{
+  "/api.FishHeaven/ClearMiniGameTutorial": "refused; the client sends it only after a practice target, which this server never gives",
+  "/api.FishHeaven/FinishMiniGame": "keeps the best score and posts the two titles of the original score mission; needs x-app-request-id",
+  "/api.FishHeaven/ListRanking": "the player alone after the first score; no other managers",
+  "/api.FishHeaven/StartMiniGame": "invented difficulty rows, a local rule; no practice target and no tips",
+  "/api.FishHeaven/Top": "own best score; always open, without an end"
+}
