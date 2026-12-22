@@ -998,7 +998,7 @@ class _Host:
 
     def _account_command(self, action, value):
         """Trusted native account operations; paths never come from the web page."""
-        from .account_manager import account_command
+        from .account_manager import MAX_ARCHIVE, account_command
         if self._paths is None:
             raise ValueError("account_storage_unavailable")
         with self._condition:
@@ -1019,7 +1019,7 @@ class _Host:
             if (not approved_import.is_absolute() or approved_import.suffix.lower() != ".zip"
                     or _directory(approved_import.parent) != root / "imports"):
                 raise ValueError("account_import_path_invalid")
-            info = _regular(approved_import, maximum=128 * 1024**2)
+            info = _regular(approved_import, maximum=MAX_ARCHIVE)
             approved_identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
         with self._condition:
             runtime, paths, ports = self._runtime, self._paths, self._ports
@@ -1049,7 +1049,7 @@ class _Host:
         finally:
             if approved_import is not None:
                 try:
-                    info = _regular(approved_import, maximum=128 * 1024**2)
+                    info = _regular(approved_import, maximum=MAX_ARCHIVE)
                     if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) == approved_identity:
                         approved_import.unlink()
                 except (OSError, ValueError):
@@ -1070,7 +1070,7 @@ class _Host:
             owned = root / "account-management" / "exports"
             if source.name != filename or _directory(source.parent) != _directory(owned):
                 raise ValueError("account_export_path_invalid")
-            before = _regular(source, maximum=128 * 1024**2)
+            before = _regular(source, maximum=MAX_ARCHIVE)
             exports = root / "tmp" / "exports"
             if sum(1 for _, _path in zip(range(MAX_EXPORT_FILES), exports.iterdir())) >= MAX_EXPORT_FILES:
                 raise ValueError("account_export_cleanup_required")
@@ -1087,7 +1087,7 @@ class _Host:
                     digest, count = hashlib.sha256(), 0
                     while block := incoming.read(65536):
                         count += len(block)
-                        if count > 128 * 1024**2:
+                        if count > MAX_ARCHIVE:
                             raise ValueError("account_export_too_large")
                         digest.update(block)
                         outgoing.write(block)

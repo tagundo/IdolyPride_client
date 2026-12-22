@@ -822,7 +822,7 @@ static __weak IDSettingsController *launcherController;
     }
     BOOL accountImport = [request[@"action"] isEqual:@"accounts_preview"];
     NSString *progressEvent = accountImport ? @"account_import_progress" : @"resource_import_progress";
-    uint64_t byteLimit = accountImport ? 128ULL * 1024ULL * 1024ULL : 512ULL * 1024ULL * 1024ULL * 1024ULL;
+    uint64_t byteLimit = accountImport ? 1024ULL * 1024ULL * 1024ULL : 512ULL * 1024ULL * 1024ULL * 1024ULL;
     __weak typeof(self) weakSelf = self;
     void (^progress)(NSString *, uint64_t, uint64_t) = ^(NSString *stage, uint64_t copied, uint64_t total) {
         // Only bounded counters cross the bridge; provider paths stay native.
