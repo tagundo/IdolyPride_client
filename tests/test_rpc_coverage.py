@@ -26,9 +26,25 @@ def test_the_table_lists_every_rpc_once_and_explains_every_usable_route():
 
 
 def test_the_baseline_document_repeats_the_counts_of_the_table():
-    text = (ROOT / "docs/original-client-baseline.md").read_text(encoding="utf-8")
+    text = tool.BASELINE.read_text(encoding="utf-8")
     for name, count in Counter(row["default_status"] for row in ROWS.values()).items():
         assert f"| `{name}` | {count} |" in text
+    assert tool.with_counts(text, ROWS.values()) == text
+    changed = tool.with_counts(text, [{"default_status": "unsupported_by_default"}])
+    assert "| `unsupported_by_default` | 1 |" in changed and changed.count("\n") == text.count("\n")
+    with pytest.raises(ValueError, match="one row for"):
+        tool.with_counts(text, [{"default_status": "new_status"}])
+
+
+def test_a_note_belongs_to_one_feature_and_reaches_the_table(tmp_path):
+    for path, note in tool.notes().items():
+        assert ROWS[path]["scope_limit"] == note, "Run tools/rpc_coverage.py for " + path
+    (tmp_path / "a.json").write_text('{"/api.Shop/List": "two shops"}')
+    assert tool.notes(tmp_path) == {"/api.Shop/List": "two shops"}
+    for text in ('{"/api.Shop/List": "again"}', '{"/api.Shop/Purchase": " "}'):
+        (tmp_path / "b.json").write_text(text)
+        with pytest.raises(ValueError, match="b.json"):
+            tool.notes(tmp_path)
 
 
 def test_the_ordinary_account_answers_as_the_table_says(tmp_path):
