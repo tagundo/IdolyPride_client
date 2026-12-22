@@ -163,8 +163,8 @@
     <string name="master_transfer_finished">Master files this session · %1$d completed · Last transfer %2$s</string>
     <string name="latest_game_exception">Latest game exception: %1$s</string>
     <string name="master_transfer_failed">Master file transfer failed · %1$s / %2$s</string>
-    <string name="experimental_main_live">Enable the first main live experiment</string>
-    <string name="experimental_main_live_notice">Only the first quest is supported. Scores use local rules and may differ from the official server. Off by default.</string>
+    <string name="experimental_main_live">Enable the main live experiment</string>
+    <string name="experimental_main_live_notice">Score lives of main areas 1 to 6 are supported. A unit with photos cannot start. Scores use local rules and may differ from the official server. Off by default.</string>
     <string name="download_missing_resources">Download missing game resources</string>
     <string name="download_missing_resources_notice">Only files requested by the game are downloaded and kept on this device. When off, only stored files are served.</string>
     <string name="media_mode">Viewing mode · Unlock all</string>

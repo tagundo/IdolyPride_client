@@ -4,7 +4,7 @@ import pytest
 
 from test_tutorial_continuation_qa import qa
 
-LABEL = "첫 메인 라이브 실험 기능 사용"
+LABEL = "메인 라이브 실험 기능 사용"
 VIEW = '<hierarchy><node class="android.widget.ScrollView" scrollable="true" bounds="[50,100][1000,1500]">' \
        '<node class="android.widget.ScrollView" scrollable="true" bounds="[200,800][800,1450]" />' \
        '<node class="android.widget.Spinner" scrollable="false" bounds="[100,200][950,650]" /></node></hierarchy>'

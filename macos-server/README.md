@@ -67,11 +67,11 @@ PyInstaller가 서버용 Python과 패키지를 앱 내부에 넣고, Swift 컴�
 
 암호화 `Quest.ListAsset`은 덱 1의 보유 외형 다섯 묶음 뒤에 해당 기록의 여섯 외형을 중복 없이 포함해야 합니다. 기본 덱 기준 단축판은 8개, 전체판은 9개이며 일반 퀘스트는 기존 5개입니다. 실제 대여 슬롯은 미지원으로 거부하며, 성공·거부·재생 요청 전후의 전체 계정 스냅샷과 모든 데이터베이스 테이블이 그대로인지 확인합니다. 이 검사는 게임의 3D 다운로드나 화면 재생 완료를 검증하지 않습니다.
 
-## 첫 메인 라이브 실험 기능
+## 메인 라이브 실험 기능
 
-v0.3.0 소스의 **첫 메인 라이브 실험 기능 사용**은 기본값이 꺼져 있습니다. 서버를 중지한 상태에서 선택한 뒤 시작하면 첫 퀘스트 `qt-main-1-001-01`만 현재 소유 카드 다섯 장과 저장된 편성으로 계산합니다. 선택은 다음 실행에도 유지됩니다. 점수는 `live-v5` 로컬 규칙이며 공식 서버와 다를 수 있습니다. 지원 조건과 첫 성공 보상은 [첫 일반 라이브 안내](../docs/first-live-support.md)를 참고합니다.
+**메인 라이브 실험 기능 사용**은 기본값이 꺼져 있습니다. 서버를 중지한 상태에서 선택한 뒤 시작하면 메인 영역 1~6의 점수 라이브를 현재 소유 카드 다섯 장과 저장된 편성으로 계산합니다. 선택은 다음 실행에도 유지됩니다. 점수는 `live-v5` 로컬 규칙이며 공식 서버와 다를 수 있습니다. 지원 조건과 정산은 [메인 라이브 안내](../docs/first-live-support.md)를 참고합니다.
 
-이 기능을 넣으려면 Apple Silicon Mac에서 Go 1.27.3으로 라이브러리를 만들고 앱 빌드에 전달합니다. 서버 데이터에는 계산용 네 개를 추가한 JSON 테이블 49개가 필요합니다.
+이 기능을 넣으려면 Apple Silicon Mac에서 Go 1.27.3으로 라이브러리를 만들고 앱 빌드에 전달합니다. 현재 서버 데이터가 필요하며, v0.3.0 데이터로 만든 앱은 라이브 시작을 거절합니다.
 
 ```sh
 python3 native-live-engine/scripts/build.py --target macos \
@@ -79,7 +79,7 @@ python3 native-live-engine/scripts/build.py --target macos \
   --output /tmp/idoly-live/macos --cache /tmp/idoly-live/cache
 
 .venv/bin/python macos-server/build_app.py \
-  --server-data data/clients/IdolyPride-ServerData-v0.3.0.zip \
+  --server-data /path/to/current/ServerData.zip \
   --live-engine-library /tmp/idoly-live/macos/libidoly_live.dylib \
   --output data/macos-built/IdolyPrideLocalServer.app \
   --archive data/clients/IdolyPride-Local-Server-macOS-arm64.app.zip \

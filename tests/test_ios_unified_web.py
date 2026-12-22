@@ -363,7 +363,7 @@ env.respond(request, {included: true, state: 'loaded', verified: true, reason: n
 assert.match(label.textContent, /이 기기에서 동작합니다/); assert.equal(button.disabled, false);
 await show({included: true, state: 'failed', verified: null, reason: 'code signature <b>invalid</b>'});
 assert.match(label.textContent, /사용하지 못했습니다.*<b>invalid/);
-for (const language of ['en', 'ja']) for (const source of ['첫 메인 라이브 실험 기능 사용', '계산 엔진 확인',
+for (const language of ['en', 'ja']) for (const source of ['메인 라이브 실험 기능 사용', '계산 엔진 확인',
     '이 앱에는 라이브 계산 엔진이 없습니다. 라이브 시작만 사용할 수 없습니다.', '라이브 계산 엔진이 이 기기에서 동작합니다.'])
   assert.notEqual(api.translateUI(source, language), source);
 app.dispose();

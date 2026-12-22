@@ -80,7 +80,7 @@ class ModeDevice(Device):
         if stage.startswith(("48-main-live-find-", "48-main-live-checked-")):
             hierarchy = qa.ET.Element("hierarchy")
             qa.ET.SubElement(hierarchy, "node", {
-                "text": "첫 메인 라이브 실험 기능 사용",
+                "text": "메인 라이브 실험 기능 사용",
                 "class": "android.widget.CheckBox", "checkable": "true",
                 "enabled": "true", "checked": str(self.mode).lower(),
                 "bounds": "[55,700][1025,800]",
@@ -89,7 +89,7 @@ class ModeDevice(Device):
         return captured
 
     def tap(self, text, stage):
-        if text == "첫 메인 라이브 실험 기능 사용":
+        if text == "메인 라이브 실험 기능 사용":
             assert self.process and not self.running
             self.mode = not self.mode
         super().tap(text, stage)
@@ -190,7 +190,7 @@ def test_opt_in_is_explicit_and_restart_uses_the_original_session_before_reporti
     assert [(number, identity) for number, path, identity, _mode in calls[3:] if path == START] == [
         (2, IDS[0]), (2, IDS[1]), (3, IDS[0]), (3, IDS[1])]
     assert checks == [("database", 0), ("protected", 2), ("database", 2), ("protected", 3), ("database", 3)]
-    assert sum(event[0] == "첫 메인 라이브 실험 기능 사용" for event in device.events) == 1
+    assert sum(event[0] == "메인 라이브 실험 기능 사용" for event in device.events) == 1
     assert device.starts == 3 and not device.process
     assert TOKEN not in json.dumps(report)
 
