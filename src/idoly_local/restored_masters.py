@@ -16,8 +16,28 @@ from .restored_master_data import MASTER_VERSION, TABLES
 from .rpc import RpcCode, RpcFailure
 
 
+# Thousands of equal level rows and names; sharing them saves half of their memory beside the game.
+_REPETITIVE = frozenset(("PhotoAbility", "PhotoAbilitySet"))
+
+
 def _fail(reason):
     raise RpcFailure(RpcCode.FAILED_PRECONDITION, reason)
+
+
+def _sharing_hook():
+    """Build JSON objects that share equal scalars and equal small objects."""
+    known = {}
+
+    def share(value):
+        if type(value) is list:
+            return [share(entry) for entry in value]
+        return known.setdefault((type(value), value), value) if type(value) in (str, int) else value
+
+    def build(pairs):
+        row = {key: share(value) for key, value in pairs}
+        scalars = all(type(value) in (str, int) for value in row.values())
+        return known.setdefault((dict, *row.items()), row) if scalars else row
+    return build
 
 
 def decode_table(table):
@@ -29,7 +49,7 @@ def decode_table(table):
         if (len(raw) != size or not inflater.eof or inflater.unused_data
                 or hashlib.sha256(raw).hexdigest() != digest):
             raise ValueError("Embedded master table differs from its identity")
-        rows = json.loads(raw)
+        rows = json.loads(raw, object_pairs_hook=_sharing_hook() if table in _REPETITIVE else None)
     except (ValueError, zlib.error):
         _fail("Damaged embedded master table: " + table)
     if type(rows) is not list or len(rows) != count or any(type(row) is not dict for row in rows):
@@ -40,8 +60,9 @@ def decode_table(table):
 class MasterCatalog(_Catalog):
     """Rows are shared between features and must never be modified by a caller.
 
-    ``Gacha`` and ``GachaButton`` embed only the three ticket banners. A payload
-    that ships either table supplies every banner, so select rows by identity.
+    ``Gacha`` and ``GachaButton`` embed ten banners, and ``PhotoAbilitySet`` lacks
+    the sets of photo recipes. A payload that ships such a table supplies every
+    row, so select rows by identity.
     """
 
     def __init__(self, directory):
