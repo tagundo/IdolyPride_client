@@ -184,6 +184,8 @@ unknown name, a missing field and a count below one.
 `context.catalog` is one `MasterCatalog` for the whole server. `rows(table)`,
 `ids(table)`, `version()`, `main_areas()` and `hierarchy_grade()` work as before;
 `setting()` returns the single `Setting` row. Rows are shared: never modify them.
+`rewards()` serves the 35,196 `Reward` rows as `(resourceType, resourceId, amount)` entries. Do not
+call `rows("Reward")`: the parsed table would stay in memory with over 60 MB, beside the game.
 
 These original tables are not in the installed payload and are embedded in
 `restored_master_data.py` instead:

@@ -137,13 +137,11 @@ class Grants:
             if len(parts) != 4 or parts[1] not in self._names:
                 _fail("unknown inline reward: " + reward_id)
             return (Resource(self._names[parts[1]], parts[2], _number(parts[3], "reward amount", positive=True)),)
-        row = self.catalog.ids("Reward", required=True).get(reward_id)
-        resources = row.get("resources") if row is not None else None
-        if type(resources) is not list or not resources:
+        entries = self.catalog.rewards().get(reward_id)
+        if not entries:
             _fail("unknown reward: " + reward_id)
-        return tuple(Resource(_number(entry.get("resourceType"), "resource type", positive=True),
-                              entry.get("resourceId", ""), _number(entry.get("amount"), "reward amount", positive=True))
-                     for entry in resources)
+        return tuple(Resource(_number(kind, "resource type", positive=True), identity,
+                              _number(amount, "reward amount", positive=True)) for kind, identity, amount in entries)
 
     def cost(self, consumption_id: str, times: int = 1) -> tuple[Resource, ...]:
         """Resolve a Consumption row whose every resource has exactly one choice."""

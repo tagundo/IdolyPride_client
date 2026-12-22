@@ -46,7 +46,7 @@ class MasterCatalog(_Catalog):
 
     def __init__(self, directory):
         super().__init__(directory)
-        self._indexed = {}
+        self._indexed, self._rewards = {}, None
 
     def _shipped(self, table):
         source = self.directory / (table + ".json")
@@ -74,6 +74,35 @@ class MasterCatalog(_Catalog):
         if table not in self._indexed:
             self._indexed[table] = super().ids(table)
         return self._indexed[table] if rows else {}
+
+    def rewards(self) -> dict[str, tuple]:
+        """Every Reward row as (resourceType, resourceId, amount) entries; {} without the table.
+
+        Its 200,000 entries would take over 60 MB as parsed rows, beside the
+        game on a phone. Condensing each object as soon as it is read needs 12.
+        """
+        if self._rewards is None:
+            shared = {}
+
+            def condense(row):
+                if "resourceType" in row:
+                    entry = (row["resourceType"], row.get("resourceId", ""), row.get("amount"))
+                    return shared.setdefault(entry, entry)
+                return row.get("id"), tuple(row["resources"])
+
+            source = self.directory / "Reward.json" if self.directory is not None else None
+            rows = []
+            if source is not None and source.is_file():
+                try:
+                    rows = json.loads(source.read_text(encoding="utf-8"), object_hook=condense)
+                    if (type(rows) is not list or any(type(row) is not tuple or not row[0] for row in rows)
+                            or len(dict(rows)) != len(rows)
+                            or any(len(entry) != 3 for _identity, entries in rows for entry in entries)):
+                        raise ValueError("Ambiguous or incomplete rows")
+                except (OSError, ValueError, KeyError, TypeError):
+                    _fail("Invalid local master table: Reward")
+            self._rewards = dict(rows)
+        return self._rewards
 
     def setting(self):
         """Return the single Setting row that holds every limit."""

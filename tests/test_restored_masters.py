@@ -88,6 +88,28 @@ def test_a_damaged_embedded_table_fails_closed(monkeypatch, entry):
         decode_table("CardRank")
 
 
+def reward(identity, *amounts):
+    return {"id": identity, "resources": [{"resourceType": 1, "resourceId": "item", "amount": row} for row in amounts]}
+
+
+def test_rewards_are_condensed_and_the_parsed_rows_are_not_kept(tmp_path):
+    rows = catalog(tmp_path, Reward=json.dumps([reward("a", 1, 2), reward("b", 2), reward("empty")]))
+    assert rows.rewards() == {"a": ((1, "item", 1), (1, "item", 2)), "b": ((1, "item", 2),), "empty": ()}
+    assert rows.rewards() is rows.rewards() and "Reward" not in rows.loaded
+    assert catalog(tmp_path / "older").rewards() == MasterCatalog(None).rewards() == {}
+
+
+@pytest.mark.parametrize("raw", ("{", "[1]", "{}", '["ab"]', '[{"id": "a"}]', '[{"id": "", "resources": []}]',
+                                 '[{"id": "a", "resources": [{"amount": 1, "resources": []}]}]',
+                                 '[{"resourceType": 1}]', json.dumps([reward("a", 1), reward("a", 2)])))
+def test_a_damaged_reward_table_fails_closed(tmp_path, raw):
+    rows = catalog(tmp_path, Reward=raw)
+    for _try in range(2):
+        with pytest.raises(RpcFailure) as failure:
+            rows.rewards()
+        assert failure.value.code == RpcCode.FAILED_PRECONDITION
+
+
 def test_the_generator_is_deterministic_and_records_its_filter():
     tables = {table: [{"id": table, "text": "원본"}] for table in tool.TABLES}
     tables["Gacha"] = [{"id": key} for key in (*tool.TICKET_GACHAS, "gacha-other")]
