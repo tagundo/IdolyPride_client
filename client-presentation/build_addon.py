@@ -37,12 +37,13 @@ LIBRARY = "lib/arm64-v8a/libidoly_presentation.so"
 MARKER = "assets/idoly-presentation.json"
 BOOTSTRAP = "lib/arm64-v8a/libil2cpp.so"
 BOOTSTRAP_SHA256 = "4517381b0dbeae559d79832797f0c57c78ba6f37cf7d3544a58d0f31f2b8def3"
-MAX_ADDON = 1024 * 1024
+MIB = 1024 * 1024
 NATIVE_BRIDGE_SOURCE = "client-presentation/native/bridge.cpp"
-# This single translation unit holds the generated binding tables and passed
-# 2 MiB in 3922993. Every other frozen source keeps the smaller bound.
-MAX_SOURCE = 2 * 1024 * 1024
-MAX_BRIDGE_SOURCE = 8 * 1024 * 1024
+# Only the one bridge translation unit needs the larger source allowance.
+MAX_SOURCE, MAX_BRIDGE_SOURCE = 2 * MIB, 8 * MIB
+MAX_NATIVE = 16 * MIB
+# The feature stores the library uncompressed beside its small own members.
+MAX_ADDON = MAX_NATIVE + MIB
 SHADOW_AAR_SHA256 = "2cad01ff4d59542958775e19f281981a7e84b39670b5fae75905b8511e10c7cd"
 SHADOW_HASHES = {
     "lib/arm64-v8a/libshadowhook.so": "fc84287eac46e3bade2f7e07e3c9efdca005822e21191d6db5b8cb222d53e8a0",
@@ -117,14 +118,14 @@ def read_public_json(path):
     return value
 
 
+def source_limit(name):
+    return MAX_BRIDGE_SOURCE if name == NATIVE_BRIDGE_SOURCE else MAX_SOURCE
+
+
 def native_source_paths(root=ROOT):
     directory = Path(root) / "client-presentation/native"
     return tuple(sorted(path.relative_to(root).as_posix() for path in directory.iterdir()
         if path.suffix in (".cpp", ".hpp") or path.name == "profile.json"))
-
-
-def source_limit(name):
-    return MAX_BRIDGE_SOURCE if name == NATIVE_BRIDGE_SOURCE else MAX_SOURCE
 
 
 def frozen_sources(commit, *, root=ROOT, extra=()):
@@ -158,8 +159,7 @@ def native_profile_counts(root=ROOT):
     aliases = profile.get("aliases")
     if not isinstance(aliases, dict) or not 1 <= len(aliases) <= 512:
         raise ValueError("Invalid frozen native profile")
-    bridge = read_regular_public(Path(root) / NATIVE_BRIDGE_SOURCE, source_limit(NATIVE_BRIDGE_SOURCE)).decode("utf-8")
-    hooks = re.findall(r"\b(?:HOOK|SHARED_HOOK)\(\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*,", bridge)
+    hooks = re.findall(r"\b(?:HOOK|SHARED_HOOK)\(\s*([a-zA-Z_][a-zA-Z_0-9]*)\s*,", read_regular_public(directory / "bridge.cpp", MAX_BRIDGE_SOURCE).decode("utf-8"))
     hooks = [name for name in hooks if name != "entry"]  # Macro declaration.
     if not hooks or len(set(hooks)) != len(hooks) or not set(hooks) <= aliases.keys():
         raise ValueError("Native hook inventory differs from the profile")
@@ -170,7 +170,7 @@ def verified_native(path, commit, source_hashes, *, root=ROOT):
     """Accept a newly compiled artifact only with exact frozen-source evidence."""
     path = Path(path)
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or not 64 <= info.st_size <= MAX_ADDON:
+    if not stat.S_ISREG(info.st_mode) or not 64 <= info.st_size <= MAX_NATIVE:
         raise ValueError("Expected a bounded regular native artifact")
     receipt_path = path.with_name("build-receipt.json")
     receipt = read_public_json(receipt_path)
@@ -194,12 +194,12 @@ def verified_native(path, commit, source_hashes, *, root=ROOT):
 
 def native_jni_exports(path):
     """Exact defined dynamic-symbol names; configurePlayback cannot match configure."""
-    return native_jni_exports_bytes(read_regular_public(path, MAX_ADDON))
+    return native_jni_exports_bytes(read_regular_public(path, MAX_NATIVE))
 
 
 def native_jni_exports_bytes(raw):
     """Inspect one bounded own library, including APK members already size-checked."""
-    if not isinstance(raw, bytes) or not 64 <= len(raw) <= MAX_ADDON:
+    if not isinstance(raw, bytes) or not 64 <= len(raw) <= MAX_NATIVE:
         raise ValueError("Expected a bounded native ELF64 library")
     if len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01":
         raise ValueError("Expected ELF64 dynamic symbols")
@@ -284,8 +284,8 @@ def verified_feature(path, commit, source_hashes, *, root=ROOT):
         expected_names = {"classes.dex", "AndroidManifest.xml", LIBRARY, MARKER, *license_hashes("diagnostics")}
         if len(names) != len(set(names)) or set(names) != expected_names:
             raise ValueError("Feature member inventory differs")
-        bounds = {"classes.dex": 256 * 1024, "AndroidManifest.xml": 65536, LIBRARY: MAX_ADDON, MARKER: 8192}
-        if (sum(info.file_size for info in archive.infolist()) > 2 * MAX_ADDON
+        bounds = {"classes.dex": 256 * 1024, "AndroidManifest.xml": 65536, LIBRARY: MAX_NATIVE, MARKER: 8192}
+        if (sum(info.file_size for info in archive.infolist()) > MAX_ADDON
                 or any(not 0 < info.file_size <= bounds.get(info.filename, 65536) for info in archive.infolist())
                 or archive.getinfo(LIBRARY).file_size != native.get("bytes")):
             raise ValueError("Feature expanded member bounds differ")
@@ -336,10 +336,10 @@ def member_hash(archive, name):
 
 def check_elf(path):
     path = Path(path)
-    if not 64 <= path.stat().st_size <= MAX_ADDON:
+    if not 64 <= path.stat().st_size <= MAX_NATIVE:
         raise ValueError("Presentation library must be a bounded ARM64 ELF")
     raw = path.read_bytes()
-    if (len(raw) > MAX_ADDON or len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01"
+    if (len(raw) > MAX_NATIVE or len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01"
             or struct.unpack_from("<H", raw, 18)[0] != 183):
         raise ValueError("Presentation library must be a bounded ARM64 ELF")
     offset = struct.unpack_from("<Q", raw, 32)[0]
@@ -587,7 +587,7 @@ def build(args, *, resource_guard=None):
         with ZipFile(signed) as archive:
             actual = {info.filename: member_hash(archive, info.filename) for info in archive.infolist()}
         if actual != {name: hashlib.sha256(raw).hexdigest() for name, raw in members.items()} or signed.stat().st_size > MAX_ADDON:
-            raise ValueError("Feature APK members changed or exceed the 1 MiB bound")
+            raise ValueError("Feature APK members changed or exceed the feature size bound")
         if digest(base) != source_hash or digest(library) != native_hash:
             raise ValueError("An existing build input changed")
         if frozen_sources(args.source_commit) != source_hashes or verified_native(library, args.source_commit, source_hashes) != native_proof:

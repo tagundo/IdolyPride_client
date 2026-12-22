@@ -70,6 +70,37 @@ def test_frozen_inventory_covers_both_rotation_headers_and_rejects_drift(frozen_
         tool.frozen_sources(commit, root=root)
 
 
+def test_only_the_bridge_source_may_exceed_the_common_source_bound(frozen_fixture, monkeypatch):
+    root, commit = frozen_fixture
+    blobs, limits = {}, {}
+    def git(where, action, ref, *, limit):
+        name = ref.split(":", 1)[1]
+        limits[name] = limit
+        return blobs.get(name, (root / name).read_bytes())
+    monkeypatch.setattr(tool.pybundle, "_git", git)
+    bridge, other = root / tool.NATIVE_BRIDGE_SOURCE, root / "client-presentation/native/orientation.hpp"
+    source = bridge.read_bytes()
+    bridge.write_bytes(source + b"/" * tool.MAX_SOURCE)
+    assert tool.NATIVE_BRIDGE_SOURCE in tool.frozen_sources(commit, root=root)
+    assert tool.native_profile_counts(root) == (1, 1)
+    assert limits.pop(tool.NATIVE_BRIDGE_SOURCE) == tool.MAX_BRIDGE_SOURCE and set(limits.values()) == {tool.MAX_SOURCE}
+    blobs[tool.NATIVE_BRIDGE_SOURCE] = source  # The larger bound still compares every byte.
+    with pytest.raises(ValueError, match="frozen commit"): tool.frozen_sources(commit, root=root)
+    blobs.clear(); bridge.write_bytes(source + b"/" * tool.MAX_BRIDGE_SOURCE)
+    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
+    with pytest.raises(ValueError, match="bounded"): tool.native_profile_counts(root)
+    bridge.write_bytes(source); other.write_bytes(b"/" * (tool.MAX_SOURCE + 1))
+    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
+
+
+def test_current_native_sources_fit_the_release_bounds():
+    aliases = json.loads((tool.ROOT / "client-presentation/native/profile.json").read_text())["aliases"]
+    prefixes, hooks = tool.native_profile_counts()
+    assert prefixes == len(aliases) and 0 < hooks <= prefixes
+    for name in tool.native_source_paths():
+        assert (tool.ROOT / name).stat().st_size <= tool.source_limit(name), name
+
+
 def test_real_tree_native_profile_counts_match_profile_and_hook_tables():
     """The shipped sources, not a fixture: growth or drift must fail here first."""
     native = tool.ROOT / "client-presentation/native"
@@ -86,40 +117,6 @@ def test_real_tree_native_profile_counts_match_profile_and_hook_tables():
         rows += names
     assert len(rows) == len(set(rows)) and set(rows) <= aliases.keys()
     assert tool.native_profile_counts() == (len(aliases), len(rows))
-
-
-def test_real_tree_frozen_sources_fit_their_read_and_git_bounds(monkeypatch):
-    seen = {}
-    def git(root, action, ref, *, limit):
-        name = ref.split(":", 1)[1]
-        raw = (root / name).read_bytes()
-        assert len(raw) <= limit, name
-        seen[name] = limit
-        return raw
-    monkeypatch.setattr(tool.pybundle, "_git", git)
-    sources = tool.frozen_sources("a" * 40)
-    assert seen.keys() == sources.keys() >= set(tool.native_source_paths())
-    assert {name for name, limit in seen.items() if limit != 2 * 1024 * 1024} == {tool.NATIVE_BRIDGE_SOURCE}
-    assert seen[tool.NATIVE_BRIDGE_SOURCE] == 8 * 1024 * 1024
-
-
-def test_only_the_bridge_source_may_pass_the_common_bound(frozen_fixture, monkeypatch):
-    root, commit = frozen_fixture
-    monkeypatch.setattr(tool.pybundle, "_git", lambda where, action, ref, *, limit:
-                        (where / ref.split(":", 1)[1]).read_bytes())
-    bridge = root / tool.NATIVE_BRIDGE_SOURCE
-    header = root / "client-presentation/native/orientation.hpp"
-    source = b"HOOK(one, a, b)\n"
-    bridge.write_bytes(source.ljust(tool.MAX_BRIDGE_SOURCE, b"/"))
-    header.write_bytes(b"/" * tool.MAX_SOURCE)
-    assert tool.NATIVE_BRIDGE_SOURCE in tool.frozen_sources(commit, root=root)
-    assert tool.native_profile_counts(root) == (1, 1)
-    header.write_bytes(b"/" * (tool.MAX_SOURCE + 1))
-    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
-    header.write_bytes(b"/")
-    bridge.write_bytes(source.ljust(tool.MAX_BRIDGE_SOURCE + 1, b"/"))
-    with pytest.raises(ValueError, match="bounded"): tool.frozen_sources(commit, root=root)
-    with pytest.raises(ValueError, match="bounded"): tool.native_profile_counts(root)
 
 
 def test_native_receipt_requires_exact_commit_sources_artifact_and_profile(frozen_fixture, tmp_path, monkeypatch):
@@ -266,7 +263,7 @@ def test_feature_rejects_native_export_drift_even_when_receipt_lists_eight_metho
 
 def test_raw_native_export_reader_preserves_the_small_library_bound():
     with pytest.raises(ValueError, match="bounded"):
-        tool.native_jni_exports_bytes(b'x' * (tool.MAX_ADDON + 1))
+        tool.native_jni_exports_bytes(b'x' * (tool.MAX_NATIVE + 1))
 
 
 @pytest.mark.parametrize("profile", ["diagnostics", "resources"])
@@ -345,7 +342,7 @@ def test_bundle_manifest_has_fixed_profile_assets_and_rejects_changed_identity()
         "required_base_members": tool.required_base_members("diagnostics")}
     manifest = tool.bundle_manifest([report])
     assert manifest["profiles"][0]["asset"] == "presentation/diagnostics.apk"
-    for change in ({"target_package": "game.qualiarts.idolypride"}, {"addon_bytes": 1048577},
+    for change in ({"target_package": "game.qualiarts.idolypride"}, {"addon_bytes": tool.MAX_ADDON + 1},
                    {"certificate_sha256": "b" * 64}, {"base_version_code": 415},
                    {"supported_installation_modes": ["MODE_INHERIT_EXISTING", "MODE_FULL_INSTALL"]},
                    {"supported_installation_modes": ["MODE_FULL_INSTALL"]},
