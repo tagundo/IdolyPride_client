@@ -19,6 +19,8 @@ from .live_input import _LATEST_MASTER_VERSION, SCHEMA_SHA256, _chart, _identity
 from .public_cohort_support import require_master_cohort
 from .rpc import RpcCode, RpcFailure
 
+# Stored with every new live. live_input.py is frozen, so its own name no longer counts.
+RULESET = "live-v5"
 # ParameterType 1 to 6. Live ability types 1 to 23 have the numbers of the photo
 # ability types that the engine reads: 2p-1 adds to parameter p, 2p multiplies it,
 # and 17 to 23 change a score instead of a stat.
@@ -72,6 +74,14 @@ class Unit:
     prepared: dict
     cards: tuple
     shown: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Opponent:
+    """The other side of a battle: an api.LiveUserInfo with lanes 6 to 10, and the facts of ``_performer`` for each."""
+
+    user: object
+    cards: tuple[dict, ...]
 
 
 def _account_bonuses(context, snapshot):
@@ -204,7 +214,7 @@ def _performer(context, snapshot, owned, position, look, account):
     return fields, facts
 
 
-def prepare(context, snapshot, live, deck_number, seed) -> Unit:
+def prepare(context, snapshot, live, deck_number, seed, opponent: Opponent | None = None) -> Unit:
     """Build the engine input from the open transaction; changes nothing."""
     schema, catalog = context.schema, context.catalog
     if schema.fingerprint != SCHEMA_SHA256 or catalog.version() != _LATEST_MASTER_VERSION:
@@ -226,17 +236,20 @@ def prepare(context, snapshot, live, deck_number, seed) -> Unit:
         index=1, userId=snapshot.userPublic.publicUserId, name=snapshot.user.name, emblemId=snapshot.user.emblemId,
         userDeck={"deckName": next(row.name for row in snapshot.decks if row.number == deck_number),
                   "cards": [fields for fields, _facts in unit]})
-    learned = {(row["skillId"], row["skillLevel"]) for fields, _facts in unit for row in fields["skills"]}
-    metadata = [facts for _fields, facts in unit]
+    users, metadata = [user], [facts for _fields, facts in unit]
+    if opponent is not None:
+        users.append(opponent.user)
+        metadata.extend(opponent.cards)
+    learned = {(skill.skillId, skill.skillLevel) for row in users for card in row.userDeck.cards for skill in card.skills}
     # A library built before the bonuses still accepts every unit without them.
     version = 2 if any("bonuses" in row for row in metadata) else 1
     return Unit({"input_version": version, "seed": seed, "music_id": live.quest["musicId"],
-                 "proto": _tables(schema, catalog, live, user, learned), "cards": metadata,
+                 "proto": _tables(schema, catalog, live, users, learned), "cards": metadata,
                  "schema_sha256": schema.fingerprint, "master_version": catalog.version()},
                 tuple(owned[row.cardId] for row in positions), tuple(row.characterId for row in looks))
 
 
-def _tables(schema, catalog, live, user, learned):
+def _tables(schema, catalog, live, users, learned):
     """Serialize only the master rows that this live reads."""
     quest = live.quest
     music = catalog.ids("Music", required=True).get(quest["musicId"])
@@ -263,6 +276,6 @@ def _tables(schema, catalog, live, user, learned):
         "SkillTarget": catalog.rows("SkillTarget", required=True)}
     messages = {name: [_master_message(schema, "MusicChartPattern" if name.endswith("Chart") else name, row)
                        for row in rows] for name, rows in selected.items()}
-    messages["UserInfo"] = [user]
+    messages["UserInfo"] = users
     return {name: [base64.b64encode(row.SerializeToString(deterministic=True)).decode("ascii") for row in rows]
             for name, rows in messages.items()}

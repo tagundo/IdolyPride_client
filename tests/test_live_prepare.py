@@ -57,6 +57,27 @@ def test_a_plain_unit_keeps_input_version_one_and_the_stored_values(game):
     assert chart("Chart") == {"chart-1-002"} and chart("ReferenceChart") == {"chart-1-001"}
 
 
+def test_an_opponent_joins_with_its_own_lanes_facts_and_skills(game):
+    alone = prepare(game).prepared
+    unit = performer(game.schema, alone)
+    rival = type(unit)(index=2, name="Rival", isNpc=True)
+    for lane, card in enumerate(unit.userDeck.cards, 6):
+        rival.userDeck.cards.add().CopyFrom(card)
+        rival.userDeck.cards[-1].index = lane
+    extra = next(row["id"] for row in game.kit.context.catalog.rows("Skill")
+                 if row["id"] not in {skill.skillId for card in unit.userDeck.cards for skill in card.skills})
+    rival.userDeck.cards[0].skills[0].skillId = extra
+    facts = tuple({**row, "index": row["index"] + 5} for row in alone["cards"])
+    context = game.kit.context
+    battle = live_prepare.prepare(context, current(game), main_live_rules.resolve(context, QUEST), 1, 7,
+                                  live_prepare.Opponent(rival, facts))
+    assert [row["index"] for row in battle.prepared["cards"]] == list(range(1, 11))
+    users = [decode(game.schema, "api.LiveUserInfo", raw) for raw in battle.prepared["proto"]["UserInfo"]]
+    assert users == [unit, rival] and len(battle.cards) == 5
+    skills = {decode(game.schema, "master.Skill", raw).id for raw in battle.prepared["proto"]["Skill"]}
+    assert extra in skills and len(skills) == len(alone["proto"]["Skill"]) + 1
+
+
 def test_each_card_type_reaches_the_engine_as_the_attribute_that_skills_aim_at(game):
     """The client's lists start with vocal, but AttributeType starts with dance."""
     main = {"card-a-3": "vocal", "card-b-3": "dance", "card-c-3": "visual"}

@@ -13,6 +13,7 @@ from pathlib import Path
 from google.protobuf.message import DecodeError
 
 from .card_projection import CardProjector
+from .live_prepare import RULESET
 from .restored_masters import MasterCatalog
 from .state import unpack_response
 
@@ -344,7 +345,7 @@ def assert_main_live_attempt_rows(schema, rows, receipt):
         _require(set(row) == columns and row["profile"] == "sandbox"
                  and row["request_sha256"] == receipt["request_sha256"] and row["path"] == _START
                  and row["schema_sha256"] == schema.fingerprint
-                 and row["master_version"] == receipt["master_version"] and row["ruleset"] == receipt["ruleset"] == "live-v5",
+                 and row["master_version"] == receipt["master_version"] and row["ruleset"] == receipt["ruleset"] == RULESET,
                  "stored attempt context differs from its native QA receipt")
         seed = row["seed"]
         _require(type(seed) is str and 1 <= len(seed) <= 20 and seed.isascii() and seed.isdigit()
@@ -428,7 +429,7 @@ def run_main_live_checks(schema, invoke, master_dir, label="native", *, is_skip=
     return {"platform": label, "quest_id": _QUEST, "deck_number": 1, "is_skip": is_skip, "request_ids": list(_IDS),
             "request_sha256": _digest(request), "first_response_sha256": hashes[0], "replay_response_sha256": hashes[1],
             "started_times": [first_time, replay_time], "master_version": (Path(master_dir) / "!version.txt").read_text().strip(),
-            "schema_sha256": schema.fingerprint, "ruleset": "live-v5", "snapshot_sha256": _digest(final),
+            "schema_sha256": schema.fingerprint, "ruleset": RULESET, "snapshot_sha256": _digest(final),
             "first_score": first_score, "replay_score": replay_score, "chart_count": 183, "beat_count": 855,
             "clear_reward_once": True, "manager_exp_once": True, "card_exp_once": True,
             "new_id_no_reward_exp": True, "same_id_cached_exact": True, "exact_snapshot_projection": True,
