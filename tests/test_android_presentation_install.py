@@ -29,6 +29,8 @@ def installer(tmp_path_factory):
     table = body.split('    Hook hooks[] = {', 1)[1].split('    };', 1)[0]
     hooks = re.findall(r'HOOK\((\w+),\s*([\w:]+),\s*([\w:]+)\)', table)
     assert len(hooks) > 100
+    phone = body.split('    Hook phone_hooks[]={', 1)[1].split('    };', 1)[0]
+    hooks += re.findall(r'HOOK\((\w+),\s*([\w:]+),\s*([\w:]+)\)', phone)
     entries = '\n'.join('inline const Entry ' + name + '{"' + name + '",' + str(4096 + index * 32) + '};'
                         for index, (name, _, _) in enumerate(hooks))
     declarations = []
@@ -70,6 +72,7 @@ CASES = ['normal', 'native_source', 'fixed_source', 'animation_source', 'managed
          'clock_hook', 'clock_api', 'fixed_hook', 'fixed_api', 'optional_hook', 'optional_receipt',
          'subset_source', 'primary_image', 'primary_hook', 'primary_receipt', 'selection_hook',
          'base_ready', 'shadow_init', 'missing_image']
+CASES += ['phone_hook', 'phone_unready']
 CASES += ['first_failure_none', 'first_failure_preserved', 'first_failure_bounded']
 CASES += ['director_' + str(index) for index in range(7)]
 CASES += ['source_' + stage + '_' + str(index) for stage in ('before', 'after') for index in range(24)]

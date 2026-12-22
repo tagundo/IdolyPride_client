@@ -19,6 +19,9 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/in.h>
 #include <sys/uio.h>
 #include <stdlib.h>
 
@@ -55,6 +58,7 @@
 #endif
 #include "media_policy.hpp"
 #include "hangul_font.hpp"
+#include "phone_subtitles.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
 #include "wardrobe_timing.hpp"
@@ -740,6 +744,69 @@ void sound_voice_soundable_hook(void *self,bool value,Method *method) {
     sound_tracker.after(self,before,enabled);
 }
 // END_SOUND_AUTOSAVE_HOOKS
+
+// BEGIN_PHONE_SUBTITLE_HOOKS
+namespace phone = idoly::presentation::phone_subtitles;
+pthread_mutex_t phone_mutex=PTHREAD_MUTEX_INITIALIZER;
+phone::Catalog phone_catalog;
+phone::Calls phone_calls;
+phone::Overlay phone_overlay;
+VoidMethod phone_talk_step_original,phone_view_frame_original,phone_view_finish_original;
+const void *(*phone_class_image)(void *);
+void *(*phone_class_named)(const void *,const char *,const char *);
+#include "loopback_http.hpp"
+// The server repeats only the header while this revision is current. A failed
+// or rejected reply keeps the previous lines.
+void poll_phone_subtitles() {
+    constexpr size_t document_size=phone::max_document+1, response_size=document_size+4096;
+    char path[64];
+    pthread_mutex_lock(&phone_mutex);
+    std::snprintf(path,sizeof path,"/client/phone-subtitles?revision=%s",phone_catalog.revision());
+    pthread_mutex_unlock(&phone_mutex);
+    char *document=static_cast<char *>(malloc(document_size+response_size));
+    if (!document) return;
+    phone::Catalog next;
+    if (exchange_http("GET",path,nullptr,document,document_size,document+document_size,response_size,phone::max_document)
+            && next.load(document,std::strlen(document))) {
+        pthread_mutex_lock(&phone_mutex);phone_catalog.take(next);pthread_mutex_unlock(&phone_mutex);
+    }
+    next.release();free(document);
+}
+bool phone_line(const char *clip,double seconds,uint64_t *shown,char *output) {
+    const char *text="";
+    pthread_mutex_lock(&phone_mutex);
+    const uint64_t line=phone_catalog.find(clip,seconds,text);
+    const bool changed=line!=*shown;
+    if (changed) { *shown=line;std::memcpy(output,text,std::strlen(text)+1); }
+    pthread_mutex_unlock(&phone_mutex);return changed;
+}
+// UserDataManager.User.Name, which the game itself puts in place of {user}.
+void *phone_player_name(void *member) {
+    const void *image=phone_class_image(object_class(member));
+    void *type=image?phone_class_named(image,"Solis.Common.User","UserDataManager"):nullptr;
+    void *base=type?class_parent(type):nullptr;
+    const void *method=base?font_method(base,"get_User",0):nullptr;
+    using Get=void *(*)(const void *);
+    const Get get=function<Get>(pin::phone_user_get);
+    // Only the closed method with the verified shared body has this ABI.
+    void *user=method && read<Get>(const_cast<void *>(method),0)==get?get(method):nullptr;
+    return user?read<void *>(user,0x18):nullptr;
+}
+bool phone_enabled() { return ready.load(std::memory_order_acquire) && game_call(false) && phone_overlay.ready(); }
+void phone_talk_step_hook(void *self,Method *method) {
+    void *voice=phone_enabled()?phone_overlay.before_step(self):nullptr;
+    phone_talk_step_original(self,method);
+    phone_overlay.after_step(voice);
+}
+void phone_view_frame_hook(void *self,Method *method) {
+    phone_view_frame_original(self,method);
+    if (phone_enabled()) phone_overlay.after_frame(self);
+}
+void phone_view_finish_hook(void *self,Method *method) {
+    phone_view_finish_original(self,method);
+    if (phone_enabled()) phone_overlay.after_finish();
+}
+// END_PHONE_SUBTITLE_HOOKS
 
 Weak quality_manager, main_controller;
 Weak controller_candidates[4];
@@ -54936,6 +55003,20 @@ void load_calls() {
     CALL(panorama_api.inverse_transform_point, ui_inverse_transform_point);
     CALL(panorama_api.ui_active_get, pano_ui_get); CALL(panorama_api.ui_active_set, pano_ui_set);
     panorama_ui.configure(panorama_api);
+    CALL(phone_class_image,phone_class_image); CALL(phone_class_named,phone_class_named);
+    phone_calls.weak_new=weak_new;phone_calls.weak_get=weak_get;phone_calls.weak_free=weak_free;
+    phone_calls.alive=object_alive;phone_calls.name=font_name_get;
+    phone_calls.transform=panorama_api.component_transform;phone_calls.parent=parent_get;
+    phone_calls.set_size=size_delta_set;phone_calls.set_position=local_position_set;
+    phone_calls.player_name=phone_player_name;phone_calls.line=phone_line;
+    CALL(phone_calls.sound,phone_sound_get); CALL(phone_calls.time,phone_audio_time);
+    CALL(phone_calls.clone,phone_clone); CALL(phone_calls.game_object,phone_game_object);
+    CALL(phone_calls.set_active,mp4_source_game_object_active);
+    CALL(phone_calls.set_text,phone_text_set); CALL(phone_calls.set_alpha,phone_text_alpha);
+    CALL(phone_calls.set_wrap,phone_text_wrap); CALL(phone_calls.set_auto_size,phone_text_auto_size);
+    CALL(phone_calls.set_size_min,phone_text_size_min); CALL(phone_calls.set_size_max,phone_text_size_max);
+    CALL(phone_calls.string,shared_string_new); CALL(phone_calls.replace,phone_string_replace);
+    phone_overlay.configure(phone_calls);
     mp4_verify_original_calls();
     mp4_verify_photography_calls();
     mp4_verify_actor_calls();
@@ -55060,6 +55141,8 @@ void*mp4_capture_native_android_source_context(){
 }
 
 struct Hook { const pin::Entry *entry; void *replacement; void **original; void *stub = nullptr; const char*role=nullptr; };
+// The packaged Java poller predates call subtitles, so this library fetches them.
+void *phone_poll(void *) { for (;;) { poll_phone_subtitles();pause_ms(2000); } }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
 void mp4_bootstrap_hook_failure(const char*stage,const char*role){
@@ -55255,6 +55338,11 @@ void *install(void *) {
         HOOK(mp4_srp_begin_frame,mp4_srp_begin_frame_hook,mp4_srp_begin_frame_original),
     };
     static_assert(sizeof hooks/sizeof hooks[0]<=mp4_managed_hook_capacity,"managed hook receipt capacity");
+    Hook phone_hooks[]={
+        HOOK(phone_talk_step,phone_talk_step_hook,phone_talk_step_original),
+        HOOK(phone_view_frame,phone_view_frame_hook,phone_view_frame_original),
+        HOOK(phone_view_finish,phone_view_finish_hook,phone_view_finish_original),
+    };
 #undef HOOK
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; ++i) {
         const bool optional=mp4_optional_offline_hook(*hooks[i].entry,hooks[i].role);
@@ -55324,6 +55412,13 @@ void *install(void *) {
         offline_complete=false;mp4_bootstrap_hook_failure("fixed_root_install","fixed_root_condition");
     }
     if(mp4_fixed_loop_condition_stub)std::memcpy(mp4_fixed_patched_prefix,reinterpret_cast<void*>(mp4_native_base+mp4_world_profile.fixed_condition.rva),16);
+    // Optional: without all three hooks the original call screen stays as it is.
+    bool phone_installed=phone_overlay.ready();
+    for (Hook &hook:phone_hooks) if (phone_installed) {
+        hook.stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+hook.entry->rva),hook.replacement,hook.original);
+        phone_installed=hook.stub!=nullptr;
+    }
+    if (!phone_installed) for (Hook &hook:phone_hooks) if (hook.stub) shadowhook_unhook(hook.stub);
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
     mp4_managed_hook_receipts_ready.store(true,std::memory_order_release);
@@ -55341,6 +55436,8 @@ void *install(void *) {
     pthread_t actor_worker;
     if(!pthread_create(&actor_worker,nullptr,mp4_install_actor_burst,nullptr))pthread_detach(actor_worker);
     else mp4_actor_route_error.store("actor_burst_worker_failed",std::memory_order_release);
+    pthread_t phone_worker;
+    if (phone_installed && !pthread_create(&phone_worker,nullptr,phone_poll,nullptr)) pthread_detach(phone_worker);
     return nullptr;
 }
 #else

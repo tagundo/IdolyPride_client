@@ -1,12 +1,20 @@
 """Call subtitles from the prepared text pack to the game client."""
 import http.client
+import json
+from pathlib import Path
+import shutil
+import socket
+import subprocess
 import threading
 
 import pytest
 
 from idoly_local.assets import create_asset_server
-from idoly_local.phone_subtitles import PhoneSubtitles, encode
+from idoly_local.phone_subtitles import MAX_BYTES, PhoneSubtitles, encode
+from idoly_local.text_translation_build import compile_catalog
 
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = {"repository": "https://github.com/public/translations", "revision": "a" * 40}
 CLIPS = {"sud_vo_phone_tel-b": [{"milliseconds": 500, "text": "다른 통화"}],
          "sud_vo_phone_tel-a": [{"milliseconds": 0, "text": "{user} 씨!"}, {"milliseconds": 1500, "text": "둘째\n줄\n"}]}
 
@@ -73,3 +81,77 @@ def test_client_downloads_once_per_revision(server):
                    "/client/phone-subtitlesx", "/client/phone%2Dsubtitles", "/client/phone-subtitles?x=1"):
         assert ask(server, target)[0] == 404, target
     assert ask(server, "/client/phone-subtitles", "HEAD")[0] == 404
+
+
+@pytest.fixture(scope="module")
+def transport(tmp_path_factory):
+    compiler = shutil.which("c++")
+    if compiler is None:
+        pytest.skip("A host C++ compiler is unavailable")
+    program = tmp_path_factory.mktemp("transport") / "loopback-http"
+    subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                    str(ROOT / "client-presentation/native/tests/loopback_http_test.cpp"), "-o", str(program)],
+                   check=True, capture_output=True, timeout=60)
+
+    def get(port, target, limit=MAX_BYTES):
+        result = subprocess.run([str(program), str(port), target, str(limit)], capture_output=True, timeout=10)
+        assert result.returncode in (0, 1), result.stderr
+        return result.stdout if result.returncode == 0 else None
+    return get
+
+
+def test_native_transport_downloads_the_document_from_the_real_server(server, transport):
+    port = server.server_address[1]
+    assert transport(port, "/client/phone-subtitles?revision=" + "0" * 16) is None
+    large = {f"clip-{i:03}": [{"milliseconds": n, "text": "가나다라마바사 ♪"} for n in range(60)] for i in range(300)}
+    server.phone_subtitles = subtitles = PhoneSubtitles(large)
+    document = encode(large)[1]
+    assert len(document) > 400_000
+    assert transport(port, "/client/phone-subtitles?revision=" + "0" * 16) == document
+    assert transport(port, "/client/phone-subtitles?revision=" + "0" * 16, len(document)) == document
+    assert transport(port, "/client/phone-subtitles?revision=" + "0" * 16, len(document) - 1) is None
+    assert transport(port, "/client/phone-subtitles?revision=" + subtitles.revision).endswith(b" 0 0\n")
+
+
+@pytest.mark.parametrize("reply, body", [
+    (b"HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\nabc", b"abc"),
+    (b"HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\nabc", None),   # Cut off.
+    (b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nabc", None),
+    (b"HTTP/1.0 200 OK\r\n\r\nabc", None),
+    (b"HTTP/1.0 200 OK\r\nContent-Length: 0000003\r\n\r\nabc", b"abc"),
+    (b"HTTP/1.0 200 OK\r\nContent-Length: 00000003\r\n\r\nabc", None),
+    (b"HTTP/1.0 206 OK\r\nContent-Length: 3\r\n\r\nabc", None),
+    (b"HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\na\0c", None),
+    (b"", None)])
+def test_native_transport_refuses_incomplete_replies(transport, reply, body):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        def answer():
+            connection, _ = listener.accept()
+            with connection:
+                connection.recv(4096)
+                connection.sendall(reply)
+        thread = threading.Thread(target=answer)
+        thread.start()
+        assert transport(listener.getsockname()[1], "/x") == body
+        thread.join()
+
+
+def test_native_client_reads_back_every_line_of_a_compiled_catalog(tmp_path):
+    compiler = shutil.which("c++")
+    if compiler is None:
+        pytest.skip("A host C++ compiler is unavailable")
+    lines = [{"time": i * 1.13, "line": i, "text": f"{{user}} 씨, {i}번째\\n줄 ♪ 𝄞" + " " * (i % 2)} for i in range(200)]
+    clips = {f"sud_vo_phone_tel-card-{i:03}": lines[:3 * i + 1] for i in range(60)}
+    (tmp_path / "phoneSubtitles.json").write_text(json.dumps({**clips, "sud_vo_phone_empty": [
+        {"time": 0, "line": 1, "text": ""}]}))
+    compile_catalog(tmp_path, tmp_path, language="ko", source=SOURCE)
+    pack = json.loads((tmp_path / "text.json").read_text())["phone"]
+    assert "sud_vo_phone_empty" not in pack
+    (tmp_path / "document").write_bytes(encode(pack)[1])
+    program = tmp_path / "phone-subtitles"
+    subprocess.run([compiler, "-std=c++17", str(ROOT / "client-presentation/native/tests/phone_subtitles_test.cpp"),
+                    "-o", str(program)], check=True, capture_output=True, timeout=60)
+    asked = [(clip, line) for clip, values in pack.items() for line in values]
+    result = subprocess.run([str(program), str(tmp_path / "document")], check=True, capture_output=True, timeout=30,
+        input="".join(f"{clip} {line['milliseconds']}\n" for clip, line in asked).encode())
+    assert result.stdout.decode().split("\n")[:-1] == [line["text"].replace("\n", "\v") for _, line in asked]

@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "720032331d9300b003993d98d0fc1678ef309772072f0c33a9c8b4f493779dc7",
+  "profile_sha256": "75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -181,7 +181,10 @@
     "mp4_video_behaviour_play",
     "mp4_timeline_play",
     "mp4_reset_actor_model",
-    "mp4_director_play"
+    "mp4_director_play",
+    "phone_talk_step",
+    "phone_view_frame",
+    "phone_view_finish"
   ],
   "entries": {
     "q_set": {
@@ -1993,7 +1996,37 @@
       "patched_entry": "ccb17b14",
       "gateway_hex": "30a0009010a2389110fedfc8500000b400021fd6f44fbea92f4e8417",
       "registration_pointer_slot": 175705256
+    },
+    "phone_talk_step": {
+      "rva": 31184084,
+      "original16": "ff4303d1f85f09a9f6570aa9f44f0ba9",
+      "gateway": 158897712,
+      "slot": 179887664,
+      "original_callable": 158897732,
+      "patched_entry": "5730e715",
+      "gateway_hex": "30a0009010c2389110fedfc8500000b400021fd6ff4303d1a4cf1816",
+      "registration_pointer_slot": 170444904
+    },
+    "phone_view_frame": {
+      "rva": 31186784,
+      "original16": "eb2bbb6de923016df65702a9f44f03a9",
+      "gateway": 158897744,
+      "slot": 179887672,
+      "original_callable": 158897764,
+      "patched_entry": "bc2de715",
+      "gateway_hex": "30a0009010e2389110fedfc8500000b400021fd6eb2bbb6d3fd21816",
+      "registration_pointer_slot": 170444976
+    },
+    "phone_view_finish": {
+      "rva": 31179188,
+      "original16": "e923bc6df65701a9f44f02a9fd7b03a9",
+      "gateway": 158897776,
+      "slot": 179887680,
+      "original_callable": 158897796,
+      "patched_entry": "2f35e715",
+      "gateway_hex": "30a000901002399110fedfc8500000b400021fd6e923bc6dccca1816",
+      "registration_pointer_slot": 170445000
     }
   },
-  "profile_header_sha256": "58532ccb2a282e49fe16fef236ddb6c501f0c99007a189d907f9ad4ca6f5b2b8"
+  "profile_header_sha256": "9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5"
 }

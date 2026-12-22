@@ -5864,6 +5864,341 @@
       "registration_pointer_slot_rva": "0xa026d18",
       "prefix16": "fe0f1ef8f44f01a9348600f0811a43f9",
       "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "phone_talk_step": {
+      "name": "Solis.Common.TelephonePresenter/<StartTalkModeAsync>d__20.MoveNext",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 12721,
+      "metadata_method_index": 60906,
+      "token_row": 60907,
+      "rva": "0x46535e0",
+      "return_type_index": 78154,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 481,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9b218e8",
+      "prefix16": "ff0305d1fd7b00f9fe6710a9f85f11a9",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "phone_view_frame": {
+      "name": "Solis.Common.TelephoneView.PlayBgLayerAnimation",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 12723,
+      "metadata_method_index": 60915,
+      "token_row": 60916,
+      "rva": "0x46540b0",
+      "return_type_index": 78154,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9b21930",
+      "prefix16": "ea0f1cfce923016dfe5702a9f44f03a9",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "phone_view_finish": {
+      "name": "Solis.Common.TelephoneView.ShowFinishTalkView",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 12723,
+      "metadata_method_index": 60918,
+      "token_row": 60919,
+      "rva": "0x4652208",
+      "return_type_index": 78154,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9b21948",
+      "prefix16": "e80f1dfcfe5701a9f44f02a915d00290",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "phone_sound_get": {
+      "name": "Qua.Sound.GlobalSoundManager.GetSound",
+      "module": "Qua.Sound.dll",
+      "type_definition_index": 32549,
+      "metadata_method_index": 217242,
+      "token_row": 156,
+      "rva": "0x87a4864",
+      "return_type_index": 73403,
+      "parameters": [
+        {
+          "name": "soundID",
+          "typeindex": 76572,
+          "type": "System.UInt32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 150,
+      "return_type": "Qua.Sound.Sound",
+      "registration_pointer_slot_rva": "0x9fbb5c0",
+      "prefix16": "fe57bea9f44f01a974c60090559100d0",
+      "native_abi": "void*(uint32_t,const MethodInfo*)"
+    },
+    "phone_audio_time": {
+      "name": "UnityEngine.AudioSource.get_time",
+      "module": "UnityEngine.AudioModule.dll",
+      "type_definition_index": 32746,
+      "metadata_method_index": 218192,
+      "token_row": 80,
+      "rva": "0x8f308cc",
+      "return_type_index": 72837,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 2182,
+      "return_type": "System.Single",
+      "registration_pointer_slot_rva": "0xa018400",
+      "prefix16": "fe0f1ef8f44f01a9348a00d081ae41f9",
+      "native_abi": "float(void*,const MethodInfo*)"
+    },
+    "phone_clone": {
+      "name": "UnityEngine.Object.Instantiate",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 24029,
+      "metadata_method_index": 164952,
+      "token_row": 3460,
+      "rva": "0x8f8474c",
+      "return_type_index": 66428,
+      "parameters": [
+        {
+          "name": "original",
+          "typeindex": 66428,
+          "type": "UnityEngine.Object"
+        },
+        {
+          "name": "parent",
+          "typeindex": 76060,
+          "type": "UnityEngine.Transform"
+        },
+        {
+          "name": "instantiateInWorldSpace",
+          "typeindex": 50428,
+          "type": "System.Boolean"
+        }
+      ],
+      "parameter_count": 3,
+      "method_flags": 150,
+      "return_type": "UnityEngine.Object",
+      "registration_pointer_slot_rva": "0xa01f7a0",
+      "prefix16": "fe5fbda9f65701a9f44f02a9b78700b0",
+      "native_abi": "void*(void*,void*,bool,const MethodInfo*)"
+    },
+    "phone_game_object": {
+      "name": "UnityEngine.Component.get_gameObject",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 23986,
+      "metadata_method_index": 164655,
+      "token_row": 3163,
+      "rva": "0x8f7c5c8",
+      "return_type_index": 58059,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 2182,
+      "return_type": "UnityEngine.GameObject",
+      "registration_pointer_slot_rva": "0xa01ee58",
+      "prefix16": "fe0f1ef8f44f01a9f487009081e647f9",
+      "native_abi": "void*(void*,const MethodInfo*)"
+    },
+    "phone_text_set": {
+      "name": "TMPro.TMP_Text.set_text",
+      "module": "Unity.TextMeshPro.dll",
+      "type_definition_index": 26537,
+      "metadata_method_index": 182445,
+      "token_row": 1190,
+      "rva": "0x8eb0a84",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 74263,
+          "type": "System.String"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2502,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa0108d0",
+      "prefix16": "fe0f1ef8f44f01a908804339f30300aa",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "phone_text_alpha": {
+      "name": "TMPro.TMP_Text.set_alpha",
+      "module": "Unity.TextMeshPro.dll",
+      "type_definition_index": 26537,
+      "metadata_method_index": 182463,
+      "token_row": 1208,
+      "rva": "0x8eb0f88",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 72837,
+          "type": "System.Single"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa010960",
+      "prefix16": "015441bd2020201e41000054c0035fd6",
+      "native_abi": "void(void*,float,const MethodInfo*)"
+    },
+    "phone_text_wrap": {
+      "name": "TMPro.TMP_Text.set_enableWordWrapping",
+      "module": "Unity.TextMeshPro.dll",
+      "type_definition_index": 26537,
+      "metadata_method_index": 182519,
+      "token_row": 1264,
+      "rva": "0x8eb1cc0",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 50428,
+          "type": "System.Boolean"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa010b20",
+      "prefix16": "fe4fbfa909604b39280000123f01086b",
+      "native_abi": "void(void*,bool,const MethodInfo*)"
+    },
+    "phone_text_auto_size": {
+      "name": "TMPro.TMP_Text.set_enableAutoSizing",
+      "module": "Unity.TextMeshPro.dll",
+      "type_definition_index": 26537,
+      "metadata_method_index": 182492,
+      "token_row": 1237,
+      "rva": "0x8eb18a0",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 50428,
+          "type": "System.Boolean"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa010a48",
+      "prefix16": "fe4fbfa909e04839280000123f01086b",
+      "native_abi": "void(void*,bool,const MethodInfo*)"
+    },
+    "phone_text_size_min": {
+      "name": "TMPro.TMP_Text.set_fontSizeMin",
+      "module": "Unity.TextMeshPro.dll",
+      "type_definition_index": 26537,
+      "metadata_method_index": 182494,
+      "token_row": 1239,
+      "rva": "0x8eb18f4",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 72837,
+          "type": "System.Single"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa010a58",
+      "prefix16": "fe4fbfa9015042bd2020201e61000054",
+      "native_abi": "void(void*,float,const MethodInfo*)"
+    },
+    "phone_text_size_max": {
+      "name": "TMPro.TMP_Text.set_fontSizeMax",
+      "module": "Unity.TextMeshPro.dll",
+      "type_definition_index": 26537,
+      "metadata_method_index": 182496,
+      "token_row": 1241,
+      "rva": "0x8eb1944",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 72837,
+          "type": "System.Single"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa010a68",
+      "prefix16": "fe4fbfa9015442bd2020201e61000054",
+      "native_abi": "void(void*,float,const MethodInfo*)"
+    },
+    "phone_string_replace": {
+      "name": "System.String.Replace",
+      "module": "mscorlib.dll",
+      "type_definition_index": 18747,
+      "metadata_method_index": 126467,
+      "token_row": 604,
+      "rva": "0x84cd7b0",
+      "return_type_index": 74263,
+      "parameters": [
+        {
+          "name": "oldValue",
+          "typeindex": 74263,
+          "type": "System.String"
+        },
+        {
+          "name": "newValue",
+          "typeindex": 74263,
+          "type": "System.String"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 134,
+      "return_type": "System.String",
+      "registration_pointer_slot_rva": "0x9f96388",
+      "prefix16": "fd7bbaa9fc6f01a9fa6702a9f85f03a9",
+      "native_abi": "void*(void*,void*,void*,const MethodInfo*)"
+    },
+    "phone_user_get": {
+      "name": "Solis.Common.User.UserDataManagerBase`1.get_User",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 12911,
+      "metadata_method_index": 62115,
+      "token_row": 62116,
+      "rva": "0x73ba600",
+      "return_type_index": 77079,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 2198,
+      "return_type": "Solis.Common.Proto.Transaction.User",
+      "registration_pointer_slot_rva": "0x9677260",
+      "prefix16": "fe0f1ff8001040f908d4443948000037",
+      "native_abi": "void*(const MethodInfo*)",
+      "generic_source": {
+        "metadata_registration": "0x96dd758",
+        "method_spec_index": 254685,
+        "generic_arguments": [
+          "System.Object"
+        ],
+        "method_pointer_index": 198748,
+        "pointer_table": "0x94f2f80",
+        "pointer_slot": "0x9677260"
+      }
+    },
+    "phone_class_image": {
+      "name": "il2cpp_class_get_image",
+      "rva": "0x419db90",
+      "prefix16": "3091fe17b891fe1700c84439c0035fd6",
+      "elf_symbol_size": 4,
+      "source": "ELF dynamic symbol",
+      "native_abi": "const void*(void*)"
+    },
+    "phone_class_named": {
+      "name": "il2cpp_class_from_name",
+      "rva": "0x419dac0",
+      "prefix16": "a58ffe17df86fe17e586fe171887fe17",
+      "elf_symbol_size": 4,
+      "source": "ELF dynamic symbol",
+      "native_abi": "void*(const void*,const char*,const char*)"
     }
   },
   "graphics_fields": [
@@ -6464,5 +6799,26 @@
     "publication": "PreDownload worker preparation then original replay on Downloader.Update",
     "resource_representation": "raw CDN bytes, original MaskedHeaderStream preserved",
     "device_verified": false
+  },
+  "phone_subtitles": {
+    "schema": 1,
+    "scope": "Original phone call screen only; incoming calls and history replay share it",
+    "position": "AudioSource.time of the voice that the call screen started",
+    "label": "Copy of the original call timer under the same parent; hidden outside a call",
+    "original_calls_forwarded_once": true,
+    "field_offsets": {
+      "step_state": 0,
+      "step_closure": 40,
+      "closure_presenter": 16,
+      "closure_sound": 48,
+      "presenter_view": 48,
+      "presenter_clip": 104,
+      "presenter_talking": 112,
+      "view_talking_time": 192,
+      "sound_clip": 32,
+      "sound_source": 40,
+      "user_name": 24
+    },
+    "runtime_verified": false
   }
 }
