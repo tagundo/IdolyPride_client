@@ -23,8 +23,8 @@
 namespace idoly::presentation::same_idol_pick {
 // The Android entries; those of iOS are in ios_profile.hpp.
 struct Pin { const char *name; uintptr_t rva; unsigned char bytes[16]; };
-inline constexpr Pin live_initialize{"Solis.OutGame.LivePhotographyScreenPresenter.InitializeAsync", 0x59b4b88u,
-    {0xff, 0x43, 0x02, 0xd1, 0xfe, 0x5f, 0x06, 0xa9, 0xf6, 0x57, 0x07, 0xa9, 0xf4, 0x4f, 0x08, 0xa9}};
+inline constexpr Pin live_initialize{"Solis.OutGame.PhotographyTopScreenPresenter.InitializeAsync", 0x59c1dbcu,
+    {0xff, 0xc3, 0x01, 0xd1, 0xfe, 0x5f, 0x04, 0xa9, 0xf6, 0x57, 0x05, 0xa9, 0xf4, 0x4f, 0x06, 0xa9}};
 inline constexpr Pin tile_click{"Solis.OutGame.PhotographyCharacterSelectListPresenter.OnClickCell", 0x59a2744u,
     {0xfe, 0x6f, 0xbb, 0xa9, 0xfa, 0x67, 0x01, 0xa9, 0xf8, 0x5f, 0x02, 0xa9, 0xf6, 0x57, 0x03, 0xa9}};
 inline constexpr Pin place_reset{"Solis.OutGame.PhotographyCharacterSelectListPresenter.ResetCell", 0x59a31acu,
@@ -36,6 +36,10 @@ inline constexpr Pin set_selected_index{"Solis.OutGame.PhotographyCharacterSelec
     {0xfe, 0x57, 0xbe, 0xa9, 0xf4, 0x4f, 0x01, 0xa9, 0xf5, 0x35, 0x02, 0xf0, 0xa8, 0xfe, 0x5d, 0x39}};
 inline constexpr const Pin *pins[] = {&live_initialize, &tile_click, &place_reset, &position_sheet, &set_selected_index};
 
+// PhotographyTopScreenPresenter, the screen with the tabs: the page of the live tab. The original sheet goes the
+// same way from the screen to the list (0x59b9a44, 0x59b9a54). The page of the schedule tab is the next field.
+// The class with "Live" in its name, LivePhotographyScreenPresenter, is the later screen that picks the song.
+inline constexpr size_t screen_live_page = 0xf8;
 // PhotographyTopPagePresenterBase`1: the tile list (0x65355dc, before the call of its Initialize).
 inline constexpr size_t presenter_list = 0xb8;
 // PhotographyCharacterSelectListPresenter (Initialize 0x59a15c0..0x59a1744, OnClickCell, ResetCell).
@@ -156,20 +160,20 @@ template <class Original, class SetIndex> void reset(void *list, int32_t place, 
     if (rest >= 0 && at<int32_t>(index, property_value) != rest) set_index(model, rest);
 }
 
-// The position sheet finds places by the first equal character.
-inline bool sheet_blocked(const void *presenter) {
+// The position sheet finds places by the first equal character of this list.
+inline bool sheet_blocked(const void *list) {
     Cast cast;
-    return presenter && cast_of(at<const void *>(presenter, presenter_list), cast) && repeated(cast);
+    return cast_of(list, cast) && repeated(cast);
 }
 
 // The server answers exactly this while the switch is on.
 inline bool allowed(const char *reply) { return reply && !std::strcmp(reply, "{\"enabled\":true}"); }
 
 // Only the tile list of the live tab is touched; the other tabs share its class.
-// The live presenter is remembered as an address while one of its own methods
-// runs. It may be gone at a later tap, so it is read again only through
-// `read(address, &pointer)`, which copies one pointer without faulting, and it
-// must still be an object of the same class that holds the tapped list.
+// The screen with the tabs is remembered as an address while one of its own
+// methods runs. It may be gone at a later tap, so it is read again only through
+// `read(address, &pointer)`, which copies one pointer without faulting. It must
+// still be an object of the same class, and its live page must hold the list.
 struct Session {
     std::atomic<const void *> presenter{nullptr}, kind{nullptr};
     std::atomic<bool> on{false};
@@ -178,11 +182,13 @@ struct Session {
         kind.store(at<const void *>(owner, 0), std::memory_order_release);
         presenter.store(owner, std::memory_order_release);
     }
-    template <class Read> bool live(const void *candidate, Read read) const {
-        const void *owner = presenter.load(std::memory_order_acquire), *type = nullptr, *found = nullptr;
-        return candidate && owner && read(owner, &type) && type && type == kind.load(std::memory_order_acquire)
-            && read(static_cast<const char *>(owner) + presenter_list, &found) && found == candidate;
+    template <class Read> const void *list(Read read) const {
+        const void *owner = presenter.load(std::memory_order_acquire), *type = nullptr, *page = nullptr, *found = nullptr;
+        return owner && read(owner, &type) && type && type == kind.load(std::memory_order_acquire)
+            && read(static_cast<const char *>(owner) + screen_live_page, &page) && page
+            && read(static_cast<const char *>(page) + presenter_list, &found) ? found : nullptr;
     }
+    template <class Read> bool live(const void *candidate, Read read) const { return candidate && list(read) == candidate; }
     template <class Read> bool adds(const void *candidate, Read read) const { return on.load(std::memory_order_acquire) && live(candidate, read); }
 };
 }

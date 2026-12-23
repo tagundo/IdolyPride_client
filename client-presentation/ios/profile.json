@@ -5453,18 +5453,18 @@
       }
     },
     "same_idol_live_initialize": {
-      "name": "Solis.OutGame.LivePhotographyScreenPresenter.InitializeAsync",
+      "name": "Solis.OutGame.PhotographyTopScreenPresenter.InitializeAsync",
       "module": "Assembly-CSharp.dll",
-      "type_definition_index": 9574,
-      "metadata_method_index": 46759,
-      "token_row": 46760,
-      "rva": 54195348,
+      "type_definition_index": 9614,
+      "metadata_method_index": 46952,
+      "token_row": 46953,
+      "rva": 54253968,
       "return_type_index": 76556,
       "parameters": [
         {
           "name": "param",
-          "metadata_type_index": 62929,
-          "type_name": "Solis.OutGame.LivePhotographyScreenTransitionParam"
+          "metadata_type_index": 68216,
+          "type_name": "Solis.OutGame.PhotographyTopTransitionParam"
         },
         {
           "name": "ct",
@@ -5475,8 +5475,8 @@
       "parameter_count": 2,
       "method_flags": 196,
       "return_type": "Cysharp.Threading.Tasks.UniTask",
-      "registration_pointer_slot_rva": 170331784,
-      "prefix16": "ff8302d1f85f06a9f65707a9f44f08a9",
+      "registration_pointer_slot_rva": 170333328,
+      "prefix16": "ff0302d1f85f04a9f65705a9f44f06a9",
       "native_abi": "UniTask(void*,void*,void*,const MethodInfo*)"
     },
     "same_idol_tile_click": {
@@ -6190,6 +6190,7 @@
     "scope": "Idol list of the photography live tab only, and only while the server allows it",
     "position_sheet": "Hooked at the handler of its button, into which the iOS compiler merged the method",
     "field_offsets": {
+      "screen_live_page": 248,
       "presenter_list": 184,
       "list_tiles": 56,
       "list_cast": 72,

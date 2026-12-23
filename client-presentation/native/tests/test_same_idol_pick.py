@@ -108,7 +108,7 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     # tools/audit_same_idol_pick.py proved each offset of the header in the iOS code.
     offsets = {name: int(value, 0) for line in re.findall(r"inline constexpr size_t ([^;]+);", header)
                for name, value in re.findall(r"(\w+) = (0x[0-9a-f]+|\d+)", line)}
-    assert len(offsets) == 20 and profile["same_idol_pick"]["field_offsets"] == offsets
+    assert len(offsets) == 21 and profile["same_idol_pick"]["field_offsets"] == offsets
     assert profile["same_idol_pick"]["runtime_verified"] is False
     installer = (IOS / "static_install.hpp").read_text()
     decided = installer.split("unsigned extra_of(", 1)[1].split("\n}\n", 1)[0]

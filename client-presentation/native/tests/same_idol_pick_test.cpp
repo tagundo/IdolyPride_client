@@ -24,6 +24,7 @@ struct Entries { char head[0x18]; uint64_t length; Entry rows[4]; };
 struct Dictionary { char head[0x18]; Entries *entries; int32_t count; };
 struct Presenter { char head[0x38]; Dictionary *tiles; void *rows; Collection *cast; void *changed; int32_t places; };
 struct Live { char head[0xb8]; Presenter *list; };
+struct Top { char head[0xf8]; Live *live, *schedule; };
 static_assert(offsetof(Text, length) == pick::text_length && offsetof(Text, letters) == pick::text_first);
 static_assert(offsetof(Character, id) == pick::character_id && offsetof(Property, value) == pick::property_value);
 static_assert(offsetof(Model, character) == pick::model_character && offsetof(Model, index) == pick::model_index);
@@ -33,6 +34,7 @@ static_assert(offsetof(Collection, items) == pick::collection_items && sizeof(En
 static_assert(offsetof(Entries, rows) == pick::array_first && offsetof(Dictionary, entries) == pick::dictionary_entries);
 static_assert(offsetof(Dictionary, count) == pick::dictionary_count && offsetof(Presenter, tiles) == pick::list_tiles);
 static_assert(offsetof(Presenter, cast) == pick::list_cast && offsetof(Presenter, places) == pick::list_places && offsetof(Live, list) == pick::presenter_list);
+static_assert(offsetof(Top, live) == pick::screen_live_page);
 
 struct Idol {
     Text id{}, owned_id{};
@@ -54,6 +56,7 @@ struct Screen {
     Dictionary tiles{};
     Presenter list{};
     Live live{};
+    Top top{};
     int shown = 0; // calls of the original setter by the corrections
     explicit Screen(int count = 5) {
         places.length = 8; items.items = &places; items.size = count; cast.items = &items;
@@ -63,7 +66,7 @@ struct Screen {
         entries.rows[2] = {2, -1, nullptr, &kotono.tile, 1};
         entries.rows[3] = {3, -1, nullptr, &suzu.tile, 2};
         tiles.entries = &entries; tiles.count = 4;
-        list.tiles = &tiles; list.cast = &cast; list.places = count; live.list = &list;
+        list.tiles = &tiles; list.cast = &cast; list.places = count; live.list = &list; top.live = &live;
     }
     Idol *idols[3] = {&mana, &kotono, &suzu};
     // PhotographyCharacterSelectListPresenter.OnClickCell
@@ -119,7 +122,7 @@ int vm_read_overwrite(unsigned int task, uintptr_t address, uintptr_t size, uint
 #include "same_idol_hooks.inc"
 Screen *shown;
 int sheets = 0;
-SameIdolTask original_live(void *self, void *first, void *second, Method *) { CHECK(self == &shown->live && first && second); return {first, 7}; }
+SameIdolTask original_live(void *self, void *first, void *second, Method *) { CHECK(self == &shown->top && first && second); return {first, 7}; }
 void original_click(void *self, void *tile, Method *) {
     CHECK(self == &shown->list);
     for (Idol *idol : shown->idols) if (tile == &idol->tile) return shown->original_click(*idol);
@@ -134,7 +137,7 @@ int main() {
     Screen screen;
     static void *live_class;
     const void *type = &live_class;
-    std::memcpy(screen.live.head, &type, sizeof type);
+    std::memcpy(screen.top.head, &type, sizeof type);
     shown = &screen;
     same_idol_live_original = original_live;
     same_idol_click_original = original_click;
@@ -149,7 +152,7 @@ int main() {
     CHECK(!asked); // Not installed: the server is not even asked.
     same_idol_installed.store(true);
     int first = 0, second = 0;
-    const SameIdolTask task = same_idol_live_hook(&screen.live, &first, &second, nullptr);
+    const SameIdolTask task = same_idol_live_hook(&screen.top, &first, &second, nullptr);
     CHECK(task.source == &first && task.token == 7);
     tap(screen.mana); tap(screen.mana);
     CHECK(screen.stands(0, nullptr) && screen.mana.index.value == -1); // Off until the server has answered.
@@ -212,7 +215,7 @@ int main() {
         Screen screen;
         screen.click(screen.mana, true); screen.click(screen.mana, true); screen.click(screen.kotono, true); screen.click(screen.mana, true);
         CHECK(screen.stands(0, &screen.mana) && screen.stands(1, &screen.mana) && screen.stands(2, &screen.kotono) && screen.stands(3, &screen.mana));
-        CHECK(screen.mana.index.value == 3 && screen.kotono.index.value == 2 && pick::sheet_blocked(&screen.live));
+        CHECK(screen.mana.index.value == 3 && screen.kotono.index.value == 2 && pick::sheet_blocked(&screen.list));
         screen.click(screen.mana, true);
         CHECK(screen.stands(4, &screen.mana) && screen.mana.index.value == 4);
         // The cast is full: a tap removes the place the tile shows and the tile shows the one before.
@@ -226,7 +229,7 @@ int main() {
         screen.reset(2, true);
         CHECK(screen.stands(2, nullptr) && screen.kotono.index.value == -1 && screen.mana.index.value == 1);
         screen.reset(1, true);
-        CHECK(screen.stands(1, nullptr) && screen.mana.index.value == -1 && !pick::sheet_blocked(&screen.live));
+        CHECK(screen.stands(1, nullptr) && screen.mana.index.value == -1 && !pick::sheet_blocked(&screen.list));
         screen.reset(1, true); // an empty place
         CHECK(screen.mana.index.value == -1);
     }
@@ -255,15 +258,21 @@ int main() {
         Screen screen, other;
         static void *live_class, *other_class;
         const void *changed = &live_class; // the first word of an object is its class
-        std::memcpy(screen.live.head, &changed, sizeof changed);
+        std::memcpy(screen.top.head, &changed, sizeof changed);
         bool mapped = true;
         int reads = 0;
         auto read = [&](const void *address, const void **out) { ++reads; if (mapped) std::memcpy(out, address, sizeof *out); return mapped; };
         CHECK(!session.live(&screen.list, read) && !session.adds(&screen.list, read) && !reads);
-        session.enter(&screen.live);
+        session.enter(&screen.top);
         CHECK(session.live(&screen.list, read) && !session.adds(&screen.list, read) && !session.live(&other.list, read) && !session.live(nullptr, read));
         session.on.store(true);
         CHECK(session.adds(&screen.list, read) && !session.adds(&other.list, read));
+        // The page of the schedule tab has a list of the same class; the live page can also be missing.
+        screen.top.schedule = &other.live;
+        CHECK(!session.live(&other.list, read) && session.list(read) == &screen.list);
+        screen.top.live = nullptr;
+        CHECK(!session.live(&screen.list, read) && !session.list(read) && !pick::sheet_blocked(session.list(read)));
+        screen.top.live = &screen.live;
         // The list arrives after the presenter was first seen.
         screen.live.list = nullptr;
         CHECK(!session.live(&screen.list, read));
@@ -271,10 +280,10 @@ int main() {
         CHECK(session.live(&screen.list, read));
         // Its memory now belongs to an object of another class, or is gone.
         changed = &other_class;
-        std::memcpy(screen.live.head, &changed, sizeof changed);
+        std::memcpy(screen.top.head, &changed, sizeof changed);
         CHECK(!session.live(&screen.list, read));
         changed = &live_class;
-        std::memcpy(screen.live.head, &changed, sizeof changed);
+        std::memcpy(screen.top.head, &changed, sizeof changed);
         mapped = false;
         CHECK(!session.live(&screen.list, read) && !session.adds(&screen.list, read));
         CHECK(pick::allowed("{\"enabled\":true}") && !pick::allowed("{\"enabled\":false}") && !pick::allowed("") && !pick::allowed(nullptr));

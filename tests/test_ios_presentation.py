@@ -172,7 +172,7 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "5dc8bbde9273e332f7dce3d2cf17bcae92045102d4da7079bbead81d64da0b6a"
+    assert hashlib.sha256(header).hexdigest() == "bbb504cd30c068989f9c2b2764c37b4be0be7a459a899154fcec815a0f831e14"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
     assert len(profile["aliases"]) == 278 and len(plan["entries"]) == 186
     data = profile["segments"]["__DATA"]
@@ -1066,5 +1066,5 @@ def test_optional_gateways_keep_every_argument_and_the_result_address(name, inst
         assert machine.reg_read(getattr(r, f'UC_ARM64_REG_Q{index}')) == value, index
     # The displaced first instruction of each original reserves its own stack frame.
     frames = {'label_layout': 0x70, 'photo_upload': 0xf0, 'photo_download_url': 0xa0, 'resource_can_reach': 0x30,
-              'same_idol_live_initialize': 0xa0, 'same_idol_tile_click': 0x60, 'same_idol_place_reset': 0xa0, 'same_idol_sheet_button': 0x80}
+              'same_idol_live_initialize': 0x80, 'same_idol_tile_click': 0x60, 'same_idol_place_reset': 0xa0, 'same_idol_sheet_button': 0x80}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

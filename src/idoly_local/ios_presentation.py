@@ -11,7 +11,7 @@ import tempfile
 from zipfile import ZipFile
 
 PROFILE = Path(__file__).resolve().parents[2] / "client-presentation/ios/profile.json"
-PROFILE_SHA256 = "bb94f4af9353c3357bb06b2027c8d87bf7602d043f5363722b04a355a9f336e1"
+PROFILE_SHA256 = "f6b58d44427caab8dffbdf951d5bf04af6470b09f593341725f66d29b998cad7"
 PROFILE_ENTRY_COUNT = 278
 PROFILE_HOOK_COUNT = 186
 SOURCE_SHA256 = "b03bee7ede0f8e74c84b3e171f79bc3596e074281b42640eb70bd106474ff5bf"

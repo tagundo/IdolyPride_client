@@ -17,13 +17,14 @@ HEADER = pins.ROOT / "client-presentation/native/same_idol_pick.hpp"
 LIST = "Solis.OutGame.PhotographyCharacterSelectListPresenter"
 TILE = "Solis.OutGame.PhotographyCharacterSelectListCellPresenter"
 MODEL = "Solis.OutGame.PhotographyCharacterSelectListCellModel"
-SCREEN = "Solis.OutGame.LivePhotographyScreenPresenter"
-PARAM, TOKEN = "Solis.OutGame.LivePhotographyScreenTransitionParam", "System.Threading.CancellationToken"
+TOP = "Solis.OutGame.PhotographyTopScreenPresenter"  # The tabs and their tiles.
+SCREEN = "Solis.OutGame.LivePhotographyScreenPresenter"  # The later screen: song, stage and positions.
+PARAM, TOKEN = "Solis.OutGame.PhotographyTopTransitionParam", "System.Threading.CancellationToken"
 SHEET = (SCREEN, "OpenCharacterPositionSheetAsync", (TOKEN,))
 SHEET_STEP = (SCREEN + "/<OpenCharacterPositionSheetAsync>d__23", "MoveNext", ())
 HOOKS = ("same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button")
 METHODS = {
-    "same_idol_live_initialize": (SCREEN, "InitializeAsync", (PARAM, TOKEN),
+    "same_idol_live_initialize": (TOP, "InitializeAsync", (PARAM, TOKEN),
                                   "UniTask(void*,void*,void*,const MethodInfo*)"),
     "same_idol_tile_click": (LIST, "OnClickCell", (TILE,), "void(void*,void*,const MethodInfo*)"),
     "same_idol_place_reset": (LIST, "ResetCell", ("System.Int32",), "void(void*,int32_t,const MethodInfo*)"),
@@ -41,6 +42,8 @@ SHEET_CALL = 0x33B0F40
 # that instruction adds to the offset. Entries of the dictionary start behind the array
 # header, which the Android code keeps in the displacement.
 CODE = {
+    # The step of the sheet goes from the screen with the tabs over its live page to the list.
+    "screen_live_page": ((0x59B9A44, 0), (0x33B4AC8, 0)),
     "presenter_list": ((0x65355DC, 0), (0x41B9B8C, 0)), "list_tiles": ((0x59A3228, 0), (0x339BEE0, 0)),
     "list_cast": ((0x59A329C, 0), (0x339BF88, 0)), "list_places": ((0x59A29D0, 0), (0x339B4E4, 0)),
     "tile_model": ((0x59A3288, 0), (0x339BF58, 0)), "model_character": ((0x59A2808, 0), (0x339B27C, 0)),

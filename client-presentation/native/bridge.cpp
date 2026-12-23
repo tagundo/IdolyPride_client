@@ -912,21 +912,17 @@ void same_idol_reset_hook(void *self,int32_t place,Method *method) {
         [&] { same_idol_reset_original(self,place,method); },same_idol_show);
 }
 // The sheet would fail on equal idols after the loading overlay; a tap that does nothing is the lesser fault.
-bool same_idol_sheet_blocked(void *self) {
-    if (!same_idol_enabled()) return false;
-    same_idol_session.enter(self);
-    return same_idol::sheet_blocked(self);
-}
+bool same_idol_sheet_blocked() { return same_idol_enabled() && same_idol::sheet_blocked(same_idol_session.list(same_idol_read)); }
 #ifdef IDOLY_DARWIN_BRIDGE
 // The iOS compiler merged the method that opens the sheet into the handler of its button.
 VoidMethod same_idol_sheet_button_original;
 void same_idol_sheet_button_hook(void *self,Method *method) {
-    if (!same_idol_sheet_blocked(self)) same_idol_sheet_button_original(self,method);
+    if (!same_idol_sheet_blocked()) same_idol_sheet_button_original(self,method);
 }
 #else
 SameIdolTask (*same_idol_sheet_original)(void *,void *,Method *,void *);
 SameIdolTask same_idol_sheet_hook(void *self,void *argument,Method *method,void *spare) {
-    if (same_idol_sheet_blocked(self)) return {};
+    if (same_idol_sheet_blocked()) return {};
     return same_idol_sheet_original(self,argument,method,spare);
 }
 // All four or none. Each entry is compared with the running image first.
