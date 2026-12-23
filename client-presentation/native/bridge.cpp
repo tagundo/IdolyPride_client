@@ -873,10 +873,6 @@ void (*same_idol_reset_original)(void *,int32_t,Method *);
 bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
 // One pointer of an object that may be gone: a refused read is "not the live tab".
 #ifdef IDOLY_DARWIN_BRIDGE
-extern "C" {
-extern unsigned int mach_task_self_;
-int vm_read_overwrite(unsigned int,uintptr_t,uintptr_t,uintptr_t,uintptr_t *);
-}
 bool same_idol_read(const void *address,const void **out) {
     // The kernel copies, so a page that is gone is an error and not a fault.
     uintptr_t copied=0;

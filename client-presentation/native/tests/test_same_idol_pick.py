@@ -120,7 +120,7 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
 
 def test_a_vanished_screen_is_read_by_the_kernel_on_both_platforms():
     hooks = section()
-    darwin, android = re.search(r"#ifdef IDOLY_DARWIN_BRIDGE\n(extern \"C\".+?)#else\n(.+?)#endif\n", hooks, re.S).groups()
+    darwin, android = re.search(r"#ifdef IDOLY_DARWIN_BRIDGE\n(bool same_idol_read.+?)#else\n(.+?)#endif\n", hooks, re.S).groups()
     assert "vm_read_overwrite(mach_task_self_," in darwin and "process_vm_readv" not in darwin
     assert "process_vm_readv(getpid(),&local,1,&remote,1,0)" in android and "vm_read_overwrite" not in android
     assert "_vm_read_overwrite" in (IOS / "libSystem.tbd").read_text()

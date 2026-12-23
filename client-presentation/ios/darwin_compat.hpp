@@ -70,6 +70,8 @@ uint32_t geteuid();
 uint32_t _dyld_image_count();
 const char *_dyld_get_image_name(uint32_t);
 const void *_dyld_get_image_header(uint32_t);
+extern uint32_t mach_task_self_;
+int vm_read_overwrite(uint32_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t *); // task, address, size, destination, copied
 intptr_t _dyld_get_image_vmaddr_slide(uint32_t);
 }
 namespace std {

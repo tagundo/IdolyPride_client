@@ -108,7 +108,6 @@ bool exchange_http(const char *, const char *path, const char *, char *output, s
     if (answer) std::snprintf(output, capacity, "%s", answer);
     return answer;
 }
-#include "same_idol_hooks.inc"
 unsigned int mach_task_self_ = 77;
 int vm_read_overwrite(unsigned int task, uintptr_t address, uintptr_t size, uintptr_t data, uintptr_t *copied) {
     CHECK(task == 77 && size == sizeof(void *));
@@ -117,6 +116,7 @@ int vm_read_overwrite(unsigned int task, uintptr_t address, uintptr_t size, uint
     *copied = size;
     return 0;
 }
+#include "same_idol_hooks.inc"
 Screen *shown;
 int sheets = 0;
 SameIdolTask original_live(void *self, void *first, void *second, Method *) { CHECK(self == &shown->live && first && second); return {first, 7}; }
