@@ -1247,6 +1247,68 @@ class ActualRun:
             return True if self.route_touch(snap, decide, "qa_mv_live_members_decided", {"label": decide["label"]}) else None
         self.wait(attempt, 420, "same_idol_decide_unavailable")
 
+    def check_slot_outfits(self):
+        """Only for the picked cast. Touch the real sheet and retain the tree at each step."""
+        sequence = []
+        def inspect(name, choose, tap=True):
+            time.sleep(5)
+            def attempt():
+                snap = self.route_snapshot()
+                if not snap:
+                    return None
+                buttons = self.ui.buttons(snap)
+                paths = [(b["path"], b["label"], b["bounds"]) for b in buttons]
+                if not sequence or sequence[-1] != (name, paths):
+                    sequence.append((name, paths))
+                    if len(sequence) <= 60:
+                        (self.proof / f"wardrobe-{name}.json").write_text(json.dumps(snap, ensure_ascii=False))
+                        self.device.screenshot(f"wardrobe-{name}")
+                chosen = choose(buttons)
+                if not chosen:
+                    return None
+                return not tap or self.route_touch(snap, chosen, "qa_mv_costume_" + name,
+                                                   {"path": chosen["path"], "bounds": chosen["bounds"]})
+            self.wait(attempt, 60, "costume_step_failed_" + name)
+
+        def open_button(buttons):
+            return next((b for b in buttons if "LivePhotographyScreen(" in b["path"]
+                         and b["path"].endswith("/SelectArea/CostumeButton")), None)
+
+        def ordered(buttons, pattern):
+            matches = [b for b in buttons if re.search(pattern, b["path"], re.I)]
+            return sorted(matches, key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
+
+        def cell(buttons, index):
+            group = ordered(buttons, r"Costume.*(?:Cell|Character|Thumbnail)")
+            return group[index] if len(group) == 5 else None
+
+        def outfit(buttons, index):
+            group = ordered(buttons, r"Costume.*(?:List|Scroll|Viewport|Snap).*(?:Cell|Thumbnail|CostumeItem)")
+            group = [b for b in group if not re.search("Hair|Ornament|Filter|Favorite", b["path"], re.I)]
+            return group[index] if len(group) > index else None
+
+        def action(buttons, close):
+            for b in buttons:
+                if "Sheet" not in b["path"] or "LivePhotographyScreen(" in b["path"]:
+                    continue
+                if close and (re.search("Close|Back", b["name"], re.I) or b["label"] in ("닫기", "閉じる")):
+                    return b
+                if not close and (re.search("Decide|Execute|Confirm|Apply", b["name"], re.I)
+                                  or re.fullmatch(r"(변경|결정|확인|적용|선택|変更|決定|OK)(하기)?", b["label"])):
+                    return b
+            return None
+
+        inspect("open", open_button)
+        for place, choice in [(1, 9), (3, 11)]:
+            inspect(f"cell-{place}", lambda buttons: cell(buttons, place))
+            inspect(f"select-{place}", lambda buttons: outfit(buttons, choice))
+            inspect(f"apply-{place}", lambda buttons: action(buttons, False))
+        inspect("close", lambda buttons: action(buttons, True))
+        inspect("reopen", open_button)
+        inspect("recheck", lambda buttons: cell(buttons, 2), tap=False)
+        inspect("done", lambda buttons: action(buttons, True))
+        time.sleep(4)
+
     def select_song(self):
         """Touch the requested song in the Live photography song list.
 
@@ -1814,6 +1876,8 @@ class ActualRun:
         # selection, not a song list).
         self.live_members_decide()
         self.select_song()
+        if getattr(self.args, "guest_cast", None) == "picked":
+            self.check_slot_outfits()
         self.live_song_decide_and_view()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         def scene_ready():
