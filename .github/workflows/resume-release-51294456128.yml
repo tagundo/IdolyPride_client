@@ -1,0 +1,53 @@
+name: Publish verified 2026.12.23.2 packages from run 51294456128
+on:
+  push:
+    branches: [release/resume-51294456128]
+    paths: [.github/workflows/resume-release-51294456128.yml, tools/resume_release_51294456128.py]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: optimized-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'tagundo/IdolyPride_client'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: build
+          ref: 4214bd632054ed38f96566ce7ec8b8e6b0cdb44b
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - name: Install pinned validation dependencies
+        working-directory: build
+        run: uv sync --locked --all-extras --python 3.13
+      - name: Validate the original five builds and verify every release download before publication
+        working-directory: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDOLY_RELEASE_VERSION: 2026.12.23.2
+          IDOLY_RELEASE_BUILD: '55'
+          IDOLY_OPTIMIZATION_BASELINE: 50e349f4db6db0d3122bdc09c3b06307145f814f
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: uv run --locked python -B ../control/tools/resume_release_51294456128.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-readback-51294456128
+          path: ${{ runner.temp }}/release-readback.json
+          if-no-files-found: error
+          retention-days: 14

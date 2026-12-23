@@ -1,0 +1,61 @@
+{
+  "input_artifacts": {
+    "portable": {
+      "source_commit": "4214bd632054ed38f96566ce7ec8b8e6b0cdb44b",
+      "run_id": 51294456128,
+      "artifact_id": 17646199461,
+      "archive_bytes": 341660,
+      "archive_sha256": "0c6cf6730f128c0330418ec03f4fff708deea7cc6744b8de1cd9826b9c7d32ab"
+    },
+    "performance": {
+      "source_commit": "4214bd632054ed38f96566ce7ec8b8e6b0cdb44b",
+      "run_id": 51294456128,
+      "artifact_id": 17646537194,
+      "archive_bytes": 24165,
+      "archive_sha256": "d2fa087a4b05bb34e3ead7bac341ac5b1e82484338e8439d517071e01ca7b063"
+    },
+    "android": {
+      "source_commit": "4214bd632054ed38f96566ce7ec8b8e6b0cdb44b",
+      "run_id": 51294456128,
+      "artifact_id": 17647257385,
+      "archive_bytes": 704430628,
+      "archive_sha256": "e7c5c19e61d0e0bc449e02dc0a4c16f73c55ee5296e8056533e42f844766a8a1"
+    },
+    "android-clients": {
+      "source_commit": "4214bd632054ed38f96566ce7ec8b8e6b0cdb44b",
+      "run_id": 51294456128,
+      "artifact_id": 17645894472,
+      "archive_bytes": 520983389,
+      "archive_sha256": "25828d0cef456997da69cc4b136c17fce9a9abbc7ae70a7073fc10394a898fcc"
+    },
+    "ios-unified": {
+      "source_commit": "4214bd632054ed38f96566ce7ec8b8e6b0cdb44b",
+      "run_id": 51294456128,
+      "artifact_id": 17648076926,
+      "archive_bytes": 593973551,
+      "archive_sha256": "9689400e198283c9cca656ce56d60a5cebf4fb0ba8afb6803fab0253c299b1d5"
+    }
+  },
+  "files": {
+    "IdolyPride-2026.12.23.2-Server-Android.apk": [
+      351330775,
+      "8216bb25bc0ba5216357e1af6039bea046a78e6debd7ce44c05b4dc42c348cb3"
+    ],
+    "IdolyPride-2026.12.23.2-Unified-iOS.ipa": [
+      591650749,
+      "84af5753258e5dc2e179b9d73b6a955bc07418ad67d0b03b81bb445fb7b25a12"
+    ],
+    "IdolyPride-2026.12.23.2-Client-Android-arm64-ko.apk": [
+      172632701,
+      "3a45f1e7b981039c6d3071301ea668ff0b4587b8a46c17ecb2a7b535d1844c5b"
+    ],
+    "IdolyPride-2026.12.23.2-Client-Android-arm64-ja.apk": [
+      171780733,
+      "80834206f8a313d711f4ad41d533886abc89b8d11a14ba36410683352cb4b6f5"
+    ],
+    "IdolyPride-2026.12.23.2-Client-Android-arm64-en.apk": [
+      171764349,
+      "5ef478edcaa5358ac572e9ae95e5d694e00933febc328cc7db915604b9633f6d"
+    ]
+  }
+}
