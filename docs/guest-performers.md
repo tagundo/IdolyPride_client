@@ -49,10 +49,11 @@
 
 예를 들어 코토노를 세 번 고른 뒤 나머지 두 자리를 채우면, 코토노 세 칸에 각각 교복, 무대 의상, 사복을 입힐 수 있습니다. 같은 옷을 입히고 머리만 바꿀 수도 있습니다. 프로필의 메인 아이돌을 바꾸거나 서버를 다시 시작할 필요가 없습니다.
 
-- 여러 자리에 선 아이돌의 의상은 **현재 곡 선택 화면에서만** 따로 기억합니다. 바꾸지 않은 칸은 원래 의상을 입습니다. 출연진을 다시 정하거나 곡 선택 화면에 새로 들어가면 자리별 선택이 초기화됩니다. 계정의 기본 의상과 편성 화면의 작은 캐릭터는 그대로입니다.
+- 같은 아이돌을 여러 자리에 세우면 **의상 창 아래쪽의 칸별 의상 아이콘**으로 실제 선택을 확인하세요. 곡 선택 화면 위쪽의 작은 캐릭터는 실제 무대와 다른 옷을 표시할 수 있습니다.
+- 재생 후에도 같은 출연진과 순서라면 바꾸지 않은 자리의 기본 의상까지 기억합니다. 아이돌을 다시 선택하거나 출연진이 달라지면 초기화됩니다. 자리별 조합은 앱을 종료하면 사라집니다.
 - 한 자리만 차지한 아이돌은 기존 방식으로 의상을 기억합니다. 같은 아이돌이 두 자리 이상 있으면 자리 바꾸기 창은 열리지 않습니다. 출연진을 정할 때 원하는 자리부터 채우세요.
 - 일반 모드와 360° LIVE, 활동, 포즈 탭에는 적용되지 않습니다. 설정은 `src/idoly_local/app_runtime.py`의 `SAME_IDOL_PICK`으로 두 플랫폼에 함께 적용됩니다.
-- 기존 Android 가상 기기 검사에서는 같은 아이돌 직접 선택과 옷장 복사 방식을 각각 확인했습니다. 새 자리별 의상 기능은 화면 동작을 재현한 테스트, 촬영 요청 검사, MP4 대기열 저장·불러오기 검사와 양쪽 라이브러리 빌드를 통과했습니다. 실제 게임의 의상 변경 화면과 재생, MP4 출력은 추가 확인이 필요합니다.
+- [Android 가상 기기 검사](https://github.com/tagundo/IdolyPride_client/actions/runs/51270403259)에서 코토노 세 명이 파란 드레스, 교복, 빨간 의상을 입고 함께 춤추는 것을 확인했습니다. 실제 휴대폰과 PlayCover 및 MP4 파일 출력은 별도 확인이 필요합니다.
 
 ## 할 수 없는 것
 
@@ -85,6 +86,6 @@ Checked against the original models: all 52 humanoid bones, the bind poses, the 
 
 **Picking the same idol several times** uses the optional Android and iOS 6.1.1 arm64 hooks in `client-presentation/native/same_idol_pick.hpp` and `bridge.cpp`. The library polls `GET /client/same-idol-pick` every ten seconds. The server enables it only for viewing accounts. The first five hooks identify the live tab of PhotographyTopScreenPresenter, handle tile taps, clear one or all places and block the position sheet for duplicate idols.
 
-**Per-place outfits** use the later LivePhotographyScreenPresenter. Its costume sheet sorts indexed characters for display. The row selector records the original stage index and returns the chosen ActorCostume when the sheet is reopened. The sheet's replacement event updates the thumbnail and synchronously calls the change handler. Only for a repeated idol, that handler keeps the costume and hair together in a managed handle for that place and skips the character-wide preference write. The confirmation selector reads the choices in stage order before the game builds the request and the actor list. Changing the screen or cast clears the choices. The original methods still handle ordinary casts, other screens and unrecognized events.
+**Per-place outfits** use the later LivePhotographyScreenPresenter. Its costume sheet sorts indexed characters for display. The row selector records the original stage index and returns the chosen ActorCostume when the sheet is reopened. The sheet's replacement event updates the thumbnail and synchronously calls the change handler. Only for a repeated idol, that handler keeps the costume and hair together in a managed handle for that place and skips the character-wide preference write. The confirmation selector reads the choices in stage order before the game builds the request and the actor list. On return from playback it restores the confirmed looks only when the ordered character IDs still match. Selecting a new cast clears the choices. The original methods still handle ordinary casts, other screens and unrecognized events.
 
 `tools/audit_same_idol_pick.py` checks both clients' pinned functions and field offsets, including the shared generic code of the costume sheet. The iOS position sheet uses the button handler because the compiler inlined the call there.
