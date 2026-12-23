@@ -3073,89 +3073,11 @@ bool mp4_hook_was_statically_verified(const mp4game::Binding &binding) {
 #ifdef IDOLY_DARWIN_BRIDGE
     // verify_static_image checked all patched entry branches and gateways before
     // load_calls. The independent typed profile must attest the SAME originals.
-    const pin::Entry *entry=nullptr;
-    if(binding.rva==pin::mp4_presenter_update.rva)entry=&pin::mp4_presenter_update;
-    else if(binding.rva==pin::mp4_player_initialize.rva)entry=&pin::mp4_player_initialize;
-    else if(binding.rva==pin::mp4_photography_initialize.rva)entry=&pin::mp4_photography_initialize;
-    else if(binding.rva==pin::mp4_photography_player_initialize.rva)entry=&pin::mp4_photography_player_initialize;
-    else if(binding.rva==pin::mp4_photography_end.rva)entry=&pin::mp4_photography_end;
-    else if(binding.rva==pin::mp4_capture_pass.rva)entry=&pin::mp4_capture_pass;
-    else if(binding.rva==pin::mp4_end_camera.rva)entry=&pin::mp4_end_camera;
-    else if(binding.rva==pin::mp4_graph_mode.rva)entry=&pin::mp4_graph_mode;
-    else if(binding.rva==pin::mp4_director_play.rva)entry=&pin::mp4_director_play;
-    else if(binding.rva==pin::mp4_timeline_play.rva)entry=&pin::mp4_timeline_play;
-    else if(binding.rva==pin::mp4_reset_actor_model.rva)entry=&pin::mp4_reset_actor_model;
-    else if(binding.rva==pin::mp4_brain_delta.rva)entry=&pin::mp4_brain_delta;
-    else if(binding.rva==pin::mp4_brain_update.rva)entry=&pin::mp4_brain_update;
-    else if(binding.rva==pin::mp4_shader_set.rva)entry=&pin::mp4_shader_set;
-    else if(binding.rva==pin::mp4_shader_reset.rva)entry=&pin::mp4_shader_reset;
-    else if(binding.rva==pin::mp4_actor_process.rva)entry=&pin::mp4_actor_process;
-    else if(binding.rva==pin::mp4_actor_burst.rva)entry=&pin::mp4_actor_burst;
-    else if(binding.rva==pin::mp4_core_camera.rva)entry=&pin::mp4_core_camera;
-    else if(binding.rva==pin::mp4_psyllium_execute.rva)entry=&pin::mp4_psyllium_execute;
-    else if(binding.rva==pin::mp4_particle_simulate.rva)entry=&pin::mp4_particle_simulate;
-    else if(binding.rva==pin::mp4_live_particle_simulate.rva)entry=&pin::mp4_live_particle_simulate;
-    else if(binding.rva==pin::mp4_presenter_end.rva)entry=&pin::mp4_presenter_end;
-    else if(binding.rva==pin::mp4_actor_update.rva)entry=&pin::mp4_actor_update;
-    else if(binding.rva==pin::mp4_actor_late.rva)entry=&pin::mp4_actor_late;
-    else if(binding.rva==pin::mp4_actor_eye_late.rva)entry=&pin::mp4_actor_eye_late;
-    else if(binding.rva==pin::mp4_actor_face_late.rva)entry=&pin::mp4_actor_face_late;
-    else if(binding.rva==pin::mp4_actor_foot_apply.rva)entry=&pin::mp4_actor_foot_apply;
-    else if(binding.rva==pin::mp4_actor_derived_late_ref.rva)entry=&pin::mp4_actor_derived_late_ref;
-    else if(binding.rva==pin::mp4_actor_derived_late_shared.rva)entry=&pin::mp4_actor_derived_late_shared;
-    else if(binding.rva==pin::mp4_particle_control_simulate.rva)entry=&pin::mp4_particle_control_simulate;
-    else if(binding.rva==pin::mp4_equipment_late.rva)entry=&pin::mp4_equipment_late;
-    else if(binding.rva==pin::mp4_photography_is_end.rva)entry=&pin::mp4_photography_is_end;
-    else if(binding.rva==pin::mp4_player_is_end.rva)entry=&pin::mp4_player_is_end;
-    else if(binding.rva==pin::mp4_render_stack.rva)entry=&pin::mp4_render_stack;
-    else if(binding.rva==pin::mp4_render_camera.rva)entry=&pin::mp4_render_camera;
-    else if(binding.rva==pin::mp4_vlb_draw.rva)entry=&pin::mp4_vlb_draw;
-    else if(binding.rva==pin::mp4_selected_renderer.rva)entry=&pin::mp4_selected_renderer;
-    else if(binding.rva==pin::mp4_volume_update.rva)entry=&pin::mp4_volume_update;
-    else if(binding.rva==pin::mp4_material_ctor_shader.rva)entry=&pin::mp4_material_ctor_shader;
-    else if(binding.rva==pin::mp4_render_library_ctor.rva)entry=&pin::mp4_render_library_ctor;
-    else if(binding.rva==pin::mp4_cine_apply.rva)entry=&pin::mp4_cine_apply;
-    else if(binding.rva==pin::mp4_cine_game_object_ctor.rva)entry=&pin::mp4_cine_game_object_ctor;
-    else if(binding.rva==pin::mp4_cine_volume_enable.rva)entry=&pin::mp4_cine_volume_enable;
-    else if(binding.rva==pin::mp4_context_submit.rva)entry=&pin::mp4_context_submit;
-    else if(binding.rva==pin::mp4_control_create.rva)entry=&pin::mp4_control_create;
-    else if(binding.rva==pin::mp4_animation_root_factory.rva)entry=&pin::mp4_animation_root_factory;
-    else if(binding.rva==pin::mp4_animation_clips_factory.rva)entry=&pin::mp4_animation_clips_factory;
-    else if(binding.rva==pin::mp4_animation_infinite_factory.rva)entry=&pin::mp4_animation_infinite_factory;
-    else if(binding.rva==pin::mp4_animation_clip_factory.rva)entry=&pin::mp4_animation_clip_factory;
-    else if(binding.rva==pin::mp4_animation_interval_add.rva)entry=&pin::mp4_animation_interval_add;
-    else if(binding.rva==pin::mp4_source_game_object_active.rva)entry=&pin::mp4_source_game_object_active;
-    else if(binding.rva==pin::mp4_camera_manual_render.rva)entry=&pin::mp4_camera_manual_render;
-    else if(binding.rva==pin::mp4_proflare_start.rva)entry=&pin::mp4_proflare_start;
-    else if(binding.rva==pin::mp4_proflare_enable.rva)entry=&pin::mp4_proflare_enable;
-    else if(binding.rva==pin::mp4_proflare_disable.rva)entry=&pin::mp4_proflare_disable;
-    else if(binding.rva==pin::mp4_proflare_try.rva)entry=&pin::mp4_proflare_try;
-    else if(binding.rva==pin::mp4_proflare_initialize.rva)entry=&pin::mp4_proflare_initialize;
-    else if(binding.rva==pin::mp4_proflare_batch_late.rva)entry=&pin::mp4_proflare_batch_late;
-    else if(binding.rva==pin::mp4_proflare_batch_disable.rva)entry=&pin::mp4_proflare_batch_disable;
-    else if(binding.rva==pin::mp4_source_timeline_factory.rva)entry=&pin::mp4_source_timeline_factory;
-    else if(binding.rva==pin::mp4_scene_shader_load.rva)entry=&pin::mp4_scene_shader_load;
-    else if(binding.rva==pin::mp4_scene_shader_loaded.rva)entry=&pin::mp4_scene_shader_loaded;
-    else if(binding.rva==pin::mp4_scene_shader_unloaded.rva)entry=&pin::mp4_scene_shader_unloaded;
-    else if(binding.rva==pin::mp4_scene_shader_bundle_unload.rva)entry=&pin::mp4_scene_shader_bundle_unload;
-    else if(binding.rva==pin::mp4_capture_request.rva)entry=&pin::mp4_capture_request;
-    else if(binding.rva==pin::mp4_capture_update.rva)entry=&pin::mp4_capture_update;
-    else if(binding.rva==pin::mp4_capture_wrapper_ctor.rva)entry=&pin::mp4_capture_wrapper_ctor;
-    else if(binding.rva==pin::mp4_capture_texture_ctor.rva)entry=&pin::mp4_capture_texture_ctor;
-    else if(binding.rva==pin::mp4_shader_memory_sync.rva)entry=&pin::mp4_shader_memory_sync;
-    else if(binding.rva==pin::mp4_shader_memory_async.rva)entry=&pin::mp4_shader_memory_async;
-    else if(binding.rva==pin::mp4_shader_file_async.rva)entry=&pin::mp4_shader_file_async;
-    else if(binding.rva==pin::mp4_shader_bundle_result.rva)entry=&pin::mp4_shader_bundle_result;
-    else if(binding.rva==pin::mp4_srp_add_precull.rva)entry=&pin::mp4_srp_add_precull;
-    else if(binding.rva==pin::mp4_srp_invoke_precull.rva)entry=&pin::mp4_srp_invoke_precull;
-    else if(binding.rva==pin::mp4_srp_begin_frame.rva)entry=&pin::mp4_srp_begin_frame;
-    else if(binding.rva==pin::mp4_mirror_late.rva)entry=&pin::mp4_mirror_late;
-    else if(binding.rva==pin::mp4_mirror_parameters.rva)entry=&pin::mp4_mirror_parameters;
-    else if(binding.rva==pin::mp4_mirror_destroy.rva)entry=&pin::mp4_mirror_destroy;
-    else if(binding.rva==pin::mp4_fog_enable.rva)entry=&pin::mp4_fog_enable;
-    else if(binding.rva==pin::mp4_fog_disable.rva)entry=&pin::mp4_fog_disable;
-    else if(binding.rva==pin::mp4_fog_late.rva)entry=&pin::mp4_fog_late;
-    return entry&&entry->gateway&&entry->slot&&!std::memcmp(entry->bytes,binding.prefix,16);
+    // Every patched entry counts, as every installed hook does on Android: a
+    // list by hand left out the video calls and stopped MP4 export on iOS.
+    for(const auto &entry:pin::all)if(entry.rva==binding.rva)
+        return entry.gateway&&entry.slot&&!std::memcmp(entry.bytes,binding.prefix,16);
+    return false;
 #else
     return mp4_managed_hook_verified(binding);
 #endif
@@ -3225,9 +3147,9 @@ void mp4_verify_original_calls() {
             ||binding.rva==mp4_replay_profile.out_game_param_type.rva||binding.rva==mp4_replay_profile.transition_param_type.rva;
         if(data){if(!descriptor(binding))mp4_replay_verified=false;}
         else {
-            const uintptr_t address=image_base+binding.rva;
-            if(address<image_base||!mp4_mapped(address,16,true)
-                    ||std::memcmp(reinterpret_cast<const void*>(address),binding.prefix,16)){
+            // iOS is patched before it starts, so the end of the presenter never has its original bytes there.
+            mp4game::Binding pin{};pin.rva=binding.rva;std::memcpy(pin.prefix,binding.prefix,16);
+            if(!mp4_prefix(pin)&&!mp4_hook_was_statically_verified(pin)){
                 (void)fail("original_mv_replay_code_prefix",binding.rva);mp4_replay_verified=false;
             }
         }
