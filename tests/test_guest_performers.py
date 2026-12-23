@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 
 import pytest
@@ -91,6 +92,13 @@ def test_every_model_and_small_figure_exists_on_both_platforms(opened):
         for row in filter(lambda row: guests.is_guest(row["id"]), hairs.values()):
             assert f"mdl_chr_{row['hairAssetId']}_hair".encode() in names
             assert f"mdl_chr_{row['faceAssetId']}_face".encode() in names
+        # The usual hair of an outfit is part of the small body, every other hair needs a small head.
+        heads = {name.decode() for name in re.findall(rb"spi_sd_chr_hair_([a-z0-9_-]+)", names)}
+        for row in hairs.values():
+            others = [name for name, costume in costumes.items() if costume["characterId"] == row["characterId"]
+                      and costume["defaultHairId"] != row["id"] and name not in row["notWearableCostumeIds"]
+                      and (not row["wearableCostumeIds"] or name in row["wearableCostumeIds"])]
+            assert not others or not guests.is_guest(row["id"]) or row["sdHairAssetId"] in heads, row["id"]
 
 
 @needs_data
@@ -197,7 +205,7 @@ def test_an_idol_wears_a_guest_while_the_stored_account_never_holds_one(opened, 
     assert client.worn("char-kan")[0] == guests.costume_id("char-kan", "lmn-idol-00")
     client("/api.Costume/SetLiveCostume", costumeId=usual[0], hairId=usual[1])
     assert client.worn("char-kor") == usual and client.worn("char-mhk")[0] == guests.costume_id("char-mhk", "lim-idol-00")
-    assert "char-kor" not in json.loads(choices.read_text())["profiles"]["sandbox"]
+    assert "char-kor" not in json.loads(choices.read_text())["profiles"]["sandbox"]["idols"]
 
 
 @needs_data
@@ -217,9 +225,101 @@ def test_a_song_accepts_a_cast_of_guests(opened, tmp_path, schema):
 
 
 @needs_data
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"profiles": {"sandbox": {"char-kor": {"live": ["cos-x", "hair-x"]}}}}'])
+@pytest.mark.parametrize("text", [
+    "", "{", "[]", "[" * 5000, '{"profiles": []}', '{"profiles": {"sandbox": 1}}',
+    '{"profiles": {"sandbox": {"account": 1, "idols": {}}}}', '{"profiles": {"sandbox": {"account": "x", "idols": 1}}}',
+    '{"profiles": {"sandbox": {"account": "x", "idols": {"char-kor": 1}}}}',
+    '{"profiles": {"sandbox": {"account": "x", "idols": {"char-kor": {"live": 1, "favorite": ["a", 2]}}}}}',
+    '{"profiles": {"sandbox": {"char-kor": {"live": ["cos-x", "hair-x"]}}}}'])
 def test_a_damaged_memory_of_outfits_is_harmless(opened, tmp_path, schema, text):
     directory, choices = opened[0], tmp_path / guests.CHOICES_NAME
     choices.write_text(text)
     client = Client(tmp_path, schema, directory, guests.GuestState(tmp_path / "media-state.db", schema, directory, choices))
     assert client.worn("char-kor")[0].startswith("cos-kor-") and not guests.is_guest(client.worn("char-kor")[0])
+
+
+def dressed(tmp_path, schema, directory, name="media-state.db"):
+    state = guests.GuestState(tmp_path / name, schema, directory, tmp_path / guests.CHOICES_NAME)
+    client = Client(tmp_path, schema, directory, state)
+    client("/api.Costume/SetLiveCostume", costumeId=guests.costume_id("char-kor", "stm-idol-02"),
+           hairId=guests.hair_id("char-kor", "stm-base-00"))
+    return state, client
+
+
+@needs_data
+def test_a_new_account_is_made_without_guests_while_they_are_offered(opened, tmp_path, schema):
+    directory = opened[0]
+    new = State(tmp_path / "new.db")
+    with guests.installed_tables():
+        from idoly_local.gameplay import seed_starter_profile
+        seed_starter_profile(new, schema, "sandbox", directory)
+        prepare_media_profile(new, schema, "sandbox", directory)
+    assert b"-guest-" not in new.snapshot("sandbox")[0]
+    assert any(guests.is_guest(name) for name in _Catalog(directory).ids("Costume"))
+
+
+@needs_data
+def test_the_account_menu_makes_a_new_account_without_guests(opened, tmp_path, schema):
+    from types import SimpleNamespace
+    from idoly_local.account_manager import AccountManager
+    directory, new = opened[0], State(tmp_path / "new.db")
+    if directory.name != "master-json":
+        pytest.skip("The account menu reads a directory with this name")
+    assert any(map(guests.is_guest, _Catalog(directory).ids("Costume")))
+    AccountManager._seed(SimpleNamespace(root=directory.parent), new, schema, "sandbox", "media", "Manager")
+    assert b"-guest-" not in new.snapshot("sandbox")[0]
+
+
+@needs_data
+def test_a_unit_does_not_store_a_guest(opened, tmp_path, schema):
+    directory = opened[0]
+    state, client = dressed(tmp_path, schema, directory)
+    account = client("/api.User/Get")
+    card = next(row.cardId for row in account.cards if row.cardId.startswith("card-kor-"))
+    reply = client("/api.Deck/Save", number=1, name="unit", deckEditType=1, userDeckPositions=[dict(
+        position=1, cardId=card, costumeId=guests.costume_id("char-kor", "stm-idol-02"),
+        hairId=guests.hair_id("char-kor", "stm-base-00"))])
+    assert guests.is_guest(reply.commonResponse.updatedData.deckPositions[0].costumeId)
+    assert b"-guest-" not in State(tmp_path / "media-state.db").snapshot("sandbox")[0]
+    assert client.worn("char-kor")[0] == guests.costume_id("char-kor", "stm-idol-02")
+
+
+@needs_data
+def test_a_replaced_account_does_not_inherit_guests(opened, tmp_path, schema):
+    directory = opened[0]
+    state, client = dressed(tmp_path, schema, directory)
+    raw, fingerprint = State(tmp_path / "media-state.db").snapshot("sandbox")
+    other = schema.response_type("/api.User/Get").FromString(raw)
+    other.userPublic.publicUserId = "another"
+    State(tmp_path / "media-state.db").save_snapshot("sandbox", other.SerializeToString(), fingerprint)
+    row = next(row for row in state._message.FromString(state.snapshot("sandbox")[0]).characters
+               if row.characterId == "char-kor")
+    assert not guests.is_guest(row.liveCostumeId)
+
+
+@needs_data
+def test_parallel_requests_keep_every_choice(opened, tmp_path, schema):
+    from concurrent.futures import ThreadPoolExecutor
+    directory = opened[0]
+    _, client = dressed(tmp_path, schema, directory)
+    idols = [row.characterId for row in client("/api.User/Get").characters][:12]
+    def wear(idol):
+        client("/api.Costume/SetLiveCostume", costumeId=guests.costume_id(idol, "lim-idol-00"),
+               hairId=guests.hair_id(idol, "lim-base-00"))
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(wear, idols))
+    assert all(client.worn(idol)[0] == guests.costume_id(idol, "lim-idol-00") for idol in idols)
+
+
+@needs_data
+def test_an_outing_ends_with_the_head_of_a_guest(opened, tmp_path, schema):
+    directory = opened[0]
+    _, client = dressed(tmp_path, schema, directory)
+    place = client("/api.Excursion/List", characterId="char-kor").excursionPlaceIds[0]
+    refused = client.app.excursions._prepare().places[place]
+    head = _Catalog(directory).ids("Hair")[guests.hair_id("char-kor", "stm-base-00")]["notWearableCostumeIds"]
+    casual = next(row["id"] for row in _Catalog(directory).rows("Costume") if row["characterId"] == "char-kor"
+                  and row["costumeTypeId"] not in refused and row["id"] not in head)
+    client("/api.Excursion/Start", characterId="char-kor", excursionPlaceId=place)
+    client("/api.Excursion/Finish", costumeId=casual, hairId=guests.hair_id("char-kor", "stm-base-00"))
+    assert b"-guest-" not in State(tmp_path / "media-state.db").snapshot("sandbox")[0]

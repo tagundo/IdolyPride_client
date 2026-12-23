@@ -290,6 +290,7 @@ class Excursions:
             except ValueError:
                 _fail("local snapshot schema cannot be changed")
         else:
+            owned = self._snapshot()  # As the player sees it, with the guests of guest_performers.
             try:
                 with self.state.connect() as db:
                     db.execute("BEGIN IMMEDIATE")
@@ -320,7 +321,7 @@ class Excursions:
                             character, place = session["finished_character"], session["finished_place"]
                         if not character or not place:
                             _fail("no matching outing is active")
-                        self._style(snapshot, character, place, request.costumeId, request.hairId)
+                        self._style(owned, character, place, request.costumeId, request.hairId)
                         for number in numbers:
                             allow, deny, _ = self._reaction(character, place, number)
                             if allow and request.costumeId not in allow or request.costumeId in deny:

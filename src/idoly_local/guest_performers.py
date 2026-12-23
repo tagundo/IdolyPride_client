@@ -16,13 +16,14 @@ docs/guest-performers.md explains the choices.
 """
 from __future__ import annotations
 
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import replace
 import hashlib
 import hmac
 import json
 from pathlib import Path
 import sqlite3
+import threading
 from typing import NamedTuple
 
 from google.protobuf import message_factory
@@ -92,9 +93,12 @@ def guest_rows(characters, costumes, hairs, language="ja"):
     """The new Costume and Hair rows, in the form of the public master JSON."""
     at, new_costumes, new_hairs = _LANGUAGES.index(language), [], []
     refused = {}  # What every free hair of an idol refuses: outfits of the small figures.
-    for hair in hairs:
+    heads = {}  # The game stops at a small head that does not exist. That of the first free hair always does.
+    for hair in sorted(hairs, key=lambda row: (row["order"], row["id"])):
         if not hair["wearableCostumeIds"]:
             refused.setdefault(hair["characterId"], {}).update(dict.fromkeys(hair["notWearableCostumeIds"]))
+            if not hair["sdHairAssetId"].startswith("ornament_"):
+                heads.setdefault(hair["characterId"], hair["sdHairAssetId"])
     for character in sorted(characters, key=lambda row: row["id"]):
         if character.get("type") not in _WEARERS:
             continue
@@ -117,7 +121,7 @@ def guest_rows(characters, costumes, hairs, language="ja"):
                 order += 1
                 new_hairs.append({
                     "id": hair_id(idol, hair), "hairAssetId": hair, "faceAssetId": guest.face,
-                    "sdHairAssetId": usual["sdAssetId"], "characterId": idol,
+                    "sdHairAssetId": heads[idol], "characterId": idol,
                     "wearableCostumeIds": [] if guest.any_outfit else bodies,
                     "notWearableCostumeIds": [*refused.get(idol, ()), *(body for body in every if body not in bodies)]
                     if guest.any_outfit else [],
@@ -138,13 +142,14 @@ def _kept_apart(hair, costumes_of):
 # ---- The server's own tables ----
 
 _open_directories: dict[Path, tuple[list, list]] = {}
+_installed_only = threading.local()
 _original_rows = _Catalog.rows
 
 
 def _rows(self, table, *, required=False):
     """_Catalog.rows with the guests of an open directory."""
     guests = _open_directories.get(self.directory) if table in TABLES else None
-    if guests is None or table in self.loaded:
+    if guests is None or table in self.loaded or getattr(_installed_only, "on", False):
         return _original_rows(self, table, required=required)
     rows = _original_rows(self, table, required=required)
     if rows:
@@ -163,6 +168,16 @@ def _rows(self, table, *, required=False):
 
 
 _Catalog.rows = _rows
+
+
+@contextmanager
+def installed_tables():
+    """Read the installed tables alone in this thread: a new account is made from them."""
+    before, _installed_only.on = getattr(_installed_only, "on", False), True
+    try:
+        yield
+    finally:
+        _installed_only.on = before
 
 
 def close_guests(master_dir):
@@ -347,17 +362,18 @@ class GuestState(State):
         self._outfits = {row["id"]: row for row in [*_Catalog(master_dir).rows("Costume"),
                                                     *_Catalog(master_dir).rows("Hair")]}
         self._choices_path = Path(choices)
-        try:
-            self._choices = json.loads(_read(self._choices_path, _MAX_CHOICES).decode("utf-8"))["profiles"]
-        except (OSError, ValueError, KeyError, TypeError):
-            self._choices = {}
+        self._choices = _read_choices(self._choices_path)
+        # Requests come in parallel, and the choices belong to the account of the same moment.
+        self._lock = threading.RLock()
+        self._seen: dict[str, tuple] = {}
 
     def snapshot(self, profile):
-        stored = super().snapshot(profile)
-        return None if stored is None else (self._with_guests(stored[0], profile), stored[1])
+        with self._lock:
+            stored = super().snapshot(profile)
+            return None if stored is None else (self._with_guests(stored[0], profile), stored[1])
 
     def mutate_snapshot(self, profile, schema_sha256, callback, *, setting_info=None):
-        result, choices = None, None
+        result, choices = None, _UNCHANGED
 
         def change(raw):
             nonlocal result, choices
@@ -368,12 +384,13 @@ class GuestState(State):
             clean, choices = self._without_guests(result, raw)
             return clean
 
-        super().mutate_snapshot(profile, schema_sha256, change, setting_info=setting_info)
-        self._remember(profile, choices)
+        with self._lock:
+            super().mutate_snapshot(profile, schema_sha256, change, setting_info=setting_info)
+            self._remember(profile, choices)
         return result
 
     def mutate_feature(self, profile, schema_sha256, callback, *, receipt=None):
-        choices = None
+        choices = _UNCHANGED
 
         def act(view):
             nonlocal choices
@@ -387,50 +404,79 @@ class GuestState(State):
             clean, choices = self._without_guests(change.snapshot, raw)
             return replace(change, snapshot=clean)
 
-        response = super().mutate_feature(profile, schema_sha256, act, receipt=receipt)
-        self._remember(profile, choices)
+        with self._lock:
+            response = super().mutate_feature(profile, schema_sha256, act, receipt=receipt)
+            self._remember(profile, choices)
         return response
 
     def _with_guests(self, raw, profile):
-        worn = self._choices.get(profile)
-        if worn:
+        entry = self._choices.get(profile)
+        if entry is None:
+            return raw + self._rows  # Joined messages read as one with all rows.
+        known = self._seen.get(profile)
+        if known is None or known[0] != raw or known[1] is not entry:
             snapshot = self._message.FromString(raw)
-            for row in snapshot.characters:
-                for kind, (outfit, hair) in _WORN.items():
-                    choice = worn.get(row.characterId, {}).get(kind)
-                    if choice is not None and self._fits(row.characterId, *choice):
-                        setattr(row, outfit, choice[0])
-                        setattr(row, hair, choice[1])
-            raw = snapshot.SerializeToString()
-        return raw + self._rows  # Joined messages read as one with all rows.
+            if snapshot.userPublic.publicUserId == entry["account"]:  # Not another account of the same name.
+                for row in snapshot.characters:
+                    for kind, (outfit, hair) in _WORN.items():
+                        choice = entry["idols"].get(row.characterId, {}).get(kind)
+                        if choice is not None and self._fits(row.characterId, *choice):
+                            setattr(row, outfit, choice[0])
+                            setattr(row, hair, choice[1])
+            # Most requests read the account several times.
+            self._seen[profile] = known = (raw, entry, snapshot.SerializeToString() + self._rows)
+        return known[2]
 
     def _fits(self, idol, *identities):
         return all(self._outfits.get(identity, {}).get("characterId") == idol for identity in identities)
 
     def _without_guests(self, payload, raw):
         """The account to store, and what its idols wear of the guests."""
-        snapshot, stored, choices = self._message.FromString(payload), None, {}
+        snapshot, stored, idols = self._message.FromString(payload), None, {}
         _drop_rows(snapshot)
         for row in snapshot.characters:
             for kind, (outfit, hair) in _WORN.items():
                 if is_guest(getattr(row, outfit)) or is_guest(getattr(row, hair)):
                     if stored is None:
                         stored = {old.characterId: old for old in self._message.FromString(raw).characters}
-                    choices.setdefault(row.characterId, {})[kind] = [getattr(row, outfit), getattr(row, hair)]
+                    idols.setdefault(row.characterId, {})[kind] = [getattr(row, outfit), getattr(row, hair)]
                     setattr(row, outfit, getattr(stored[row.characterId], outfit))
                     setattr(row, hair, getattr(stored[row.characterId], hair))
-        return snapshot.SerializeToString(), choices
+        for row in (*snapshot.deckPositions, *snapshot.leagueDeckPositions):
+            if is_guest(row.costumeId) or is_guest(row.hairId):  # Without its own outfit a unit wears that of the idol.
+                row.costumeId = row.hairId = ""
+        clean = snapshot.SerializeToString()
+        if _MARK.encode() in clean:
+            raise ValueError("The account would keep a guest")
+        return clean, {"account": snapshot.userPublic.publicUserId, "idols": idols} if idols else None
 
     def _remember(self, profile, choices):
-        if choices is None or choices == self._choices.get(profile, {}):
+        if choices is _UNCHANGED or choices == self._choices.get(profile):
             return
-        self._choices = {**self._choices, profile: choices}
+        others = {name: entry for name, entry in self._choices.items() if name != profile}
+        self._choices = others if choices is None else {**others, profile: choices}
         # A full disk loses the outfit of a guest at the next start, never the account.
         with suppress(OSError, ValueError):
             _replace(self._choices_path, json.dumps({"schema": 1, "profiles": self._choices}, sort_keys=True).encode())
 
 
 _MAX_CHOICES = 256 * 1024
+_UNCHANGED = object()
+
+
+def _read_choices(path):
+    """The remembered outfits, without anything that does not look like one."""
+    result = {}
+    try:
+        for profile, entry in json.loads(_read(path, _MAX_CHOICES).decode("utf-8"))["profiles"].items():
+            idols = {idol: {kind: pair for kind, pair in worn.items() if kind in _WORN and type(pair) is list
+                            and len(pair) == 2 and all(type(name) is str for name in pair)}
+                     for idol, worn in entry["idols"].items()}
+            if type(entry["account"]) is str:
+                result[profile] = {"account": entry["account"], "idols": idols}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return {}
+    return result
 
 
 def _drop_rows(snapshot):

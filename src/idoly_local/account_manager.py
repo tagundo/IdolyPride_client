@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import base64
 import errno
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -22,6 +22,7 @@ import shutil
 import sqlite3
 import stat
 import struct
+import sys
 import threading
 import time
 import uuid
@@ -773,7 +774,10 @@ class AccountManager:
         seed_starter_profile(state, schema, profile, self.root/"master-json", manager_name=manager_name)
         if mode == "media":
             from .media_runtime import prepare_media_profile
-            prepare_media_profile(state, schema, profile, self.root/"master-json")
+            guests = sys.modules.get(__package__ + ".guest_performers")
+            # A viewing server of this process may have added the guests to the tables.
+            with guests.installed_tables() if guests is not None else nullcontext():
+                prepare_media_profile(state, schema, profile, self.root/"master-json")
 
     def _preview_result(self, token, path, mode, bundle, revision):
         receipt = {"schema": 1, "token": token, "mode": mode, "profile": bundle["profile"],
