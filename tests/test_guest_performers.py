@@ -96,13 +96,15 @@ def test_the_game_gets_the_guests_and_every_original_row(opened, tmp_path, schem
 
 
 @needs_data
-def test_the_three_women_wear_what_the_free_hairs_of_the_idols_fit(opened):
+def test_every_guest_wears_only_their_own_clothes(opened):
+    """A body comes with its outfit: the clothes of an idol would bring her physique."""
     costumes, hairs = (_Catalog(opened[0]).ids(table) for table in guests.TABLES[:2])
-    for guest in (STM, LMN, LIM):
-        bodies = {row["bodyAssetId"] for row in costumes.values() if row["characterId"] == guest}
-        assert {"ktn-idol-00", "mna-idol-00"} <= bodies and not any(name.startswith("koh-") for name in bodies)
-    refused = {name for row in hairs.values() if not row["wearableCostumeIds"] for name in row["notWearableCostumeIds"]}
-    assert refused and not any("cos-guest-stm-guest-" + name.removeprefix("cos-") in costumes for name in refused)
+    for guest in guests.GUESTS:
+        name, own = guests.character_id(guest), {outfit.body for outfit in guest.outfits}
+        assert {row["bodyAssetId"] for row in costumes.values() if row["characterId"] == name} == own
+        assert all(body.startswith(guest.key + "-") for body in own) and len(own) == 2
+        worn = {guests.costume_id(name, body) for body in own}
+        assert all(set(row["wearableCostumeIds"]) == worn for row in hairs.values() if row["characterId"] == name)
 
 
 @needs_data
@@ -231,18 +233,19 @@ def test_guests_dress_themselves_while_the_stored_account_never_holds_one(opened
     for name, (body, hair) in SINGERS.items():
         reply = client("/api.Costume/SetLiveCostume", costumeId=guests.costume_id(name, body), hairId=guests.hair_id(name, hair))
         assert reply.commonResponse.updatedData.characters[0].liveCostumeId == guests.costume_id(name, body)
-    borrowed = guests.costume_id(STM, "ktn-idol-00"), guests.hair_id(STM, "stm-hair-02")
-    client("/api.Costume/SetLiveCostume", costumeId=borrowed[0], hairId=borrowed[1])
-    assert client.worn(STM) == borrowed
+    changed = guests.costume_id(STM, "stm-casl-00"), guests.hair_id(STM, "stm-hair-02")
+    client("/api.Costume/SetLiveCostume", costumeId=changed[0], hairId=changed[1])
+    assert client.worn(STM) == changed
     assert b"-guest-" not in State(tmp_path / "media-state.db").snapshot("sandbox")[0]  # What an older app reads.
     # Another start remembers the outfits.
     client = Client(tmp_path, schema, directory, guests.GuestState(tmp_path / "media-state.db", schema, directory, choices))
-    assert client.worn(STM) == borrowed and client.worn(LMN)[0] == guests.costume_id(LMN, "lmn-casl-00")
+    assert client.worn(STM) == changed and client.worn(LMN)[0] == guests.costume_id(LMN, "lmn-casl-00")
     client("/api.Costume/SetLiveCostume", costumeId=usual[0], hairId=usual[1])
     assert client.worn(STM) == usual and client.worn(LIM)[0] == guests.costume_id(LIM, "lim-casl-00")
     assert STM not in json.loads(choices.read_text())["profiles"]["sandbox"]["idols"]
     for costume, hair in ((guests.costume_id(STM, "stm-idol-02"), guests.hair_id(KOH, "koh-base-00")),
-                          (guests.costume_id(KOH, "koh-casl-00"), guests.hair_id(STM, "stm-base-00"))):
+                          (guests.costume_id(KOH, "koh-casl-00"), guests.hair_id(STM, "stm-base-00")),
+                          (guests.costume_id(STM, "ktn-idol-00"), guests.hair_id(STM, "stm-base-00"))):
         with pytest.raises(PermissionError):
             client("/api.Costume/SetLiveCostume", costumeId=costume, hairId=hair)
 
@@ -273,7 +276,7 @@ def test_an_outfit_from_the_older_way_is_forgotten(opened, tmp_path, schema):
 def test_a_song_accepts_guests_beside_idols_and_twice(opened, tmp_path, schema):
     client = Client(tmp_path, schema, opened[0], guests.GuestState(tmp_path / "media-state.db", schema, opened[0],
                                                                     tmp_path / guests.CHOICES_NAME))
-    four = cast((STM, "stm-idol-02", "stm-base-00"), (LMN, "lmn-idol-00", "lmn-base-00"), (LIM, "ktn-idol-00", "lim-base-00"),
+    four = cast((STM, "stm-idol-02", "stm-base-00"), (LMN, "lmn-idol-00", "lmn-base-00"), (LIM, "lim-casl-00", "lim-base-00"),
                 (KOH, "koh-casl-00", "koh-base-00"), (STM, "stm-casl-00", "stm-hair-02"))
     client("/api.Photo/CheckShooting", **four, **STAGE)
     idol = next(row for row in client("/api.User/Get").characters if row.characterId == "char-ktn")

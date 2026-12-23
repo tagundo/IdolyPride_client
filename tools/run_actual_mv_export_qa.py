@@ -615,7 +615,7 @@ FIXTURE_SERVER_TIMEOUT, FIXTURE_RPC_TIMEOUT = 300, 60
 FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.json")
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
-# The four guests, with an outfit of an idol for Satomi; one idol several times; the guests in 360 LIVE.
+# The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
@@ -1272,13 +1272,10 @@ class ActualRun:
         self.device.screenshot(f"{name}-{len(seen):02}")
 
     def dress_guest(self):
-        """The costume sheet of the song page: the middle place gets the third outfit of its list.
-
-        After the two of Satomi that is the casual one of Ai. The fourth looks like Satomi's own stage outfit.
-        """
+        """The costume sheet of the song page: the middle place, Satomi, gets the casual clothes."""
         steps = [("open", lambda path: path.endswith("/SelectArea/CostumeButton"), 0),
                  ("place", lambda path: "/CostumeSheet(" in path and "/CellsRoot/CostumeConfirmCell" in path, 2),
-                 ("outfit", lambda path: "/CostumeInfiniteSnapListCell(" in path and "/CostumeThumbnail/" in path, 2),
+                 ("outfit", lambda path: "/CostumeInfiniteSnapListCell(" in path and "/CostumeThumbnail/" in path, 1),
                  ("apply", lambda path: "/CostumeChangeSheet(" in path and "/Actions/Execute/" in path, 0)]
         state, seen = {"done": 0, "at": 0.0}, []
         def attempt():

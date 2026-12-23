@@ -30,7 +30,6 @@ from google.protobuf import message_factory
 from . import codec
 from .client_master_patch import _read, _replace
 from .gameplay import _Catalog
-from .media_outfit_policy import ADMIN_COSTUME_IDS, COSTUME_IDS
 from .state import FeatureChange, State
 
 TABLES = ("Costume", "Hair", "Character", "CharacterGroup")
@@ -52,7 +51,6 @@ class Guest(NamedTuple):
     face: str  # mdl_chr_<face>_face
     hairs: tuple[str, ...]  # mdl_chr_<hair>_hair; the first one belongs to every outfit.
     outfits: tuple[Outfit, ...]
-    any_outfit: bool = True  # Head and neck also fit the outfits of the idols.
 
 
 _STAGE = ("ステージ衣装", "무대 의상", "Stage outfit")
@@ -70,7 +68,7 @@ GUESTS = (
           (Outfit("lim-idol-00", _STAGE), Outfit("lim-casl-00", _CASUAL))),
     Guest("koh", ("牧野航平", "마키노 코헤이", "Kohei Makino"), ("航平", "코헤이", "Kohei"), "koh-casl-00", "koh-base-00", ("koh-base-00", "koh-schl-00"),
           (Outfit("koh-casl-00", ("スーツ", "정장", "Suit")),
-           Outfit("koh-schl-00", ("制服", "교복", "School uniform"))), any_outfit=False),
+           Outfit("koh-schl-00", ("制服", "교복", "School uniform")))),
 )
 _LANGUAGES = ("ja", "ko", "en")
 _WEARERS = frozenset((1, 3))  # Character types: the twenty idols and Mana.
@@ -120,21 +118,15 @@ def character_rows(characters, language="ja"):
 def guest_rows(characters, costumes, hairs, language="ja"):
     """The new Costume, Hair, Character and CharacterGroup rows, in the form of the public master JSON.
 
-    The heads of the three women fit every outfit that a free hair of its idol accepts, so they
-    also get the wardrobes of the idols. Kohei is built differently and wears his own clothes.
+    A body comes with its outfit, so each guest wears only their own: another outfit is another physique.
     """
     at, new_costumes, new_hairs = _LANGUAGES.index(language), [], []
     persons, groups = character_rows(characters, language)
     idols = {row["id"] for row in characters if row.get("type") in _WEARERS}
     free = sorted((row for row in hairs if row["characterId"] in idols and not row["wearableCostumeIds"]),
                   key=lambda row: (row["order"], row["id"]))
-    refused = {name for hair in free for name in hair["notWearableCostumeIds"]}  # Outfits of the small figures.
     # The game stops at a small head that does not exist, and the guests have none.
     head = next(row["sdHairAssetId"] for row in free if not row["sdHairAssetId"].startswith("ornament_"))
-    wardrobe = sorted((row for row in costumes.values() if row["characterId"] in idols and row["id"] not in refused
-                       and (not row["isDisableAdmin"] or row["id"] in ADMIN_COSTUME_IDS)
-                       and (not row["isUserUnavailable"] or row["id"] in COSTUME_IDS)),
-                      key=lambda row: (row["characterId"], row["order"], row["id"]))
     usual = costumes[next(row["defaultCostumeId"] for row in characters if row["id"] in idols)]
     for person, guest in zip(persons, GUESTS):
         name, worn = person["id"], []
@@ -145,14 +137,10 @@ def guest_rows(characters, costumes, hairs, language="ja"):
                 "name": f"{guest.names[at]} ({outfit.names[at]})", "costumeTypeId": "idol",  # Every 3D scene accepts it.
                 "sdAssetId": guest.figure, "isUserUnavailable": False, "defaultHairId": hair_id(name, guest.hairs[0]),
                 "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
-        for row in wardrobe if guest.any_outfit else ():
-            new_costumes.append({
-                **row, "id": costume_id(name, row["id"].removeprefix("cos-")), "characterId": name,
-                "defaultHairId": hair_id(name, guest.hairs[0]), "isUserUnavailable": False, "isDisableAdmin": False})
         for order, hair in enumerate(guest.hairs, 1):
             new_hairs.append({
                 "id": hair_id(name, hair), "hairAssetId": hair, "faceAssetId": guest.face, "sdHairAssetId": head,
-                "characterId": name, "wearableCostumeIds": [] if guest.any_outfit else worn, "notWearableCostumeIds": [],
+                "characterId": name, "wearableCostumeIds": worn, "notWearableCostumeIds": [],
                 "fittingCostumeId": worn[0], "order": order, "name": guest.names[at] + (f" {order}" if order > 1 else ""),
                 "releaseTime": usual["releaseDate"], "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
     return new_costumes, new_hairs, persons, groups

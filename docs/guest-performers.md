@@ -18,7 +18,7 @@
 1. 서버 설정에서 **감상 모드 · 전체 해금**을 켜고 서버를 시작합니다.
 2. **아이돌 → 촬영 → 라이브**의 아이돌 목록을 아래로 내리면 네 사람의 타일이 있습니다. 사토미는 그림과 이름이, 레몬, 라임, 코헤이는 이름만 나옵니다. 세 사람은 원본에 타일 그림이 없습니다.
 3. 타일을 누르면 아이돌처럼 자리에 섭니다. 여러 번 눌러 여러 자리에 세울 수도 있습니다.
-4. 옷은 곡 선택 화면의 **의상**에서 갈아입힙니다. 목록 맨 앞 두 벌이 본인의 옷이고, **사토미, 레몬, 라임은 그 뒤로 아이돌들의 옷도 입습니다.** 사토미는 머리 모양이 다섯 가지입니다. 코헤이는 체형이 달라 정장과 교복만 입습니다.
+4. 옷은 곡 선택 화면의 **의상**에서 갈아입힙니다. 네 사람은 **자기 옷 두 벌만** 입습니다. 사토미는 머리 모양이 다섯 가지입니다. 옷 모델에는 옷 주인의 몸까지 들어 있어, 아이돌의 옷을 입히면 체형이 바뀌므로 넣지 않았습니다.
 
 **360° LIVE**의 출연자 목록에도 끝에 네 사람이 나옵니다. 360° LIVE에서는 같은 사람을 한 번만 고를 수 있습니다.
 
@@ -49,7 +49,7 @@ Android에서는 이 기능이 포함된 통합 앱을 사용합니다. iOS와 P
 - 영상으로 만들어진 MV의 출연자는 바꿀 수 없습니다.
 - 노래와 대사는 게스트의 목소리가 아닙니다. 게스트가 부른 음원은 없습니다.
 - 다른 스토리 등장인물은 3D 모델이 없습니다. 사장 사에구사 신지, 리즈누아르의 프로듀서 히메노 키리코, 프로듀서 아사쿠라 쿄이치 등은 그림만 있습니다. 교교톳상은 사람 모양이 아니라 춤 동작을 받을 수 없습니다.
-- 레몬과 라임은 의상 그림과 SD 캐릭터가 원본에 없어 콜라보 의상(치노, 코코아)의 것을 빌립니다. 아이돌의 옷을 입히면 고르는 화면의 작은 캐릭터는 그 옷의 주인으로 보입니다. 무대에는 고른 사람이 나옵니다. 코헤이는 SD 캐릭터만 있습니다.
+- 레몬과 라임은 의상 그림과 SD 캐릭터가 원본에 없어 콜라보 의상(치노, 코코아)의 것을 빌립니다. 무대에는 고른 사람이 나옵니다. 코헤이는 SD 캐릭터만 있습니다.
 - 일반 계정에는 없습니다.
 
 ## 계정과 되돌리기
@@ -60,11 +60,11 @@ Android에서는 이 기능이 포함된 통합 앱을 사용합니다. iOS와 P
 
 ## How it works
 
-The stage builds a performer from three names: `Costume.bodyAssetId`, `Hair.hairAssetId` and `Hair.faceAssetId`. `guest_performers.py` adds a Character for each guest, one CharacterGroup that names the four, their outfits and hairs, and for the three women a copy of every outfit that a free hair of an idol accepts.
+The stage builds a performer from three names: `Costume.bodyAssetId`, `Hair.hairAssetId` and `Hair.faceAssetId`. `guest_performers.py` adds a Character for each guest, one CharacterGroup that names the four, and their own outfits and hairs.
 
 - **The game** reads the tables from SQLCipher packs. At each start the module copies the four packs of the chosen language and menu order, decrypts the pages with the platform's AES, adds the rows with the ordinary `sqlite3`, and encrypts them with the same key. The result is the same for the same installation, so the game downloads it once. The installed files never change.
 - **Characters.** Both the characters and their group have type 2 (NPC), which keeps them out of favourites, jobs, card filters and home talks. `PhotographyCharacterSelectListPresenter.Initialize` (`0x59a13d0`) makes a row of tiles for every group whatever its type. The identities are new (`char-guest-…`): `char-stm` of the masters is the Satomi of the home screen.
-- **Hair rules.** The heads of the three women accept every outfit, because neck and skin tone match those of the idols within a few millimetres. Kohei's fit his own two outfits.
+- **Hair rules.** A body comes with its outfit, and the idols are between 142 and 172 cm tall. Every hair of a guest therefore accepts only the two outfits of that guest.
 - **The server** reads the tables from JSON. `_Catalog.rows` adds the rows for the directory of the running viewing account, in memory only.
 - **The account.** `UserCostumeCollection.Add` (`0x467078c`) of the original client stops the login at an outfit that its tables lack. `GuestState` therefore adds the guests when the account is read, and takes them out before it is written.
 - **Without complete copies** of all four packs the original tag is served, the server knows no guest, and the log says so.
