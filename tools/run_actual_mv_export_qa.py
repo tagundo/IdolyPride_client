@@ -614,15 +614,8 @@ FIXTURE_SERVER_TIMEOUT, FIXTURE_RPC_TIMEOUT = 300, 60
 # its card-level mission delta check).
 FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.json")
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
-# QA ONLY: the three original singers of Bittersweet Echo, dressed as three guests.
-GUEST_CASTS = {
-    "own": {"char-kor": "stm-idol-02", "char-kan": "lmn-idol-00", "char-mhk": "lim-idol-00"},
-    # The three women in stage outfits of fran, kana and miho.
-    "borrowed": {"char-kor": ("cos-kor-idol-00", "stm-base-00"), "char-kan": ("cos-kan-idol-00", "lmn-base-00"),
-                 "char-mhk": ("cos-mhk-idol-00", "lim-base-00")},
-    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"},
-    # Nobody is dressed: the same tile is touched several times on the selection screen itself.
-    "picked": {}}
+# QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
+GUEST_CASTS = {"own": {}, "picked": {}}  # The four guests, or one idol several times.
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 
@@ -729,6 +722,8 @@ CAST_PLACE_PATH = re.compile(r"PhotographyLivePage/.*/PhotographySelectedCharact
 # it stands on the screen. The checkbox on and off must leave nobody behind; Decide needs all five places.
 SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 3 + (
     ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
+# The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
+GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
 MUSIC_CELL_PATH = re.compile(r"Music[A-Za-z]*(List|Cell)")
 STAGE_CELL_PATH = re.compile(r"Stage[A-Za-z]*(List|Cell)")
 SONG_SWIPE_LIMIT = 40
@@ -1193,8 +1188,9 @@ class ActualRun:
         so it is touched at most twice, 15 s apart, and only while no Decide
         is visible.
         """
-        if getattr(self.args, "guest_cast", None) == "picked":
-            return self.same_idol_decide()
+        steps = {"picked": SAME_IDOL_STEPS, "own": GUEST_TILE_STEPS}.get(getattr(self.args, "guest_cast", None))
+        if steps:
+            return self.same_idol_decide(steps)
         touches = []
         def attempt():
             snap = self.route_snapshot()
@@ -1214,8 +1210,23 @@ class ActualRun:
             return None
         self.wait(attempt, 120, "photography_live_decide_unavailable")
 
-    def same_idol_decide(self):
-        """Photography Live page: SAME_IDOL_STEPS, then Decide. A picture follows every touch."""
+    def guest_tile(self, snap, name):
+        """The tile that shows this name, once it stands free above the footer; the list is scrolled to it."""
+        cells = [b for b in self.ui.buttons(snap) if IDOL_CELL_PATH.search(b["path"])]
+        for node in snap["nodes"]:
+            box = node.get("bounds")
+            if node.get("text") != name or "/PhotographyCharacterCell(Clone)/" not in str(node.get("path")) or not box:
+                continue
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            found = [b for b in cells if b["bounds"][0] <= x <= b["bounds"][2] and b["bounds"][1] <= y <= b["bounds"][3]]
+            if len(found) == 1 and y < snap["screen"]["height"] * 0.88:
+                return found
+        if cells:
+            self.unity_list_swipe(snap, cells, 1)
+        return []
+
+    def same_idol_decide(self, steps=SAME_IDOL_STEPS):
+        """Photography Live page: these steps, then Decide. A picture follows every touch."""
         time.sleep(25)  # The client asks the server for the switch every ten seconds.
         state = {"touches": 0, "at": 0.0}
         def attempt():
@@ -1224,10 +1235,12 @@ class ActualRun:
                 return None
             if state["touches"]:
                 self.device.screenshot(f"same-idol-touch-{state['touches']}")
-            if state["touches"] < len(SAME_IDOL_STEPS):
-                kind, index = SAME_IDOL_STEPS[state["touches"]]
+            if state["touches"] < len(steps):
+                kind, index = steps[state["touches"]]
                 if kind == "members":
                     found = [node for node in (original_member_label(self.ui, snap),) if node is not None]
+                elif kind == "guest":
+                    found, index = self.guest_tile(snap, index), 0
                 else:
                     path = IDOL_CELL_PATH if kind == "tile" else CAST_PLACE_PATH
                     found = sorted((b for b in self.ui.buttons(snap) if path.search(b["path"])),

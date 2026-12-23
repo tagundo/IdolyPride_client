@@ -574,7 +574,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             master_tag = reopen_conditions(master_tag, archive / "assets" / "master", facts)
             if not facts.reopened_conditions:
                 runtime._log("조건 마스터의 사본을 준비하지 못해 기간이 끝난 가챠는 열지 않습니다.")
-        guests = False
+        guests, guest_tiles = False, threading.Event()
         if not media_mode:
             loaded = sys.modules.get(__package__ + ".guest_performers")
             if loaded is not None:  # The viewing account ran before in this process.
@@ -593,7 +593,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         stage = "account"
         if guests:
             from .guest_performers import CHOICES_NAME, GuestState
-            state = GuestState(root / "media-state.db", schema, master_dir, root / CHOICES_NAME)
+            state = GuestState(root / "media-state.db", schema, master_dir, root / CHOICES_NAME, guest_tiles.is_set)
         else:
             state = State(root / ("media-state.db" if media_mode else "state.db"))
         media_scenes = None
@@ -707,6 +707,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         # A further tap on a chosen idol adds her to another place of a 3D MV only in
         # the viewing mode, where a cast changes nothing of an account.
         runtime._asset.same_idol_pick = SAME_IDOL_PICK and media_mode
+        runtime._asset.guest_tiles = guest_tiles if guests else None
         from .photo_store import PictureFiles
         facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(
             root, state, schema, profile, media_mode, log=runtime._log)

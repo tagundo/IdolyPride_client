@@ -494,6 +494,8 @@ class PhotoCreation(Feature):
         if tutorial:
             shots = [shot._replace(film=catalog.setting()["tutorialPhotoShootingItemId"]) for shot in shots]
         shots = [shot._replace(idol=shot.idol or next(iter(scene.cast), "")) for shot in shots]
+        # A guest (guest_performers) is no idol of the account: her photo belongs to nobody, as that of a movie.
+        shots = [shot._replace(idol="") if "-guest-" in shot.idol else shot for shot in shots]
         films, idols = catalog.ids("Item", required=True), catalog.ids("Character", required=True)
         if any(shot.idol and shot.idol not in idols for shot in shots):
             _fail("unknown idol", RpcCode.INVALID_ARGUMENT)

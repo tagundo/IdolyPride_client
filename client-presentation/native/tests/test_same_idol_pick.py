@@ -91,7 +91,7 @@ def test_off_until_the_server_says_so_and_only_in_the_live_tab():
     # A failed installation leaves the library as it was.
     bridge = (NATIVE / "bridge.cpp").read_text()
     assert bridge.count("    same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.\n") == 1
-    assert bridge.count("poll_same_idol_pick();pause_ms(2000);") == 1
+    assert bridge.count("poll_same_idol_pick();announce_guest_tiles();pause_ms(2000);") == 1
 
 
 def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
@@ -100,7 +100,7 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     rows = {name: row for name, row in profile["aliases"].items() if name.startswith("same_idol_")}
     hooked = ["same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
               "same_idol_all_reset", *("same_idol_" + name for name in OUTFITS)]
-    assert profile["hook_names"][-len(hooked):] == hooked and set(rows) == {*hooked, "same_idol_set_index"}
+    assert profile["hook_names"][-len(hooked) - 3:-3] == hooked and set(rows) == {*hooked, "same_idol_set_index"}
     # Nine functions are the Android ones. The sheet is not: the iOS compiler merged that method
     # into the handler of its button and nothing calls the method any more.
     android = {name: method for name, method, _, _ in PIN.findall(header)}

@@ -12,7 +12,7 @@ bool arm_branch(uintptr_t from, uintptr_t to, uint32_t *instruction) {
 // A function whose failure costs only its own work: the label fix, photo saving,
 // offline downloads or one idol in several places. Every other pin still decides
 // about the whole library.
-constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8;
+constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8, extra_guests=16;
 unsigned extra_failures=0;
 unsigned extra_of(const pin::Entry &entry) {
     const uintptr_t at=entry.rva;
@@ -22,6 +22,7 @@ unsigned extra_of(const pin::Entry &entry) {
         || at==pin::same_idol_sheet_button.rva || at==pin::same_idol_all_reset.rva || at==pin::same_idol_set_index.rva
         || at==pin::same_idol_song.rva || at==pin::same_idol_row.rva || at==pin::same_idol_replace.rva
         || at==pin::same_idol_change.rva || at==pin::same_idol_actor.rva) return extra_pick;
+    if (at==pin::guest_collection_new.rva || at==pin::guest_tile_new.rva || at==pin::guest_voice_wait.rva) return extra_guests;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -312,6 +313,9 @@ void *install(void *) {
         {HOOK(same_idol_replace,same_idol_replace_hook,same_idol_replace_original),extra_pick},
         {HOOK(same_idol_change,same_idol_change_hook,same_idol_change_original),extra_pick},
         {HOOK(same_idol_actor,same_idol_actor_hook,same_idol_actor_original),extra_pick},
+        {HOOK(guest_collection_new,guest_collection_hook,guest_collection_original),extra_guests},
+        {HOOK(guest_tile_new,guest_tile_hook,guest_tile_original),extra_guests},
+        {HOOK(guest_voice_wait,guest_voice_hook,guest_voice_original),extra_guests},
     };
 #undef HOOK
     for (auto &hook:hooks) {
@@ -357,6 +361,7 @@ void *install(void *) {
     if (!label_repair.ready()) extra_failures|=extra_label;
     if (!picture_store.ready()) extra_failures|=extra_photo;
     for (auto &row:extras) if (!row.hook.entry->gateway || !row.hook.entry->slot) extra_failures|=row.extra;
+    if (extra_failures&extra_pick) extra_failures|=extra_guests; // Their tiles need the taps of the other set.
     // An empty slot keeps the original function.
     for (auto &row:extras) if (!(extra_failures&row.extra)) {
         *row.hook.original=reinterpret_cast<void *>(image_base+row.hook.entry->gateway+20);
@@ -365,6 +370,8 @@ void *install(void *) {
     }
     photo_hooks_installed.store(!(extra_failures&extra_photo),std::memory_order_release);
     same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);
+    guest_tiles_installed.store(!(extra_failures&extra_guests),std::memory_order_release);
+    mp4_bootstrap_note("guest_tiles",extra_failures&extra_guests?"not_installed":"installed");
     mp4_bootstrap_note("same_idol_pick",extra_failures&extra_pick?"not_installed":"installed");
     ready.store(true,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
