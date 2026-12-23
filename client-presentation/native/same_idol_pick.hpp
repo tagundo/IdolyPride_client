@@ -136,6 +136,8 @@ template <class Original, class SetIndex> void click(void *list, void *tile, boo
 template <class Original, class SetIndex> void reset(void *list, int32_t place, bool live, Original original, SetIndex set_index) {
     Cast cast;
     if (!live || !cast_of(list, cast) || place < 0 || place >= cast.count || !cast.places[place]) return original();
+    // A cast without equal idols gets the original alone: nothing is written, whatever the switch says.
+    if (!repeated(cast)) return original();
     const void *id = id_of(cast.places[place]);
     void *model = model_of_id(list, id), *index = index_of_model(model);
     if (!index) return original();
