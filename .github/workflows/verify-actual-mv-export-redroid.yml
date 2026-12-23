@@ -703,6 +703,16 @@ jobs:
             !${{ runner.temp }}/redroid-mv-evidence/video/
           if-no-files-found: warn
           retention-days: 14
+      - name: Retain separate screenshots for the unchanged second playback
+        if: always() && inputs.cast == 'picked-look-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slot-outfits-replay-${{ matrix.case }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/redroid-mv-evidence/runtime/wardrobe-*.png
+            ${{ runner.temp }}/redroid-mv-evidence/runtime/replay-look-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Retain the bounded actual-game movie separately
         if: always()
         uses: actions/upload-artifact@v4

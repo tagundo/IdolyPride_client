@@ -1247,7 +1247,7 @@ class ActualRun:
             return True if self.route_touch(snap, decide, "qa_mv_live_members_decided", {"label": decide["label"]}) else None
         self.wait(attempt, 420, "same_idol_decide_unavailable")
 
-    def check_slot_outfits(self):
+    def check_slot_outfits(self, *, after_mv=False):
         """Use only visible controls. The default uniform is on the short last page."""
         def costumes(buttons):
             return sorted((b for b in buttons if "/CostumeInfiniteSnapListCell(" in b["path"]
@@ -1311,6 +1311,11 @@ class ActualRun:
             self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
             self.record("qa_mv_costume_" + name)
 
+        if after_mv:
+            inspect("returned", open_button)
+            dismiss("after-mv")
+            inspect("before-replay", open_button, observe=True)
+            return
         inspect("open", open_button)
         for place in (1, 3):
             inspect(f"cell-{place}", lambda buttons: cells(buttons) and cells(buttons)[place])
@@ -1898,6 +1903,9 @@ class ActualRun:
         self.select_song()
         if getattr(self.args, "guest_cast", None) == "picked":
             self.check_slot_outfits()
+        return self.watch_selected_song()
+
+    def watch_selected_song(self):
         self.live_song_decide_and_view()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         def scene_ready():
@@ -2324,6 +2332,15 @@ class ActualRun:
             baseline = self.open_mv()
             if getattr(self.args, "guest_cast", None) is not None:
                 self.look_at_guests()
+                if self.args.look_only and self.args.guest_cast == "picked":
+                    # The little stage preview can disagree with the costume sheet.
+                    # Reopen the sheet after the song, change nothing and play again.
+                    self.check_slot_outfits(after_mv=True)
+                    self.watch_selected_song()
+                    for number in range(GUEST_LOOKS):
+                        self.device.screenshot(f"replay-look-{number:02}")
+                        time.sleep(GUEST_LOOK_SECONDS)
+                    self.record("unchanged_replay_looks_taken")
                 if self.args.look_only:
                     self.report["status"] = "PASS_GUEST_LOOKS_ONLY"
                     return True
