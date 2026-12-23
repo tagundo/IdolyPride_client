@@ -5,7 +5,7 @@
     "languages": [
       {
         "language": "en",
-        "title": "IDOLY PRIDE Server  0.3.37",
+        "title": "IDOLY PRIDE Server  0.3.38",
         "start": "Start server",
         "stop": "Stop server",
         "status": "Stopped",
@@ -13,7 +13,7 @@
       },
       {
         "language": "ja",
-        "title": "アイプラサーバー  0.3.37",
+        "title": "アイプラサーバー  0.3.38",
         "start": "サーバー開始",
         "stop": "サーバー停止",
         "status": "停止中",
@@ -21,7 +21,7 @@
       },
       {
         "language": "ko",
-        "title": "아이프라 서버  0.3.37",
+        "title": "아이프라 서버  0.3.38",
         "start": "서버 시작",
         "stop": "서버 중지",
         "status": "중지됨",
@@ -31,7 +31,7 @@
     "running_languages": [
       {
         "language": "en",
-        "title": "IDOLY PRIDE Server  0.3.37",
+        "title": "IDOLY PRIDE Server  0.3.38",
         "start": "Start server",
         "stop": "Stop server",
         "status": "Running",
@@ -39,7 +39,7 @@
       },
       {
         "language": "ja",
-        "title": "アイプラサーバー  0.3.37",
+        "title": "アイプラサーバー  0.3.38",
         "start": "サーバー開始",
         "stop": "サーバー停止",
         "status": "実行中",
@@ -47,7 +47,7 @@
       },
       {
         "language": "ko",
-        "title": "아이프라 서버  0.3.37",
+        "title": "아이프라 서버  0.3.38",
         "start": "서버 시작",
         "stop": "서버 중지",
         "status": "실행 중",

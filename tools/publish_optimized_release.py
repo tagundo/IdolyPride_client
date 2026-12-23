@@ -30,7 +30,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "tagundo/IdolyPride_client"
 GUIDE = "docs/restoration-round-2.md"  # The newest guide for owners; it links the older one.
-VERSION, BUILD, IPA_VERSION = "0.3.37", 54, "156.9117"
+VERSION, BUILD, IPA_VERSION = "0.3.38", 55, "156.9117"
 RELEASE_VERSION, TAG = None, None
 RELEASE_NAMES = {}
 BASELINE = "50e349f4db6db0d3122bdc09c3b06307145f814f"
@@ -197,7 +197,7 @@ DATA_PIN = LATEST_SERVER_DATA.output_pin()
 
 def configure_release(value):
     """Freeze a calendar release identity separately from platform build versions."""
-    global RELEASE_VERSION, TAG, RELEASE_NAMES, EXPECTED_RELEASE_ASSETS
+    global RELEASE_VERSION, TAG, RELEASE_NAMES, EXPECTED_RELEASE_ASSETS, IPA_VERSION
     identity = module("idoly_release_identity", ROOT/"tools/release_identity.py")
     try:
         version = identity.resolve_release_version(value)
@@ -211,6 +211,9 @@ def configure_release(value):
          "release_name_mapping_differs")
     if RELEASE_VERSION is None:
         RELEASE_VERSION, TAG, RELEASE_NAMES, EXPECTED_RELEASE_ASSETS = version, tag, names, expected
+        # ios-unified/package_unified.py gives a dated build this bundle version.
+        year, month, day, sequence = map(int, version.split("."))
+        IPA_VERSION = f"{year}.{month:02}{day:02}.{sequence}"
     return version
 
 
