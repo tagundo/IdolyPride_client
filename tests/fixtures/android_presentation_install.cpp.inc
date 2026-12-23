@@ -80,6 +80,7 @@ bool mp4_capture_queue_frontends_bind(const pin::Entry&,const pin::Entry&){retur
 struct ExtraReady{const char*failure;bool ready(){return mode!=failure;}}phone_overlay{"phone_unready"},label_repair{"label_unready"},picture_store{"photo_unready"};
 // The same-idol selection installs apart from every table; its own tests cover what it hooks.
 int same_idol_installs=0;bool same_idol_install(){++same_idol_installs;return mode!="same_idol_hook"&&mode!="no_extra_hook";}
+int guest_tiles_installs=0;bool guest_tiles_install(){++guest_tiles_installs;return mode!="guest_hook";}
 namespace rotation{bool ready_for_publish(){return mode!="base_ready";}}
 struct Ready{bool ready(){return true;}}preview_ui,korean_fallback,korean_list_factory,wardrobe_lifecycle,wardrobe_exit_tracker,sound_tracker;
 bool mp4_install_native_clock_api(){clock_installed=mode!="clock_api";return clock_installed;}
@@ -118,9 +119,10 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  const bool phone=mode!="phone_hook"&&mode!="phone_unready"&&mode!="no_extra_hook";
  const bool photo=mode!="photo_upload_hook"&&mode!="photo_url_hook"&&mode!="photo_unready"&&mode!="no_extra_hook";
  const bool label=mode!="label_hook"&&mode!="label_unready"&&mode!="no_extra_hook";
- assert(mp4_export_observer_install_complete.load()==(mode=="normal"||mode=="same_idol_hook"||!phone||!photo||!label));
+ assert(mp4_export_observer_install_complete.load()==(mode=="normal"||mode=="same_idol_hook"||mode=="guest_hook"||!phone||!photo||!label));
  assert(same_idol_installs==1); // Tried once after the others; its failure changes nothing above or below.
  const bool same_idol=mode!="same_idol_hook"&&mode!="no_extra_hook"; // It asks for its switch even alone.
+ assert(guest_tiles_installs==int(same_idol)); // Only on top of it, and as harmless.
  assert(phone_polls==(phone||photo||same_idol)&&poll_subtitles==phone&&photo_hooks_installed.load()==photo);
  for(auto*entry:{&pin::photo_upload,&pin::photo_download_url})assert(live_hooks.count(image_base+entry->rva)==photo);
  assert(ordinary_calls[image_base+pin::photo_upload.rva]==(mode!="photo_unready"));
