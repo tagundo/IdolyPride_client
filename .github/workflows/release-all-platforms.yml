@@ -27,7 +27,8 @@ env:
 
 jobs:
   portable:
-    runs-on: ubuntu-24.04
+    # The same runner as tests.yml: the C++ hosts of the MP4 tests need its newer compiler.
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

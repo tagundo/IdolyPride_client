@@ -133,6 +133,7 @@ def test_candidate_filename_contains_source_date_and_commit(monkeypatch):
     ci = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ci)
     monkeypatch.setattr(ci.subprocess, "check_output", lambda *a, **k: "2026-11-20\n")
+    monkeypatch.delenv("IDOLY_RELEASE_VERSION", raising=False)  # The release workflow sets it.
     assert ci.candidate_filename("b" * 40) == "IdolyPride-Unified-2026.11.20-prototype-bbbbbbbbbbbb-iOS.ipa"
     with pytest.raises(ValueError):
         ci.candidate_filename("branch")
