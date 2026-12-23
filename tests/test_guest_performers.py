@@ -153,6 +153,17 @@ def test_nothing_is_offered_without_complete_copies(opened, tmp_path, schema, fa
     assert not any(map(guests.is_guest, _Catalog(directory).ids("Costume")))
 
 
+@needs_data
+def test_a_failing_platform_cipher_leaves_the_guests_out(opened, tmp_path, schema):
+    directory, tag, *_ = opened
+    class JavaError(Exception):
+        pass
+    def cipher(*_):
+        raise JavaError
+    assert guests.open_guests(schema, tag, tmp_path, directory, "ko", aes_cbc=cipher) == tag
+    assert not any(map(guests.is_guest, _Catalog(directory).ids("Costume")))
+
+
 class Client:
     """Requests of the game to the viewing account."""
 
