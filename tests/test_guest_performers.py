@@ -96,7 +96,7 @@ def test_the_game_gets_the_guests_and_every_original_row(opened, tmp_path, schem
 
 
 @needs_data
-def test_every_guest_wears_only_their_own_clothes(opened):
+def test_guests_and_idols_wear_only_their_own_clothes(opened):
     """A body comes with its outfit: the clothes of an idol would bring her physique."""
     costumes, hairs = (_Catalog(opened[0]).ids(table) for table in guests.TABLES[:2])
     for guest in guests.GUESTS:
@@ -105,6 +105,11 @@ def test_every_guest_wears_only_their_own_clothes(opened):
         assert all(body.startswith(guest.key + "-") for body in own) and len(own) == 2
         worn = {guests.costume_id(name, body) for body in own}
         assert all(set(row["wearableCostumeIds"]) == worn for row in hairs.values() if row["characterId"] == name)
+    # The idols have only their own as well: 33 to 52 outfits, none of a guest or of another idol.
+    idols = {row["id"]: row["assetId"] for row in _Catalog(opened[0]).rows("Character") if row["type"] in (1, 3)}
+    rows = [row for row in costumes.values() if row["characterId"] in idols]
+    assert len(idols) == 21 and {row["characterId"] for row in rows} == set(idols)
+    assert all(row["bodyAssetId"].split("-")[0] == idols[row["characterId"]] for row in rows)
 
 
 @needs_data
