@@ -86,15 +86,20 @@ def _row(original, method, abi, platform, slot=None, source=None):
     return row
 
 
-def shared_method(original, platform, owner, name, abi):
-    """The one shared body of a parameterless method of a generic class."""
+def shared_method(original, platform, owner, name, abi, signature=(), arity=1):
+    """The one shared body of a method of a generic class."""
     tid = original.type_id(owner)
     definition = original.types[tid][1]
     rows = {index: struct.unpack_from("<7I4H", original.m, original.h[12] + index * 36)
             for index in range(definition[9], definition[9] + definition[16])}
-    found = [index for index, row in rows.items() if original.string(row[0]) == name and not row[10]]
+    found = [index for index, row in rows.items() if original.string(row[0]) == name and row[10] == len(signature)]
     need(len(found) == 1, "generic_method_ambiguous")
     index, method = found[0], rows[found[0]]
+    params = []
+    for pi in range(method[4], method[4] + len(signature)):
+        key, _, kind = struct.unpack_from("<3I", original.m, original.h[22] + pi * 12)
+        params.append({"name": original.string(key), "type": original.type_name(kind), "metadata_type_index": kind})
+    need(tuple(p["type"] for p in params) == signature, "generic_signature_differs")
     metadata, count, table = GENERIC[platform]
     registration = [original.qword(metadata + i * 8) for i in range(16)]
     entries = []
@@ -104,19 +109,21 @@ def shared_method(original, platform, owner, name, abi):
         if declared != index:
             continue
         need(0 <= pointer < count and 0 <= context < registration[2], "generic_method_index_invalid")
-        arguments = original.qword(original.qword(registration[3] + context * 8) + 8)
-        entries.append((spec, pointer, original.decode(original.qword(arguments))))
-    need(len(entries) == 1 and entries[0][2] == "System.Object", "generic_method_body_ambiguous")
+        inst = original.qword(registration[3] + context * 8)
+        need(struct.unpack_from("<I", original.b, original.offset(inst))[0] == arity, "generic_arity_differs")
+        arguments = original.qword(inst + 8)
+        entries.append((spec, pointer, [original.decode(original.qword(arguments + j * 8)) for j in range(arity)]))
+    need(len(entries) == 1 and entries[0][2] == ["System.Object"] * arity, "generic_method_body_ambiguous")
     spec, pointer, argument = entries[0]
     slot = table + pointer * 8
     address = original.qword(slot)
     offset = original.offset(address)
     module = next(name for name, first, last in original.images if first <= tid < last)
     return _row(original, {"type": owner, "name": name, "module": module, "metadata_method_index": index,
-        "token_row": method[6] & 0xFFFFFF, "rva": hex(address), "parameters": [],
+        "token_row": method[6] & 0xFFFFFF, "rva": hex(address), "parameters": params,
         "return": original.type_name(method[2]), "prefix": original.b[offset:offset + 16].hex()},
         abi, platform, slot=hex(slot), source={
-            "metadata_registration": hex(metadata), "method_spec_index": spec, "generic_arguments": [argument],
+            "metadata_registration": hex(metadata), "method_spec_index": spec, "generic_arguments": argument,
             "method_pointer_index": pointer, "pointer_table": hex(table), "pointer_slot": hex(slot)})
 
 

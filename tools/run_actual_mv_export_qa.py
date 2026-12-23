@@ -620,7 +620,12 @@ GUEST_CASTS = {
     # The three women in stage outfits of fran, kana and miho.
     "borrowed": {"char-kor": ("cos-kor-idol-00", "stm-base-00"), "char-kan": ("cos-kan-idol-00", "lmn-base-00"),
                  "char-mhk": ("cos-mhk-idol-00", "lim-base-00")},
-    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"}}
+    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"},
+    # Three times Kotono, the first favourite of a new account, in three of her outfits.
+    "doubles": {idol: (f"cos-{idol[5:]}-guest-ktn-{outfit}", f"ktn-{outfit}")
+                for idol, outfit in (("char-kor", "idol-00"), ("char-kan", "xmas-00"), ("char-mhk", "idol-02"))},
+    # Nobody is dressed: the same tile is touched several times on the selection screen itself.
+    "picked": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 
@@ -721,6 +726,12 @@ DECIDE_NAME = r"Decide"
 VIEW_LABEL = r"^(鑑賞|감상|プレビュー|미리\s*보기|Preview|View|Watch)(する|하기)?$"
 VIEW_NAME = r"^(Viewing|View|Watch|Preview)(Button)?$"
 OVERLAY_PATH = re.compile(r"Sheet|Dialog")
+IDOL_CELL_PATH = re.compile(r"PhotographyLivePage/.*/PhotographyCharacterCell\(Clone\)$")
+CAST_PLACE_PATH = re.compile(r"PhotographyLivePage/.*/PhotographySelectedCharacterCell[^/]*/Button$")
+# What the same-idol check touches: a tile, the checkbox for the song's own members, or a place, each counted as
+# it stands on the screen. The checkbox on and off must leave nobody behind; Decide needs all five places.
+SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 3 + (
+    ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
 MUSIC_CELL_PATH = re.compile(r"Music[A-Za-z]*(List|Cell)")
 STAGE_CELL_PATH = re.compile(r"Stage[A-Za-z]*(List|Cell)")
 SONG_SWIPE_LIMIT = 40
@@ -1185,6 +1196,8 @@ class ActualRun:
         so it is touched at most twice, 15 s apart, and only while no Decide
         is visible.
         """
+        if getattr(self.args, "guest_cast", None) == "picked":
+            return self.same_idol_decide()
         touches = []
         def attempt():
             snap = self.route_snapshot()
@@ -1203,6 +1216,36 @@ class ActualRun:
                 self.record("qa_mv_original_member", {"touch": len(touches), "label": label["label"]})
             return None
         self.wait(attempt, 120, "photography_live_decide_unavailable")
+
+    def same_idol_decide(self):
+        """Photography Live page: SAME_IDOL_STEPS, then Decide. A picture follows every touch."""
+        time.sleep(25)  # The client asks the server for the switch every ten seconds.
+        state = {"touches": 0, "at": 0.0}
+        def attempt():
+            snap = self.route_snapshot()
+            if snap is None or time.monotonic() - state["at"] < 6:
+                return None
+            if state["touches"]:
+                self.device.screenshot(f"same-idol-touch-{state['touches']}")
+            if state["touches"] < len(SAME_IDOL_STEPS):
+                kind, index = SAME_IDOL_STEPS[state["touches"]]
+                if kind == "members":
+                    found = [node for node in (original_member_label(self.ui, snap),) if node is not None]
+                else:
+                    path = IDOL_CELL_PATH if kind == "tile" else CAST_PLACE_PATH
+                    found = sorted((b for b in self.ui.buttons(snap) if path.search(b["path"])),
+                                   key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
+                # The checkbox label is accepted under this role only.
+                role = "qa_mv_original_member" if kind == "members" else "qa_mv_same_idol"
+                if index < len(found) and self.route_touch(snap, found[index], role,
+                                                           {"touch": state["touches"] + 1, "kind": kind, "index": index}):
+                    state.update(touches=state["touches"] + 1, at=time.monotonic())
+                return None
+            decide = choose_route_button(self.ui, snap, DECIDE_LABEL, DECIDE_NAME)
+            if decide is None:
+                return None
+            return True if self.route_touch(snap, decide, "qa_mv_live_members_decided", {"label": decide["label"]}) else None
+        self.wait(attempt, 420, "same_idol_decide_unavailable")
 
     def select_song(self):
         """Touch the requested song in the Live photography song list.

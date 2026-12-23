@@ -64,6 +64,7 @@
 #include "label_layout.hpp"
 #include "local_resource_policy.hpp"
 #include "photo_pictures.hpp"
+#include "same_idol_pick.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
 #include "wardrobe_timing.hpp"
@@ -857,6 +858,302 @@ void label_layout_hook(void *self,int32_t axis,Method *method) {
     if (ready.load(std::memory_order_acquire) && game_call(false) && korean_fallback.activated()) label_repair.after_layout(self);
 }
 // END_LABEL_LAYOUT_HOOK
+
+// BEGIN_SAME_IDOL_PICK_HOOKS
+// The same idol in several places of a 3D MV, see same_idol_pick.hpp. Android
+// installs its hooks here, iOS as an optional set of static_install.hpp.
+namespace same_idol = idoly::presentation::same_idol_pick;
+same_idol::Session same_idol_session;
+std::atomic<bool> same_idol_installed{false};
+// A UniTask: its source and token. An empty one is a finished task.
+struct SameIdolTask { void *source; uint64_t token; };
+SameIdolTask (*same_idol_live_original)(void *,void *,void *,Method *);
+void (*same_idol_click_original)(void *,void *,Method *);
+void (*same_idol_reset_original)(void *,int32_t,Method *);
+VoidMethod same_idol_reset_all_original;
+bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
+// ActorCostume pairs each costume with its compatible hair. Keep up to five
+// actors rooted for replay. The screen, cast and per-enumeration closures are weak:
+// no Unity screen is kept alive by the slot choices.
+struct ActorPair { void *character, *actor; };
+struct PlaceOutfits {
+    Weak screen, members, sheet_rows, confirmation, wearers[same_idol::max_places];
+    uint32_t actors[same_idol::max_places]{};
+    int32_t order[same_idol::max_places]{}, rows=0, next=0;
+    const void *replacement=nullptr;
+
+    // On return from a 3D MV the game reconstructs the song screen, users and
+    // array, with just the last costume per character. Carry confirmed actors
+    // through that transition only for the same ordered character IDs.
+    struct Id {
+        int32_t length=0;
+        char16_t text[same_idol::max_id]{};
+        bool match(const void *id,bool save) {
+            if (!id) return false;
+            const auto n=same_idol::at<int32_t>(id,same_idol::text_length);
+            if (n<=0 || n>same_idol::max_id) return false;
+            const auto *data=static_cast<const char *>(id)+same_idol::text_first;
+            if (!save) return n==length && !std::memcmp(text,data,n*sizeof(char16_t));
+            length=n;
+            std::memcpy(text,data,n*sizeof(char16_t));
+            return true;
+        }
+    } confirmed[same_idol::max_places];
+    int32_t confirmed_count=0;
+    bool same_cast(const same_idol::Cast &current,bool save=false) {
+        if (!save && confirmed_count!=current.count) return false;
+        for (int32_t i=0;i<current.count;++i)
+            if (!confirmed[i].match(same_idol::id_of(current.places[i]),save)) return false;
+        return true;
+    }
+    void detach() {
+        for (auto &wearer : wearers) wearer.clear();
+        members.clear(); sheet_rows.clear(); confirmation.clear();
+        rows=next=0;
+    }
+    void clear() {
+        detach();
+        confirmed_count=0;
+        for (auto &handle : actors) {
+            if (handle) weak_free(handle);
+            handle=0;
+        }
+    }
+    void enter(void *owner) {
+        if (confirmed_count && same_idol_session.on.load(std::memory_order_acquire)) detach();
+        else clear();
+        screen.set(owner);
+    }
+    bool cast(void *owner,same_idol::Cast &out) {
+        if (!owner || owner!=screen.get()) return false;
+        void *array=same_idol::at<void *>(owner,same_idol::song_cast);
+        if (!array) { clear(); return false; }
+        const uint64_t size=same_idol::at<uint64_t>(array,same_idol::array_length);
+        if (size<2 || size>same_idol::max_places) { clear(); return false; }
+        out={reinterpret_cast<void *const *>(static_cast<char *>(array)+same_idol::array_first),int32_t(size)};
+        if (!same_idol::repeated(out)) { clear(); return false; }
+        // Rebuild the UI order whenever any of its managed objects changed.
+        bool changed=array!=members.get();
+        for (int32_t i=0;i<out.count;++i) {
+            if (!out.places[i]) { clear(); return false; }
+            changed=changed || wearers[i].get()!=out.places[i];
+        }
+        if (changed) {
+            if (same_cast(out)) detach();
+            else clear();
+            members.set(array);
+            for (int32_t i=0;i<out.count;++i) wearers[i].set(out.places[i]);
+        }
+        return members.get()==array;
+    }
+    bool duplicate(const same_idol::Cast &cast,int32_t place) const {
+        const void *id=same_idol::id_of(cast.places[place]);
+        for (int32_t i=0;i<cast.count;++i)
+            if (i!=place && same_idol::same_text(id,same_idol::id_of(cast.places[i]))) return true;
+        return false;
+    }
+    void *chosen(int32_t place,void *fallback) const {
+        void *actor=actors[place]?weak_get(actors[place]):nullptr;
+        return actor?actor:fallback;
+    }
+    // The original builds an array from the sorted projection. Its order, not
+    // the master's character id, identifies the cell in CollectionReplaceEvent.
+    ActorPair row(void *closure,void *item,ActorPair pair) {
+        same_idol::Cast current;
+        if (!closure || !item || !cast(same_idol::at<void *>(closure,same_idol::row_owner),current)) return pair;
+        if (sheet_rows.get()!=closure) { sheet_rows.set(closure); rows=0; }
+        if (rows==current.count) rows=0;
+        int32_t place=same_idol::at<int32_t>(item,same_idol::row_place);
+        if (rows<0 || place<0 || place>=current.count || !pair.actor || !pair.character
+            || current.places[place]!=same_idol::at<void *>(item,same_idol::row_user)
+            || !same_idol::same_text(same_idol::id_of(pair.character),same_idol::id_of(current.places[place]))) {
+            rows=-1;
+            return pair;
+        }
+        for (int32_t i=0;i<rows;++i) if (order[i]==place) { rows=-1; return pair; }
+        order[rows++]=place;
+        if (duplicate(current,place)) pair.actor=chosen(place,pair.actor);
+        return pair;
+    }
+    bool change(void *owner,void *character,void *actor) {
+        same_idol::Cast current;
+        if (!replacement || !actor || same_idol::at<void *>(replacement,same_idol::event_new_actor)!=actor
+            || !cast(owner,current) || rows!=current.count) return false;
+        const int32_t index=same_idol::at<int32_t>(replacement,0);
+        if (index<0 || index>=rows) return false;
+        const int32_t place=order[index];
+        if (!duplicate(current,place)
+            || !same_idol::same_text(same_idol::id_of(character),same_idol::id_of(current.places[place]))) return false;
+        const uint32_t handle=font_strong(actor,false);
+        if (!handle) return false;
+        if (actors[place]) weak_free(actors[place]);
+        actors[place]=handle;
+        confirmed_count=0; // This edit has not been submitted yet.
+        return true;
+    }
+    // Confirm projects _selectedCharacters in stage order into a single list
+    // used by the shooting request, predownload, 3D stage and MP4 replay.
+    void *project(void *closure,void *user,void *fallback) {
+        same_idol::Cast current;
+        if (!closure || !user || !fallback || !cast(same_idol::at<void *>(closure,same_idol::confirm_owner),current))
+            return fallback;
+        if (confirmation.get()!=closure) { confirmation.set(closure); next=0; }
+        if (next==current.count) next=0;
+        if (next<0 || current.places[next]!=user) { next=-1; return fallback; }
+        const int32_t place=next++;
+        bool edited=false;
+        for (auto handle : actors) if (handle) edited=true;
+        if (!edited) return fallback;
+        // Snapshot the untouched duplicates too: after playback the game's
+        // fallback will be the last selected outfit, not the original default.
+        if (duplicate(current,place) && !actors[place])
+            actors[place]=font_strong(fallback,false);
+        // Some songs use only the first few positions. Keep the whole cast
+        // identity even when the selector is enumerated for those places only.
+        if (!confirmed_count && same_cast(current,true)) confirmed_count=current.count;
+        return chosen(place,fallback);
+    }
+};
+PlaceOutfits same_idol_outfits;
+SameIdolTask (*same_idol_song_original)(void *,void *,void *,Method *);
+ActorPair (*same_idol_row_original)(void *,void *,Method *);
+void (*same_idol_replace_original)(void *,void *,Method *);
+void (*same_idol_change_original)(void *,void *,void *,Method *);
+void *(*same_idol_actor_original)(void *,void *,Method *);
+
+bool same_idol_dressing() {
+    return same_idol_enabled() && same_idol_session.on.load(std::memory_order_acquire);
+}
+SameIdolTask same_idol_song_hook(void *self,void *param,void *token,Method *method) {
+    if (same_idol_enabled()) same_idol_outfits.enter(self);
+    return same_idol_song_original(self,param,token,method);
+}
+ActorPair same_idol_row_hook(void *self,void *item,Method *method) {
+    ActorPair pair=same_idol_row_original(self,item,method);
+    return same_idol_dressing()?same_idol_outfits.row(self,item,pair):pair;
+}
+void same_idol_replace_hook(void *self,void *event,Method *method) {
+    if (!same_idol_dressing()) return same_idol_replace_original(self,event,method);
+    // Bind updates the thumbnail, then synchronously raises onChangeCostume.
+    // Keep its index for that callback only, including nested UI events.
+    struct Scope {
+        const void *previous;
+        ~Scope() { same_idol_outfits.replacement=previous; }
+    } scope{same_idol_outfits.replacement};
+    same_idol_outfits.replacement=event;
+    same_idol_replace_original(self,event,method);
+}
+void same_idol_change_hook(void *self,void *character,void *actor,Method *method) {
+    // Do not write a per-place choice to the shared preferred-costume map.
+    if (same_idol_dressing() && same_idol_outfits.change(self,character,actor)) return;
+    same_idol_change_original(self,character,actor,method);
+}
+void *same_idol_actor_hook(void *self,void *user,Method *method) {
+    void *actor=same_idol_actor_original(self,user,method);
+    return same_idol_dressing()?same_idol_outfits.project(self,user,actor):actor;
+}
+// One pointer of an object that may be gone: a refused read is "not the live tab".
+#ifdef IDOLY_DARWIN_BRIDGE
+bool same_idol_read(const void *address,const void **out) {
+    // The kernel copies, so a page that is gone is an error and not a fault.
+    uintptr_t copied=0;
+    return !vm_read_overwrite(mach_task_self_,reinterpret_cast<uintptr_t>(address),sizeof *out,
+        reinterpret_cast<uintptr_t>(out),&copied) && copied==sizeof *out;
+}
+#else
+bool same_idol_read(const void *address,const void **out) {
+    iovec local{out,sizeof *out},remote{const_cast<void *>(address),sizeof *out};
+    if (process_vm_readv(getpid(),&local,1,&remote,1,0)==static_cast<ssize_t>(sizeof *out)) return true;
+    const int fd=open("/proc/self/mem",O_RDONLY|O_CLOEXEC);
+    if (fd<0) return false;
+    const ssize_t copied=pread(fd,out,sizeof *out,static_cast<off_t>(reinterpret_cast<uintptr_t>(address)));close(fd);
+    return copied==static_cast<ssize_t>(sizeof *out);
+}
+#endif
+SameIdolTask same_idol_live_hook(void *self,void *first,void *second,Method *method) {
+    if (same_idol_enabled()) {
+        same_idol_outfits.enter(nullptr);
+        same_idol_session.enter(self);
+    }
+    return same_idol_live_original(self,first,second,method);
+}
+// The original setter of the number on a tile; it never reads its method argument.
+void same_idol_show(void *model,int32_t place) {
+    using Set=void (*)(void *,int32_t,Method *);
+#ifdef IDOLY_DARWIN_BRIDGE
+    const uintptr_t entry=pin::same_idol_set_index.rva;
+#else
+    const uintptr_t entry=same_idol::set_selected_index.rva;
+#endif
+    reinterpret_cast<Set>(image_base+entry)(model,place,nullptr);
+}
+void same_idol_click_hook(void *self,void *tile,Method *method) {
+    const bool live=same_idol_enabled() && same_idol_session.adds(self,same_idol_read);
+    if (live) same_idol_outfits.clear(); // Explicitly picking a cast starts a new set.
+    same_idol::click(self,tile,live,
+        [&] { same_idol_click_original(self,tile,method); },same_idol_show);
+}
+void same_idol_reset_hook(void *self,int32_t place,Method *method) {
+    same_idol::reset(self,place,same_idol_enabled() && same_idol_session.live(self,same_idol_read),
+        [&] { same_idol_reset_original(self,place,method); },same_idol_show);
+}
+void same_idol_reset_all_hook(void *self,Method *method) {
+    if (!same_idol_enabled()) return same_idol_reset_all_original(self,method);
+    same_idol::reset_all(self,[&] { same_idol_reset_all_original(self,method); },
+        [&](int32_t place) { same_idol_reset_original(self,place,nullptr); },same_idol_show);
+}
+// The sheet would fail on equal idols after the loading overlay; a tap that does nothing is the lesser fault.
+bool same_idol_sheet_blocked() { return same_idol_enabled() && same_idol::sheet_blocked(same_idol_session.list(same_idol_read)); }
+#ifdef IDOLY_DARWIN_BRIDGE
+// The iOS compiler merged the method that opens the sheet into the handler of its button.
+VoidMethod same_idol_sheet_button_original;
+void same_idol_sheet_button_hook(void *self,Method *method) {
+    if (!same_idol_sheet_blocked()) same_idol_sheet_button_original(self,method);
+}
+#else
+SameIdolTask (*same_idol_sheet_original)(void *,void *,Method *,void *);
+SameIdolTask same_idol_sheet_hook(void *self,void *argument,Method *method,void *spare) {
+    if (same_idol_sheet_blocked()) return {};
+    return same_idol_sheet_original(self,argument,method,spare);
+}
+// Install together or leave the original screen intact. Each entry is compared with the running image first.
+bool same_idol_install() {
+    for (const same_idol::Pin *pin : same_idol::pins)
+        if (std::memcmp(reinterpret_cast<void *>(image_base+pin->rva),pin->bytes,16)) return false;
+    struct Row { const same_idol::Pin *pin; void *replacement; void **original; void *stub; };
+    Row rows[]={
+        {&same_idol::live_initialize,reinterpret_cast<void *>(same_idol_live_hook),reinterpret_cast<void **>(&same_idol_live_original),nullptr},
+        {&same_idol::tile_click,reinterpret_cast<void *>(same_idol_click_hook),reinterpret_cast<void **>(&same_idol_click_original),nullptr},
+        {&same_idol::place_reset,reinterpret_cast<void *>(same_idol_reset_hook),reinterpret_cast<void **>(&same_idol_reset_original),nullptr},
+        {&same_idol::all_reset,reinterpret_cast<void *>(same_idol_reset_all_hook),reinterpret_cast<void **>(&same_idol_reset_all_original),nullptr},
+        {&same_idol::position_sheet,reinterpret_cast<void *>(same_idol_sheet_hook),reinterpret_cast<void **>(&same_idol_sheet_original),nullptr},
+        {&same_idol::song,reinterpret_cast<void *>(same_idol_song_hook),reinterpret_cast<void **>(&same_idol_song_original),nullptr},
+        {&same_idol::row,reinterpret_cast<void *>(same_idol_row_hook),reinterpret_cast<void **>(&same_idol_row_original),nullptr},
+        {&same_idol::replace,reinterpret_cast<void *>(same_idol_replace_hook),reinterpret_cast<void **>(&same_idol_replace_original),nullptr},
+        {&same_idol::change,reinterpret_cast<void *>(same_idol_change_hook),reinterpret_cast<void **>(&same_idol_change_original),nullptr},
+        {&same_idol::actor,reinterpret_cast<void *>(same_idol_actor_hook),reinterpret_cast<void **>(&same_idol_actor_original),nullptr},
+    };
+    bool installed=true;
+    for (Row &row : rows) {
+        row.stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+row.pin->rva),row.replacement,row.original);
+        if (!row.stub) { installed=false;break; }
+    }
+    for (Row &row : rows) if (!installed && row.stub) shadowhook_unhook(row.stub);
+    same_idol_installed.store(installed,std::memory_order_release);
+    return installed;
+}
+#endif
+// The switch lives on the server. No answer, or any other answer, is "off".
+void poll_same_idol_pick() {
+    static unsigned turn=0;
+    if (!same_idol_installed.load(std::memory_order_acquire) || turn++%5) return;
+    char reply[65],response[4161];*reply=0;*response=0;
+    const bool answered=exchange_http("GET","/client/same-idol-pick",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1);
+    static unsigned missed=0; // One slow answer keeps the switch, so that taps do not change their meaning.
+    missed=answered?0:missed+1;
+    if (answered || missed>=3) same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
+}
+// END_SAME_IDOL_PICK_HOOKS
 
 Weak quality_manager, main_controller;
 Weak controller_candidates[4];
@@ -55214,7 +55511,7 @@ bool install_optional(Hook *hooks,size_t count) {
 // The packaged Java poller predates call subtitles and photo pictures, so this
 // library asks for both. The argument tells whether the subtitle hooks work.
 void *phone_poll(void *subtitles) {
-    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();pause_ms(2000); }
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();pause_ms(2000); }
 }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
@@ -55494,6 +55791,11 @@ void *install(void *) {
     const bool phone_installed=phone_overlay.ready() && install_optional(phone_hooks,3);
     photo_hooks_installed.store(picture_store.ready() && install_optional(photo_hooks,2),std::memory_order_release);
     if (label_repair.ready()) install_optional(label_hooks,1);
+    bool same_idol_ready=false;
+#ifndef IDOLY_DARWIN_BRIDGE
+    same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.
+    mp4_bootstrap_note("same_idol_pick",same_idol_ready?"installed":"not_installed");
+#endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
     mp4_managed_hook_receipts_ready.store(true,std::memory_order_release);
@@ -55512,7 +55814,7 @@ void *install(void *) {
     if(!pthread_create(&actor_worker,nullptr,mp4_install_actor_burst,nullptr))pthread_detach(actor_worker);
     else mp4_actor_route_error.store("actor_burst_worker_failed",std::memory_order_release);
     pthread_t phone_worker;
-    if ((phone_installed || photo_hooks_installed.load(std::memory_order_acquire))
+    if ((phone_installed || same_idol_ready || photo_hooks_installed.load(std::memory_order_acquire))
             && !pthread_create(&phone_worker,nullptr,phone_poll,phone_installed?&phone_overlay:nullptr)) pthread_detach(phone_worker);
     return nullptr;
 }

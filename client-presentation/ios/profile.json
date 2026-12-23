@@ -5451,6 +5451,275 @@
         "pointer_table": "0x9a33128",
         "pointer_slot": "0x9adbf68"
       }
+    },
+    "same_idol_live_initialize": {
+      "name": "Solis.OutGame.PhotographyTopScreenPresenter.InitializeAsync",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9614,
+      "metadata_method_index": 46952,
+      "token_row": 46953,
+      "rva": 54253968,
+      "return_type_index": 76556,
+      "parameters": [
+        {
+          "name": "param",
+          "metadata_type_index": 68216,
+          "type_name": "Solis.OutGame.PhotographyTopTransitionParam"
+        },
+        {
+          "name": "ct",
+          "metadata_type_index": 50712,
+          "type_name": "System.Threading.CancellationToken"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 196,
+      "return_type": "Cysharp.Threading.Tasks.UniTask",
+      "registration_pointer_slot_rva": 170333328,
+      "prefix16": "ff0302d1f85f04a9f65705a9f44f06a9",
+      "native_abi": "UniTask(void*,void*,void*,const MethodInfo*)"
+    },
+    "same_idol_tile_click": {
+      "name": "Solis.OutGame.PhotographyCharacterSelectListPresenter.OnClickCell",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9485,
+      "metadata_method_index": 46392,
+      "token_row": 46393,
+      "rva": 54112708,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "cell",
+          "metadata_type_index": 67977,
+          "type_name": "Solis.OutGame.PhotographyCharacterSelectListCellPresenter"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170328848,
+      "prefix16": "fc6fbaa9fa6701a9f85f02a9f65703a9",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "same_idol_place_reset": {
+      "name": "Solis.OutGame.PhotographyCharacterSelectListPresenter.ResetCell",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9485,
+      "metadata_method_index": 46395,
+      "token_row": 46396,
+      "rva": 54115924,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "selectedListIndex",
+          "metadata_type_index": 61162,
+          "type_name": "System.Int32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170328872,
+      "prefix16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "same_idol_sheet_button": {
+      "name": "Solis.OutGame.LivePhotographyScreenPresenter.<SetEvent>b__13_0",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9574,
+      "metadata_method_index": 46774,
+      "token_row": 46775,
+      "rva": 54202048,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170331904,
+      "prefix16": "ff0302d1f65705a9f44f06a9fd7b07a9",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "same_idol_set_index": {
+      "name": "Solis.OutGame.PhotographyCharacterSelectListCellModel.set_SelectedIndex",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9479,
+      "metadata_method_index": 46366,
+      "token_row": 46367,
+      "rva": 54104776,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "value",
+          "metadata_type_index": 61162,
+          "type_name": "System.Int32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170328640,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "same_idol_all_reset": {
+      "name": "Solis.OutGame.PhotographyCharacterSelectListPresenter.ResetCells",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9485,
+      "metadata_method_index": 46394,
+      "token_row": 46395,
+      "rva": 54115288,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170328864,
+      "prefix16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "same_idol_song": {
+      "name": "Solis.OutGame.LivePhotographyScreenPresenter.InitializeAsync",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9574,
+      "metadata_method_index": 46759,
+      "token_row": 46760,
+      "rva": 54195348,
+      "return_type_index": 76556,
+      "parameters": [
+        {
+          "name": "param",
+          "metadata_type_index": 62929,
+          "type_name": "Solis.OutGame.LivePhotographyScreenTransitionParam"
+        },
+        {
+          "name": "ct",
+          "metadata_type_index": 50712,
+          "type_name": "System.Threading.CancellationToken"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 196,
+      "return_type": "Cysharp.Threading.Tasks.UniTask",
+      "registration_pointer_slot_rva": 170331784,
+      "prefix16": "ff8302d1f85f06a9f65707a9f44f08a9",
+      "native_abi": "UniTask(void*,void*,void*,const MethodInfo*)"
+    },
+    "same_idol_row": {
+      "name": "Solis.OutGame.LivePhotographyScreenPresenterBase`3/<>c__DisplayClass32_0.<SetupCostumeSheet>b__2",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 3321,
+      "metadata_method_index": 18570,
+      "token_row": 18571,
+      "rva": 101218140,
+      "return_type_index": 43181,
+      "parameters": [
+        {
+          "name": "character",
+          "metadata_type_index": 6970,
+          "type_name": ".<>f__AnonymousType1`2<Solis.Common.Proto.Transaction.UserCharacter,System.Int32>"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 131,
+      "return_type": "System.ValueTuple`2<Solis.Common.Proto.Master.Character,Solis.Common.Data.ActorCostume>",
+      "registration_pointer_slot_rva": 161808008,
+      "prefix16": "ff0301d1f65701a9f44f02a9fd7b03a9",
+      "native_abi": "ActorPair(void*,void*,const MethodInfo*)",
+      "generic_source": {
+        "metadata_registration": "0x9c1deb8",
+        "method_spec_index": 15579,
+        "generic_arguments": [
+          "System.Object",
+          "System.Object",
+          "System.Object"
+        ],
+        "method_pointer_index": 14764,
+        "pointer_table": "0x9a33128",
+        "pointer_slot": "0x9a4fe88"
+      }
+    },
+    "same_idol_replace": {
+      "name": "Solis.OutGame.CostumeSheetPresenter.<Bind>b__5_0",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 2848,
+      "metadata_method_index": 16078,
+      "token_row": 16079,
+      "rva": 45357656,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "r",
+          "metadata_type_index": 11859,
+          "type_name": "UniRx.CollectionReplaceEvent`1<Solis.Common.Data.ActorCostume>"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170086336,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "same_idol_change": {
+      "name": "Solis.OutGame.LivePhotographyScreenPresenterBase`3.<OnCostumeChange>b__31_1",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 3326,
+      "metadata_method_index": 18554,
+      "token_row": 18555,
+      "rva": 79322960,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "character",
+          "metadata_type_index": 51331,
+          "type_name": "Solis.Common.Proto.Master.Character"
+        },
+        {
+          "name": "actorCostume",
+          "metadata_type_index": 48151,
+          "type_name": "Solis.Common.Data.ActorCostume"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 162984520,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void(void*,void*,void*,const MethodInfo*)",
+      "generic_source": {
+        "metadata_registration": "0x9c1deb8",
+        "method_spec_index": 178727,
+        "generic_arguments": [
+          "System.Object",
+          "System.Object",
+          "System.Object"
+        ],
+        "method_pointer_index": 161828,
+        "pointer_table": "0x9a33128",
+        "pointer_slot": "0x9b6f248"
+      }
+    },
+    "same_idol_actor": {
+      "name": "Solis.OutGame.LivePhotographyScreenPresenter/<>c__DisplayClass18_0.<OnExecuteConfirmSheetAsync>b__0",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9566,
+      "metadata_method_index": 46789,
+      "token_row": 46790,
+      "rva": 54203316,
+      "return_type_index": 48151,
+      "parameters": [
+        {
+          "name": "x",
+          "metadata_type_index": 76986,
+          "type_name": "Solis.Common.Proto.Transaction.UserCharacter"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 131,
+      "return_type": "Solis.Common.Data.ActorCostume",
+      "registration_pointer_slot_rva": 170332024,
+      "prefix16": "f44fbea9fd7b01a9fd430091000840f9",
+      "native_abi": "void*(void*,void*,const MethodInfo*)"
     }
   },
   "hook_names": [
@@ -5635,7 +5904,17 @@
     "label_layout",
     "photo_upload",
     "photo_download_url",
-    "resource_can_reach"
+    "resource_can_reach",
+    "same_idol_live_initialize",
+    "same_idol_tile_click",
+    "same_idol_place_reset",
+    "same_idol_sheet_button",
+    "same_idol_all_reset",
+    "same_idol_song",
+    "same_idol_row",
+    "same_idol_replace",
+    "same_idol_change",
+    "same_idol_actor"
   ],
   "segments": {
     "__TEXT": {
@@ -5677,12 +5956,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 5824,
+    "bytes": 6144,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1456,
+    "bytes": 1536,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {
@@ -6071,5 +6350,41 @@
     "maximum_url_units": 199,
     "original_nonlocal_can_reach_preserved": true,
     "device_offline_play_verified": false
+  },
+  "same_idol_pick": {
+    "schema": 1,
+    "scope": "Idol list of the photography live tab only, and only while the server allows it",
+    "position_sheet": "Hooked at the handler of its button, into which the iOS compiler merged the method",
+    "field_offsets": {
+      "screen_live_page": 248,
+      "presenter_list": 184,
+      "list_tiles": 56,
+      "list_cast": 72,
+      "list_places": 88,
+      "tile_model": 40,
+      "model_character": 16,
+      "model_index": 24,
+      "property_value": 16,
+      "character_id": 24,
+      "collection_items": 16,
+      "list_items": 16,
+      "list_size": 24,
+      "array_length": 24,
+      "array_first": 32,
+      "dictionary_entries": 24,
+      "dictionary_count": 32,
+      "entry_size": 32,
+      "entry_tile": 16,
+      "text_length": 16,
+      "text_first": 20,
+      "song_cast": 216,
+      "row_owner": 24,
+      "row_user": 16,
+      "row_place": 24,
+      "event_new_actor": 16,
+      "confirm_owner": 16
+    },
+    "original_calls_forwarded_at_most_once": true,
+    "runtime_verified": false
   }
 }

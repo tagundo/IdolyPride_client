@@ -14,6 +14,11 @@ import threading
 _HTTP_COUNTER_LIMIT = 2**53 - 1
 
 
+# Enable repeated performers and per-place MV outfits in viewing mode on Android and iOS.
+# See docs/guest-performers.md for the selection flow and device verification status.
+SAME_IDOL_PICK = True
+
+
 class _StartupSettings:
     def __init__(self, value):
         self._value = dict(value)
@@ -575,12 +580,15 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             if loaded is not None:  # The viewing account ran before in this process.
                 loaded.close_guests(master_dir)
         if media_mode:
-            from .guest_performers import open_guests
+            from .guest_performers import favorite_idol, open_guests
+            double = favorite_idol(schema, root / "media-state.db", profile, master_dir)
             media_tag, master_tag = master_tag, open_guests(
                 schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
-                aes_cbc=aes_cbc)
+                double=double, aes_cbc=aes_cbc)
             guests = master_tag != media_tag
-            if not guests:
+            if guests:
+                runtime._log("여러 자리에 세울 수 있는 메인 아이돌: " + (double or "없음"))
+            else:
                 runtime._log("의상 마스터의 사본을 준비하지 못해 게스트 의상은 제공하지 않습니다.")
             # Detect incomplete/invalid media data before inventory seeding.
             # The final response is rebased to the bound HTTP port below.
@@ -699,6 +707,9 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         except ValueError:
             runtime._asset.phone_subtitles = PhoneSubtitles()
             runtime._log("Phone subtitles unavailable; calls keep their original screen")
+        # A further tap on a chosen idol adds her to another place of a 3D MV only in
+        # the viewing mode, where a cast changes nothing of an account.
+        runtime._asset.same_idol_pick = SAME_IDOL_PICK and media_mode
         from .photo_store import PictureFiles
         facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(
             root, state, schema, profile, media_mode, log=runtime._log)

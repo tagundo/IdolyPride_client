@@ -81,8 +81,27 @@ def test_the_game_gets_the_guests_and_every_original_row(opened, tmp_path, schem
 
 
 @needs_data
-def test_every_model_and_small_figure_exists_on_both_platforms(opened):
-    directory, *_ = opened
+@pytest.mark.parametrize("double", [None, "char-ktn", "char-mei", "char-ai", "char-mna", "char-smr"])
+def test_hairs_name_only_outfits_that_the_game_has(opened, tmp_path, schema, double):
+    """Hair.IsWearableCostume looks every named outfit up. At a missing one the game never leaves the loading of Home."""
+    directory, tag, served, _ = opened
+    if double is not None:
+        served = guests.open_guests(schema, tag, tmp_path, directory, "ko", double=double)
+    tables = [{name: _Catalog(directory).ids(name) for name in guests.TABLES},
+              {name: rows_of(tmp_path, served, name, schema) for name in guests.TABLES}]
+    for table in tables:  # Those of the server and those of the game.
+        for name, row in table["Hair"].items():
+            read = row.get if isinstance(row, dict) else lambda field, row=row: getattr(row, field)
+            named = {*read("wearableCostumeIds"), *read("notWearableCostumeIds"), read("fittingCostumeId")} - {""}
+            assert named <= set(table["Costume"]), name
+
+
+@needs_data
+@pytest.mark.parametrize("double", [None, "char-ktn", "char-mei", "char-ai", "char-mna"])
+def test_every_model_and_small_figure_exists_on_both_platforms(opened, tmp_path, schema, double):
+    directory, tag, *_ = opened
+    if double is not None:
+        guests.open_guests(schema, tag, tmp_path, directory, "ko", double=double)
     costumes, hairs = (_Catalog(directory).ids(table) for table in guests.TABLES)
     for platform in ("public-octo", "public-octo-ios"):
         names = (directory.parent / platform / "manifest.pb").read_bytes()
@@ -334,3 +353,76 @@ def test_an_outing_ends_with_the_head_of_a_guest(opened, tmp_path, schema):
     client("/api.Excursion/Start", characterId="char-kor", excursionPlaceId=place)
     client("/api.Excursion/Finish", costumeId=casual, hairId=guests.hair_id("char-kor", "stm-base-00"))
     assert b"-guest-" not in State(tmp_path / "media-state.db").snapshot("sandbox")[0]
+
+
+# ---- One idol in several places ----
+
+@pytest.fixture
+def doubled(opened, tmp_path, schema):
+    directory, tag, *_ = opened
+    yield directory, guests.open_guests(schema, tag, tmp_path, directory, "ko", double="char-kor")
+
+
+def fits(hair, costume):
+    return costume not in hair["notWearableCostumeIds"] and (
+        not hair["wearableCostumeIds"] or costume in hair["wearableCostumeIds"])
+
+
+@needs_data
+def test_every_other_idol_gets_the_whole_wardrobe_of_the_double(doubled, tmp_path, schema):
+    directory, tag = doubled
+    costumes, hairs = (_Catalog(directory).ids(table) for table in guests.TABLES)
+    own = {row["bodyAssetId"]: row for row in costumes.values() if row["characterId"] == "char-kor"
+           and not guests.is_guest(row["id"]) and (not row["isUserUnavailable"] or row["id"] in guests.COSTUME_IDS)
+           and (not row["isDisableAdmin"] or row["id"] in guests.ADMIN_COSTUME_IDS)}
+    for idol in {row["characterId"] for row in costumes.values() if guests.is_guest(row["id"])}:
+        copies = [row for row in costumes.values() if row["characterId"] == idol and "-guest-kor-" in row["id"]]
+        assert len(copies) == (0 if idol == "char-kor" else len(own))
+        for copy in copies:
+            original, usual = own[copy["bodyAssetId"]], hairs[copy["defaultHairId"]]
+            assert copy["sdAssetId"] == original["sdAssetId"] and fits(usual, copy["id"])
+            assert (usual["hairAssetId"], usual["faceAssetId"]) == tuple(
+                hairs[original["defaultHairId"]][name] for name in ("hairAssetId", "faceAssetId"))
+        worn = {hair["id"] for hair in hairs.values() if hair["characterId"] == idol
+                and any(fits(hair, copy["id"]) for copy in copies)}
+        assert all(map(guests.is_guest, worn))  # No own head on the body of the double.
+        for hair in worn:
+            if "-guest-kor-" in hair:
+                assert all("-guest-kor-" in name for name in hairs[hair]["wearableCostumeIds"])
+    for table, rows in zip(guests.TABLES, (costumes, hairs)):  # The game reads the same rows.
+        packed = rows_of(tmp_path, tag, table, schema)
+        assert set(packed) >= {name for name in rows if guests.is_guest(name)}
+
+
+@needs_data
+def test_one_idol_stands_in_every_place_and_the_account_stays_clean(doubled, tmp_path, schema):
+    directory = doubled[0]
+    state = guests.GuestState(tmp_path / "media-state.db", schema, directory, tmp_path / guests.CHOICES_NAME)
+    client = Client(tmp_path, schema, directory, state)
+    idols, outfits = ["char-kan", "char-mhk", "char-rio"], ["kor-idol-00", "kor-trng-00", "kor-idol-02"]
+    costumes = [guests.costume_id(idol, body) for idol, body in zip(idols, outfits)]
+    table = _Catalog(directory).ids("Costume")
+    worn = [table[name]["defaultHairId"] for name in costumes]
+    for costume, hair in zip(costumes, worn):
+        client("/api.Costume/SetLiveCostume", costumeId=costume, hairId=hair)
+    path = "/api.Photo/CheckShooting"
+    known = schema.request_type(path).DESCRIPTOR.fields_by_name
+    client(path, **{name: value for name, value in dict(
+        characterIds=idols, costumeIds=costumes, hairIds=worn, actionType=3, photoMusicId="music-thrx-006",
+        photoStageId="stage-live-dome-00-00").items() if name in known})
+    account = client("/api.User/Get")
+    times = {row.costumeId: row.obtainedTime for row in account.costumes}
+    assert max(times[name] for name in costumes) < min(times[name] for name in times if not guests.is_guest(name))
+    assert b"-guest-" not in State(tmp_path / "media-state.db").snapshot("sandbox")[0]
+
+
+@needs_data
+def test_the_double_is_the_first_favourite(opened, tmp_path, schema):
+    directory, path = opened[0], tmp_path / "media-state.db"
+    assert guests.favorite_idol(schema, path, "sandbox", directory) == "char-ktn"
+    client = Client(tmp_path, schema, directory, State(path))
+    assert guests.favorite_idol(schema, path, "sandbox", directory) == "char-ktn"
+    client("/api.Profile/UpdateFavoriteCharacters", favoriteCharacterIds=["char-smr", "char-kor"])
+    assert guests.favorite_idol(schema, path, "sandbox", directory) == "char-smr"
+    client("/api.Profile/UpdateFavoriteCharacters", favoriteCharacterIds=[])
+    assert guests.favorite_idol(schema, path, "sandbox", directory) is None

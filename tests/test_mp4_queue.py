@@ -48,6 +48,25 @@ int main(int argc,char**argv){assert(argc>=3);const char*mode=argv[1];const char
     if(!strcmp(mode,"open")){Error result=q.open(root,argc>3?argv[3]:profile);printf("%s %zu\n",error_code(result),q.count());return 0;}
     exact(q.open(root,profile),Error::ok);
     if(!strcmp(mode,"photo_seed")){char id[33];exact(q.enqueue(photo_selection(),options(),id),Error::ok);printf("photo_seed\n");return 0;}
+    if(!strcmp(mode,"photo_same_idol")){
+        // One idol in both places, in one outfit: only the place and the track differ.
+        Descriptor d=photo_selection();d.actors[1]=d.actors[0];d.actors[1].actor_index=1;d.actors[1].track_index=1;d.photo.actors[1]=d.photo.actors[0];char id[33];
+        exact(q.enqueue(d,options(),id),Error::ok);const Job*j=q.find(id);assert(j&&j->descriptor.actor_count==2);
+        assert(!strcmp(j->descriptor.actors[0].character_id,j->descriptor.actors[1].character_id)&&!strcmp(j->descriptor.actors[1].assets[1],"mdl_live_dress_0"));
+        assert(!strcmp(j->descriptor.photo.actors[0].costume_id,j->descriptor.photo.actors[1].costume_id)&&!strcmp(j->descriptor.photo.actors[1].hair_id,"hair-char-0"));
+        // A second job for the same cast can carry different looks, in stage order.
+        strcpy(d.actors[1].assets[1],"mdl_live_dress_1");
+        strcpy(d.photo.actors[1].costume_id,"costume-char-0-alt");
+        strcpy(d.photo.actors[1].hair_id,"hair-char-0-alt");
+        exact(q.enqueue(d,options(),id),Error::ok);
+        q.close();exact(q.open(root,profile),Error::ok);
+        j=q.find(id);assert(j&&!strcmp(j->descriptor.actors[1].assets[1],"mdl_live_dress_1"));
+        assert(!strcmp(j->descriptor.photo.actors[0].costume_id,"costume-char-0"));
+        assert(!strcmp(j->descriptor.photo.actors[1].costume_id,"costume-char-0-alt"));
+        assert(!strcmp(j->descriptor.photo.actors[1].hair_id,"hair-char-0-alt"));
+        // The places themselves still have to differ.
+        d.actors[1].track_index=0;exact(q.enqueue(d,options(),id),Error::invalid_descriptor);printf("photo_same_idol\n");return 0;
+    }
     if(!strcmp(mode,"photo_roundtrip")){
         Descriptor d=photo_selection();Options o=options();o.output_width=1920;o.output_height=1080;o.video_bitrate=12340000;char id[33],normal[33];
         exact(q.enqueue(d,o,id),Error::ok);strcpy(d.photo.stage_id,"mutated-after-enqueue");strcpy(d.photo.actors[0].costume_id,"mutated-costume");
@@ -156,7 +175,7 @@ def private(tmp_path):
     return folder
 
 
-@pytest.mark.parametrize("mode", ["basic", "limits", "snapshot", "maximum", "maximum_photo", "photo_roundtrip", "photo_limits", "pending_cancel", "random_failure", "replace", "transition_failure", "durability_failure", "inplace", "first_race", "single_owner"])
+@pytest.mark.parametrize("mode", ["basic", "limits", "snapshot", "maximum", "maximum_photo", "photo_roundtrip", "photo_same_idol", "photo_limits", "pending_cancel", "random_failure", "replace", "transition_failure", "durability_failure", "inplace", "first_race", "single_owner"])
 def test_queue_executes_transactional_order_and_failures(queue_runner, private, mode):
     assert queue_runner(mode, private) == mode
     assert private.stat().st_mode & 0o777 == 0o700

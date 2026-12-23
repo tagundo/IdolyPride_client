@@ -1,8 +1,10 @@
 """The latest own clear of a quest, its stored result, and the log of the analysis."""
+from types import SimpleNamespace
+
 import pytest
 
 from idoly_local.client_errors import ClientError
-from idoly_local.live_replays import check_records
+from idoly_local.live_replays import check_records, wear_known_outfits
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import LIVE_ATTEMPTS_KEPT
 from main_live_kit import QUEST, QUESTS, call, dump, game, provider, restart
@@ -109,3 +111,23 @@ def test_only_documents_that_this_version_wrote_are_read(game):
                        {**row, "cards": [["card", 1, 1]]}))):
         with pytest.raises(ValueError):
             check_records(broken)
+
+
+def test_a_replay_shows_the_usual_outfit_where_a_guest_is_gone():
+    tables = {"Character": {"char-b": {"defaultCostumeId": "cos-b-day", "defaultLiveCostumeId": "cos-b-live"},
+                            "char-c": {"defaultCostumeId": "cos-c-day"}, "char-d": {"defaultCostumeId": "cos-gone"}},
+              "Costume": {"cos-b-live": {"defaultHairId": "hair-b"}, "cos-b-guest-a": {}, "cos-c-day": {"defaultHairId": "hair-c"}},
+              "Hair": {"hair-b": {}, "hair-c": {}, "hair-b-guest-a": {}}}
+
+    def replayed(idol, costume, hair):
+        card = SimpleNamespace(displayCharacterId=idol, displayCostumeId=costume, displayHairId=hair)
+        wear_known_outfits(SimpleNamespace(userInfos=[SimpleNamespace(userDeck=SimpleNamespace(cards=[card]))]),
+                           SimpleNamespace(ids=lambda name: tables[name]))
+        return card.displayCostumeId, card.displayHairId
+
+    assert replayed("char-b", "cos-b-guest-a", "hair-b-guest-a") == ("cos-b-guest-a", "hair-b-guest-a")  # Still offered.
+    assert replayed("char-b", "cos-b-guest-x", "hair-b-guest-x") == ("cos-b-live", "hair-b")
+    assert replayed("char-b", "cos-b-live", "hair-b-guest-x") == ("cos-b-live", "hair-b")
+    assert replayed("char-c", "cos-c-guest-x", "hair-c") == ("cos-c-day", "hair-c")
+    assert replayed("char-d", "cos-d-guest-x", "") == ("cos-d-guest-x", "")  # Nothing better is known.
+    assert replayed("char-npc", "cos-npc", "") == ("cos-npc", "")

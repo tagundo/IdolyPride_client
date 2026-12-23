@@ -645,19 +645,21 @@ def verify_members(members, proof, source, run, artifact, guard):
      p=p/'__init__.py' if module=='idoly_local' else p.with_suffix('.py')
      assert sha(p)==digest
     prefix='Payload/IDOLY PRIDE.app/'
-    for rel,wanted in [('LocalServer/ServerData.zip',_packaged_server_data_pin()['sha256']),('LocalServer/bundledTranslations.zip',runtime_inputs['inputs']['translations']['sha256']),('Frameworks/IdolyPresentation.dylib','85a445f71ac59473522aa15e15919efbc351cbbc9d2d5829062a9a22416c9cb5')]:assert report['member_sha256'][prefix+rel]==wanted
+    for rel,wanted in [('LocalServer/ServerData.zip',_packaged_server_data_pin()['sha256']),('LocalServer/bundledTranslations.zip',runtime_inputs['inputs']['translations']['sha256']),('Frameworks/IdolyPresentation.dylib',read(members/'presentation-native-build.json')['sha256'])]:assert report['member_sha256'][prefix+rel]==wanted
     assert report['member_sha256'][prefix+'Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer']==native['post_sign_binary_sha256']
     assert report['member_sha256'][prefix+'LocalServer/client-languages.zip']==descriptor['sha256']
-    assert report['original_members_preserved_except_Unity_header_and_Info'] is True
+    # The presentation library is built in the same run and bound to its build report above.
+    changed=['Frameworks/UnityFramework.framework/UnityFramework','Frameworks/IdolyPresentation.dylib','Info.plist']
+    assert report['original_members_preserved_except_Unity_header_and_Info'] is False and report['original_members_preserved_except']==changed
     for name,digest in report['original_member_sha256'].items():
-     if name not in (prefix+'Info.plist',prefix+'Frameworks/UnityFramework.framework/UnityFramework'):assert report['member_sha256'][name]==digest
+     if name not in {prefix+rel for rel in changed}:assert report['member_sha256'][name]==digest
     assert report['member_sha256'][prefix+'Data/globalgamemanagers']=='1c49cb988699c2344f0c1e186ad8cd1ba59984fe200cf243a7c524d07ba1644c'
     path=members/IPA;identity=file_identity(path.lstat())
     import plistlib
     from zipfile import ZipFile
     with ZipFile(path) as z:
      app_info=plistlib.loads(z.read(prefix+'Info.plist'))
-     assert app_info['CFBundleVersion']=='156.9117'
+     assert app_info['CFBundleVersion']==bundle_version()
      assert app_info['IdolyUnifiedLoopbackOrigin']=='http://127.0.0.1:8080'
      assert json.loads(z.read(prefix+'LocalServer/client-languages.json'))==descriptor
      verify_bundled_payload_pin(z,prefix,report)
@@ -817,7 +819,9 @@ def extract_archive(archive_path, output, metadata, guard):
              and report.get("runtime_target") == "device"
              and type(report.get("output_bytes")) is int and report["output_bytes"] == files[IPA].file_size,
              "package_report_binding_differs")
-        need((output/"SHA256SUMS").read_text() == wanted+"  "+IPA+"\n","checksum_file_differs")
+        built = PurePosixPath(files[IPA].filename).name
+        need(built == IPA or "-prototype-"+metadata["source_commit"][:12]+"-" in built,"ipa_name_source_differs")
+        need((output/"SHA256SUMS").read_text() == wanted+"  "+built+"\n","checksum_file_differs")
         inventory[IPA] = extract_member(archive,files[IPA],output,guard,expected_sha=wanted)
     return inventory
 
@@ -928,6 +932,22 @@ def main():
         raise SystemExit("Delivery stopped; sanitized proof saved") from None
 
 
+def bundle_version():
+    """The build number of a release: 2026.12.23.1 is 2026.1223.1. Other builds keep the fixed prototype number."""
+    version = os.environ.get("IDOLY_RELEASE_VERSION")
+    if version is None:
+        return "156.9117"
+    need(re.fullmatch(r"20\d{2}\.\d{2}\.\d{2}\.[1-9]\d{0,2}", version), "release_version_invalid")
+    year, month, day, number = version.split(".")
+    return f"{year}.{month}{day}.{number}"
+
+
+def canonical_member(base):
+    """The fixed name of the IPA and its report. The build names them after the release date and its source."""
+    built = re.fullmatch(r"IdolyPride-Unified-20\d{2}\.\d{2}\.\d{2}(?:\.[1-9]\d{0,2})?-prototype-[0-9a-f]{12}-iOS(\.ipa|\.report\.json)", base)
+    return base if built is None else {".ipa": IPA, ".report.json": PACKAGE_REPORT}[built[1]]
+
+
 def selected_members(archive):
     entries = archive.infolist()
     need(0 < len(entries) <= 128 and len({i.filename for i in entries}) == len(entries), "zip_inventory_bound_or_duplicate")
@@ -944,7 +964,9 @@ def selected_members(archive):
             continue
         base = path.name
         need(base.casefold() not in {name.casefold() for name in RESERVED_PROOF_NAMES},"reserved_proof_member")
-        need(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", base) and base not in files, "zip_basename_differs_or_duplicate")
+        need(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", base), "zip_basename_differs_or_duplicate")
+        base = canonical_member(base)
+        need(base not in files, "zip_basename_differs_or_duplicate")
         need(item.compress_type in (ZIP_STORED, ZIP_DEFLATED), "unsupported_zip_compression")
         if base == IPA:
             need(0 < item.file_size <= MAX_IPA, "ipa_member_size_bound")
@@ -959,7 +981,7 @@ def selected_members(archive):
 
 
 def extract_member(archive, item, output, guard, *, expected_sha=None):
-    target = output / PurePosixPath(item.filename).name
+    target = output / canonical_member(PurePosixPath(item.filename).name)
     partial = target.with_name(target.name + ".partial")
     need(not target.exists() and not target.is_symlink() and not partial.exists(), "fresh_member_output_required")
     descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

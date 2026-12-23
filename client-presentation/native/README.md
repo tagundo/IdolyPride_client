@@ -204,6 +204,19 @@ offers the photo tutorial. Refusals double the wait as for the subtitles.
 `resource_can_reach` lets the finished download of a local object or picture pass the
 game's Internet check on Android and iOS; see [its history](../../docs/android-local-resources-v0.3.28.md).
 
+## The same idol in several places
+
+`same_idol_pick.hpp` lets a further tap in the selection screen of the photography live tab put the same idol in another place of a 3D MV
+(on only after the server's answer in the viewing mode). On Android its eleven entries are compared with the running image and its ten
+hooks are installed all or none, apart from the pinned profile. On iOS they are the optional set `extra_pick` of the gateway plan, and
+the position sheet is hooked at the handler of its button, into which the compiler merged the method. A remembered screen is read again
+only through the kernel (`process_vm_readv`, `vm_read_overwrite`), because it may be gone. `tools/audit_same_idol_pick.py` derives the
+iOS rows and proves the object offsets of the header in both clients. What to press and the limits are in
+[the guest page](../../docs/guest-performers.md). On the song screen, `PlaceOutfits` maps the sorted costume cells to
+their original stage positions. Confirmation reads the selected costume and hair in stage order. On return from
+the MV, the game can recreate the song screen with one preference per idol. The bridge retains the projected looks
+of repeated idols for the same ordered cast until the user picks a new cast, including any unchanged default.
+
 ## Korean labels
 
 `label_layout.hpp` repairs the place of Hangul in labels that `Qua.UI.FitToChild` sizes.
@@ -219,7 +232,7 @@ hooks and the MV export:
 - Android installs them from separate tables after the MV export has certified its own
   hooks. A set is complete or it is removed.
 - iOS adds their gateways after all earlier ones, so no gateway or data slot has
-  moved. The start check drops only the damaged set of labels, photos or downloads. A
+  moved. The start check drops only the damaged set of labels, photos, downloads or repeated idols. A
   damaged subtitle entry still stops the whole library, like every older one.
 
 `tools/audit_photo_labels.py` derives the five Android and six iOS functions, and

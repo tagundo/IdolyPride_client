@@ -9,14 +9,19 @@ bool arm_branch(uintptr_t from, uintptr_t to, uint32_t *instruction) {
     if ((delta&3) || delta<-(1ll<<27) || delta>=(1ll<<27)) return false;
     *instruction=0x14000000u | (static_cast<uint32_t>(delta/4)&0x3ffffffu); return true;
 }
-// A function whose failure costs only its own work: the label fix, photo saving
-// or offline downloads. Every other pin still decides about the whole library.
-constexpr unsigned extra_label=1, extra_photo=2, extra_download=4;
+// A function whose failure costs only its own work: the label fix, photo saving,
+// offline downloads or one idol in several places. Every other pin still decides
+// about the whole library.
+constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8;
 unsigned extra_failures=0;
 unsigned extra_of(const pin::Entry &entry) {
     const uintptr_t at=entry.rva;
     if (at==pin::label_layout.rva || at==pin::label_child_count.rva || at==pin::label_child_at.rva) return extra_label;
     if (at==pin::photo_upload.rva || at==pin::photo_download_url.rva) return extra_photo;
+    if (at==pin::same_idol_live_initialize.rva || at==pin::same_idol_tile_click.rva || at==pin::same_idol_place_reset.rva
+        || at==pin::same_idol_sheet_button.rva || at==pin::same_idol_all_reset.rva || at==pin::same_idol_set_index.rva
+        || at==pin::same_idol_song.rva || at==pin::same_idol_row.rva || at==pin::same_idol_replace.rva
+        || at==pin::same_idol_change.rva || at==pin::same_idol_actor.rva) return extra_pick;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -297,6 +302,16 @@ void *install(void *) {
         {HOOK(photo_upload,photo_upload_hook,photo_upload_original),extra_photo},
         {HOOK(photo_download_url,photo_download_url_hook,photo_download_url_original),extra_photo},
         {HOOK(resource_can_reach,resource_can_reach_hook,resource_can_reach_original),extra_download},
+        {HOOK(same_idol_live_initialize,same_idol_live_hook,same_idol_live_original),extra_pick},
+        {HOOK(same_idol_tile_click,same_idol_click_hook,same_idol_click_original),extra_pick},
+        {HOOK(same_idol_place_reset,same_idol_reset_hook,same_idol_reset_original),extra_pick},
+        {HOOK(same_idol_sheet_button,same_idol_sheet_button_hook,same_idol_sheet_button_original),extra_pick},
+        {HOOK(same_idol_all_reset,same_idol_reset_all_hook,same_idol_reset_all_original),extra_pick},
+        {HOOK(same_idol_song,same_idol_song_hook,same_idol_song_original),extra_pick},
+        {HOOK(same_idol_row,same_idol_row_hook,same_idol_row_original),extra_pick},
+        {HOOK(same_idol_replace,same_idol_replace_hook,same_idol_replace_original),extra_pick},
+        {HOOK(same_idol_change,same_idol_change_hook,same_idol_change_original),extra_pick},
+        {HOOK(same_idol_actor,same_idol_actor_hook,same_idol_actor_original),extra_pick},
     };
 #undef HOOK
     for (auto &hook:hooks) {
@@ -349,6 +364,8 @@ void *install(void *) {
             reinterpret_cast<uintptr_t>(row.hook.replacement),__ATOMIC_RELEASE);
     }
     photo_hooks_installed.store(!(extra_failures&extra_photo),std::memory_order_release);
+    same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);
+    mp4_bootstrap_note("same_idol_pick",extra_failures&extra_pick?"not_installed":"installed");
     ready.store(true,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
     idoly_mp4_runtime::diagnostic_module(13,offline_complete,"offline_observer_certificates_unavailable");
