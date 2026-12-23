@@ -615,7 +615,12 @@ FIXTURE_SERVER_TIMEOUT, FIXTURE_RPC_TIMEOUT = 300, 60
 FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.json")
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # QA ONLY: the three original singers of Bittersweet Echo, dressed as three guests.
-GUEST_CAST = {"char-kor": "stm-idol-02", "char-kan": "lmn-idol-00", "char-mhk": "lim-idol-00"}
+GUEST_CASTS = {
+    "own": {"char-kor": "stm-idol-02", "char-kan": "lmn-idol-00", "char-mhk": "lim-idol-00"},
+    # The three women in stage outfits of fran, kana and miho.
+    "borrowed": {"char-kor": ("cos-kor-idol-00", "stm-base-00"), "char-kan": ("cos-kan-idol-00", "lmn-base-00"),
+                 "char-mhk": ("cos-mhk-idol-00", "lim-base-00")},
+    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 
@@ -1460,7 +1465,7 @@ class ActualRun:
         prepared = getattr(self.args, "prepare_completed_opening", False) is True
         if prepared:
             self.prepare_completed_opening_fixture()
-        dressed = getattr(self.args, "guest_cast", False) is True
+        dressed = getattr(self.args, "guest_cast", None) is not None
         if dressed:
             self.dress_guest_cast()
         if started or prepared or dressed:
@@ -1701,7 +1706,8 @@ class ActualRun:
             schema = boot.Schema.from_descriptor_set(Path(self.args.descriptor_set))
             port = self.device.forward(FIXTURE_SERVER_PORT)
             boot.wait_server(schema, port, timeout=FIXTURE_SERVER_TIMEOUT)
-            fixture = boot.wear_guests(schema, port, GUEST_CAST, timeout=FIXTURE_RPC_TIMEOUT)
+            fixture = boot.wear_guests(schema, port, GUEST_CASTS[self.args.guest_cast],
+                                       timeout=FIXTURE_RPC_TIMEOUT)
         except Exception as error:  # Every cause is a named stop, without exception text.
             code = fixture_failure_code("guest_cast", error)
             self.record(code)
@@ -2189,7 +2195,7 @@ class ActualRun:
                  and evidence.get("output_apk_sha256") == sha(self.args.apk), "qa_current_source_identity_differs")
             self.launch()
             baseline = self.open_mv()
-            if getattr(self.args, "guest_cast", False) is True:
+            if getattr(self.args, "guest_cast", None) is not None:
                 self.look_at_guests()
                 if self.args.look_only:
                     self.report["status"] = "PASS_GUEST_LOOKS_ONLY"
@@ -2291,7 +2297,7 @@ def main():
                              "(a portrait guest cannot be turned; the game's rotation view has no wired tap)")
     parser.add_argument("--render-scale", choices=("0.25", "0.5", "0.75"),
                         help="QA ONLY: select the app's own custom 3D render scale before Start (slow software GPU)")
-    parser.add_argument("--guest-cast", action="store_true",
+    parser.add_argument("--guest-cast", choices=tuple(GUEST_CASTS),
                         help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")

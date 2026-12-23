@@ -71,13 +71,13 @@ on:
         required: true
         default: original
         type: choice
-        options: [original, guests, guests-look-only]
+        options: [original, guests, guests-look-only, borrowed-outfits-look-only, kohei-look-only]
 
 permissions:
   contents: read
 
 concurrency:
-  group: actual-mv-export-redroid-${{ github.sha }}
+  group: actual-mv-export-redroid-${{ github.sha }}-${{ inputs.cast || 'original' }}
   cancel-in-progress: false
 
 env:
@@ -620,8 +620,12 @@ jobs:
           esac
           case "$CAST" in
             original) ;;
-            guests) SETUP+=(--guest-cast --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
-            guests-look-only) SETUP+=(--guest-cast --look-only
+            guests) SETUP+=(--guest-cast own --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            guests-look-only) SETUP+=(--guest-cast own --look-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            borrowed-outfits-look-only) SETUP+=(--guest-cast borrowed --look-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            kohei-look-only) SETUP+=(--guest-cast kohei --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             *) echo "::error::unknown cast $CAST"; exit 2 ;;
           esac
