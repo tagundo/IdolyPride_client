@@ -280,6 +280,7 @@ def test_a_song_accepts_guests_beside_idols_and_twice(opened, tmp_path, schema):
     mixed = {key: [*values[:4], extra] for (key, values), extra in zip(
         four.items(), ("char-ktn", idol.liveCostumeId, idol.liveHairId))}
     client("/api.Photo/CheckShooting", **mixed, **STAGE)
+    client("/api.PhotoPanorama/CheckShooting", photoMusicId="music-hsm-003", **mixed)
     with pytest.raises(PermissionError):  # The clothes of another.
         client("/api.Photo/CheckShooting", **{**four, "characterIds": [KOH, LMN, LIM, STM, STM]}, **STAGE)
     assert b"-guest-" not in State(tmp_path / "media-state.db").snapshot("sandbox")[0]

@@ -1159,6 +1159,7 @@ void poll_same_idol_pick() {
     if (answered || missed>=3) same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
 }
 // END_SAME_IDOL_PICK_HOOKS
+void *(*mp4_array_new)(void*,uintptr_t);
 // BEGIN_GUEST_TILES_HOOKS
 // Satomi, Lemon, Lime and Kohei as tiles of the photography screen, see guest_tiles.hpp.
 namespace guests = idoly::presentation::guest_tiles;
@@ -1220,15 +1221,13 @@ void guest_collection_hook(void *self,Method *method) {
     guest_collection_original(self,method);
     if (self) guest_replace_table(object_class(self));
 }
-// The text of a disabled tile brings font and material; its copy stands on the tile itself.
-void guest_name_tile(void *tile,void *character) {
-    void *view=guests::at<void *>(tile,guests::tile_view);
-    void *text=view?guests::at<void *>(view,guests::view_text):nullptr;
+// A text of the tile brings font and material; its copy stands on the tile itself.
+void *guest_name_tile(void *tile,void *text,void *character) {
     void *name=guests::at<void *>(character,guests::character_short_name);
     void *parent=text && name?phone_calls.transform(tile,nullptr):nullptr;
     void *copy=parent?phone_calls.clone(text,parent,false,nullptr):nullptr;
     void *transform=copy?phone_calls.transform(copy,nullptr):nullptr;
-    if (!transform) return;
+    if (!transform) return nullptr;
     const Vec2 size{170,60};
     const Vec3 position{0,0,0};
     phone_calls.set_size(transform,&size,nullptr);phone_calls.set_position(transform,&position,nullptr);
@@ -1237,17 +1236,77 @@ void guest_name_tile(void *tile,void *character) {
     phone_calls.set_auto_size(copy,true,nullptr);phone_calls.set_alpha(copy,1,nullptr);
     phone_calls.set_text(copy,name,nullptr);
     if (void *object=phone_calls.game_object(copy,nullptr)) phone_calls.set_active(object,true,nullptr);
+    return copy;
 }
 void (*guest_tile_original)(void *,void *,bool,uint32_t,Method *);
 void guest_tile_hook(void *self,void *character,bool numbered,uint32_t valid,Method *method) {
     guest_tile_original(self,character,numbered,valid,method);
     if (!self || !guests::is_guest(character) || !phone_overlay.ready()) return;
-    try { guest_name_tile(self,character); } catch (...) {} // A tile without its name still works.
+    void *view=guests::at<void *>(self,guests::tile_view);
+    try { if (view) guest_name_tile(self,guests::at<void *>(view,guests::view_text),character); }
+    catch (...) {} // A tile without its name still works.
 }
 bool (*guest_voice_original)(void *,Method *);
 bool guest_voice_hook(void *self,Method *method) {
     if (self && !guests::at<void *>(self,guests::closure_voice)) return true; // Nobody speaks: do not wait.
     return guest_voice_original(self,method);
+}
+bool (*guest_panorama_voice_original)(void *,Method *);
+bool guest_panorama_voice_hook(void *self,Method *method) {
+    if (self && !guests::at<void *>(self,guests::closure_voice)) return true;
+    return guest_panorama_voice_original(self,method);
+}
+// The sheet of 360 LIVE makes its tiles from an array of the owned characters. The four follow them.
+void *guest_with_owned(void *owned) {
+    using Character=void *(*)(void *,Method *);
+#ifdef IDOLY_DARWIN_BRIDGE
+    const uintptr_t entry=pin::guest_user_character.rva;
+#else
+    const uintptr_t entry=guests::user_character.rva;
+#endif
+    void *added[guests::count];
+    size_t more=0;
+    for (int i=0;i<guests::count;++i) {
+        void *user=guest_users.get(i);
+        void *character=user?reinterpret_cast<Character>(image_base+entry)(user,nullptr):nullptr;
+        if (character) added[more++]=character;
+    }
+    const size_t size=owned?static_cast<size_t>(guests::at<uint64_t>(owned,guests::array_length)):0;
+    if (!more || !size || size>256) return owned;
+    void *all=mp4_array_new(object_class(added[0]),size+more);
+    if (!all) return owned;
+    char *to=static_cast<char *>(all)+guests::array_first;
+    std::memcpy(to,static_cast<const char *>(owned)+guests::array_first,size*sizeof(void *));
+    std::memcpy(to+size*sizeof(void *),added,more*sizeof(void *));
+    return all;
+}
+void *(*guest_panorama_list_original)(void *,void *,Method *);
+void *guest_panorama_list_hook(void *self,void *characters,Method *method) {
+    return guest_panorama_list_original(self,guest_with_owned(characters),method);
+}
+// These tiles are used again for other characters while the list is scrolled.
+struct { Weak tile, label; } guest_labels[48];
+void (*guest_panorama_tile_original)(void *,void *,int32_t,bool,Method *);
+void guest_panorama_tile_hook(void *self,void *character,int32_t index,bool disabled,Method *method) {
+    guest_panorama_tile_original(self,character,index,disabled,method);
+    if (!self || !phone_overlay.ready()) return;
+    try {
+        auto *place=&guest_labels[0];
+        void *label=nullptr;
+        for (auto &row : guest_labels) {
+            void *tile=row.tile.get();
+            if (tile==self) { place=&row;label=row.label.get();break; }
+            if (!tile) place=&row;
+        }
+        void *old=label?phone_calls.game_object(label,nullptr):nullptr;
+        const bool guest=guests::is_guest(character);
+        if (old) phone_calls.set_active(old,guest,nullptr);
+        if (!guest) return;
+        if (old) phone_calls.set_text(label,guests::at<void *>(character,guests::character_short_name),nullptr);
+        else if (void *made=guest_name_tile(self,guests::at<void *>(self,guests::panorama_text),character)) {
+            place->tile.set(self);place->label.set(made);
+        }
+    } catch (...) {}
 }
 #ifndef IDOLY_DARWIN_BRIDGE
 bool guest_tiles_install() {
@@ -1257,6 +1316,9 @@ bool guest_tiles_install() {
     Row rows[]={
         {&guests::voice_wait,reinterpret_cast<void *>(guest_voice_hook),reinterpret_cast<void **>(&guest_voice_original),nullptr},
         {&guests::tile_new,reinterpret_cast<void *>(guest_tile_hook),reinterpret_cast<void **>(&guest_tile_original),nullptr},
+        {&guests::panorama_voice,reinterpret_cast<void *>(guest_panorama_voice_hook),reinterpret_cast<void **>(&guest_panorama_voice_original),nullptr},
+        {&guests::panorama_list,reinterpret_cast<void *>(guest_panorama_list_hook),reinterpret_cast<void **>(&guest_panorama_list_original),nullptr},
+        {&guests::panorama_tile,reinterpret_cast<void *>(guest_panorama_tile_hook),reinterpret_cast<void **>(&guest_panorama_tile_original),nullptr},
         {&guests::collection_new,reinterpret_cast<void *>(guest_collection_hook),reinterpret_cast<void **>(&guest_collection_original),nullptr},
     };
     bool installed=true;
@@ -1461,7 +1523,6 @@ constexpr const auto& mp4_photography_type_bindings=idoly_mp4_photography_replay
 #endif
 void *mp4_single_class=nullptr,*mp4_texture_class=nullptr;
 uint32_t mp4_audio_type_handle=0;
-void *(*mp4_array_new)(void*,uintptr_t);
 void *(*mp4_string_new)(const char*);
 void *(*mp4_type_get_object)(const void*);
 

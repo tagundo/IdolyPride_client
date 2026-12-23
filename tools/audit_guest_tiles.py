@@ -19,19 +19,31 @@ BASE = "Qua.UserDataManagement.UserDataCollectionBase`2"
 TILE = "Solis.OutGame.PhotographyCharacterSelectListCellPresenter"
 VOICE = "Solis.OutGame.LivePhotographyScreenPresenter/<>c__DisplayClass18_0"
 CHARACTER = "Solis.Common.Proto.Master.Character"
-HOOKS = ("guest_collection_new", "guest_tile_new", "guest_voice_wait")
+PANORAMA_LIST = "Solis.OutGame.PanoramaCharacterSelectListPresenter"
+PANORAMA_TILE = "Solis.OutGame.PanoramaCharacterThumbnailView"
+PANORAMA_VOICE = "Solis.OutGame.PanoramaMusicSelectScreenPresenter/<>c__DisplayClass17_0"
+HOOKS = ("guest_collection_new", "guest_tile_new", "guest_voice_wait", "guest_panorama_list", "guest_panorama_tile",
+         "guest_panorama_voice")
 METHODS = {
     "guest_collection_new": (COLLECTION, ".ctor", (), pins.SELF),
     "guest_tile_new": (TILE, "Initialize", (CHARACTER, "System.Boolean", "System.Nullable`1<System.Boolean>"),
                        "void(void*,void*,bool,uint32_t,const MethodInfo*)"),
     "guest_voice_wait": (VOICE, "<OnExecuteConfirmSheetAsync>b__4", (), "bool(void*,const MethodInfo*)"),
+    "guest_panorama_list": (PANORAMA_LIST, "ToItemModels", ("System.Collections.Generic.IEnumerable`1<" + CHARACTER + ">",),
+                            "void*(void*,void*,const MethodInfo*)"),
+    "guest_panorama_tile": (PANORAMA_TILE, "SetData", (CHARACTER, "System.Int32", "System.Boolean"),
+                            "void(void*,void*,int32_t,bool,const MethodInfo*)"),
+    "guest_panorama_voice": (PANORAMA_VOICE, "<OnExecuteConfirmSheetAsync>b__4", (), "bool(void*,const MethodInfo*)"),
+    "guest_user_character": ("Solis.Common.Proto.Transaction.UserCharacter", "get_Character", (),
+                             "void*(void*,const MethodInfo*)"),  # Called, not hooked.
 }
 SLOTS = {"slot_remove": ("Remove", 1), "slot_find": ("FindById", 1), "slot_try_get": ("TryGetValue", 2),
          "slot_exists": ("Exists", 1), "slot_after_update": ("OnAfterUpdate", 0), "slot_after_clear": ("OnAfterClear", 0)}
 FIELDS = {"tile_view": (TILE, "_view"), "view_text": ("Solis.OutGame.PhotographyCharacterSelectListCellView", "_disabledText"),
           "character_id": (CHARACTER, "id_"), "character_short_name": (CHARACTER, "firstName_"),
           "closure_voice": (VOICE, "source"),
-          "text_length": ("System.String", "_stringLength"), "text_first": ("System.String", "_firstChar")}
+          "text_length": ("System.String", "_stringLength"), "text_first": ("System.String", "_firstChar"),
+          "panorama_text": (PANORAMA_TILE, "_number")}
 # OnClickCell finds the owned character through the virtual table: the loads of the code and of its MethodInfo.
 FIND = {"android": (0x59A2930, 0x59A2934), "ios": (0x339B490, 0x339B494)}
 
@@ -49,10 +61,13 @@ def slots(original):
 def derive(original, platform):
     text = HEADER.read_text()
     offsets = header_offsets(text)
-    need(set(offsets) == set(FIELDS) | set(SLOTS) | {"vtable", "vtable_entry", "after_update_size"}, "header_offset_unproven")
+    need(set(offsets) == set(FIELDS) | set(SLOTS) | {"vtable", "vtable_entry", "after_update_size", "array_length", "array_first"}, "header_offset_unproven")
     for name, (owner, field) in FIELDS.items():
         need(original.fields(owner)[field]["offset"] == offsets[name], platform + "_field_offset_differs:" + name)
+    need(original.fields(PANORAMA_VOICE)["source"]["offset"] == offsets["closure_voice"], platform + "_voice_differs")
     declared = slots(original)
+    same_idol = header_offsets((pins.ROOT / "client-presentation/native/same_idol_pick.hpp").read_text())
+    need(all(offsets[name] == same_idol[name] for name in ("array_length", "array_first")), "array_layout_differs")
     for name, key in SLOTS.items():
         need(offsets[name] in declared[key], platform + "_slot_differs:" + name)
     place = offsets["vtable"] + offsets["slot_find"] * offsets["vtable_entry"]

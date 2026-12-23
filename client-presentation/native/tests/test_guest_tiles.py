@@ -11,7 +11,8 @@ import pytest
 NATIVE = Path(__file__).resolve().parents[1]
 IOS = NATIVE.parent / "ios"
 PIN = re.compile(r'inline constexpr Pin (\w+)\{"([^"]+)", (0x[0-9a-f]+)u,\s*\{([^}]+)\}\};')
-HOOKS = {"collection_new": "collection", "tile_new": "tile", "voice_wait": "voice"}
+HOOKS = {"collection_new": "collection", "tile_new": "tile", "voice_wait": "voice", "panorama_list": "panorama_list",
+         "panorama_tile": "panorama_tile", "panorama_voice": "panorama_voice"}
 
 
 def section():
@@ -39,7 +40,7 @@ def test_guests_on_a_model_of_the_original_collection_and_tile(tmp_path, ios):
 def test_every_entry_is_compared_before_all_hooks_or_none():
     header, hooks = (NATIVE / "guest_tiles.hpp").read_text(), section()
     pins = [name for name, *_ in PIN.findall(header)]
-    assert pins == list(HOOKS)
+    assert pins == [*HOOKS, "user_character"]
     assert [name.strip().lstrip("&") for name in re.search(r"pins\[\] = \{([^}]+)\}", header)[1].split(",")] == pins
     install = hooks.split("bool guest_tiles_install() {", 1)[1].split("\n}\n", 1)[0]
     assert install.index("pin->bytes,16)) return false;") < install.index("shadowhook_hook_func_addr")
@@ -56,7 +57,8 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     header = (NATIVE / "guest_tiles.hpp").read_text()
     profile = json.loads((IOS / "profile.json").read_text())
     rows = {name: row for name, row in profile["aliases"].items() if name.startswith("guest_")}
-    assert profile["hook_names"][-3:] == list(rows) == ["guest_" + name for name in HOOKS]
+    assert profile["hook_names"][-6:] == list(rows)[:6] == ["guest_" + name for name in HOOKS]
+    assert list(rows)[6:] == ["guest_user_character"]
     assert [row["name"] for row in rows.values()] == [name for _, name, *_ in PIN.findall(header)]
     offsets = {name: int(value, 0) for line in re.findall(r"inline constexpr size_t ([^;]+);", header)
                for name, value in re.findall(r"(\w+) = (0x[0-9a-f]+|\d+)", line)}

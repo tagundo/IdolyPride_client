@@ -25,7 +25,8 @@ PHOTO_LABEL_HOOKS = ('label_layout', 'photo_upload', 'photo_download_url', 'reso
 SAME_IDOL_HOOKS = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button',
                    'same_idol_all_reset', 'same_idol_song', 'same_idol_row', 'same_idol_replace',
                    'same_idol_change', 'same_idol_actor')
-GUEST_HOOKS = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait')
+GUEST_HOOKS = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 'guest_panorama_list', 'guest_panorama_tile',
+                  'guest_panorama_voice')
 # What a step added besides its gateways: calls without a gateway, and sections.
 OTHER_ADDITIONS = {GUEST_HOOKS: (('guest_',), ('guest_tiles',)),
                    SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),

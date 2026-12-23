@@ -8,6 +8,7 @@
 //   tile          they have no picture, so the tile gets a copy of its own text
 //   start voice   the start of a song waits for the voice of one performer and
 //                 fails without one; without one there is nothing to wait for
+//   360 LIVE      its sheet lists the owned characters, so the four are added there
 //
 // UserDataCollectionBase`2 is generic and shared, so its methods are replaced in
 // the virtual table of UserCharacterCollection alone, once the first one exists.
@@ -28,7 +29,16 @@ inline constexpr Pin tile_new{"Solis.OutGame.PhotographyCharacterSelectListCellP
     {0xfe, 0x0f, 0x1c, 0xf8, 0xf8, 0x5f, 0x01, 0xa9, 0xf6, 0x57, 0x02, 0xa9, 0xf4, 0x4f, 0x03, 0xa9}};
 inline constexpr Pin voice_wait{"Solis.OutGame.LivePhotographyScreenPresenter/<>c__DisplayClass18_0.<OnExecuteConfirmSheetAsync>b__4", 0x59b65fcu,
     {0xfe, 0x0f, 0x1f, 0xf8, 0x00, 0x0c, 0x40, 0xf9, 0xe0, 0x00, 0x00, 0xb4, 0xe1, 0x03, 0x1f, 0xaa}};
-inline constexpr const Pin *pins[] = {&collection_new, &tile_new, &voice_wait};
+inline constexpr Pin panorama_list{"Solis.OutGame.PanoramaCharacterSelectListPresenter.ToItemModels", 0x5919640u,
+    {0xfe, 0x0f, 0x1c, 0xf8, 0xf8, 0x5f, 0x01, 0xa9, 0xf6, 0x57, 0x02, 0xa9, 0xf4, 0x4f, 0x03, 0xa9}};
+inline constexpr Pin panorama_tile{"Solis.OutGame.PanoramaCharacterThumbnailView.SetData", 0x5918f14u,
+    {0xfe, 0x5f, 0xbd, 0xa9, 0xf6, 0x57, 0x01, 0xa9, 0xf4, 0x4f, 0x02, 0xa9, 0x37, 0x3a, 0x02, 0xf0}};
+inline constexpr Pin panorama_voice{"Solis.OutGame.PanoramaMusicSelectScreenPresenter/<>c__DisplayClass17_0.<OnExecuteConfirmSheetAsync>b__4", 0x59236e4u,
+    {0xfe, 0x0f, 0x1f, 0xf8, 0x00, 0x0c, 0x40, 0xf9, 0xe0, 0x00, 0x00, 0xb4, 0xe1, 0x03, 0x1f, 0xaa}};
+// Called, not hooked.
+inline constexpr Pin user_character{"Solis.Common.Proto.Transaction.UserCharacter.get_Character", 0x47a162cu,
+    {0xfe, 0x4f, 0xbf, 0xa9, 0xf3, 0x03, 0x00, 0xaa, 0xe0, 0x03, 0x1f, 0xaa, 0xd3, 0xa8, 0x21, 0x94}};
+inline constexpr const Pin *pins[] = {&collection_new, &tile_new, &voice_wait, &panorama_list, &panorama_tile, &panorama_voice, &user_character};
 
 // Il2CppClass: the virtual table; an entry is the code and its MethodInfo.
 inline constexpr size_t vtable = 0x138, vtable_entry = 0x10;
@@ -36,10 +46,10 @@ inline constexpr size_t vtable = 0x138, vtable_entry = 0x10;
 inline constexpr size_t slot_remove = 23, slot_find = 25, slot_try_get = 27, slot_exists = 28, slot_after_update = 30, slot_after_clear = 32;
 // OnAfterUpdate of the collection stands directly before its constructor. The table must still name it.
 inline constexpr size_t after_update_size = 0xc;
-inline constexpr size_t tile_view = 0x20, view_text = 0x40;
+inline constexpr size_t tile_view = 0x20, view_text = 0x40, panorama_text = 0x38;
 inline constexpr size_t character_id = 0x18, character_short_name = 0x128;
 inline constexpr size_t closure_voice = 0x18;
-inline constexpr size_t text_length = 0x10, text_first = 0x14;
+inline constexpr size_t text_length = 0x10, text_first = 0x14, array_length = 0x18, array_first = 0x20;
 
 inline constexpr char prefix[] = "char-guest-";
 inline constexpr const char *ids[] = {"char-guest-stm", "char-guest-lmn", "char-guest-lim", "char-guest-koh"};

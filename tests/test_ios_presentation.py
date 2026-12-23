@@ -172,9 +172,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "a6a9ad28a73a8e0ee059144ac993670ceb4429cf1f3039d4be98a37a364e31ba"
+    assert hashlib.sha256(header).hexdigest() == "52b9481478dc7694d808dd8a9ab7c7c8d2ada26f89259b9175a42f69eae5a7a6"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 287 and len(plan["entries"]) == 195
+    assert len(profile["aliases"]) == 291 and len(plan["entries"]) == 198
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -228,7 +228,8 @@ def test_the_ios_library_uses_no_system_header(tmp_path):
 SAME_IDOL_APPENDED = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button',
                       'same_idol_all_reset', 'same_idol_song', 'same_idol_row', 'same_idol_replace',
                       'same_idol_change', 'same_idol_actor')
-GUEST_APPENDED = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait')
+GUEST_APPENDED = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 'guest_panorama_list', 'guest_panorama_tile',
+                  'guest_panorama_voice')
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
 
@@ -237,11 +238,11 @@ def before_guests(profile):
     """The exact profile before the guest tiles; no earlier gateway moved."""
     import json
     old = copy.deepcopy(profile)
-    assert tuple(old['hook_names'][-3:]) == GUEST_APPENDED
-    del old['hook_names'][-3:]
-    old['gateway_region']['bytes'] -= 3 * 32
-    old['slot_region']['bytes'] -= 3 * 8
-    for name in GUEST_APPENDED:
+    assert tuple(old['hook_names'][-6:]) == GUEST_APPENDED
+    del old['hook_names'][-6:]
+    old['gateway_region']['bytes'] -= 6 * 32
+    old['slot_region']['bytes'] -= 6 * 8
+    for name in (*GUEST_APPENDED, 'guest_user_character'):
         del old['aliases'][name]
     del old['guest_tiles']
     assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == 'f03f5ba1dd2e0534a108b0dd78450023a166edd4ff5986b6427f1e4df37310fd'
@@ -557,8 +558,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 195 * 32
-    assert profile["slot_region"]["bytes"] == 195 * 8
+    assert profile["gateway_region"]["bytes"] == 198 * 32
+    assert profile["slot_region"]["bytes"] == 198 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -604,8 +605,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 195 * 32
-    assert original["slot_region"]["bytes"] == 195 * 8
+    assert original["gateway_region"]["bytes"] == 198 * 32
+    assert original["slot_region"]["bytes"] == 198 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -1087,5 +1088,6 @@ def test_optional_gateways_keep_every_argument_and_the_result_address(name, inst
               'same_idol_live_initialize': 0x80, 'same_idol_tile_click': 0x60, 'same_idol_place_reset': 0xa0, 'same_idol_sheet_button': 0x80, 'same_idol_all_reset': 0xa0,
               'same_idol_song': 0xa0, 'same_idol_row': 0x40, 'same_idol_replace': 0x30,
               'same_idol_change': 0x30, 'same_idol_actor': 0x20,
-              'guest_collection_new': 0x30, 'guest_tile_new': 0x40, 'guest_voice_wait': 0x10}
+              'guest_collection_new': 0x30, 'guest_tile_new': 0x40, 'guest_voice_wait': 0x10, 'guest_panorama_list': 0x40,
+              'guest_panorama_tile': 0x40, 'guest_panorama_voice': 0x10}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

@@ -22,7 +22,9 @@ unsigned extra_of(const pin::Entry &entry) {
         || at==pin::same_idol_sheet_button.rva || at==pin::same_idol_all_reset.rva || at==pin::same_idol_set_index.rva
         || at==pin::same_idol_song.rva || at==pin::same_idol_row.rva || at==pin::same_idol_replace.rva
         || at==pin::same_idol_change.rva || at==pin::same_idol_actor.rva) return extra_pick;
-    if (at==pin::guest_collection_new.rva || at==pin::guest_tile_new.rva || at==pin::guest_voice_wait.rva) return extra_guests;
+    if (at==pin::guest_collection_new.rva || at==pin::guest_tile_new.rva || at==pin::guest_voice_wait.rva
+        || at==pin::guest_panorama_list.rva || at==pin::guest_panorama_tile.rva || at==pin::guest_panorama_voice.rva
+        || at==pin::guest_user_character.rva) return extra_guests;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -316,6 +318,9 @@ void *install(void *) {
         {HOOK(guest_collection_new,guest_collection_hook,guest_collection_original),extra_guests},
         {HOOK(guest_tile_new,guest_tile_hook,guest_tile_original),extra_guests},
         {HOOK(guest_voice_wait,guest_voice_hook,guest_voice_original),extra_guests},
+        {HOOK(guest_panorama_list,guest_panorama_list_hook,guest_panorama_list_original),extra_guests},
+        {HOOK(guest_panorama_tile,guest_panorama_tile_hook,guest_panorama_tile_original),extra_guests},
+        {HOOK(guest_panorama_voice,guest_panorama_voice_hook,guest_panorama_voice_original),extra_guests},
     };
 #undef HOOK
     for (auto &hook:hooks) {
