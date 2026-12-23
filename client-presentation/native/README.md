@@ -204,6 +204,13 @@ offers the photo tutorial. Refusals double the wait as for the subtitles.
 `resource_can_reach` lets the finished download of a local object or picture pass the
 game's Internet check on Android and iOS; see [its history](../../docs/android-local-resources-v0.3.28.md).
 
+## The same idol in several places
+
+`same_idol_pick.hpp` lets a further tap in the selection screen of the photography live tab put the same idol in another place of a 3D MV
+(Android only, on only after the server's answer in the viewing mode). Its five entries are compared with the running image and its four
+hooks are installed all or none, apart from the pinned profile; iOS has no entry for it. What to press and the limits are in
+[the guest page](../../docs/guest-performers.md). It has not run in the game yet.
+
 ## Korean labels
 
 `label_layout.hpp` repairs the place of Hangul in labels that `Qua.UI.FitToChild` sizes.
