@@ -623,7 +623,9 @@ GUEST_CASTS = {
     "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"},
     # Three times Kotono, the first favourite of a new account, in three of her outfits.
     "doubles": {idol: (f"cos-{idol[5:]}-guest-ktn-{outfit}", f"ktn-{outfit}")
-                for idol, outfit in (("char-kor", "idol-00"), ("char-kan", "xmas-00"), ("char-mhk", "idol-02"))}}
+                for idol, outfit in (("char-kor", "idol-00"), ("char-kan", "xmas-00"), ("char-mhk", "idol-02"))},
+    # Nobody is dressed: the same tile is touched three times on the selection screen itself.
+    "picked": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 
@@ -724,6 +726,7 @@ DECIDE_NAME = r"Decide"
 VIEW_LABEL = r"^(鑑賞|감상|プレビュー|미리\s*보기|Preview|View|Watch)(する|하기)?$"
 VIEW_NAME = r"^(Viewing|View|Watch|Preview)(Button)?$"
 OVERLAY_PATH = re.compile(r"Sheet|Dialog")
+IDOL_CELL_PATH = re.compile(r"PhotographyLivePage/.*/PhotographyCharacterCell\(Clone\)$")
 MUSIC_CELL_PATH = re.compile(r"Music[A-Za-z]*(List|Cell)")
 STAGE_CELL_PATH = re.compile(r"Stage[A-Za-z]*(List|Cell)")
 SONG_SWIPE_LIMIT = 40
@@ -1188,6 +1191,8 @@ class ActualRun:
         so it is touched at most twice, 15 s apart, and only while no Decide
         is visible.
         """
+        if getattr(self.args, "guest_cast", None) == "picked":
+            return self.same_idol_decide()
         touches = []
         def attempt():
             snap = self.route_snapshot()
@@ -1206,6 +1211,29 @@ class ActualRun:
                 self.record("qa_mv_original_member", {"touch": len(touches), "label": label["label"]})
             return None
         self.wait(attempt, 120, "photography_live_decide_unavailable")
+
+    def same_idol_decide(self):
+        """Photography Live page: touch the first idol three times, then Decide. A picture follows every touch."""
+        time.sleep(25)  # The client asks the server for the switch every ten seconds.
+        state = {"touches": 0, "at": 0.0}
+        def attempt():
+            snap = self.route_snapshot()
+            if snap is None or time.monotonic() - state["at"] < 6:
+                return None
+            if state["touches"]:
+                self.device.screenshot(f"same-idol-touch-{state['touches']}")
+            if state["touches"] < 3:
+                cells = [b for b in self.ui.buttons(snap) if IDOL_CELL_PATH.search(b["path"])]
+                if cells:
+                    first = min(cells, key=lambda b: (b["bounds"][1], b["bounds"][0]))
+                    if self.route_touch(snap, first, "qa_mv_same_idol", {"touch": state["touches"] + 1}):
+                        state.update(touches=state["touches"] + 1, at=time.monotonic())
+                return None
+            decide = choose_route_button(self.ui, snap, DECIDE_LABEL, DECIDE_NAME)
+            if decide is None:
+                return None
+            return True if self.route_touch(snap, decide, "qa_mv_live_members_decided", {"label": decide["label"]}) else None
+        self.wait(attempt, 180, "same_idol_decide_unavailable")
 
     def select_song(self):
         """Touch the requested song in the Live photography song list.
