@@ -45,7 +45,7 @@ def test_only_the_viewing_mode_turns_the_switch_on():
     from pathlib import Path
     import idoly_local.app_runtime as app_runtime
     source = Path(app_runtime.__file__).read_text()
-    assert source.count("runtime._asset.same_idol_pick = media_mode\n") == 1 and source.count("same_idol_pick") == 1
+    assert source.count("runtime._asset.same_idol_pick = SAME_IDOL_PICK and media_mode\n") == 1 and source.count("same_idol_pick") == 1
 
 
 def test_live_check_accepts_one_idol_in_every_place(game):

@@ -14,6 +14,11 @@ import threading
 _HTTP_COUNTER_LIMIT = 2**53 - 1
 
 
+# Whether a second tap on an idol adds her once more to a 3D MV (viewing mode, Android; docs/guest-performers.md).
+# It stays off until pictures of the real game show that it works: set it to True after a "picked-look-only" run.
+SAME_IDOL_PICK = False
+
+
 class _StartupSettings:
     def __init__(self, value):
         self._value = dict(value)
@@ -704,7 +709,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             runtime._log("Phone subtitles unavailable; calls keep their original screen")
         # A further tap on a chosen idol adds her to another place of a 3D MV only in
         # the viewing mode, where a cast changes nothing of an account.
-        runtime._asset.same_idol_pick = media_mode
+        runtime._asset.same_idol_pick = SAME_IDOL_PICK and media_mode
         from .photo_store import PictureFiles
         facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(
             root, state, schema, profile, media_mode, log=runtime._log)
