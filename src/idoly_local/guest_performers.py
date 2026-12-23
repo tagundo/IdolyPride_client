@@ -244,7 +244,7 @@ def open_guests(schema, master_tag, pack_dir, master_dir, language, *, double=No
         patched = _patched_tag(schema, tag, Path(pack_dir), rows[language], aes_cbc or _aes_cbc)
         destination = path.with_name(TAG_NAME)
         _replace(destination, json.dumps(patched, ensure_ascii=False, sort_keys=True).encode("utf-8"))
-    except (OSError, ValueError, KeyError, TypeError, IndexError, sqlite3.Error):
+    except Exception:  # Also those of a platform's AES. The viewing account must open without guests, too.
         return path
     _open_directories[master_dir] = rows["ja"]
     return destination
