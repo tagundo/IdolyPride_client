@@ -2224,7 +2224,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                 nodes.append(ui_node("button", cell, box, iid=900 + i))
                 nodes += [ui_node("text", cell + "/Number(Clone)", box, text=label, iid=920 + i)] if label else []
             nodes.append(ui_node("button", cell, (20, 600, 100, 680), iid=940))
-            nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute", (300, 800, 400, 850), text="실행", iid=950))
+            nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 800, 400, 850), text="실행", iid=950))
         else:
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
         return {**live_page(decide=False), "nodes": nodes}

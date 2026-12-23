@@ -728,7 +728,7 @@ GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "�
 PANORAMA_LABEL, PANORAMA_CELL_PATH = r"360.*LIVE|LIVE.*360", re.compile(r"/PanoramaCharacterThumbnail\(Clone\)")
 # The title and the song page before the sheet with the members, then that sheet itself (prefabs of 6.1.1).
 PANORAMA_NEXT = re.compile(r"/PanoramaTitleScreen\(Clone\)/.*/TitleTouchArea$|/PanoramaMusicSelectScreen\(Clone\)/.*/LargeFloatingActionButton(/Base/TouchArea)?$")
-PANORAMA_EXECUTE = re.compile(r"/PanoramaCharacterSelectSheet\(Clone\)/.*/Actions/Execute$")
+PANORAMA_EXECUTE = re.compile(r"/PanoramaCharacterSelectSheet\(Clone\)/.*/Actions/Execute(/TextButtonNormal)?$")
 MUSIC_CELL_PATH = re.compile(r"Music[A-Za-z]*(List|Cell)")
 STAGE_CELL_PATH = re.compile(r"Stage[A-Za-z]*(List|Cell)")
 SONG_SWIPE_LIMIT = 40

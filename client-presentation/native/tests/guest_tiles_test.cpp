@@ -48,13 +48,13 @@ std::string plain(void *value) {
 
 // What the section takes from the bridge.
 struct {
-    void *string(const char *value) { return text(value); }
+    void *string(const char *value) { sent = value; return text(value); }
     void *transform(void *object, Method *) { return object; }
     void *clone(void *, void *parent, bool, Method *) { CHECK(parent); ++clones; return &copy; }
     void *game_object(void *object, Method *) { return object; }
     void set_active(void *, bool on, Method *) { active = on; }
-    void set_size(void *, const Vec2 *, Method *) {}
-    void set_position(void *, const Vec3 *, Method *) {}
+    void set_size(void *, const Vec2 *size, Method *) { width = size->x; }
+    void set_position(void *, const Vec3 *at, Method *) { x = at->x; y = at->y; }
     void set_text(void *, void *value, Method *) { shown = plain(value); }
     void set_alpha(void *, float, Method *) {}
     void set_wrap(void *, bool, Method *) {}
@@ -63,7 +63,8 @@ struct {
     void set_size_max(void *, float, Method *) {}
     int clones = 0;
     bool active = false;
-    std::string shown;
+    std::string shown, sent;
+    float width = 0, x = 0, y = 0;
     char copy = 0;
 } phone_calls;
 struct { bool ready() const { return true; } } phone_overlay;
@@ -195,19 +196,23 @@ int main() {
     CHECK(tiles == 3 && phone_calls.clones == 1);
 
     // A tile of 360 LIVE is used again: the name follows the character and goes with an idol.
-    guest_panorama_tile_original = [](void *, void *, int32_t index, bool disabled, Method *) { CHECK(index == 3 && disabled); };
+    guest_panorama_tile_original = [](void *, void *, int32_t index, bool disabled, Method *) { CHECK(index == (disabled ? 3 : -1)); };
     PanoramaTile again{}; again.text = &label;
     const int clones = phone_calls.clones;
-    const auto set = [&](Character *who) { guest_panorama_tile_hook(&again, who, 3, true, nullptr); };
+    const auto set = [&](Character *who, bool chosen = true) { guest_panorama_tile_hook(&again, who, chosen ? 3 : -1, chosen, nullptr); };
     set(&idol);
     CHECK(phone_calls.clones == clones);
     set(&guest);
-    CHECK(phone_calls.clones == clones + 1 && phone_calls.active && phone_calls.shown == "Lemon");
+    CHECK(phone_calls.clones == clones + 1 && phone_calls.active && phone_calls.shown == "<align=center><color=#FFFFFF>Lemon");
+    CHECK(phone_calls.x == 58 && phone_calls.y == -30 && phone_calls.width == 116); // The middle of the tile.
     set(&idol);
     CHECK(phone_calls.clones == clones + 1 && !phone_calls.active);
     guest.short_name = text("Lime");
     set(&guest);
-    CHECK(phone_calls.clones == clones + 1 && phone_calls.active && phone_calls.shown == "Lime");
+    CHECK(phone_calls.clones == clones + 1 && phone_calls.active && phone_calls.shown == "<align=center><color=#FFFFFF>Lime");
+    guest.short_name = new Text{{}, 2, {0xb808, 0x3042}}; // Korean and Japanese, still without a place.
+    set(&guest, false);
+    CHECK(phone_calls.sent == "<align=center><color=#1F2F7A>\xeb\xa0\x88\xe3\x81\x82");
 
     // A missing voice is not waited for, a voice is.
     static bool silent = false;

@@ -1222,14 +1222,11 @@ void guest_collection_hook(void *self,Method *method) {
     if (self) guest_replace_table(object_class(self));
 }
 // A text of the tile brings font and material; its copy stands on the tile itself.
-void *guest_name_tile(void *tile,void *text,void *character) {
-    void *name=guests::at<void *>(character,guests::character_short_name);
+void *guest_name_tile(void *tile,void *text,void *name,const Vec2 &size,const Vec3 &position) {
     void *parent=text && name?phone_calls.transform(tile,nullptr):nullptr;
     void *copy=parent?phone_calls.clone(text,parent,false,nullptr):nullptr;
     void *transform=copy?phone_calls.transform(copy,nullptr):nullptr;
     if (!transform) return nullptr;
-    const Vec2 size{170,60};
-    const Vec3 position{0,0,0};
     phone_calls.set_size(transform,&size,nullptr);phone_calls.set_position(transform,&position,nullptr);
     phone_calls.set_wrap(copy,false,nullptr);
     phone_calls.set_size_min(copy,18,nullptr);phone_calls.set_size_max(copy,44,nullptr);
@@ -1243,7 +1240,10 @@ void guest_tile_hook(void *self,void *character,bool numbered,uint32_t valid,Met
     guest_tile_original(self,character,numbered,valid,method);
     if (!self || !guests::is_guest(character) || !phone_overlay.ready()) return;
     void *view=guests::at<void *>(self,guests::tile_view);
-    try { if (view) guest_name_tile(self,guests::at<void *>(view,guests::view_text),character); }
+    try {
+        if (view) guest_name_tile(self,guests::at<void *>(view,guests::view_text),
+                                  guests::at<void *>(character,guests::character_short_name),{170,60},{0,0,0});
+    }
     catch (...) {} // A tile without its name still works.
 }
 bool (*guest_voice_original)(void *,Method *);
@@ -1284,6 +1284,27 @@ void *(*guest_panorama_list_original)(void *,void *,Method *);
 void *guest_panorama_list_hook(void *self,void *characters,Method *method) {
     return guest_panorama_list_original(self,guest_with_owned(characters),method);
 }
+// The number that this text is copied from stands in the lower right corner of a white tile: its pivot is
+// (1, 0) and its letters are white. The name goes to the middle, dark until the blue of a chosen tile is under it.
+void *guest_panorama_name(void *character,bool chosen) {
+    void *name=guests::at<void *>(character,guests::character_short_name);
+    const int32_t length=name?guests::at<int32_t>(name,guests::text_length):0;
+    if (length<=0 || length>24) return nullptr;
+    const auto *letters=reinterpret_cast<const char16_t *>(static_cast<const char *>(name)+guests::text_first);
+    char text[160];
+    int used=snprintf(text,sizeof(text),"<align=center><color=%s>",chosen?"#FFFFFF":"#1F2F7A");
+    for (int32_t i=0;i<length;++i) { // Korean, Japanese or Latin: never outside the first plane.
+        const unsigned c=letters[i];
+        if (c<0x80) text[used++]=static_cast<char>(c);
+        else {
+            if (c<0x800) text[used++]=static_cast<char>(0xc0|(c>>6));
+            else { text[used++]=static_cast<char>(0xe0|(c>>12)); text[used++]=static_cast<char>(0x80|((c>>6)&63)); }
+            text[used++]=static_cast<char>(0x80|(c&63));
+        }
+    }
+    text[used]=0;
+    return phone_calls.string(text);
+}
 // These tiles are used again for other characters while the list is scrolled.
 struct { Weak tile, label; } guest_labels[48];
 void (*guest_panorama_tile_original)(void *,void *,int32_t,bool,Method *);
@@ -1302,8 +1323,10 @@ void guest_panorama_tile_hook(void *self,void *character,int32_t index,bool disa
         const bool guest=guests::is_guest(character);
         if (old) phone_calls.set_active(old,guest,nullptr);
         if (!guest) return;
-        if (old) phone_calls.set_text(label,guests::at<void *>(character,guests::character_short_name),nullptr);
-        else if (void *made=guest_name_tile(self,guests::at<void *>(self,guests::panorama_text),character)) {
+        void *name=guest_panorama_name(character,index>=0); // Without a place the index is -1.
+        if (!name) return;
+        if (old) phone_calls.set_text(label,name,nullptr);
+        else if (void *made=guest_name_tile(self,guests::at<void *>(self,guests::panorama_text),name,{116,60},{58,-30,0})) {
             place->tile.set(self);place->label.set(made);
         }
     } catch (...) {}
