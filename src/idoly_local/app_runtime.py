@@ -575,7 +575,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             if loaded is not None:  # The viewing account ran before in this process.
                 loaded.close_guests(master_dir)
         if media_mode:
-            from .guest_performers import open_guests, remove_guests
+            from .guest_performers import open_guests
             media_tag, master_tag = master_tag, open_guests(
                 schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
                 aes_cbc=aes_cbc)
@@ -586,12 +586,14 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             # The final response is rebased to the bound HTTP port below.
             prepare_master_tag(schema, master_tag, archive / "assets" / "master", "http://127.0.0.1")
         stage = "account"
-        state = State(root / ("media-state.db" if media_mode else "state.db"))
+        if guests:
+            from .guest_performers import CHOICES_NAME, GuestState
+            state = GuestState(root / "media-state.db", schema, master_dir, root / CHOICES_NAME)
+        else:
+            state = State(root / ("media-state.db" if media_mode else "state.db"))
         media_scenes = None
         if media_mode:
             from .media_runtime import prepare_media_profile
-            if not guests:
-                remove_guests(state, schema, profile, master_dir)
             media_scenes = prepare_media_profile(state, schema, profile, master_dir)
             runtime._log("감상용 전체 해금 프로필을 준비했습니다.")
         elif state.snapshot(profile) is None:

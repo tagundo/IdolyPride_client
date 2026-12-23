@@ -15,3 +15,5 @@ v0.3.8의 **감상용 전체 해금**에서 일반 촬영 업무와 장면 촬�
 감상 모드에는 별도의 버전과 여섯 개의 SQLCipher 마스터(`PhotoActivity`, `PhotoExpression`, `Costume`, `Hair`, `PhotoQuestMusic`, `PhotoQuestStage`)를 제공합니다. 마지막 두 표는 [숨겨진 곡과 스테이지의 표시·기간 조건](media-music-catalog.md)을 해제합니다. 나머지 원본 마스터와 서버의 원본 JSON·버전은 보존하며 일반 모드는 기존 마스터를 제공합니다. `Master.GetVersion`과 실제 `Master.Get` 버전을 일치시켜 이전 선택창 캐시를 갱신합니다. 기존 계정·의상 선택·성장·읽음 기록·잔액은 보존합니다.
 
 찍은 사진을 포토로 저장하는 기능은 별개이며 [사진 저장](photo-saving.md)에 있습니다. 감상 계정은 필름을 쓰지 않습니다.
+
+정규 아이돌이 아닌 사토미, 레몬, 라임, 코헤이의 의상은 [게스트 출연](guest-performers.md)에 있습니다.

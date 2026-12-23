@@ -4,17 +4,20 @@ Satomi, Lemon, Lime and Kohei have original 3D models, but no card, so the game 
 them in no cast. A Costume row names the body and a Hair row names hair and face, and the
 stage builds a performer from these three names alone. This module therefore gives every
 idol of the viewing account one more outfit for each guest body. Whoever wears it looks
-like the guest from head to foot and keeps the place, dance and voice of the idol.
+like the guest from head to foot and keeps the place, dance and voice of the idol. The
+heads of the three women also fit the idol's own outfits.
 
 The game reads both tables from encrypted packs and the server reads them from JSON, so
 both get the same rows. The installed files are never changed: the packs are copied under
 new names, and the rows for the server exist in memory only. When a pack cannot be copied
-completely, the game keeps the original tag, and no guest is offered or left on an idol.
+completely, the game keeps the original tag and no guest is offered. The account itself
+never holds a guest, so that an older app can open it.
 docs/guest-performers.md explains the choices.
 """
 from __future__ import annotations
 
 from contextlib import closing, suppress
+from dataclasses import replace
 import hashlib
 import hmac
 import json
@@ -27,6 +30,7 @@ from google.protobuf import message_factory
 from . import codec
 from .client_master_patch import _read, _replace
 from .gameplay import _Catalog
+from .state import FeatureChange, State
 
 TABLES = ("Costume", "Hair")
 TAG_NAME = "active-guest-master-tag.json"
@@ -42,25 +46,29 @@ class Outfit(NamedTuple):
 class Guest(NamedTuple):
     key: str
     names: tuple[str, str, str]
+    figure: str  # Picture in the outfit list and small figure; the game stops at a figure that does not exist.
     face: str  # mdl_chr_<face>_face
     hairs: tuple[str, ...]  # mdl_chr_<hair>_hair; the first one belongs to every outfit.
     outfits: tuple[Outfit, ...]
+    any_outfit: bool = True  # Head and neck also fit the outfits of the idols.
 
 
 _STAGE = ("ステージ衣装", "무대 의상", "Stage outfit")
 _CASUAL = ("普段着", "평상복", "Casual clothes")
-# Every model is original. The names are those of the masters and of the story scripts.
+# Every model is original. The names are those of the masters and of the story scripts. The outfit list shows only
+# pictures. Satomi has one of her own; Lemon and Lime have neither picture nor figure and borrow two that no idol
+# of the list wears, a blue and a red waistcoat; Kohei has a figure and an empty picture.
 GUESTS = (
-    Guest("stm", ("橋本さとみ", "하시모토 사토미", "Satomi Hashimoto"), "stm-base-00",
+    Guest("stm", ("橋本さとみ", "하시모토 사토미", "Satomi Hashimoto"), "stm-casl-00", "stm-base-00",
           ("stm-base-00", "stm-hair-00", "stm-hair-01", "stm-hair-02", "stm-hair-03"),
           (Outfit("stm-idol-02", _STAGE), Outfit("stm-casl-00", _CASUAL))),
-    Guest("lmn", ("大須賀れもん", "오스가 레몬", "Lemon Osuga"), "lmn-base-00", ("lmn-base-00",),
+    Guest("lmn", ("大須賀れもん", "오스가 레몬", "Lemon Osuga"), "chn-goch-00", "lmn-base-00", ("lmn-base-00",),
           (Outfit("lmn-idol-00", _STAGE), Outfit("lmn-casl-00", _CASUAL))),
-    Guest("lim", ("小南来夢", "코미나미 라임", "Lime Kominami"), "lim-base-00", ("lim-base-00",),
+    Guest("lim", ("小南来夢", "코미나미 라임", "Lime Kominami"), "cca-goch-00", "lim-base-00", ("lim-base-00",),
           (Outfit("lim-idol-00", _STAGE), Outfit("lim-casl-00", _CASUAL))),
-    Guest("koh", ("牧野航平", "마키노 코헤이", "Kohei Makino"), "koh-base-00", ("koh-base-00", "koh-schl-00"),
+    Guest("koh", ("牧野航平", "마키노 코헤이", "Kohei Makino"), "koh-casl-00", "koh-base-00", ("koh-base-00", "koh-schl-00"),
           (Outfit("koh-casl-00", ("スーツ", "정장", "Suit")),
-           Outfit("koh-schl-00", ("制服", "교복", "School uniform")))),
+           Outfit("koh-schl-00", ("制服", "교복", "School uniform"))), any_outfit=False),
 )
 _LANGUAGES = ("ja", "ko", "en")
 _WEARERS = frozenset((1, 3))  # Character types: the twenty idols and Mana.
@@ -80,15 +88,20 @@ def hair_id(idol, hair):
     return "hair-" + idol.removeprefix("char-") + _MARK + hair
 
 
-def guest_rows(characters, costumes, language="ja"):
+def guest_rows(characters, costumes, hairs, language="ja"):
     """The new Costume and Hair rows, in the form of the public master JSON."""
     at, new_costumes, new_hairs = _LANGUAGES.index(language), [], []
+    refused = {}  # What every free hair of an idol refuses: outfits of the small figures.
+    for hair in hairs:
+        if not hair["wearableCostumeIds"]:
+            refused.setdefault(hair["characterId"], {}).update(dict.fromkeys(hair["notWearableCostumeIds"]))
     for character in sorted(characters, key=lambda row: row["id"]):
         if character.get("type") not in _WEARERS:
             continue
         idol = character["id"]
         usual = costumes[character.get("defaultLiveCostumeId") or character["defaultCostumeId"]]
-        order = 0
+        every = [costume_id(idol, outfit.body) for guest in GUESTS for outfit in guest.outfits]
+        order = -100  # The lists count upwards.
         for guest in GUESTS:
             bodies = [costume_id(idol, outfit.body) for outfit in guest.outfits]
             for outfit, identity in zip(guest.outfits, bodies):
@@ -97,22 +110,25 @@ def guest_rows(characters, costumes, language="ja"):
                     "id": identity, "bodyAssetId": outfit.body, "characterId": idol, "order": order,
                     "name": f"{guest.names[at]} ({outfit.names[at]})", "releaseDate": usual["releaseDate"],
                     # The stage type is the one that every 3D scene accepts.
-                    "costumeTypeId": "idol", "sdAssetId": usual["sdAssetId"], "motifAssetId": usual["motifAssetId"],
+                    "costumeTypeId": "idol", "sdAssetId": guest.figure, "motifAssetId": usual["motifAssetId"],
                     "isUserUnavailable": False, "defaultHairId": hair_id(idol, guest.hairs[0]),
                     "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
             for number, hair in enumerate(guest.hairs, 1):
+                order += 1
                 new_hairs.append({
                     "id": hair_id(idol, hair), "hairAssetId": hair, "faceAssetId": guest.face,
-                    "sdHairAssetId": usual["sdAssetId"], "characterId": idol, "wearableCostumeIds": bodies,
-                    "fittingCostumeId": bodies[0], "order": order * 10 + number,
+                    "sdHairAssetId": usual["sdAssetId"], "characterId": idol,
+                    "wearableCostumeIds": [] if guest.any_outfit else bodies,
+                    "notWearableCostumeIds": [*refused.get(idol, ()), *(body for body in every if body not in bodies)]
+                    if guest.any_outfit else [],
+                    "fittingCostumeId": bodies[0], "order": order,
                     "name": guest.names[at] + (f" {number}" if number > 1 else ""),
-                    "releaseTime": usual["releaseDate"], "impossiblePhotoPoseTypes": [3],
-                    "notWearableCostumeIds": [], "isDisableAdmin": False})
+                    "releaseTime": usual["releaseDate"], "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
     return new_costumes, new_hairs
 
 
 def _kept_apart(hair, costumes_of):
-    """The outfits that a hair of the idol itself must refuse, or None while it already refuses all.
+    """The guest bodies that a hair of the idol itself must refuse, or None when it refuses them already.
 
     A hair with a list of allowed outfits never fits a guest. The others fit everything that they do not name.
     """
@@ -163,8 +179,8 @@ def open_guests(schema, master_tag, pack_dir, master_dir, language, *, aes_cbc=N
     try:
         catalog = _Catalog(master_dir)
         costumes = catalog.ids("Costume", required=True)
-        rows = {name: guest_rows(catalog.rows("Character", required=True), costumes, name)
-                for name in {language, "ja"}}
+        rows = {name: guest_rows(catalog.rows("Character", required=True), costumes,
+                                 catalog.rows("Hair", required=True), name) for name in {language, "ja"}}
         tag = json.loads(_read(path, _MAX_TAG).decode("utf-8"))
         patched = _patched_tag(schema, tag, Path(pack_dir), rows[language], aes_cbc or _aes_cbc)
         destination = path.with_name(TAG_NAME)
@@ -267,7 +283,10 @@ def _aes_cbc(encrypt, key, iv, data):
 
 
 def _mac_key(key, salt):
-    return hashlib.pbkdf2_hmac("sha512", key, bytes(byte ^ 0x3A for byte in salt), 2, 32)
+    """PBKDF2-HMAC-SHA512 with two rounds, spelled out because some Python builds lack hashlib.pbkdf2_hmac."""
+    first = hmac.digest(key, bytes(byte ^ 0x3A for byte in salt) + b"\0\0\0\1", "sha512")
+    second = hmac.digest(key, first, "sha512")
+    return bytes(a ^ b for a, b in zip(first, second))[:32]
 
 
 def _pages(raw):
@@ -303,29 +322,119 @@ def _encrypt(plain, key, salt, aes_cbc):
 
 # ---- The account ----
 
-def remove_guests(state, schema, profile, master_dir):
-    """Take guests off an account that can no longer show them. True when something changed."""
-    saved = state.snapshot(profile)
-    if saved is None or _MARK.encode() not in saved[0]:
-        return False
-    characters = _Catalog(master_dir).ids("Character", required=True)
-    costumes = _Catalog(master_dir).ids("Costume", required=True)
+CHOICES_NAME = "guest-performers.json"
+_NEWEST = 4_102_444_800_000  # The outfit list shows the newest first: guests lead it, in the order of GUESTS.
+# The outfit and the hair of an idol in everyday scenes and on the stage.
+_WORN = {"favorite": ("favoriteCostumeId", "favoriteHairId"), "live": ("liveCostumeId", "liveHairId")}
 
-    def change(payload):
-        snapshot = schema.response_type("/api.User/Get").FromString(payload)
-        for rows, field in ((snapshot.costumes, "costumeId"), (snapshot.hairs, "hairId")):
-            for index in reversed(range(len(rows))):
-                if is_guest(getattr(rows[index], field)):
-                    del rows[index]
+
+class GuestState(State):
+    """The viewing account as everybody sees it: with the guests, which are never stored in it.
+
+    An older app stops at the login when the account holds an outfit that its tables lack. The stored account
+    therefore stays as it was. Every reading adds the guests, every change takes them out again, and the guest
+    outfit that an idol wears is remembered beside the account, over the stored one.
+    """
+
+    def __init__(self, path, schema, master_dir, choices):
+        super().__init__(path)
+        costumes, hairs = _open_directories[Path(master_dir)]
+        self._message = schema.response_type("/api.User/Get")
+        self._rows = self._message(
+            costumes=[{"costumeId": row["id"], "checked": True, "obtainedTime": _NEWEST - at}
+                      for at, row in enumerate(costumes)],
+            hairs=[{"hairId": row["id"], "checked": True} for row in hairs]).SerializeToString()
+        self._outfits = {row["id"]: row for row in [*_Catalog(master_dir).rows("Costume"),
+                                                    *_Catalog(master_dir).rows("Hair")]}
+        self._choices_path = Path(choices)
+        try:
+            self._choices = json.loads(_read(self._choices_path, _MAX_CHOICES).decode("utf-8"))["profiles"]
+        except (OSError, ValueError, KeyError, TypeError):
+            self._choices = {}
+
+    def snapshot(self, profile):
+        stored = super().snapshot(profile)
+        return None if stored is None else (self._with_guests(stored[0], profile), stored[1])
+
+    def mutate_snapshot(self, profile, schema_sha256, callback, *, setting_info=None):
+        result, choices = None, None
+
+        def change(raw):
+            nonlocal result, choices
+            seen = self._with_guests(raw, profile)
+            result = callback(seen)
+            if result == seen or not isinstance(result, bytes):
+                return raw if result == seen else result
+            clean, choices = self._without_guests(result, raw)
+            return clean
+
+        super().mutate_snapshot(profile, schema_sha256, change, setting_info=setting_info)
+        self._remember(profile, choices)
+        return result
+
+    def mutate_feature(self, profile, schema_sha256, callback, *, receipt=None):
+        choices = None
+
+        def act(view):
+            nonlocal choices
+            raw = view.snapshot
+            view.snapshot = seen = self._with_guests(raw, profile)
+            change = callback(view)
+            if not isinstance(change, FeatureChange) or change.snapshot is None:
+                return change
+            if change.snapshot == seen:
+                return replace(change, snapshot=None)
+            clean, choices = self._without_guests(change.snapshot, raw)
+            return replace(change, snapshot=clean)
+
+        response = super().mutate_feature(profile, schema_sha256, act, receipt=receipt)
+        self._remember(profile, choices)
+        return response
+
+    def _with_guests(self, raw, profile):
+        worn = self._choices.get(profile)
+        if worn:
+            snapshot = self._message.FromString(raw)
+            for row in snapshot.characters:
+                for kind, (outfit, hair) in _WORN.items():
+                    choice = worn.get(row.characterId, {}).get(kind)
+                    if choice is not None and self._fits(row.characterId, *choice):
+                        setattr(row, outfit, choice[0])
+                        setattr(row, hair, choice[1])
+            raw = snapshot.SerializeToString()
+        return raw + self._rows  # Joined messages read as one with all rows.
+
+    def _fits(self, idol, *identities):
+        return all(self._outfits.get(identity, {}).get("characterId") == idol for identity in identities)
+
+    def _without_guests(self, payload, raw):
+        """The account to store, and what its idols wear of the guests."""
+        snapshot, stored, choices = self._message.FromString(payload), None, {}
+        _drop_rows(snapshot)
         for row in snapshot.characters:
-            master = characters.get(row.characterId)
-            for outfit, hair, usual in (("favoriteCostumeId", "favoriteHairId", "defaultCostumeId"),
-                                        ("liveCostumeId", "liveHairId", "defaultLiveCostumeId")):
-                if master is not None and (is_guest(getattr(row, outfit)) or is_guest(getattr(row, hair))):
-                    identity = master.get(usual) or master["defaultCostumeId"]
-                    setattr(row, outfit, identity)
-                    setattr(row, hair, costumes[identity]["defaultHairId"])
-        return snapshot.SerializeToString()
+            for kind, (outfit, hair) in _WORN.items():
+                if is_guest(getattr(row, outfit)) or is_guest(getattr(row, hair)):
+                    if stored is None:
+                        stored = {old.characterId: old for old in self._message.FromString(raw).characters}
+                    choices.setdefault(row.characterId, {})[kind] = [getattr(row, outfit), getattr(row, hair)]
+                    setattr(row, outfit, getattr(stored[row.characterId], outfit))
+                    setattr(row, hair, getattr(stored[row.characterId], hair))
+        return snapshot.SerializeToString(), choices
 
-    state.mutate_snapshot(profile, schema.fingerprint, change)
-    return True
+    def _remember(self, profile, choices):
+        if choices is None or choices == self._choices.get(profile, {}):
+            return
+        self._choices = {**self._choices, profile: choices}
+        # A full disk loses the outfit of a guest at the next start, never the account.
+        with suppress(OSError, ValueError):
+            _replace(self._choices_path, json.dumps({"schema": 1, "profiles": self._choices}, sort_keys=True).encode())
+
+
+_MAX_CHOICES = 256 * 1024
+
+
+def _drop_rows(snapshot):
+    for rows, field in ((snapshot.costumes, "costumeId"), (snapshot.hairs, "hairId")):
+        for index in reversed(range(len(rows))):
+            if is_guest(getattr(rows[index], field)):
+                del rows[index]
