@@ -1272,10 +1272,13 @@ class ActualRun:
         self.device.screenshot(f"{name}-{len(seen):02}")
 
     def dress_guest(self):
-        """The costume sheet of the song page: the middle place gets the fourth outfit of its list, one of an idol."""
+        """The costume sheet of the song page: the middle place gets the third outfit of its list.
+
+        After the two of Satomi that is the casual one of Ai. The fourth looks like Satomi's own stage outfit.
+        """
         steps = [("open", lambda path: path.endswith("/SelectArea/CostumeButton"), 0),
                  ("place", lambda path: "/CostumeSheet(" in path and "/CellsRoot/CostumeConfirmCell" in path, 2),
-                 ("outfit", lambda path: "/CostumeInfiniteSnapListCell(" in path and "/CostumeThumbnail/" in path, 3),
+                 ("outfit", lambda path: "/CostumeInfiniteSnapListCell(" in path and "/CostumeThumbnail/" in path, 2),
                  ("apply", lambda path: "/CostumeChangeSheet(" in path and "/Actions/Execute/" in path, 0)]
         state, seen = {"done": 0, "at": 0.0}, []
         def attempt():
