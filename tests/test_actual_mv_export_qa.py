@@ -2206,25 +2206,33 @@ def test_export_wait_allows_render_setup_before_the_clock_is_owned(tmp_path):
 
 
 def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch):
-    cell = "/Sheet/PanoramaCharacterSelectSheet(Clone)/List/PanoramaCharacterThumbnail(Clone)"
+    window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
+    sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
+    cell = sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)"
+    ahead = [window + "PanoramaTitleScreen(Clone)/ScreenCanvas/ScreenRoot/TitleTouchArea",
+             window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
     page = {"scrolled": False, "cast": [], "sheet": True}
 
     def snapshot():
         nodes = []
-        if page["sheet"]:
+        if ahead:
+            nodes.append(ui_node("button", ahead[0], (0, 0, 540, 1140)))
+        elif page["sheet"]:
             for i, label in enumerate(names if page["scrolled"] else ["", "", "", ""]):
                 box = (20 + 90 * i, 500, 100 + 90 * i, 580)
                 nodes.append(ui_node("button", cell, box, iid=900 + i))
                 nodes += [ui_node("text", cell + "/Number(Clone)", box, text=label, iid=920 + i)] if label else []
             nodes.append(ui_node("button", cell, (20, 600, 100, 680), iid=940))
-            nodes.append(ui_node("button", "/Sheet/DecideButton", (300, 800, 400, 850), text="결정", iid=950))
+            nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute", (300, 800, 400, 850), text="실행", iid=950))
         else:
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
         return {**live_page(decide=False), "nodes": nodes}
 
     def tap(snap, node, role, index):
-        if role == "qa_mv_panorama_decided":
+        if role == "qa_mv_panorama_next":
+            assert node["path"] == ahead.pop(0)
+        elif role == "qa_mv_panorama_decided":
             page["sheet"] = len(page["cast"]) < 5
         elif role != "qa_mv_view":
             page["cast"].append(node["label"])
@@ -2234,6 +2242,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     run.route = lambda *args, **kwargs: True
     run.device = SimpleNamespace(screenshot=lambda name: None)
     run.unity_list_swipe = lambda *args: page.update(scrolled=True)
+    run.tap_to_start = lambda snap: None
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     run.open_panorama()
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"

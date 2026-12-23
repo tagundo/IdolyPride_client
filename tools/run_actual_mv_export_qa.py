@@ -725,7 +725,10 @@ SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 
     ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
 # The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
 GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
-PANORAMA_LABEL, PANORAMA_CELL_PATH = r"360.*LIVE|LIVE.*360", re.compile(r"/PanoramaCharacter[^/]*Thumbnail[^/]*")
+PANORAMA_LABEL, PANORAMA_CELL_PATH = r"360.*LIVE|LIVE.*360", re.compile(r"/PanoramaCharacterThumbnail\(Clone\)")
+# The title and the song page before the sheet with the members, then that sheet itself (prefabs of 6.1.1).
+PANORAMA_NEXT = re.compile(r"/PanoramaTitleScreen\(Clone\)/.*/TitleTouchArea$|/PanoramaMusicSelectScreen\(Clone\)/.*/LargeFloatingActionButton(/Base/TouchArea)?$")
+PANORAMA_EXECUTE = re.compile(r"/PanoramaCharacterSelectSheet\(Clone\)/.*/Actions/Execute$")
 MUSIC_CELL_PATH = re.compile(r"Music[A-Za-z]*(List|Cell)")
 STAGE_CELL_PATH = re.compile(r"Stage[A-Za-z]*(List|Cell)")
 SONG_SWIPE_LIMIT = 40
@@ -1313,17 +1316,21 @@ class ActualRun:
                            key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
             if tiles and state["picked"] < len(names):
                 name = names[state["picked"]]
-                named = [b for b in tiles if name in b["label"] and b["bounds"][3] < snap["screen"]["height"] * 0.88]
+                named = [b for b in tiles if name in b["label"] and b["bounds"][3] < snap["screen"]["height"] * 0.95]
                 if not named:
                     self.unity_list_swipe(snap, tiles, 1)
                     state["at"] = time.monotonic()
                 elif touch(named[0], "qa_mv_panorama_guest", {"name": name}):
                     state["picked"] += 1
                 return None
-            decide = choose_route_button(self.ui, snap, DECIDE_LABEL, DECIDE_NAME, prefer=OVERLAY_PATH)
-            if decide is not None and not (tiles and state["decided"]):
-                state["decided"] = bool(tiles) and touch(decide, "qa_mv_panorama_decided", {"label": decide["label"]})
-            elif tiles:
+            if not tiles:
+                ahead = next((b for b in buttons if PANORAMA_NEXT.search(b["path"])), None)
+                touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
+                return None
+            execute = next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None)
+            if execute is not None and not state["decided"]:
+                state["decided"] = touch(execute, "qa_mv_panorama_decided", {"members": state["picked"]})
+            else:  # The song has more members than there are guests.
                 state["decided"] = False
                 idols = [b for b in tiles if not any(name in b["label"] for name in names)]
                 index = state["picked"] - len(names)
@@ -1332,7 +1339,11 @@ class ActualRun:
             return None
         self.route(PANORAMA_LABEL, r"Panorama", arrived=lambda snap: not any(b["path"].endswith(IDOLS_PHOTOGRAPHY) for b in self.ui.buttons(snap)))
         self.wait(attempt, 420, "panorama_step_unavailable")
-        time.sleep(60)  # The scene loads its models; there is no observer for it.
+        for _ in range(18):  # The scene loads its models; there is no observer for it.
+            snap = self.explorer._snapshot()
+            if snap.get("ok") is True and not self.handle_dialog(snap):
+                self.tap_to_start(snap)
+            time.sleep(5)
 
     def select_song(self):
         """Touch the requested song in the Live photography song list.
