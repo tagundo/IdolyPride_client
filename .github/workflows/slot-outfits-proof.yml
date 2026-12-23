@@ -1,0 +1,35 @@
+name: Collect slot outfit screenshots from the verified Android run
+on:
+  push:
+    branches: [qa/slot-outfits-02e35e5]
+    paths: [.github/workflows/slot-outfits-proof.yml]
+
+permissions:
+  actions: read
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51270403259
+          name: redroid-actual-mv-proof-direct-30-55510e9d6f741613481b89d2976c46fca515d8ef-1
+          path: proof
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slot-outfits-sheet-51270403259
+          path: |
+            proof/runtime/wardrobe-*.png
+            proof/runtime/phase-journal.json
+            proof/runtime/runtime-report.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slot-outfits-playback-51270403259
+          path: proof/runtime/guest-look-*.png
+          if-no-files-found: error
+          retention-days: 7
