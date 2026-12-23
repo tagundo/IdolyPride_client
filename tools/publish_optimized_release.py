@@ -35,7 +35,7 @@ RELEASE_VERSION, TAG = None, None
 RELEASE_NAMES = {}
 BASELINE = "50e349f4db6db0d3122bdc09c3b06307145f814f"
 MIB, CHUNK = 1024 * 1024, 128 * 1024
-MAX_JSON, MAX_PROOF = 8 * MIB, 8 * MIB
+MAX_JSON, MAX_PROOF = 8 * MIB, 32 * MIB  # One report, and all reports of the five jobs (7.8 MB on 2026-12-23).
 IPA = "IdolyPride-6.1.1-Unified-iOS.ipa"
 APK = "IdolyPride-Local-Server-Android.apk"
 QA_APK = "IdolyPride-Local-Server-Android-x86_64-QA.apk"
@@ -1107,7 +1107,7 @@ class GitHub:
 
 def release_title():
     require_release()
-    return "아이프라 로컬 " + RELEASE_VERSION + " · 1·2차 복원: 라이브·상점·메시지·사진 저장"
+    return "아이프라 로컬 " + RELEASE_VERSION + " · 1·2차 복원, 게스트와 같은 아이돌의 MV 출연"
 
 
 def release_scope_lines():
@@ -1172,7 +1172,8 @@ def release_body(source, run, publication, artifacts, metrics, android_clients=(
              "- 상점·마켓·교환소, 급여, VENUS 랭크를 무료 다이아와 게임 재화만으로 이용합니다. 다른 플레이어와의 순위는 없습니다.",
              "- 사진 저장: 촬영한 사진을 필름으로 포토에 저장하고 유닛에 장착합니다. 서버와 함께 새 게임 클라이언트를 설치해야 합니다. 사진은 계정 ZIP에 들어가며, 사진이 든 ZIP은 이전 버전에서 가져올 수 없습니다.",
              "- 감상 계정: 칭호 1,265개, 메모리얼 포토 262장, 360 LIVE 16곡을 엽니다. 외출을 포함해 찍은 사진도 저장하며 필름은 줄지 않습니다.",
-             "- 게스트 출연: 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 아이돌의 의상으로 출연시키고, 메인 아이돌 한 명을 여러 자리에 세웁니다. 게임에 있던 원본 모델을 쓰며 목소리는 바뀌지 않습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source + "/docs/guest-performers.md)에 있습니다.",
+             "- 게스트 출연: 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 아이돌의 의상으로 출연시킵니다. 게임에 있던 원본 모델을 쓰며 목소리는 바뀌지 않습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source + "/docs/guest-performers.md)에 있습니다.",
+             "- 같은 아이돌을 여러 자리에: 감상 모드의 촬영에서 이미 고른 아이돌을 다시 누르면 다음 자리에 한 번 더 섭니다. 이때 의상은 모두 같습니다. 자리마다 다른 의상은 메인 아이돌 한 명의 옷장을 다른 아이돌에게 입히는 방법으로 됩니다. 새 게임 클라이언트가 필요하며 360° LIVE에는 없습니다. 쓰는 방법은 위의 안내에 있습니다.",
              "- 한국어 라벨: 가챠 연출과 재능 개화 결과 등에서 한글만 밀려 보이던 글자의 위치를 고쳤습니다. 새 게임 클라이언트에 들어 있습니다.",
              "- 전화와 메시지: 감상 계정에서 대화 1,854편과 음성 전화 549통을 다시 볼 수 있습니다. 일반 계정에는 신뢰도·카드 스토리·지역 진행에 따라 새 대화가 도착하고, 끝낸 대화와 그 전화를 다시 엽니다. 음성은 처음 들을 때 인터넷에서 받습니다.",
              "- 전화 한국어 자막: 통합 IPA에서 게임 언어가 한국어일 때 전화 404통에 나옵니다. 이번 Android 서버 APK에는 자막 자료가 없습니다.",
@@ -1343,6 +1344,8 @@ def main(argv=None):
                                   "reused_unchanged": True, "new_download_verification_this_release": False}
                                  for row in COMPANIONS])
         write_json(state_path, state)
+        # Before anything leaves the runner: a second attempt cannot reuse the branch of the downloads.
+        metadata_files = copy_metadata(directories, args.output)
         branch = "downloads/optimized-v" + RELEASE_VERSION + "-source-" + args.source_commit
         publish_dir = args.work/"lfs-publication"
         publish_dir.mkdir(mode=0o700)
@@ -1374,7 +1377,6 @@ def main(argv=None):
         body = release_body(args.source_commit, args.run_id, publication, state["artifacts"], metrics,
                             android_clients=state["android_clients"], companions=state["companions"])
         (args.output/"RELEASE.md").write_text(body, encoding="utf-8")
-        metadata_files = copy_metadata(directories, args.output)
         state.update(status="READY_TO_PUBLISH", branch=branch, publication_commit=publication["commit"],
                      full_remote_download_SHA256_verified=True, report_files=metadata_files,
                      resources=guard.report())

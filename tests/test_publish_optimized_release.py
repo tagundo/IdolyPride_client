@@ -207,6 +207,24 @@ def test_metadata_copy_refuses_symlink_and_never_materializes_binaries(tmp_path)
         publisher.copy_metadata({"another": source}, tmp_path/"other-output")
 
 
+def test_all_reports_of_a_real_build_fit_and_are_checked_before_the_first_upload(tmp_path):
+    # The reports of run 51233080843 have 7,777,597 bytes; the Korean client alone has 2.3 MB.
+    directories = {}
+    for role, size in (("portable", 48553), ("performance", 97925), ("android", 516589),
+                       ("android-clients", 4802613), ("ios-unified", 2311917)):
+        directories[role] = tmp_path/role
+        directories[role].mkdir()
+        for index in range(3):
+            (directories[role]/f"report-{index}.json").write_bytes(b" " * (size // 3 + 1))
+    output = tmp_path/"output"
+    output.mkdir()
+    assert len(publisher.copy_metadata(directories, output)) == 15
+    source = Path(publisher.__file__).read_text(encoding="utf-8")
+    main = source[source.index("def main("):]
+    assert main.count("copy_metadata(") == 1
+    assert main.index("copy_metadata(") < main.index("delivery.publish(") < main.index("github.publish(")
+
+
 class TinyGuard:
     def __init__(self):
         self.samples = 0
