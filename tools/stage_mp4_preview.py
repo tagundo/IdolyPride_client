@@ -29,7 +29,7 @@ REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-mp4-preview.yml"
 CODEC_WORKFLOW = ".github/workflows/verify-mp4-codecs.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
-VERSION = "2026.12.22.2"
+VERSION = "2026.12.23.1"
 APK = "IdolyPride-Unified-" + VERSION + "-prototype.apk"
 APK_REPORT = APK.removesuffix(".apk") + ".provenance.json"
 VERIFICATION = "MP4-PREVIEW-VERIFICATION.json"
@@ -76,8 +76,11 @@ def update_notes(source):
     """What an owner must read before installing; the guide has the details."""
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
-            "- **2026.12.22.1에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
-            "사진이 든 계정 ZIP은 그 앱에서 가져올 수 없습니다.\n"
+            "**새로 추가:** 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 "
+            "출연시킬 수 있습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source
+            + "/docs/guest-performers.md)에 있습니다.\n\n"
+            "- **2026.12.22.1이나 2026.12.22.2에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
+            "사진이 든 계정 ZIP은 2026.12.22.1에서 가져올 수 없습니다.\n"
             "- **2026.11.23.10 이하에서 올리면** 이 버전이 한 번 연 데이터는 이전 앱에서 계정 목록, 내보내기, 가져오기, 복원을 할 수 없고, "
             "영역 1을 끝낸 계정은 이전 앱의 홈에 들어가지 못합니다. 내보내기에서 오류가 나면 안내의 2번을 따르세요.\n\n"
             "새 기능, 켜는 방법, 로컬 규칙과 기기에서 확인할 것은 [2차 복원 안내](https://github.com/" + REPO
@@ -316,7 +319,7 @@ def ios_files(folder, source):
                 need(hashlib.file_digest(incoming, "sha256").hexdigest() == members[row.filename], "ipa_member_bytes_differ")
         app = "Payload/IDOLY PRIDE.app/"
         info = plistlib.loads(archive.read(app + "Info.plist"))
-        need(info.get("CFBundleVersion") == "2026.1222.2", "ipa_preview_version_differs")
+        need(info.get("CFBundleVersion") == "2026.1223.1", "ipa_preview_version_differs")
         need(members[app + "Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer"] == native["post_sign_binary_sha256"]
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")
