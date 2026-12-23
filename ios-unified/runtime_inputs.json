@@ -188,6 +188,7 @@
     "idoly_local.gameplay",
     "idoly_local.gifts",
     "idoly_local.grants",
+    "idoly_local.guest_performers",
     "idoly_local.h2_server",
     "idoly_local.home_talk",
     "idoly_local.initial_inventory",
