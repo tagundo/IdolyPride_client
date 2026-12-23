@@ -933,7 +933,9 @@ void poll_same_idol_pick() {
     if (!same_idol_installed.load(std::memory_order_acquire) || turn++%5) return;
     char reply[65],response[4161];*reply=0;*response=0;
     const bool answered=exchange_http("GET","/client/same-idol-pick",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1);
-    same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
+    static unsigned missed=0; // One slow answer keeps the switch, so that taps do not change their meaning.
+    missed=answered?0:missed+1;
+    if (answered || missed>=3) same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
 }
 #else
 inline void poll_same_idol_pick() {}
