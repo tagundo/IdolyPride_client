@@ -75,6 +75,25 @@ def record_unit(tx, area: dict, quest: str, deck: str, positions, rank: tuple[in
     tx.store(RECORDS, document)
 
 
+def wear_known_outfits(result, catalog) -> None:
+    """Give an idol her usual outfit where the stored result names one that the game no longer has.
+
+    A guest or the double of an idol wears an outfit that exists only while the
+    server offers it (``guest_performers``), and the game cannot show a replay
+    without its row. The stored result keeps the name.
+    """
+    costumes, hairs, idols = (catalog.ids(name) for name in ("Costume", "Hair", "Character"))
+    for player in result.userInfos:
+        for card in player.userDeck.cards:
+            if card.displayCostumeId in {"", *costumes} and card.displayHairId in {"", *hairs}:
+                continue
+            idol = idols.get(card.displayCharacterId, {})
+            identity = idol.get("defaultLiveCostumeId") or idol.get("defaultCostumeId")
+            hair = costumes.get(identity, {}).get("defaultHairId")
+            if hair in hairs:
+                card.displayCostumeId, card.displayHairId = identity, hair
+
+
 class LiveReplays(Feature):
     """The list shows only the player's own clear: a private server has no other managers."""
 
@@ -123,6 +142,7 @@ class LiveReplays(Feature):
             raise ClientRefusal(RpcCode.NOT_FOUND, "Local live result is not kept", ClientError.LIVE_RESULT_NOT_FOUND)
         live = self.context.schema.response_type(_START).FromString(found[1])
         response.result.CopyFrom(live.result)
+        wear_known_outfits(response.result, self.context.catalog)
         response.rankPatterns.extend(live.rankPatterns)
 
     def _log(self, request, response):
