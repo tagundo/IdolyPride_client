@@ -113,7 +113,12 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     installer = (IOS / "static_install.hpp").read_text()
     decided = installer.split("unsigned extra_of(", 1)[1].split("\n}\n", 1)[0]
     assert all(f"at==pin::{name}.rva" in decided for name in rows)
-    assert all(installer.count(f"{{HOOK({name},") == 1 for name in hooked) and installer.count("),extra_pick},") == 4
+    # A swapped pair would hand a place number to the tile hook, so each whole row is compared.
+    for name, hook in (("live_initialize", "live"), ("tile_click", "click"), ("place_reset", "reset"),
+                       ("sheet_button", "sheet_button")):
+        row = f"{{HOOK(same_idol_{name},same_idol_{hook}_hook,same_idol_{hook}_original),extra_pick}},"
+        assert installer.count(row) == 1, name
+    assert installer.count("),extra_pick},") == 4
     assert "same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);" in installer
     assert (IOS / "transport.hpp").read_text().count("        poll_same_idol_pick();\n") == 1
 

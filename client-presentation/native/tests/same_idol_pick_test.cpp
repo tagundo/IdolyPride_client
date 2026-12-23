@@ -155,6 +155,20 @@ int main() {
     CHECK(screen.stands(0, nullptr) && screen.mana.index.value == -1); // Off until the server has answered.
     poll(1);
     CHECK(asked == 1);
+    // The start of the live tab alone made the screen known, before the sheet button is ever touched.
+    tap(screen.mana); tap(screen.mana);
+    CHECK(screen.stands(0, &screen.mana) && screen.stands(1, &screen.mana));
+    tap_place(1); tap_place(0);
+    CHECK(screen.stands(0, nullptr) && screen.stands(1, nullptr) && screen.mana.index.value == -1);
+    // The switch goes off while she stands twice: her tile removes one place, and the other can still be removed.
+    tap(screen.mana); tap(screen.kotono); tap(screen.mana); tap_place(1);
+    CHECK(screen.stands(0, &screen.mana) && screen.stands(1, nullptr) && screen.stands(2, &screen.mana));
+    same_idol_session.on.store(false);
+    tap(screen.mana);
+    CHECK(!screen.stands(0, &screen.mana) != !screen.stands(2, &screen.mana));
+    tap_place(screen.stands(0, &screen.mana) ? 0 : 2);
+    CHECK(screen.stands(0, nullptr) && screen.stands(2, nullptr) && screen.mana.index.value == -1);
+    same_idol_session.on.store(true);
     tap(screen.mana); tap(screen.kotono);
     same_idol_sheet_button_hook(&screen.live, nullptr);
     CHECK(sheets == 1); // Different idols keep the sheet.

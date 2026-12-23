@@ -140,13 +140,14 @@ template <class Original, class SetIndex> void click(void *list, void *tile, boo
 template <class Original, class SetIndex> void reset(void *list, int32_t place, bool live, Original original, SetIndex set_index) {
     Cast cast;
     if (!live || !cast_of(list, cast) || place < 0 || place >= cast.count || !cast.places[place]) return original();
-    // A cast without equal idols gets the original alone: nothing is written, whatever the switch says.
-    if (!repeated(cast)) return original();
     const void *id = id_of(cast.places[place]);
     void *model = model_of_id(list, id), *index = index_of_model(model);
     if (!index) return original();
     // The original clears the place of the tile that shows this number, so her tile shows it for the call.
     const int32_t shown = at<int32_t>(index, property_value);
+    // An ordinary cast gets the original alone: nothing is written. The tile of an idol who stood twice
+    // while the switch went off can show no place although she still has one.
+    if (shown == place && !repeated(cast)) return original();
     put(index, property_value, place);
     original();
     if (!cast_of(list, cast) || place >= cast.count) return;
