@@ -209,6 +209,24 @@ void outfits_test(Screen &screen) {
     same_idol_change_hook(&song,&a.master,&green,nullptr);
     CHECK(shared_changes==4);
     play(dressed);
+    // Return from playback with a fresh cast and the game's collapsed fallback.
+    same_idol_outfits.enter(nullptr);
+    Idol restored_a("char-ktn"), restored_b("char-mna");
+    Array restored{{},5,{&restored_a.owned,&restored_b.owned,&restored_a.owned,&restored_b.owned,&restored_a.owned}};
+    Song returned{{},&restored};
+    same_idol_song_hook(&returned,nullptr,nullptr,nullptr);
+    RowClosure sheet{{},&returned};
+    Confirm again{{},&returned};
+    for (int place : order) {
+        Indexed item{{},static_cast<Character *>(restored.items[place]),place};
+        ActorPair pair=same_idol_outfits.row(&sheet,&item,{item.user,&green});
+        CHECK(pair.actor==dressed[place]);
+    }
+    for (int i=0;i<5;++i)
+        CHECK(same_idol_outfits.project(&again,restored.items[i],&green)==dressed[i]);
+    CHECK(retained==5);
+    same_idol_song_hook(&song,nullptr,nullptr,nullptr);
+    open(dressed);
     same_idol_session.on.store(false);
     edit(song,2,a,green); play(original);
     CHECK(shared_changes==5);

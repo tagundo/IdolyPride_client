@@ -872,8 +872,8 @@ void (*same_idol_click_original)(void *,void *,Method *);
 void (*same_idol_reset_original)(void *,int32_t,Method *);
 VoidMethod same_idol_reset_all_original;
 bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
-// ActorCostume already pairs the costume with its compatible hair. Keep only
-// edited places rooted. The screen, cast and per-enumeration closures are weak:
+// ActorCostume pairs each costume with its compatible hair. Keep up to five
+// actors rooted for replay. The screen, cast and per-enumeration closures are weak:
 // no Unity screen is kept alive by the slot choices.
 struct ActorPair { void *character, *actor; };
 struct PlaceOutfits {
@@ -882,17 +882,46 @@ struct PlaceOutfits {
     int32_t order[same_idol::max_places]{}, rows=0, next=0;
     const void *replacement=nullptr;
 
-    void clear() {
-        for (auto &handle : actors) {
-            if (handle) weak_free(handle);
-            handle=0;
+    // On return from a 3D MV the game reconstructs the song screen, users and
+    // array, with just the last costume per character. Carry confirmed actors
+    // through that transition only for the same ordered character IDs.
+    struct Id {
+        int32_t length=0;
+        char16_t text[same_idol::max_id]{};
+        bool match(const void *id,bool save) {
+            if (!id) return false;
+            const auto n=same_idol::at<int32_t>(id,same_idol::text_length);
+            if (n<=0 || n>same_idol::max_id) return false;
+            const auto *data=static_cast<const char *>(id)+same_idol::text_first;
+            if (!save) return n==length && !std::memcmp(text,data,n*sizeof(char16_t));
+            length=n;
+            std::memcpy(text,data,n*sizeof(char16_t));
+            return true;
         }
+    } confirmed[same_idol::max_places];
+    int32_t confirmed_count=0;
+    bool same_cast(const same_idol::Cast &current,bool save=false) {
+        if (!save && confirmed_count!=current.count) return false;
+        for (int32_t i=0;i<current.count;++i)
+            if (!confirmed[i].match(same_idol::id_of(current.places[i]),save)) return false;
+        return true;
+    }
+    void detach() {
         for (auto &wearer : wearers) wearer.clear();
         members.clear(); sheet_rows.clear(); confirmation.clear();
         rows=next=0;
     }
+    void clear() {
+        detach();
+        confirmed_count=0;
+        for (auto &handle : actors) {
+            if (handle) weak_free(handle);
+            handle=0;
+        }
+    }
     void enter(void *owner) {
-        clear();
+        if (confirmed_count && same_idol_session.on.load(std::memory_order_acquire)) detach();
+        else clear();
         screen.set(owner);
     }
     bool cast(void *owner,same_idol::Cast &out) {
@@ -903,15 +932,15 @@ struct PlaceOutfits {
         if (size<2 || size>same_idol::max_places) { clear(); return false; }
         out={reinterpret_cast<void *const *>(static_cast<char *>(array)+same_idol::array_first),int32_t(size)};
         if (!same_idol::repeated(out)) { clear(); return false; }
-        // A replacement array or a change in place invalidates the sheet order
-        // and all previous choices, even if the new cast also contains doubles.
+        // Rebuild the UI order whenever any of its managed objects changed.
         bool changed=array!=members.get();
         for (int32_t i=0;i<out.count;++i) {
             if (!out.places[i]) { clear(); return false; }
             changed=changed || wearers[i].get()!=out.places[i];
         }
         if (changed) {
-            clear();
+            if (same_cast(out)) detach();
+            else clear();
             members.set(array);
             for (int32_t i=0;i<out.count;++i) wearers[i].set(out.places[i]);
         }
@@ -959,6 +988,7 @@ struct PlaceOutfits {
         if (!handle) return false;
         if (actors[place]) weak_free(actors[place]);
         actors[place]=handle;
+        confirmed_count=0; // This edit has not been submitted yet.
         return true;
     }
     // Confirm projects _selectedCharacters in stage order into a single list
@@ -971,7 +1001,17 @@ struct PlaceOutfits {
         if (next==current.count) next=0;
         if (next<0 || current.places[next]!=user) { next=-1; return fallback; }
         const int32_t place=next++;
-        return duplicate(current,place)?chosen(place,fallback):fallback;
+        bool edited=false;
+        for (auto handle : actors) if (handle) edited=true;
+        if (!edited) return fallback;
+        // Snapshot the untouched duplicates too: after playback the game's
+        // fallback will be the last selected outfit, not the original default.
+        if (duplicate(current,place) && !actors[place])
+            actors[place]=font_strong(fallback,false);
+        // Some songs use only the first few positions. Keep the whole cast
+        // identity even when the selector is enumerated for those places only.
+        if (!confirmed_count && same_cast(current,true)) confirmed_count=current.count;
+        return chosen(place,fallback);
     }
 };
 PlaceOutfits same_idol_outfits;
@@ -1048,7 +1088,9 @@ void same_idol_show(void *model,int32_t place) {
     reinterpret_cast<Set>(image_base+entry)(model,place,nullptr);
 }
 void same_idol_click_hook(void *self,void *tile,Method *method) {
-    same_idol::click(self,tile,same_idol_enabled() && same_idol_session.adds(self,same_idol_read),
+    const bool live=same_idol_enabled() && same_idol_session.adds(self,same_idol_read);
+    if (live) same_idol_outfits.clear(); // Explicitly picking a cast starts a new set.
+    same_idol::click(self,tile,live,
         [&] { same_idol_click_original(self,tile,method); },same_idol_show);
 }
 void same_idol_reset_hook(void *self,int32_t place,Method *method) {

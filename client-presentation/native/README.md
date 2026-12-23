@@ -213,8 +213,9 @@ the position sheet is hooked at the handler of its button, into which the compil
 only through the kernel (`process_vm_readv`, `vm_read_overwrite`), because it may be gone. `tools/audit_same_idol_pick.py` derives the
 iOS rows and proves the object offsets of the header in both clients. What to press and the limits are in
 [the guest page](../../docs/guest-performers.md). On the song screen, `PlaceOutfits` maps the sorted costume cells to
-their original stage positions. A selection for a duplicate is kept for that screen and cast only. Confirmation reads
-the selected costume and hair in stage order. This path still needs an in-game check.
+their original stage positions. Confirmation reads the selected costume and hair in stage order. On return from
+the MV, the game can recreate the song screen with one preference per idol. The bridge retains the projected looks
+of repeated idols for the same ordered cast until the user picks a new cast, including any unchanged default.
 
 ## Korean labels
 
