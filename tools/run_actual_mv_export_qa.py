@@ -620,7 +620,10 @@ GUEST_CASTS = {
     # The three women in stage outfits of fran, kana and miho.
     "borrowed": {"char-kor": ("cos-kor-idol-00", "stm-base-00"), "char-kan": ("cos-kan-idol-00", "lmn-base-00"),
                  "char-mhk": ("cos-mhk-idol-00", "lim-base-00")},
-    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"}}
+    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"},
+    # Three times Kotono, the first favourite of a new account, in three of her outfits.
+    "doubles": {idol: (f"cos-{idol[5:]}-guest-ktn-{outfit}", f"ktn-{outfit}")
+                for idol, outfit in (("char-kor", "idol-00"), ("char-kan", "xmas-00"), ("char-mhk", "idol-02"))}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 

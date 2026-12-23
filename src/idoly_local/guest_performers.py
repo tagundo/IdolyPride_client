@@ -7,6 +7,10 @@ idol of the viewing account one more outfit for each guest body. Whoever wears i
 like the guest from head to foot and keeps the place, dance and voice of the idol. The
 heads of the three women also fit the idol's own outfits.
 
+A cast holds every idol once, but the stage accepts equal performers. The first favourite
+idol of the profile is therefore offered in the same way, with the whole wardrobe: the
+others wear her complete models, and she can stand in every place of a song.
+
 The game reads both tables from encrypted packs and the server reads them from JSON, so
 both get the same rows. The installed files are never changed: the packs are copied under
 new names, and the rows for the server exist in memory only. When a pack cannot be copied
@@ -89,7 +93,33 @@ def hair_id(idol, hair):
     return "hair-" + idol.removeprefix("char-") + _MARK + hair
 
 
-def guest_rows(characters, costumes, hairs, language="ja"):
+def double_rows(double, idol, costumes, hairs):
+    """The wardrobe of one idol for another one: every outfit with the hairs that belong to it."""
+    def renamed(identity):
+        kind, name = identity.split("-", 1)
+        return f"{kind}-{idol.removeprefix('char-')}{_MARK}{name}"
+
+    outfits = [row for row in costumes if row["characterId"] == double
+               and not row["isDisableAdmin"] and not row["isUserUnavailable"]]
+    usable, new_hairs = {row["id"] for row in outfits}, []
+    for row in hairs:
+        if row["characterId"] != double or row["isDisableAdmin"]:
+            continue
+        allowed = row["wearableCostumeIds"] or [outfit["id"] for outfit in outfits]
+        worn = [renamed(name) for name in allowed if name in usable and name not in row["notWearableCostumeIds"]]
+        if worn:  # An empty list would fit every outfit of the wearer.
+            fitting = renamed(row["fittingCostumeId"])
+            new_hairs.append({**row, "id": renamed(row["id"]), "characterId": idol, "wearableCostumeIds": worn,
+                              "notWearableCostumeIds": [], "fittingCostumeId": fitting if fitting in worn else worn[0]})
+    known = {row["id"] for row in new_hairs}
+    new_costumes = [{**row, "id": renamed(row["id"]), "characterId": idol, "defaultHairId": renamed(row["defaultHairId"])}
+                    for row in outfits]
+    if any(row["defaultHairId"] not in known for row in new_costumes):
+        raise ValueError("An outfit of the double has no hair")
+    return new_costumes, new_hairs
+
+
+def guest_rows(characters, costumes, hairs, language="ja", double=None):
     """The new Costume and Hair rows, in the form of the public master JSON."""
     at, new_costumes, new_hairs = _LANGUAGES.index(language), [], []
     refused = {}  # What every free hair of an idol refuses: outfits of the small figures.
@@ -128,6 +158,9 @@ def guest_rows(characters, costumes, hairs, language="ja"):
                     "fittingCostumeId": bodies[0], "order": order,
                     "name": guest.names[at] + (f" {number}" if number > 1 else ""),
                     "releaseTime": usual["releaseDate"], "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
+        if double is not None and double != idol:
+            for rows, more in zip((new_costumes, new_hairs), double_rows(double, idol, costumes.values(), hairs)):
+                rows += more
     return new_costumes, new_hairs
 
 
@@ -187,7 +220,18 @@ def close_guests(master_dir):
 
 # ---- The packs that the game reads ----
 
-def open_guests(schema, master_tag, pack_dir, master_dir, language, *, aes_cbc=None) -> Path:
+def favorite_idol(schema, path, profile, master_dir):
+    """The first favourite of the profile, when it is an idol who can perform."""
+    stored, catalog = State(path).snapshot(profile) if path.exists() else None, _Catalog(master_dir)
+    if stored is None:  # The account is about to be made, with these favourites.
+        chosen = [name for row in catalog.rows("Setting") for name in row.get("tutorialPhotoShootingCharacterIds", ())]
+    else:
+        chosen = schema.response_type("/api.User/Get").FromString(stored[0]).profile.favoriteCharacterIds
+    characters = catalog.ids("Character")
+    return next((name for name in chosen if characters.get(name, {}).get("type") in _WEARERS), None)
+
+
+def open_guests(schema, master_tag, pack_dir, master_dir, language, *, double=None, aes_cbc=None) -> Path:
     """The tag to serve: with both packs copied and the server's tables extended, or ``master_tag`` itself."""
     path, master_dir = Path(master_tag), Path(master_dir)
     close_guests(master_dir)
@@ -195,7 +239,7 @@ def open_guests(schema, master_tag, pack_dir, master_dir, language, *, aes_cbc=N
         catalog = _Catalog(master_dir)
         costumes = catalog.ids("Costume", required=True)
         rows = {name: guest_rows(catalog.rows("Character", required=True), costumes,
-                                 catalog.rows("Hair", required=True), name) for name in {language, "ja"}}
+                                 catalog.rows("Hair", required=True), name, double) for name in {language, "ja"}}
         tag = json.loads(_read(path, _MAX_TAG).decode("utf-8"))
         patched = _patched_tag(schema, tag, Path(pack_dir), rows[language], aes_cbc or _aes_cbc)
         destination = path.with_name(TAG_NAME)
@@ -338,9 +382,15 @@ def _encrypt(plain, key, salt, aes_cbc):
 # ---- The account ----
 
 CHOICES_NAME = "guest-performers.json"
-_NEWEST = 4_102_444_800_000  # The outfit list shows the newest first: guests lead it, in the order of GUESTS.
+# The outfit list shows the newest first: guests lead it, in the order of GUESTS, and the wardrobe of the double ends it.
+_NEWEST = 4_102_444_800_000
 # The outfit and the hair of an idol in everyday scenes and on the stage.
 _WORN = {"favorite": ("favoriteCostumeId", "favoriteHairId"), "live": ("liveCostumeId", "liveHairId")}
+
+
+def _is_character(row):
+    """Whether the outfit belongs to one of GUESTS, not to the double."""
+    return any(row["bodyAssetId"] == outfit.body for guest in GUESTS for outfit in guest.outfits)
 
 
 class GuestState(State):
@@ -356,7 +406,7 @@ class GuestState(State):
         costumes, hairs = _open_directories[Path(master_dir)]
         self._message = schema.response_type("/api.User/Get")
         self._rows = self._message(
-            costumes=[{"costumeId": row["id"], "checked": True, "obtainedTime": _NEWEST - at}
+            costumes=[{"costumeId": row["id"], "checked": True, "obtainedTime": _NEWEST - at if _is_character(row) else 1}
                       for at, row in enumerate(costumes)],
             hairs=[{"hairId": row["id"], "checked": True} for row in hairs]).SerializeToString()
         self._outfits = {row["id"]: row for row in [*_Catalog(master_dir).rows("Costume"),

@@ -575,10 +575,10 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             if loaded is not None:  # The viewing account ran before in this process.
                 loaded.close_guests(master_dir)
         if media_mode:
-            from .guest_performers import open_guests
+            from .guest_performers import favorite_idol, open_guests
             media_tag, master_tag = master_tag, open_guests(
                 schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
-                aes_cbc=aes_cbc)
+                double=favorite_idol(schema, root / "media-state.db", profile, master_dir), aes_cbc=aes_cbc)
             guests = master_tag != media_tag
             if not guests:
                 runtime._log("의상 마스터의 사본을 준비하지 못해 게스트 의상은 제공하지 않습니다.")
