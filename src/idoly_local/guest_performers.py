@@ -172,11 +172,16 @@ def guest_rows(characters, costumes, hairs, language="ja", double=None):
                     "name": guest.names[at] + (f" {number}" if number > 1 else ""),
                     "releaseTime": usual["releaseDate"], "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
         if double is not None and double != idol:
-            for hair in new_hairs:  # The guests refuse the outfits that the free hairs of the double refuse.
+            more_costumes, more_hairs = double_rows(double, idol, costumes.values(), hairs)
+            # The guests refuse the copied outfits that the free hairs of the double refuse. Only copied ones: the
+            # game looks every named outfit up and never leaves the loading of Home when one is missing.
+            copied = {row["id"] for row in more_costumes}
+            kept_out = [name for name in (copy_id(idol, name) for name in refused.get(double, ())) if name in copied]
+            for hair in new_hairs:
                 if hair["characterId"] == idol and not hair["wearableCostumeIds"]:
-                    hair["notWearableCostumeIds"] += [copy_id(idol, name) for name in refused.get(double, ())]
-            for rows, more in zip((new_costumes, new_hairs), double_rows(double, idol, costumes.values(), hairs)):
-                rows += more
+                    hair["notWearableCostumeIds"] += kept_out
+            new_costumes += more_costumes
+            new_hairs += more_hairs
     return new_costumes, new_hairs
 
 

@@ -81,6 +81,22 @@ def test_the_game_gets_the_guests_and_every_original_row(opened, tmp_path, schem
 
 
 @needs_data
+@pytest.mark.parametrize("double", [None, "char-ktn", "char-mei", "char-ai", "char-mna", "char-smr"])
+def test_hairs_name_only_outfits_that_the_game_has(opened, tmp_path, schema, double):
+    """Hair.IsWearableCostume looks every named outfit up. At a missing one the game never leaves the loading of Home."""
+    directory, tag, served, _ = opened
+    if double is not None:
+        served = guests.open_guests(schema, tag, tmp_path, directory, "ko", double=double)
+    tables = [{name: _Catalog(directory).ids(name) for name in guests.TABLES},
+              {name: rows_of(tmp_path, served, name, schema) for name in guests.TABLES}]
+    for table in tables:  # Those of the server and those of the game.
+        for name, row in table["Hair"].items():
+            read = row.get if isinstance(row, dict) else lambda field, row=row: getattr(row, field)
+            named = {*read("wearableCostumeIds"), *read("notWearableCostumeIds"), read("fittingCostumeId")} - {""}
+            assert named <= set(table["Costume"]), name
+
+
+@needs_data
 @pytest.mark.parametrize("double", [None, "char-ktn", "char-mei", "char-ai", "char-mna"])
 def test_every_model_and_small_figure_exists_on_both_platforms(opened, tmp_path, schema, double):
     directory, tag, *_ = opened
