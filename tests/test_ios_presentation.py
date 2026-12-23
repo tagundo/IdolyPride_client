@@ -2,7 +2,9 @@ import copy
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import tracemalloc
 
 import pytest
@@ -209,6 +211,18 @@ def test_scene_origin_and_source_factory_observers_arm_before_font_startup():
     publication = installer[installer.index("// All originals are valid"):]
     assert publication.index("__atomic_store_n") < publication.index("mp4_scene_shader_frontends_current()")
     assert "!mp4_scene_shader_origin_install()" in publication
+
+
+def test_the_ios_library_uses_no_system_header(tmp_path):
+    """The iOS build has no Apple SDK, so one unguarded include of a shared header stops it."""
+    compiler = shutil.which("c++")
+    if compiler is None:
+        pytest.skip("A host C++ compiler is unavailable")
+    ios = p.PROFILE.parent
+    result = subprocess.run([compiler, "-E", "-nostdinc", "-nostdinc++", "-std=c++17", "-DIDOLY_DARWIN_BRIDGE=1", "-I", str(ios),
+                             str(ios.parent / "native/bridge.cpp"), "-o", str(tmp_path / "bridge.ii")],
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
 
 
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')

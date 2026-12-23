@@ -12,10 +12,12 @@
 // Every offset below was read in the disassembly of the pinned library; the
 // address beside it is where. Anything unexpected leaves the original alone.
 #pragma once
+#ifndef IDOLY_DARWIN_BRIDGE
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#endif
 
 namespace idoly::presentation::same_idol_pick {
 struct Pin { const char *name; uintptr_t rva; unsigned char bytes[16]; };
