@@ -1684,6 +1684,50 @@ def test_live_page_checks_match_the_stage_song_then_decides(monkeypatch):
     assert run.journal[-1]["observation"]["original_member_touches"] == 1
 
 
+class CastPage:
+    """The tiles and the five places of the Live page while one idol may take several places."""
+    LEFT_TO_RIGHT = (3, 1, 0, 2, 4)  # The first place stands in the middle.
+
+    def __init__(self):
+        self.places, self.members, self.casts = [None] * 5, False, []
+
+    def snapshot(self):
+        page = live_page(decide=None not in self.places)
+        cell = LIVE_PAGE + "/Lower/CharacterListViewport/Viewport/CharacterList/PhotographyCharacterCell(Clone)"
+        page["nodes"] = [node for node in page["nodes"] if node["path"] != cell]
+        page["nodes"] += [ui_node("button", cell, (324 - 99 * i, 533.9 + i / 100, 414 - 99 * i, 623.9), iid=900 + i)
+                          for i in range(4)]
+        page["nodes"] += [ui_node("button", LIVE_PAGE + f"/Upper/SelectedCharacterList/PhotographySelectedCharacterCell ({i})/Button",
+                                  (17.9 + 99 * i, 212.1, 127.1 + 99 * i, 402.9), iid=950 + i) for i in range(5)]
+        return page
+
+    def tap(self, snap, node, role, index):
+        if role == "qa_mv_original_member":
+            self.members = not self.members
+            self.places = list("abcde") if self.members else [None] * 5
+        elif "SelectedCharacterCell" in node["path"]:
+            self.places[self.LEFT_TO_RIGHT[round((node["bounds"][0] - 17.9) / 99)]] = None
+        elif role == "qa_mv_same_idol":
+            self.places[self.places.index(None)] = round(node["bounds"][0] / 99)
+        self.casts.append(list(self.places))
+        return True
+
+
+def test_same_idol_check_fills_every_place_and_empties_them_once_before_decide(monkeypatch):
+    page = CastPage()
+    run = route_run(page.snapshot, monkeypatch)
+    run.explorer._tap, run.args.guest_cast = page.tap, "picked"
+    shots = []
+    run.device = SimpleNamespace(screenshot=shots.append)
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    run.live_members_decide()
+    assert page.casts[2] == [0, 0, 0, None, None] and page.casts[4] == [None] * 5
+    assert page.casts[8] == [0, None, 0, None, None]  # Exactly the touched place.
+    assert page.casts[-1] == [0, 0, 0, 1, 2] and len(page.casts) == len(qa.SAME_IDOL_STEPS) + 1
+    assert {f"same-idol-touch-{i}" for i in range(1, 13)} == set(shots)
+    assert run.journal[-1]["phase"] == "qa_mv_live_members_decided"
+
+
 def test_live_page_checkbox_comes_before_an_already_visible_decide(monkeypatch):
     run = route_run(lambda: live_page(decide=True), monkeypatch)
     run.live_members_decide()
