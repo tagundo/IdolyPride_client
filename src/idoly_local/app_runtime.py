@@ -702,6 +702,9 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         except ValueError:
             runtime._asset.phone_subtitles = PhoneSubtitles()
             runtime._log("Phone subtitles unavailable; calls keep their original screen")
+        # A further tap on a chosen idol adds her to another place of a 3D MV only in
+        # the viewing mode, where a cast changes nothing of an account.
+        runtime._asset.same_idol_pick = media_mode
         from .photo_store import PictureFiles
         facts.photo_pictures = runtime._asset.photo_pictures = PictureFiles(
             root, state, schema, profile, media_mode, log=runtime._log)

@@ -64,6 +64,7 @@
 #include "label_layout.hpp"
 #include "local_resource_policy.hpp"
 #include "photo_pictures.hpp"
+#include "same_idol_pick.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
 #include "wardrobe_timing.hpp"
@@ -857,6 +858,78 @@ void label_layout_hook(void *self,int32_t axis,Method *method) {
     if (ready.load(std::memory_order_acquire) && game_call(false) && korean_fallback.activated()) label_repair.after_layout(self);
 }
 // END_LABEL_LAYOUT_HOOK
+
+// BEGIN_SAME_IDOL_PICK_HOOKS
+// The same idol in several places of a 3D MV, see same_idol_pick.hpp. Android
+// only: the iOS entries are not proven, and there the original stays as it is.
+#ifndef IDOLY_DARWIN_BRIDGE
+namespace same_idol = idoly::presentation::same_idol_pick;
+same_idol::Session same_idol_session;
+std::atomic<bool> same_idol_installed{false};
+// A UniTask: its source and token. An empty one is a finished task.
+struct SameIdolTask { void *source; uint64_t token; };
+SameIdolTask (*same_idol_live_original)(void *,void *,void *,Method *);
+void (*same_idol_click_original)(void *,void *,Method *);
+void (*same_idol_reset_original)(void *,int32_t,Method *);
+SameIdolTask (*same_idol_sheet_original)(void *,void *,Method *,void *);
+bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
+SameIdolTask same_idol_live_hook(void *self,void *first,void *second,Method *method) {
+    if (same_idol_enabled()) same_idol_session.enter(self);
+    return same_idol_live_original(self,first,second,method);
+}
+// The original setter of the number on a tile; it never reads its method argument.
+void same_idol_show(void *model,int32_t place) {
+    using Set=void (*)(void *,int32_t,Method *);
+    reinterpret_cast<Set>(image_base+same_idol::set_selected_index.rva)(model,place,nullptr);
+}
+void same_idol_click_hook(void *self,void *tile,Method *method) {
+    same_idol::click(self,tile,same_idol_enabled() && same_idol_session.adds(self),
+        [&] { same_idol_click_original(self,tile,method); },same_idol_show);
+}
+void same_idol_reset_hook(void *self,int32_t place,Method *method) {
+    same_idol::reset(self,place,same_idol_enabled() && same_idol_session.live(self),
+        [&] { same_idol_reset_original(self,place,method); },same_idol_show);
+}
+// The sheet would fail on equal idols after the loading overlay; a tap that does nothing is the lesser fault.
+SameIdolTask same_idol_sheet_hook(void *self,void *argument,Method *method,void *spare) {
+    if (same_idol_enabled()) {
+        same_idol_session.enter(self);
+        if (same_idol::sheet_blocked(self)) return {};
+    }
+    return same_idol_sheet_original(self,argument,method,spare);
+}
+// All four or none. Each entry is compared with the running image first.
+bool same_idol_install() {
+    for (const same_idol::Pin *pin : same_idol::pins)
+        if (std::memcmp(reinterpret_cast<void *>(image_base+pin->rva),pin->bytes,16)) return false;
+    struct Row { const same_idol::Pin *pin; void *replacement; void **original; void *stub; };
+    Row rows[]={
+        {&same_idol::live_initialize,reinterpret_cast<void *>(same_idol_live_hook),reinterpret_cast<void **>(&same_idol_live_original),nullptr},
+        {&same_idol::tile_click,reinterpret_cast<void *>(same_idol_click_hook),reinterpret_cast<void **>(&same_idol_click_original),nullptr},
+        {&same_idol::place_reset,reinterpret_cast<void *>(same_idol_reset_hook),reinterpret_cast<void **>(&same_idol_reset_original),nullptr},
+        {&same_idol::position_sheet,reinterpret_cast<void *>(same_idol_sheet_hook),reinterpret_cast<void **>(&same_idol_sheet_original),nullptr},
+    };
+    bool installed=true;
+    for (Row &row : rows) {
+        row.stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+row.pin->rva),row.replacement,row.original);
+        if (!row.stub) { installed=false;break; }
+    }
+    for (Row &row : rows) if (!installed && row.stub) shadowhook_unhook(row.stub);
+    same_idol_installed.store(installed,std::memory_order_release);
+    return installed;
+}
+// The switch lives on the server. No answer, or any other answer, is "off".
+void poll_same_idol_pick() {
+    static unsigned turn=0;
+    if (!same_idol_installed.load(std::memory_order_acquire) || turn++%5) return;
+    char reply[65],response[4161];*reply=0;*response=0;
+    const bool answered=exchange_http("GET","/client/same-idol-pick",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1);
+    same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
+}
+#else
+inline void poll_same_idol_pick() {}
+#endif
+// END_SAME_IDOL_PICK_HOOKS
 
 Weak quality_manager, main_controller;
 Weak controller_candidates[4];
@@ -55214,7 +55287,7 @@ bool install_optional(Hook *hooks,size_t count) {
 // The packaged Java poller predates call subtitles and photo pictures, so this
 // library asks for both. The argument tells whether the subtitle hooks work.
 void *phone_poll(void *subtitles) {
-    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();pause_ms(2000); }
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();pause_ms(2000); }
 }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
@@ -55494,6 +55567,9 @@ void *install(void *) {
     const bool phone_installed=phone_overlay.ready() && install_optional(phone_hooks,3);
     photo_hooks_installed.store(picture_store.ready() && install_optional(photo_hooks,2),std::memory_order_release);
     if (label_repair.ready()) install_optional(label_hooks,1);
+#ifndef IDOLY_DARWIN_BRIDGE
+    same_idol_install(); // Without it the selection screen stays the original one.
+#endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
     mp4_managed_hook_receipts_ready.store(true,std::memory_order_release);
