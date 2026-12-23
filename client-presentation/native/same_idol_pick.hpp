@@ -1,5 +1,5 @@
 // The same idol in several places of a 3D MV, chosen in the original selection
-// screen of the photography live tab (Android 6.1.1 arm64 only).
+// screen of the photography live tab (Android and iOS 6.1.1 arm64).
 //
 // The original screen keeps the cast per place and never asks whether an idol
 // stands twice; only the tile tap prevents it, because a tap on a chosen tile
@@ -9,8 +9,9 @@
 //                 remaining place on the tile
 //   position sheet stays closed while equal idols are in the cast, because its
 //                 lookup by character leaves an empty place and then fails
-// Every offset below was read in the disassembly of the pinned library; the
-// address beside it is where. Anything unexpected leaves the original alone.
+// Every offset below was read in the disassembly of the pinned Android library;
+// the address beside it is where. tools/audit_same_idol_pick.py proves each of
+// them in the code of both clients. Anything unexpected leaves the original alone.
 #pragma once
 #ifndef IDOLY_DARWIN_BRIDGE
 #include <atomic>
@@ -20,6 +21,7 @@
 #endif
 
 namespace idoly::presentation::same_idol_pick {
+// The Android entries; those of iOS are in ios_profile.hpp.
 struct Pin { const char *name; uintptr_t rva; unsigned char bytes[16]; };
 inline constexpr Pin live_initialize{"Solis.OutGame.LivePhotographyScreenPresenter.InitializeAsync", 0x59b4b88u,
     {0xff, 0x43, 0x02, 0xd1, 0xfe, 0x5f, 0x06, 0xa9, 0xf6, 0x57, 0x07, 0xa9, 0xf4, 0x4f, 0x08, 0xa9}};

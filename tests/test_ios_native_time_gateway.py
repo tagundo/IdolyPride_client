@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = json.loads((ROOT / "client-presentation/native/mp4_engine_clock_profile.json").read_text())["platforms"]["ios"]
 MANAGER, REPLACEMENT, STOP, STACK = 0x20000000, 0x22000000, 0x30000000, 0x40000000
 RETURN = bytes.fromhex("c0035fd6")
-EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_reach")
+EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_reach",
+          "same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button")
 
 
 def double_bits(value):
@@ -242,7 +243,7 @@ def host_static_verifier(tmp_path_factory):
         "truncated_sections": f"put<uint32_t>({text_offset + 64}, 3);",
         "section_outside_text": f"put<uint64_t>({first_section + 40}, {text['vmsize'] + 1});",
     }
-    # Damage of the label fix, photo saving or offline downloads alone.
+    # Damage of the label fix, photo saving, offline downloads or one idol in several places alone.
     entries, rva = plan["entries"], lambda name: profile["aliases"][name]["rva"]
     mutations |= {
         "phone_entry": f"image[{rva('phone_view_frame')}] ^= 1;",
@@ -251,7 +252,12 @@ def host_static_verifier(tmp_path_factory):
         "photo_entry": f"image[{rva('photo_upload') + 4}] ^= 1;",
         "photo_slot": f"put<uint64_t>({entries['photo_download_url']['slot']}, 1);",
         "download_gateway": f"image[{entries['resource_can_reach']['gateway']}] ^= 1;",
-        # A game image of the previous release knows none of these gateways.
+        "pick_live": f"image[{rva('same_idol_live_initialize') + 8}] ^= 1;",
+        "pick_tile": f"image[{rva('same_idol_tile_click')}] ^= 1;",
+        "pick_place": f"image[{entries['same_idol_place_reset']['original_callable']}] ^= 1;",
+        "pick_sheet": f"put<uint64_t>({entries['same_idol_sheet_button']['slot']}, 1);",
+        "pick_setter": f"image[{rva('same_idol_set_index') + 15}] ^= 1;",
+        # A game image of an older release knows none of these gateways.
         "older_image": "".join(f"patch({entries[name]['rva']}, \"{entries[name]['original16'][:8]}\");"
                                f"std::memset(image+{entries[name]['gateway']}, 0, 32);" for name in EXTRAS),
     }
@@ -309,7 +315,8 @@ def test_static_verifier_accepts_the_real_plan_and_rejects_native_relay_tamperin
 
 
 @pytest.mark.parametrize("damage, failed", [
-    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 7)])
+    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 15),
+    ("pick_live", 8), ("pick_tile", 8), ("pick_place", 8), ("pick_sheet", 8), ("pick_setter", 8)])
 def test_static_verifier_only_drops_the_damaged_extra(host_static_verifier, damage, failed):
     result = subprocess.run([str(host_static_verifier), damage], capture_output=True, text=True, timeout=5)
     assert (result.returncode, result.stdout) == (0, f"1 {failed}\n"), result.stderr
