@@ -1248,66 +1248,81 @@ class ActualRun:
         self.wait(attempt, 420, "same_idol_decide_unavailable")
 
     def check_slot_outfits(self):
-        """Only for the picked cast. Touch the real sheet and retain the tree at each step."""
-        sequence = []
-        def inspect(name, choose, tap=True):
-            time.sleep(5)
+        """Use only visible controls. The default uniform is on the short last page."""
+        def costumes(buttons):
+            return sorted((b for b in buttons if "/CostumeInfiniteSnapListCell(" in b["path"]
+                           and "/CostumeThumbnail/" in b["path"]), key=lambda b: b["bounds"][0])
+
+        def cells(buttons):
+            if any("/CostumeChangeSheet(" in b["path"] for b in buttons):
+                return []
+            visible = sorted((b for b in buttons if "/CostumeSheet(" in b["path"]
+                              and "/CellsRoot/CostumeConfirmCell" in b["path"]),
+                             key=lambda b: b["bounds"][0])
+            if len(visible) == 5 and visible[1]["label"] and len({b["label"] for b in visible[1:4]}) == 1:
+                return visible
+            return []
+
+        def apply(buttons):
+            return next((b for b in buttons if "/CostumeChangeSheet(" in b["path"]
+                         and "/Actions/Execute/" in b["path"]), None)
+
+        def open_button(buttons):
+            if any("/CostumeSheet(" in b["path"] for b in buttons):
+                return None
+            return next((b for b in buttons if "LivePhotographyScreen(" in b["path"]
+                         and b["path"].endswith("/SelectArea/CostumeButton")), None)
+
+        def inspect(name, choose, *, observe=False, previous=False):
+            time.sleep(6)
+            last = None
+            swipes = 0
             def attempt():
+                nonlocal last, swipes
                 snap = self.route_snapshot()
                 if not snap:
                     return None
                 buttons = self.ui.buttons(snap)
-                paths = [(b["path"], b["label"], b["bounds"]) for b in buttons]
-                if not sequence or sequence[-1] != (name, paths):
-                    sequence.append((name, paths))
-                    if len(sequence) <= 60:
-                        (self.proof / f"wardrobe-{name}.json").write_text(json.dumps(snap, ensure_ascii=False))
-                        self.device.screenshot(f"wardrobe-{name}")
+                signature = [(b["path"], b["label"], b["bounds"]) for b in buttons]
+                if last != signature:
+                    last = signature
+                    (self.proof / f"wardrobe-{name}.json").write_text(json.dumps(snap, ensure_ascii=False))
+                    self.device.screenshot(f"wardrobe-{name}")
+                if previous:
+                    page = costumes(buttons)
+                    if len(page) == 2 and swipes < 3:
+                        self.unity_list_swipe(snap, page, -1)
+                        swipes += 1
+                        time.sleep(6)
+                        return None
+                    if len(page) != 5:
+                        return None
                 chosen = choose(buttons)
                 if not chosen:
                     return None
-                return not tap or self.route_touch(snap, chosen, "qa_mv_costume_" + name,
-                                                   {"path": chosen["path"], "bounds": chosen["bounds"]})
-            self.wait(attempt, 60, "costume_step_failed_" + name)
+                if observe:
+                    return True
+                return self.route_touch(snap, chosen, "qa_mv_costume_" + name,
+                                        {"path": chosen["path"], "bounds": chosen["bounds"]})
+            self.wait(attempt, 100, "costume_step_failed_" + name)
 
-        def open_button(buttons):
-            return next((b for b in buttons if "LivePhotographyScreen(" in b["path"]
-                         and b["path"].endswith("/SelectArea/CostumeButton")), None)
-
-        def ordered(buttons, pattern):
-            matches = [b for b in buttons if re.search(pattern, b["path"], re.I)]
-            return sorted(matches, key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
-
-        def cell(buttons, index):
-            group = ordered(buttons, r"Costume.*(?:Cell|Character|Thumbnail)")
-            return group[index] if len(group) == 5 else None
-
-        def outfit(buttons, index):
-            group = ordered(buttons, r"Costume.*(?:List|Scroll|Viewport|Snap).*(?:Cell|Thumbnail|CostumeItem)")
-            group = [b for b in group if not re.search("Hair|Ornament|Filter|Favorite", b["path"], re.I)]
-            return group[index] if len(group) > index else None
-
-        def action(buttons, close):
-            for b in buttons:
-                if "Sheet" not in b["path"] or "LivePhotographyScreen(" in b["path"]:
-                    continue
-                if close and (re.search("Close|Back", b["name"], re.I) or b["label"] in ("닫기", "閉じる")):
-                    return b
-                if not close and (re.search("Decide|Execute|Confirm|Apply", b["name"], re.I)
-                                  or re.fullmatch(r"(변경|결정|확인|적용|선택|変更|決定|OK)(하기)?", b["label"])):
-                    return b
-            return None
+        def dismiss(name):
+            inspect(name, cells, observe=True)
+            self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            self.record("qa_mv_costume_" + name)
 
         inspect("open", open_button)
-        for place, choice in [(1, 9), (3, 11)]:
-            inspect(f"cell-{place}", lambda buttons: cell(buttons, place))
-            inspect(f"select-{place}", lambda buttons: outfit(buttons, choice))
-            inspect(f"apply-{place}", lambda buttons: action(buttons, False))
-        inspect("close", lambda buttons: action(buttons, True))
+        for place in (1, 3):
+            inspect(f"cell-{place}", lambda buttons: cells(buttons) and cells(buttons)[place])
+            if place == 1:
+                inspect("select-1", lambda b: costumes(b)[0] if len(costumes(b)) == 2 else None)
+            else:
+                inspect("select-3", lambda b: costumes(b)[2], previous=True)
+            inspect(f"apply-{place}", apply)
+        dismiss("close")
         inspect("reopen", open_button)
-        inspect("recheck", lambda buttons: cell(buttons, 2), tap=False)
-        inspect("done", lambda buttons: action(buttons, True))
-        time.sleep(4)
+        dismiss("recheck")
+        inspect("done", open_button, observe=True)
 
     def select_song(self):
         """Touch the requested song in the Live photography song list.
@@ -1409,6 +1424,11 @@ class ActualRun:
         xs = [(c["bounds"][0] + c["bounds"][2]) / 2 for c in cells]
         ys = [(c["bounds"][1] + c["bounds"][3]) / 2 for c in cells]
         horizontal = max(xs) - min(xs) > max(ys) - min(ys)
+        # The last costume page has only two cells. Drag across the list from
+        # the first visible tile to its mirror in the same full-width viewport.
+        wardrobe = horizontal and all("/CostumeInfiniteSnapListCell(" in c.get("path", "") for c in cells)
+        if wardrobe:
+            right = snap["screen"]["width"] - left
         cx, cy = (left + right) / 2, (top + bottom) / 2
         if horizontal:
             a, b = (left + (right - left) * 0.8, cy), (left + (right - left) * 0.2, cy)
@@ -1430,7 +1450,7 @@ class ActualRun:
             raise Rejected("photography_list_swipe_unmapped") from None
         self.device.adb("shell", "input", "touchscreen", "swipe", str(points[0][0]), str(points[0][1]),
                         str(points[1][0]), str(points[1][1]), "600")
-        self.record("qa_mv_song_list_swipe", {"horizontal": horizontal, "direction": direction})
+        self.record("qa_mv_costume_swipe" if wardrobe else "qa_mv_song_list_swipe", {"horizontal": horizontal, "direction": direction})
 
     def handle_dialog(self, snap):
         # The game's own first-start Terms of Service sheet: its agree checkbox is
