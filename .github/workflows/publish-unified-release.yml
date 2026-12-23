@@ -1,0 +1,50 @@
+name: Publish the unified APK and IPA
+
+# Makes the verified draft of this exact source public. It builds nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the draft after a complete readback; off only checks it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: optimized-release
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Read every draft asset back and publish only on explicit request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.publish && ' ' || '--dry-run' }}
+        run: >-
+          python -B tools/publish_unified_release.py --source "$GITHUB_SHA"
+          --work "$RUNNER_TEMP/unified-release" $DRY_RUN
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-release-proof-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unified-release/publication-proof.json
+          if-no-files-found: ignore
+          retention-days: 14

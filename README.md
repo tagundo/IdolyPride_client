@@ -24,7 +24,9 @@
 | [Android 영어 게임 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Client-Android-arm64-en.apk) | 영어 내장 데이터·폰트 |
 | [서버·게임 통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Unified-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
 
-Android는 서버 APK와 원하는 언어의 게임 APK **하나**를 설치합니다. KO/JA/EN 게임은 같은 앱 ID·서명을 사용하는 교체 업데이트입니다. 게임을 완전히 종료하고 원하는 언어판으로 교체한 뒤 서버의 게임 언어도 맞춰 **서버 시작 → 아이프라 실행**을 누릅니다.
+위 표는 2026.11.17.2입니다. **2026.12.23.3부터 Android도 서버와 게임이 함께 든 통합 APK 하나만 냅니다**(Android 11 이상). 새 버전은 [Releases](https://github.com/tagundo/IdolyPride_client/releases)에 있습니다. 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
+
+이전 버전의 Android는 서버 APK와 원하는 언어의 게임 APK **하나**를 설치합니다. KO/JA/EN 게임은 같은 앱 ID·서명을 사용하는 교체 업데이트입니다. 게임을 완전히 종료하고 원하는 언어판으로 교체한 뒤 서버의 게임 언어도 맞춰 **서버 시작 → 아이프라 실행**을 누릅니다.
 
 iPhone·iPad는 통합 IPA를 개인 서명해 설치합니다. **Mac도 같은 통합 IPA 하나를 PlayCover에 설치합니다.** 앱을 열면 내장 서버 메뉴가 먼저 나타나며, 준비가 끝나면 **게임 시작**을 누릅니다. 별도 Mac 서버 앱과 별도 PlayCover IPA는 배포하지 않습니다. 이전 별도 Mac 서버는 통합 IPA를 열기 전에 완전히 종료합니다. 이전 서버와 통합 IPA의 저장 위치는 달라 계정이 자동 이전되지 않습니다.
 
