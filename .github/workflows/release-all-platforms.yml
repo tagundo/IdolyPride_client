@@ -22,12 +22,13 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   IDOLY_RELEASE_VERSION: '${{ inputs.release_version }}'
-  IDOLY_RELEASE_BUILD: '54'
+  IDOLY_RELEASE_BUILD: '55'
   IDOLY_OPTIMIZATION_BASELINE: '50e349f4db6db0d3122bdc09c3b06307145f814f'
 
 jobs:
   portable:
-    runs-on: ubuntu-24.04
+    # The same runner as tests.yml: the C++ hosts of the MP4 tests need its newer compiler.
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

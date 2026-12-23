@@ -207,7 +207,7 @@ def preview_artifact(tmp_path, monkeypatch, change):
     entries = {app + name: path.read_bytes() for name, path in files.items()}
     fixed = {"Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer": b"server", "Frameworks/IdolyPresentation.dylib": b"bridge",
              "LocalServer/ServerData.zip": b"data", "LocalServer/bundledTranslations.zip": b"text",
-             "Info.plist": plistlib.dumps({"CFBundleVersion": "2026.1222.2"})}
+             "Info.plist": plistlib.dumps({"CFBundleVersion": "2026.1223.1"})}
     entries.update({app + name: raw for name, raw in fixed.items()})
     digest = lambda raw: hashlib.sha256(raw).hexdigest()
     build = json.loads((framework.parent / "build-report.json").read_text())
@@ -335,7 +335,7 @@ def unified_build(tmp_path, monkeypatch, *options, packager=lambda command: "--l
         compose=lambda _stock, _plan, unity: unity.with_suffix(".json").write_text("{}")))
     monkeypatch.setattr(ci, "sys", SimpleNamespace(platform="darwin", executable=sys.executable))
     monkeypatch.setattr(ci, "platform", SimpleNamespace(machine=lambda: "arm64"))
-    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.22.2")
+    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.23.1")
     monkeypatch.setattr(sys, "argv", ["ci_build.py", "--inputs", str(inputs), "--work", str(work), "--output", str(output),
                                       "--source-commit", SOURCE, *options])
     ci.main()

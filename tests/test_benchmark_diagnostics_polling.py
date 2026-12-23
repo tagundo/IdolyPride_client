@@ -1,4 +1,4 @@
-"""The benchmark may project exactly three validated additions, untimed."""
+"""The benchmark may project exactly five validated additions, untimed."""
 from copy import deepcopy
 import hashlib
 import importlib.util

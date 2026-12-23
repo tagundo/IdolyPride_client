@@ -37,7 +37,7 @@ def canonical_hash(value):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-MANAGEMENT_KEYS = ("durable_history", "startup_checks", "account_selection")
+MANAGEMENT_KEYS = ("durable_history", "startup_checks", "account_selection", "mp4_audio", "shared_resources")
 ROLES = ("baseline", "candidate")
 
 
@@ -62,6 +62,8 @@ def management_defaults():
             "updated_at": None, "state": "not_run", "gameplay_verified": False, "checks": []},
         "account_selection": {"active_profile": "sandbox", "selected_for_next_start": "sandbox",
             "selection_revision": None, "invalid_registry": False, "restart_required": False},
+        "mp4_audio": {"schema": 1, "available": False},
+        "shared_resources": {"schema": 1, "available": False},
     }
 
 
@@ -75,7 +77,7 @@ def comparison_scope():
 
 def management_contract():
     return {"schema": 1, "name": "unbound-runtime-management-v1",
-            "baseline": "all_three_fields_absent", "candidate": "all_three_exact_defaults",
+            "baseline": "all_five_fields_absent", "candidate": "all_five_exact_defaults",
             "candidate_defaults": management_defaults()}
 
 
@@ -87,7 +89,7 @@ def expected_management_evidence(role):
 
 
 def project_outputs(poll, exported, role):
-    """Validate exactly three additions, then retain every other key/value."""
+    """Validate exactly five additions, then retain every other key/value."""
     require(type(poll) is dict and type(exported) is dict and type(exported.get("runtime")) is dict,
             "Benchmark output objects are invalid")
     runtime = exported["runtime"]

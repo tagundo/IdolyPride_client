@@ -1040,7 +1040,7 @@ STARTUP_FAILURE_FILES = frozenset("""
     birthday.py bundled_translations.py card_growth.py card_level_missions.py card_progression.py
     card_projection.py card_support.py catalog.py client_errors.py client_master_patch.py codec.py company.py
     conditions.py daily_live.py diagnostics.py diary.py dream.py dream_capture.py event_settings.py excursion.py
-    feature_context.py feature_routes.py fish_heaven.py gacha.py gameplay.py gifts.py grants.py h2_server.py
+    feature_context.py feature_routes.py fish_heaven.py gacha.py gameplay.py gifts.py grants.py guest_performers.py h2_server.py
     home_talk.py initial_inventory.py ios_client_data.py ios_host.py language_settings.py latest_cohort_pins.py
     lessons.py live_accessories.py live_assets.py live_engine.py live_input.py live_opponents.py live_prepare.py
     live_rejection_diagnostics.py live_replays.py login_bonus.py love.py love_catalog.py

@@ -30,7 +30,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "tagundo/IdolyPride_client"
 GUIDE = "docs/restoration-round-2.md"  # The newest guide for owners; it links the older one.
-VERSION, BUILD, IPA_VERSION = "0.3.37", 54, "156.9117"
+VERSION, BUILD, IPA_VERSION = "0.3.38", 55, "156.9117"
 RELEASE_VERSION, TAG = None, None
 RELEASE_NAMES = {}
 BASELINE = "50e349f4db6db0d3122bdc09c3b06307145f814f"
@@ -197,7 +197,7 @@ DATA_PIN = LATEST_SERVER_DATA.output_pin()
 
 def configure_release(value):
     """Freeze a calendar release identity separately from platform build versions."""
-    global RELEASE_VERSION, TAG, RELEASE_NAMES, EXPECTED_RELEASE_ASSETS
+    global RELEASE_VERSION, TAG, RELEASE_NAMES, EXPECTED_RELEASE_ASSETS, IPA_VERSION
     identity = module("idoly_release_identity", ROOT/"tools/release_identity.py")
     try:
         version = identity.resolve_release_version(value)
@@ -211,6 +211,9 @@ def configure_release(value):
          "release_name_mapping_differs")
     if RELEASE_VERSION is None:
         RELEASE_VERSION, TAG, RELEASE_NAMES, EXPECTED_RELEASE_ASSETS = version, tag, names, expected
+        # ios-unified/package_unified.py gives a dated build this bundle version.
+        year, month, day, sequence = map(int, version.split("."))
+        IPA_VERSION = f"{year}.{month:02}{day:02}.{sequence}"
     return version
 
 
@@ -1157,7 +1160,7 @@ def release_body(source, run, publication, artifacts, metrics, android_clients=(
              "업데이트하기 전에", "",
              "- **지금 쓰는 앱의 유저 관리에서 계정 ZIP을 먼저 내보내세요.** ZIP 하나에는 계정 하나만 들어갑니다. 일반 계정과 감상 계정을 각각 내보냅니다.",
              "- **새 버전이 계정 자료를 한 번 열면 이전 앱으로 온전히 돌아갈 수 없습니다.** 공개판 2026.11.17.2를 포함해 2026.11.23.10까지의 앱에서는 계정 목록·내보내기·복원이 되지 않고, 새 버전에서 만든 ZIP도 가져올 수 없습니다. 게임도 메인 영역 1을 끝내지 않은 계정만 홈까지 열립니다. 자료가 손상되지는 않으며 새 버전을 다시 설치하면 이어집니다.",
-             "- 시험판 2026.12.22.1의 통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요. 같은 앱 자리를 쓰므로 통합 앱이 사라지고 그 안의 계정을 볼 수 없습니다. 먼저 계정 ZIP을 내보내고 새 서버 앱에서 가져옵니다. 통합 IPA는 그대로 이어지지만 자동 사본을 만들지 않으므로 ZIP이 유일한 백업입니다. 사진이 든 새 ZIP은 그 시험판에서 가져올 수 없습니다.",
+             "- 시험판 2026.12.22.1 이후의 통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요. 같은 앱 자리를 쓰므로 통합 앱이 사라지고 그 안의 계정을 볼 수 없습니다. 먼저 계정 ZIP을 내보내고 새 서버 앱에서 가져옵니다. 통합 IPA는 그대로 이어지지만 자동 사본을 만들지 않으므로 ZIP이 유일한 백업입니다. 사진이 든 새 ZIP은 그 시험판에서 가져올 수 없습니다.",
              "- 이전 앱의 유저 관리에서 오류가 나면 그 앱에서는 ZIP을 만들 수 없습니다. 감상 계정에서 외출을 한 번이라도 열었을 때 생기며 일반 계정도 내보낼 수 없습니다. 앱을 지우지 말고 업데이트한 뒤, 게임을 시작하기 전에 새 버전에서 바로 ZIP을 내보내세요.",
              "- 자세한 순서, 게임에서 가는 곳, 공식과 다른 로컬 규칙, 아직 없는 기능은 [2차 복원 안내](https://github.com/" + REPO + "/blob/" + source + "/" + GUIDE + ")에 있습니다.", "",
              "이번 변경 (대부분 일반 계정)", "",
@@ -1169,6 +1172,7 @@ def release_body(source, run, publication, artifacts, metrics, android_clients=(
              "- 상점·마켓·교환소, 급여, VENUS 랭크를 무료 다이아와 게임 재화만으로 이용합니다. 다른 플레이어와의 순위는 없습니다.",
              "- 사진 저장: 촬영한 사진을 필름으로 포토에 저장하고 유닛에 장착합니다. 서버와 함께 새 게임 클라이언트를 설치해야 합니다. 사진은 계정 ZIP에 들어가며, 사진이 든 ZIP은 이전 버전에서 가져올 수 없습니다.",
              "- 감상 계정: 칭호 1,265개, 메모리얼 포토 262장, 360 LIVE 16곡을 엽니다. 외출을 포함해 찍은 사진도 저장하며 필름은 줄지 않습니다.",
+             "- 게스트 출연: 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 아이돌의 의상으로 출연시킵니다. 게임에 있던 원본 모델을 쓰며 목소리는 바뀌지 않습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source + "/docs/guest-performers.md)에 있습니다.",
              "- 한국어 라벨: 가챠 연출과 재능 개화 결과 등에서 한글만 밀려 보이던 글자의 위치를 고쳤습니다. 새 게임 클라이언트에 들어 있습니다.",
              "- 전화와 메시지: 감상 계정에서 대화 1,854편과 음성 전화 549통을 다시 볼 수 있습니다. 일반 계정에는 신뢰도·카드 스토리·지역 진행에 따라 새 대화가 도착하고, 끝낸 대화와 그 전화를 다시 엽니다. 음성은 처음 들을 때 인터넷에서 받습니다.",
              "- 전화 한국어 자막: 통합 IPA에서 게임 언어가 한국어일 때 전화 404통에 나옵니다. 이번 Android 서버 APK에는 자막 자료가 없습니다.",
@@ -1204,7 +1208,7 @@ def release_body(source, run, publication, artifacts, metrics, android_clients=(
               "새 KO/JA/EN APK는 서명·16KiB 정렬·내장 UI 언어·폰트·멤버 목록의 패키징 검사를 포함합니다. 실제 Android ARM64 기기 및 이번 IPA의 PlayCover·iPhone·iPad 게임 재확인은 별도 대상입니다.",
               "원본 Actions ZIP 전체 SHA-256과 새 서버 APK·통합 IPA 2파일의 LFS 전체 재다운로드 SHA-256을 확인합니다. KO/JA/EN 게임 APK 모두 현재 소스로 제작하며 한국어는 이전 배포본의 번역 문구만 가져옵니다. 공개 전 이 릴리즈의 5개 Assets를 각각 GitHub API에서 전체 다운로드해 SHA-256과 파일 목록을 확인해야 합니다.",
               "[Actions 검증](https://github.com/" + REPO + "/actions/runs/" + str(run) + ") · 서버·통합 IPA·KO/JA/EN APK 빌드 소스 " + source,
-              "개별 Where 예외의 원인과 NPC의 MV 출연은 이번 배포의 해결 범위로 주장하지 않습니다."]
+              "개별 Where 예외의 원인은 이번 배포의 해결 범위로 주장하지 않습니다."]
     if companions:
         lines += ["", "이전 버전과 동일한 파일:"]
     for row in companions:

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import deque
 from copy import deepcopy
 from pathlib import Path
+import sys
 import threading
 
 _HTTP_COUNTER_LIMIT = 2**53 - 1
@@ -568,12 +569,28 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             master_tag = reopen_conditions(master_tag, archive / "assets" / "master", facts)
             if not facts.reopened_conditions:
                 runtime._log("조건 마스터의 사본을 준비하지 못해 기간이 끝난 가챠는 열지 않습니다.")
+        guests = False
+        if not media_mode:
+            loaded = sys.modules.get(__package__ + ".guest_performers")
+            if loaded is not None:  # The viewing account ran before in this process.
+                loaded.close_guests(master_dir)
         if media_mode:
+            from .guest_performers import open_guests
+            media_tag, master_tag = master_tag, open_guests(
+                schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
+                aes_cbc=aes_cbc)
+            guests = master_tag != media_tag
+            if not guests:
+                runtime._log("의상 마스터의 사본을 준비하지 못해 게스트 의상은 제공하지 않습니다.")
             # Detect incomplete/invalid media data before inventory seeding.
             # The final response is rebased to the bound HTTP port below.
             prepare_master_tag(schema, master_tag, archive / "assets" / "master", "http://127.0.0.1")
         stage = "account"
-        state = State(root / ("media-state.db" if media_mode else "state.db"))
+        if guests:
+            from .guest_performers import CHOICES_NAME, GuestState
+            state = GuestState(root / "media-state.db", schema, master_dir, root / CHOICES_NAME)
+        else:
+            state = State(root / ("media-state.db" if media_mode else "state.db"))
         media_scenes = None
         if media_mode:
             from .media_runtime import prepare_media_profile
@@ -667,7 +684,6 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         live_options = {}
         if experimental_main_live:
             if live_engine is None:
-                import sys
                 from .live_engine import NativeLiveEngine
                 if live_engine_library is None:
                     library_name = "libidoly_live.dylib" if sys.platform == "darwin" else "libidoly_live.so"

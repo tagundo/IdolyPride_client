@@ -53,7 +53,7 @@ def ui_frame(language, *, landscape=False, selected="console", damage=None, runn
         if description:
             attributes["content-desc"] = description
         return ET.SubElement(app if parent is None else parent, "node", attributes)
-    node(text["app_name"] + "  0.3.37", "[20,10][580,50]")
+    node(text["app_name"] + "  0.3.38", "[20,10][580,50]")
     status_key = "status_running" if running else "status_stopped"
     status = TEXT["ko"][status_key] if damage == "wrong-status-" + language else text[status_key]
     node(status, "[180,55][1180,75]" if landscape else "[20,55][580,75]")
@@ -188,7 +188,7 @@ def test_real_interface_qa_requires_three_resource_languages_and_actual_wide_the
     for case in result["languages"]:
         language = case["language"]
         assert case["actual_ui_observed"] is True
-        assert case["title"] == TEXT[language]["app_name"] + "  0.3.37"
+        assert case["title"] == TEXT[language]["app_name"] + "  0.3.38"
         assert case["start"] == TEXT[language]["start_server"]
         assert case["stop"] == TEXT[language]["stop_server"]
         assert case["status"] == TEXT[language]["status_stopped"]
@@ -236,7 +236,7 @@ def test_wrong_or_incomplete_actual_ui_fails_within_the_original_five_observatio
 @pytest.mark.parametrize("language", ("en", "ja"))
 def test_translated_title_and_buttons_cannot_hide_a_korean_server_status(language):
     frame = ui_frame(language, damage="wrong-status-" + language)
-    assert any(node.get("text") == TEXT[language]["app_name"] + "  0.3.37" for node in frame.iter("node"))
+    assert any(node.get("text") == TEXT[language]["app_name"] + "  0.3.38" for node in frame.iter("node"))
     assert any(node.get("text") == TEXT[language]["start_server"] for node in frame.iter("node"))
     assert any(node.get("text") == TEXT["ko"]["status_stopped"] for node in frame.iter("node"))
     guest = Guest(damage="wrong-status-" + language)
@@ -338,7 +338,7 @@ def test_already_running_server_changes_all_three_interface_languages_without_se
         language = case["language"]
         assert set(case) == {"language", "title", "start", "stop", "status", "actual_ui_observed"}
         assert case["actual_ui_observed"] is True
-        assert case["title"] == TEXT[language]["app_name"] + "  0.3.37"
+        assert case["title"] == TEXT[language]["app_name"] + "  0.3.38"
         assert case["start"] == TEXT[language]["start_server"]
         assert case["stop"] == TEXT[language]["stop_server"]
         assert case["status"] == TEXT[language]["status_running"]

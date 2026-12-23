@@ -248,6 +248,31 @@ def prepare_completed_opening(schema, port, master_dir, *, timeout=20):
             "actual_game_tutorial_played": False, "continuation": receipt}
 
 
+def wear_guests(schema, port, outfits, *, timeout=20):
+    """Dress idols of the viewing profile as guests through the game's own outfit request.
+
+    `outfits` maps idols to a guest body, or to an outfit of the idol and the hair of a guest who
+    wears it. This is setup, not evidence that the game offers them.
+    """
+    from idoly_local.guest_performers import GUESTS, costume_id, hair_id
+    first_hair = {outfit.body: guest.hairs[0] for guest in GUESTS for outfit in guest.outfits}
+    path, calls = "/api.Costume/SetLiveCostume", []
+    with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+        def invoke(method, request, token=None):
+            call = channel.unary_unary(method, request_serializer=codec.encode, response_deserializer=codec.decode)
+            raw = call(request.SerializeToString(), metadata=(("x-auth-token", token),) if token else (), timeout=timeout)
+            calls.append({"method": method, "status": "OK", "origin": "profile_fixture"})
+            return schema.response_type(method).FromString(raw)
+
+        token = invoke("/api.Auth/Login", schema.request_type("/api.Auth/Login")(firebaseIDToken="local")).gameAuthToken
+        if not token:
+            raise RuntimeError("The viewing profile did not receive a local session")
+        for idol, worn in outfits.items():
+            costume, hair = (costume_id(idol, worn), first_hair[worn]) if isinstance(worn, str) else worn
+            invoke(path, schema.request_type(path)(costumeId=costume, hairId=hair_id(idol, hair)), token)
+    return {"enabled": True, "qa_only": True, "status": "ready", "rpc_calls": calls, "outfits": dict(outfits)}
+
+
 def unity_surface_target(xml, package, image_size):
     """Select the current game view from the fresh Android accessibility tree."""
     candidates = []
