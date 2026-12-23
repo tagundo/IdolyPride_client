@@ -30,13 +30,13 @@
 
 ## 같은 아이돌을 여러 자리에 세우기
 
-게임은 한 곡에 같은 아이돌을 한 번만 고르게 합니다. 대신 **프로필에서 좋아하는 아이돌로 고른 첫 번째 아이돌**의 옷장을 다른 모든 아이돌에게 줍니다. 그 옷을 입으면 몸, 얼굴, 머리가 모두 그 아이돌의 원본 모델로 바뀝니다. 자리마다 다른 의상을 입힐 수 있고, 게임 앱은 고치지 않습니다.
+게임은 한 곡에 같은 아이돌을 한 번만 고르게 합니다. 대신 **프로필의 첫 번째 메인 아이돌**(注力アイドル)의 옷장을 다른 모든 아이돌에게 줍니다. 그 옷을 입으면 몸, 얼굴, 머리가 모두 그 아이돌의 원본 모델로 바뀝니다. 자리마다 다른 의상을 입힐 수 있고, 게임 앱은 고치지 않습니다.
 
-1. 감상 계정의 매니저 프로필에서 좋아하는 아이돌의 **첫 번째**에 여러 명으로 세울 아이돌을 고릅니다. 새 계정에서는 나가세 코토노입니다.
+1. 감상 계정의 내 프로필에서 메인 아이돌 선택 화면을 엽니다. **고른 아이돌을 모두 해제한 다음, 여러 명으로 세울 아이돌을 가장 먼저 고릅니다.** 새 계정에는 다섯 명이 미리 골라져 있고 첫 번째는 나가세 코토노입니다.
 2. 게임을 끄고 서버를 다시 시작한 뒤 게임을 켭니다.
-3. 촬영에서 아무 아이돌이나 골라 의상 목록의 **맨 끝**으로 갑니다. 그 아이돌의 옷 30~50벌이 있습니다. 머리 모양도 그 아이돌의 것만 나옵니다.
+3. 촬영에서 아무 아이돌이나 골라 의상 목록의 **맨 끝**으로 갑니다. 그 아이돌의 옷 30~50벌이 있습니다. 머리 모양은 그 의상의 원래 머리, 게스트 일곱 칸, 그 아이돌의 다른 머리 순서로 나옵니다.
 
-한 번에 한 아이돌만 이렇게 쓸 수 있습니다. 바꾸면 전에 입혀 둔 자리는 원래 의상으로 돌아갑니다. 시작할 때의 목소리는 그 자리 아이돌의 것입니다. 좋아하는 아이돌을 모두 비우면 이 의상들도 사라집니다.
+한 번에 한 아이돌만 이렇게 쓸 수 있습니다. 바꾸면 전에 입혀 둔 자리는 원래 의상으로 돌아갑니다. **MP4 내보내기 대기열에 그 의상이 있으면 모두 끝낸 뒤에 바꾸세요.** 시작할 때의 목소리는 그 자리 아이돌의 것입니다. 메인 아이돌을 모두 비우면 이 의상들도 사라집니다.
 
 ## 할 수 없는 것
 
@@ -59,7 +59,7 @@
 The stage builds a performer from three names: `Costume.bodyAssetId`, `Hair.hairAssetId` and `Hair.faceAssetId`. `guest_performers.py` adds 168 Costume and 189 Hair rows that carry the names of the guests' models under the identities of the 21 idols.
 
 - **The game** reads both tables from SQLCipher packs. At each start the module copies the two packs of the chosen language and menu order, decrypts the pages with the platform's AES, adds the rows with the ordinary `sqlite3`, and encrypts them with the same key. The result is the same for the same installation, so the game downloads it once. The installed files never change.
-- **The double.** `favorite_idol` reads the first favourite before the packs are made. `double_rows` copies her available outfits and hairs under the identities of the other twenty; a hair without a list gets one, so that it never fits the wearer's own outfits.
+- **The double.** `favorite_idol` reads the first of `favoriteCharacterIds` before the packs are made. `double_rows` copies her available outfits and hairs under the identities of the other twenty; a hair without a list gets one, so that it never fits the wearer's own outfits.
 - **Hair rules.** A free hair of an idol refuses the bodies of the guests. The heads of the three women accept every outfit that the idol's own free hairs accept, because neck and skin tone match within a few millimetres. Kohei's fit his own two outfits.
 - **The server** reads the tables from JSON. `_Catalog.rows` adds the rows for the directory of the running viewing account, in memory only.
 - **The account.** `UserCostumeCollection.Add` (`0x467078c`) of the original client stops the login at an outfit that its tables lack. `GuestState` therefore adds the guests when the account is read, and takes them out before it is written.

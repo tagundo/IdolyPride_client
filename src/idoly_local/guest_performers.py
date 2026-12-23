@@ -35,6 +35,7 @@ from google.protobuf import message_factory
 from . import codec
 from .client_master_patch import _read, _replace
 from .gameplay import _Catalog
+from .media_outfit_policy import ADMIN_COSTUME_IDS, ADMIN_HAIR_IDS, COSTUME_IDS
 from .state import FeatureChange, State
 
 TABLES = ("Costume", "Hair")
@@ -93,27 +94,39 @@ def hair_id(idol, hair):
     return "hair-" + idol.removeprefix("char-") + _MARK + hair
 
 
+def copy_id(idol, identity):
+    """The identity of an outfit or hair of the double for another idol."""
+    kind, name = identity.split("-", 1)
+    return f"{kind}-{idol.removeprefix('char-')}{_MARK}{name}"
+
+
 def double_rows(double, idol, costumes, hairs):
     """The wardrobe of one idol for another one: every outfit with the hairs that belong to it."""
     def renamed(identity):
-        kind, name = identity.split("-", 1)
-        return f"{kind}-{idol.removeprefix('char-')}{_MARK}{name}"
+        return copy_id(idol, identity)
 
+    # The viewing account owns these outfits and hairs, some of them only after media_outfit_policy.
     outfits = [row for row in costumes if row["characterId"] == double
-               and not row["isDisableAdmin"] and not row["isUserUnavailable"]]
-    usable, new_hairs = {row["id"] for row in outfits}, []
+               and (not row["isDisableAdmin"] or row["id"] in ADMIN_COSTUME_IDS)
+               and (not row["isUserUnavailable"] or row["id"] in COSTUME_IDS)]
+    usable, new_hairs, small_heads = {row["id"] for row in outfits}, [], {row["id"]: row["sdHairAssetId"] for row in hairs}
     for row in hairs:
-        if row["characterId"] != double or row["isDisableAdmin"]:
+        if row["characterId"] != double or (row["isDisableAdmin"] and row["id"] not in ADMIN_HAIR_IDS):
             continue
+        head = row["sdHairAssetId"]
+        if head.startswith("ornament_"):
+            # The game knows the plain hair of these from another table, by an identity that a copy does not have.
+            head = small_heads[row["id"][:-1] + "0"]
         allowed = row["wearableCostumeIds"] or [outfit["id"] for outfit in outfits]
         worn = [renamed(name) for name in allowed if name in usable and name not in row["notWearableCostumeIds"]]
         if worn:  # An empty list would fit every outfit of the wearer.
             fitting = renamed(row["fittingCostumeId"])
             new_hairs.append({**row, "id": renamed(row["id"]), "characterId": idol, "wearableCostumeIds": worn,
-                              "notWearableCostumeIds": [], "fittingCostumeId": fitting if fitting in worn else worn[0]})
+                              "notWearableCostumeIds": [], "sdHairAssetId": head, "isDisableAdmin": False,
+                              "fittingCostumeId": fitting if fitting in worn else worn[0]})
     known = {row["id"] for row in new_hairs}
-    new_costumes = [{**row, "id": renamed(row["id"]), "characterId": idol, "defaultHairId": renamed(row["defaultHairId"])}
-                    for row in outfits]
+    new_costumes = [{**row, "id": renamed(row["id"]), "characterId": idol, "isDisableAdmin": False,
+                     "isUserUnavailable": False, "defaultHairId": renamed(row["defaultHairId"])} for row in outfits]
     if any(row["defaultHairId"] not in known for row in new_costumes):
         raise ValueError("An outfit of the double has no hair")
     return new_costumes, new_hairs
@@ -159,6 +172,9 @@ def guest_rows(characters, costumes, hairs, language="ja", double=None):
                     "name": guest.names[at] + (f" {number}" if number > 1 else ""),
                     "releaseTime": usual["releaseDate"], "impossiblePhotoPoseTypes": [3], "isDisableAdmin": False})
         if double is not None and double != idol:
+            for hair in new_hairs:  # The guests refuse the outfits that the free hairs of the double refuse.
+                if hair["characterId"] == idol and not hair["wearableCostumeIds"]:
+                    hair["notWearableCostumeIds"] += [copy_id(idol, name) for name in refused.get(double, ())]
             for rows, more in zip((new_costumes, new_hairs), double_rows(double, idol, costumes.values(), hairs)):
                 rows += more
     return new_costumes, new_hairs

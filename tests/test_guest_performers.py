@@ -81,8 +81,11 @@ def test_the_game_gets_the_guests_and_every_original_row(opened, tmp_path, schem
 
 
 @needs_data
-def test_every_model_and_small_figure_exists_on_both_platforms(opened):
-    directory, *_ = opened
+@pytest.mark.parametrize("double", [None, "char-ktn", "char-mei", "char-ai", "char-mna"])
+def test_every_model_and_small_figure_exists_on_both_platforms(opened, tmp_path, schema, double):
+    directory, tag, *_ = opened
+    if double is not None:
+        guests.open_guests(schema, tag, tmp_path, directory, "ko", double=double)
     costumes, hairs = (_Catalog(directory).ids(table) for table in guests.TABLES)
     for platform in ("public-octo", "public-octo-ios"):
         names = (directory.parent / platform / "manifest.pb").read_bytes()
@@ -354,7 +357,8 @@ def test_every_other_idol_gets_the_whole_wardrobe_of_the_double(doubled, tmp_pat
     directory, tag = doubled
     costumes, hairs = (_Catalog(directory).ids(table) for table in guests.TABLES)
     own = {row["bodyAssetId"]: row for row in costumes.values() if row["characterId"] == "char-kor"
-           and not guests.is_guest(row["id"]) and not row["isUserUnavailable"] and not row["isDisableAdmin"]}
+           and not guests.is_guest(row["id"]) and (not row["isUserUnavailable"] or row["id"] in guests.COSTUME_IDS)
+           and (not row["isDisableAdmin"] or row["id"] in guests.ADMIN_COSTUME_IDS)}
     for idol in {row["characterId"] for row in costumes.values() if guests.is_guest(row["id"])}:
         copies = [row for row in costumes.values() if row["characterId"] == idol and "-guest-kor-" in row["id"]]
         assert len(copies) == (0 if idol == "char-kor" else len(own))

@@ -576,11 +576,14 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
                 loaded.close_guests(master_dir)
         if media_mode:
             from .guest_performers import favorite_idol, open_guests
+            double = favorite_idol(schema, root / "media-state.db", profile, master_dir)
             media_tag, master_tag = master_tag, open_guests(
                 schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
-                double=favorite_idol(schema, root / "media-state.db", profile, master_dir), aes_cbc=aes_cbc)
+                double=double, aes_cbc=aes_cbc)
             guests = master_tag != media_tag
-            if not guests:
+            if guests:
+                runtime._log("여러 자리에 세울 수 있는 메인 아이돌: " + (double or "없음"))
+            else:
                 runtime._log("의상 마스터의 사본을 준비하지 못해 게스트 의상은 제공하지 않습니다.")
             # Detect incomplete/invalid media data before inventory seeding.
             # The final response is rebased to the bound HTTP port below.
