@@ -22,7 +22,8 @@ from audit_mp4_ios_game import Original
 OLD_PROFILE_SHA256 = '09c3106f3aef9f04ca6464b224455cb5a5ffa27ab8ded24d182a65c891242cdc'
 PHONE_HOOKS = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
 PHOTO_LABEL_HOOKS = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
-SAME_IDOL_HOOKS = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button')
+SAME_IDOL_HOOKS = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button',
+                   'same_idol_all_reset')
 # What a step added besides its gateways: calls without a gateway, and sections.
 OTHER_ADDITIONS = {SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),
                    PHOTO_LABEL_HOOKS: (('label_',), ('korean_labels', 'photo_pictures', 'local_resource_reachability')),

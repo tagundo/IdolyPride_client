@@ -870,6 +870,7 @@ struct SameIdolTask { void *source; uint64_t token; };
 SameIdolTask (*same_idol_live_original)(void *,void *,void *,Method *);
 void (*same_idol_click_original)(void *,void *,Method *);
 void (*same_idol_reset_original)(void *,int32_t,Method *);
+VoidMethod same_idol_reset_all_original;
 bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
 // One pointer of an object that may be gone: a refused read is "not the live tab".
 #ifdef IDOLY_DARWIN_BRIDGE
@@ -911,6 +912,11 @@ void same_idol_reset_hook(void *self,int32_t place,Method *method) {
     same_idol::reset(self,place,same_idol_enabled() && same_idol_session.live(self,same_idol_read),
         [&] { same_idol_reset_original(self,place,method); },same_idol_show);
 }
+void same_idol_reset_all_hook(void *self,Method *method) {
+    if (!same_idol_enabled()) return same_idol_reset_all_original(self,method);
+    same_idol::reset_all(self,[&] { same_idol_reset_all_original(self,method); },
+        [&](int32_t place) { same_idol_reset_original(self,place,nullptr); },same_idol_show);
+}
 // The sheet would fail on equal idols after the loading overlay; a tap that does nothing is the lesser fault.
 bool same_idol_sheet_blocked() { return same_idol_enabled() && same_idol::sheet_blocked(same_idol_session.list(same_idol_read)); }
 #ifdef IDOLY_DARWIN_BRIDGE
@@ -925,7 +931,7 @@ SameIdolTask same_idol_sheet_hook(void *self,void *argument,Method *method,void 
     if (same_idol_sheet_blocked()) return {};
     return same_idol_sheet_original(self,argument,method,spare);
 }
-// All four or none. Each entry is compared with the running image first.
+// All five or none. Each entry is compared with the running image first.
 bool same_idol_install() {
     for (const same_idol::Pin *pin : same_idol::pins)
         if (std::memcmp(reinterpret_cast<void *>(image_base+pin->rva),pin->bytes,16)) return false;
@@ -934,6 +940,7 @@ bool same_idol_install() {
         {&same_idol::live_initialize,reinterpret_cast<void *>(same_idol_live_hook),reinterpret_cast<void **>(&same_idol_live_original),nullptr},
         {&same_idol::tile_click,reinterpret_cast<void *>(same_idol_click_hook),reinterpret_cast<void **>(&same_idol_click_original),nullptr},
         {&same_idol::place_reset,reinterpret_cast<void *>(same_idol_reset_hook),reinterpret_cast<void **>(&same_idol_reset_original),nullptr},
+        {&same_idol::all_reset,reinterpret_cast<void *>(same_idol_reset_all_hook),reinterpret_cast<void **>(&same_idol_reset_all_original),nullptr},
         {&same_idol::position_sheet,reinterpret_cast<void *>(same_idol_sheet_hook),reinterpret_cast<void **>(&same_idol_sheet_original),nullptr},
     };
     bool installed=true;

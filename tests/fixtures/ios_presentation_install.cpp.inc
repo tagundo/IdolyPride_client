@@ -29,7 +29,7 @@ pin::Entry*entries[]={
 void**originals[]={
 // ORIGINAL_POINTERS
 };
-constexpr size_t extra_count=8,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
+constexpr size_t extra_count=9,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
 constexpr unsigned extra_label=1,extra_photo=2,extra_download=4,extra_pick=8;unsigned extra_failures=0;
 std::atomic<bool>photo_hooks_installed{false},same_idol_installed{false};
 unsigned expected_failures(){
@@ -96,7 +96,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  // A broken extra costs only its own set, and everything about the MV export stays the same.
  const unsigned failed=expected_failures();assert(extra_failures==failed);
  const std::pair<pin::Entry*,unsigned>extras[]={{&pin::label_layout,1},{&pin::photo_upload,2},{&pin::photo_download_url,2},{&pin::resource_can_reach,4},
-  {&pin::same_idol_live_initialize,8},{&pin::same_idol_tile_click,8},{&pin::same_idol_place_reset,8},{&pin::same_idol_sheet_button,8}};
+  {&pin::same_idol_live_initialize,8},{&pin::same_idol_tile_click,8},{&pin::same_idol_place_reset,8},{&pin::same_idol_sheet_button,8},{&pin::same_idol_all_reset,8}};
  size_t published=hook_count;for(auto&row:extras){
   const bool wanted=!(failed&row.second);uintptr_t replacement=0;if(row.first->slot)std::memcpy(&replacement,image+row.first->slot,sizeof replacement);
   assert((replacement!=0)==wanted);published+=wanted;

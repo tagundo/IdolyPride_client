@@ -19,7 +19,7 @@ unsigned extra_of(const pin::Entry &entry) {
     if (at==pin::label_layout.rva || at==pin::label_child_count.rva || at==pin::label_child_at.rva) return extra_label;
     if (at==pin::photo_upload.rva || at==pin::photo_download_url.rva) return extra_photo;
     if (at==pin::same_idol_live_initialize.rva || at==pin::same_idol_tile_click.rva || at==pin::same_idol_place_reset.rva
-        || at==pin::same_idol_sheet_button.rva || at==pin::same_idol_set_index.rva) return extra_pick;
+        || at==pin::same_idol_sheet_button.rva || at==pin::same_idol_all_reset.rva || at==pin::same_idol_set_index.rva) return extra_pick;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -304,6 +304,7 @@ void *install(void *) {
         {HOOK(same_idol_tile_click,same_idol_click_hook,same_idol_click_original),extra_pick},
         {HOOK(same_idol_place_reset,same_idol_reset_hook,same_idol_reset_original),extra_pick},
         {HOOK(same_idol_sheet_button,same_idol_sheet_button_hook,same_idol_sheet_button_original),extra_pick},
+        {HOOK(same_idol_all_reset,same_idol_reset_all_hook,same_idol_reset_all_original),extra_pick},
     };
 #undef HOOK
     for (auto &hook:hooks) {

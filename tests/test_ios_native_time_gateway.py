@@ -18,7 +18,8 @@ ENGINE = json.loads((ROOT / "client-presentation/native/mp4_engine_clock_profile
 MANAGER, REPLACEMENT, STOP, STACK = 0x20000000, 0x22000000, 0x30000000, 0x40000000
 RETURN = bytes.fromhex("c0035fd6")
 EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_reach",
-          "same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button")
+          "same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
+          "same_idol_all_reset")
 
 
 def double_bits(value):

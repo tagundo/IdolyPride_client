@@ -3,8 +3,9 @@
 //
 // The original screen keeps the cast per place and never asks whether an idol
 // stands twice; only the tile tap prevents it, because a tap on a chosen tile
-// always removes her. Three small corrections are enough:
+// always removes her. Four small corrections are enough:
 //   tile tap      a chosen tile adds her to the next free place while one is free
+//   every place   leaving the tab empties also the places that no tile shows
 //   place tap     removes the idol of exactly that place, then shows her last
 //                 remaining place on the tile
 //   position sheet stays closed while equal idols are in the cast, because its
@@ -29,12 +30,14 @@ inline constexpr Pin tile_click{"Solis.OutGame.PhotographyCharacterSelectListPre
     {0xfe, 0x6f, 0xbb, 0xa9, 0xfa, 0x67, 0x01, 0xa9, 0xf8, 0x5f, 0x02, 0xa9, 0xf6, 0x57, 0x03, 0xa9}};
 inline constexpr Pin place_reset{"Solis.OutGame.PhotographyCharacterSelectListPresenter.ResetCell", 0x59a31acu,
     {0xff, 0xc3, 0x01, 0xd1, 0xfe, 0x5f, 0x04, 0xa9, 0xf6, 0x57, 0x05, 0xa9, 0xf4, 0x4f, 0x06, 0xa9}};
+inline constexpr Pin all_reset{"Solis.OutGame.PhotographyCharacterSelectListPresenter.ResetCells", 0x59a2fccu,
+    {0xff, 0x03, 0x02, 0xd1, 0xfe, 0x23, 0x00, 0xf9, 0xf8, 0x5f, 0x05, 0xa9, 0xf6, 0x57, 0x06, 0xa9}};
 inline constexpr Pin position_sheet{"Solis.OutGame.LivePhotographyScreenPresenter.OpenCharacterPositionSheetAsync", 0x59b5fccu,
     {0xff, 0x03, 0x02, 0xd1, 0xfe, 0x2b, 0x00, 0xf9, 0xf6, 0x57, 0x06, 0xa9, 0xf4, 0x4f, 0x07, 0xa9}};
 // Called, not hooked.
 inline constexpr Pin set_selected_index{"Solis.OutGame.PhotographyCharacterSelectListCellModel.set_SelectedIndex", 0x59a0a98u,
     {0xfe, 0x57, 0xbe, 0xa9, 0xf4, 0x4f, 0x01, 0xa9, 0xf5, 0x35, 0x02, 0xf0, 0xa8, 0xfe, 0x5d, 0x39}};
-inline constexpr const Pin *pins[] = {&live_initialize, &tile_click, &place_reset, &position_sheet, &set_selected_index};
+inline constexpr const Pin *pins[] = {&live_initialize, &tile_click, &place_reset, &all_reset, &position_sheet, &set_selected_index};
 
 // PhotographyTopScreenPresenter, the screen with the tabs: the page of the live tab. The original sheet goes the
 // same way from the screen to the list (0x59b9a44, 0x59b9a54). The page of the schedule tab is the next field.
@@ -158,6 +161,16 @@ template <class Original, class SetIndex> void reset(void *list, int32_t place, 
     if (cast.places[place]) { put(index, property_value, shown); return; } // the original did not remove her
     const int32_t rest = last_place(cast, id);
     if (rest >= 0 && at<int32_t>(index, property_value) != rest) set_index(model, rest);
+}
+
+// Leaving the tab and the checkbox for the original members empty every place. The original empties the one place
+// that each tile shows, so the others of an idol who stands twice would stay in the cast without being seen.
+template <class Original, class ResetPlace, class SetIndex> void reset_all(void *list, Original original, ResetPlace reset_place, SetIndex set_index) {
+    Cast cast;
+    const bool hidden = cast_of(list, cast) && repeated(cast);
+    original();
+    for (int32_t place = 0; hidden && cast_of(list, cast) && place < cast.count; ++place)
+        if (cast.places[place]) reset(list, place, true, [&] { reset_place(place); }, set_index);
 }
 
 // The position sheet finds places by the first equal character of this list.

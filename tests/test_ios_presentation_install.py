@@ -24,8 +24,8 @@ def installer(tmp_path_factory):
     rows=[row for row in re.findall(r"HOOK\((\w+),\s*([\w:]+),\s*([\w:]+)\)",body) if row[0]!="entry"]
     assert len(rows)>100 and len({row[0] for row in rows})==len(rows)
     assert len({row[2]for row in rows})==len(rows)
-    assert [row[0]for row in rows[-8:]]==["label_layout","photo_upload","photo_download_url","resource_can_reach",
-        "same_idol_live_initialize","same_idol_tile_click","same_idol_place_reset","same_idol_sheet_button"]
+    assert [row[0]for row in rows[-9:]]==["label_layout","photo_upload","photo_download_url","resource_can_reach",
+        "same_idol_live_initialize","same_idol_tile_click","same_idol_place_reset","same_idol_sheet_button","same_idol_all_reset"]
     pins="\n".join(f'Entry {name}{{"{name}",0,0}};'for name,_,_ in rows)
     declarations=[]
     for _,hook,original in rows:

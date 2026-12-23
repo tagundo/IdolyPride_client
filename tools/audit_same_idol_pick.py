@@ -22,7 +22,8 @@ SCREEN = "Solis.OutGame.LivePhotographyScreenPresenter"  # The later screen: son
 PARAM, TOKEN = "Solis.OutGame.PhotographyTopTransitionParam", "System.Threading.CancellationToken"
 SHEET = (SCREEN, "OpenCharacterPositionSheetAsync", (TOKEN,))
 SHEET_STEP = (SCREEN + "/<OpenCharacterPositionSheetAsync>d__23", "MoveNext", ())
-HOOKS = ("same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button")
+HOOKS = ("same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
+         "same_idol_all_reset")
 METHODS = {
     "same_idol_live_initialize": (TOP, "InitializeAsync", (PARAM, TOKEN),
                                   "UniTask(void*,void*,void*,const MethodInfo*)"),
@@ -31,10 +32,12 @@ METHODS = {
     # The iOS compiler merged the method that opens the position sheet into the handler of
     # its button. The method itself has no caller there, so the handler is hooked instead.
     "same_idol_sheet_button": (SCREEN, "<SetEvent>b__13_0", (), pins.SELF),
+    "same_idol_all_reset": (LIST, "ResetCells", (), pins.SELF),
     "same_idol_set_index": (MODEL, "set_SelectedIndex", ("System.Int32",), "void(void*,int32_t,const MethodInfo*)"),
 }
 ANDROID = {"live_initialize": METHODS["same_idol_live_initialize"][:3], "tile_click": METHODS["same_idol_tile_click"][:3],
-           "place_reset": METHODS["same_idol_place_reset"][:3], "position_sheet": SHEET,
+           "place_reset": METHODS["same_idol_place_reset"][:3], "all_reset": METHODS["same_idol_all_reset"][:3],
+           "position_sheet": SHEET,
            "set_selected_index": METHODS["same_idol_set_index"][:3]}
 # The call of the sheet's first step in that handler.
 SHEET_CALL = 0x33B0F40

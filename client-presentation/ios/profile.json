@@ -5560,6 +5560,22 @@
       "registration_pointer_slot_rva": 170328640,
       "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
       "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "same_idol_all_reset": {
+      "name": "Solis.OutGame.PhotographyCharacterSelectListPresenter.ResetCells",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9485,
+      "metadata_method_index": 46394,
+      "token_row": 46395,
+      "rva": 54115288,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170328864,
+      "prefix16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "native_abi": "void(void*,const MethodInfo*)"
     }
   },
   "hook_names": [
@@ -5748,7 +5764,8 @@
     "same_idol_live_initialize",
     "same_idol_tile_click",
     "same_idol_place_reset",
-    "same_idol_sheet_button"
+    "same_idol_sheet_button",
+    "same_idol_all_reset"
   ],
   "segments": {
     "__TEXT": {
@@ -5790,12 +5807,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 5952,
+    "bytes": 5984,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1488,
+    "bytes": 1496,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {

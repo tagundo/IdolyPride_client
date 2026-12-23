@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "f6b58d44427caab8dffbdf951d5bf04af6470b09f593341725f66d29b998cad7",
+  "profile_sha256": "4aa47437f20349b8dee8fccb0cfaebd23689db5c724a30d0d6cb0e7f6f36701b",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -192,7 +192,8 @@
     "same_idol_live_initialize",
     "same_idol_tile_click",
     "same_idol_place_reset",
-    "same_idol_sheet_button"
+    "same_idol_sheet_button",
+    "same_idol_all_reset"
   ],
   "entries": {
     "q_set": {
@@ -2114,7 +2115,17 @@
       "patched_entry": "2c628f15",
       "gateway_hex": "30a0009010023a9110fedfc8500000b400021fd6ff0302d1cf9d7016",
       "registration_pointer_slot": 170331904
+    },
+    "same_idol_all_reset": {
+      "rva": 54115288,
+      "original16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "gateway": 158898064,
+      "slot": 179887752,
+      "original_callable": 158898084,
+      "patched_entry": "eeb68f15",
+      "gateway_hex": "30a0009010223a9110fedfc8500000b400021fd6ff8302d10d497016",
+      "registration_pointer_slot": 170328864
     }
   },
-  "profile_header_sha256": "bbb504cd30c068989f9c2b2764c37b4be0be7a459a899154fcec815a0f831e14"
+  "profile_header_sha256": "a881f49e3da152c6f785ea820c606af818e1f456ae216844e55634c16356abc7"
 }

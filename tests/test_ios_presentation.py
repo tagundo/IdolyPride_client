@@ -172,9 +172,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "bbb504cd30c068989f9c2b2764c37b4be0be7a459a899154fcec815a0f831e14"
+    assert hashlib.sha256(header).hexdigest() == "a881f49e3da152c6f785ea820c606af818e1f456ae216844e55634c16356abc7"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 278 and len(plan["entries"]) == 186
+    assert len(profile["aliases"]) == 279 and len(plan["entries"]) == 187
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -225,7 +225,8 @@ def test_the_ios_library_uses_no_system_header(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-SAME_IDOL_APPENDED = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button')
+SAME_IDOL_APPENDED = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button',
+                      'same_idol_all_reset')
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
 
@@ -234,10 +235,10 @@ def before_same_idol(profile):
     """The exact profile before one idol could take several places; no earlier gateway moved."""
     import json
     old = copy.deepcopy(profile)
-    assert tuple(old['hook_names'][-4:]) == SAME_IDOL_APPENDED
-    del old['hook_names'][-4:]
-    old['gateway_region']['bytes'] -= 4 * 32
-    old['slot_region']['bytes'] -= 4 * 8
+    assert tuple(old['hook_names'][-5:]) == SAME_IDOL_APPENDED
+    del old['hook_names'][-5:]
+    old['gateway_region']['bytes'] -= 5 * 32
+    old['slot_region']['bytes'] -= 5 * 8
     for name in (*SAME_IDOL_APPENDED, 'same_idol_set_index'):
         del old['aliases'][name]
     del old['same_idol_pick']
@@ -539,8 +540,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 186 * 32
-    assert profile["slot_region"]["bytes"] == 186 * 8
+    assert profile["gateway_region"]["bytes"] == 187 * 32
+    assert profile["slot_region"]["bytes"] == 187 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -586,8 +587,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 186 * 32
-    assert original["slot_region"]["bytes"] == 186 * 8
+    assert original["gateway_region"]["bytes"] == 187 * 32
+    assert original["slot_region"]["bytes"] == 187 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -1025,7 +1026,7 @@ def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
     earlier = [(name, plan['entries'][name]) for name in plan['hook_names'][:182]]
     assert hashlib.sha256(json.dumps(earlier).encode()).hexdigest() == '04443857bea074116d68b91b0948aabcd86b62b62297ae194455f01a198ef80d'
     first = p.load_profile()['gateway_region']['rva']
-    assert [plan['entries'][name]['gateway'] for name in SAME_IDOL_APPENDED] == [first + 32 * index for index in range(182, 186)]
+    assert [plan['entries'][name]['gateway'] for name in SAME_IDOL_APPENDED] == [first + 32 * index for index in range(182, 187)]
     # The setter is called and has no gateway.
     assert 'same_idol_set_index' in p.load_profile()['aliases'] and 'same_idol_set_index' not in plan['entries']
 
@@ -1066,5 +1067,5 @@ def test_optional_gateways_keep_every_argument_and_the_result_address(name, inst
         assert machine.reg_read(getattr(r, f'UC_ARM64_REG_Q{index}')) == value, index
     # The displaced first instruction of each original reserves its own stack frame.
     frames = {'label_layout': 0x70, 'photo_upload': 0xf0, 'photo_download_url': 0xa0, 'resource_can_reach': 0x30,
-              'same_idol_live_initialize': 0x80, 'same_idol_tile_click': 0x60, 'same_idol_place_reset': 0xa0, 'same_idol_sheet_button': 0x80}
+              'same_idol_live_initialize': 0x80, 'same_idol_tile_click': 0x60, 'same_idol_place_reset': 0xa0, 'same_idol_sheet_button': 0x80, 'same_idol_all_reset': 0xa0}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

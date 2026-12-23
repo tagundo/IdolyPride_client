@@ -91,6 +91,20 @@ struct Screen {
             [&](void *model, int32_t rest) { ++shown; pick::put(static_cast<Model *>(model)->index, pick::property_value, rest); });
         CHECK(calls == 1);
     }
+    // PhotographyCharacterSelectListPresenter.ResetCells
+    void original_reset_all() {
+        for (Idol *idol : idols) if (idol->index.value != -1) { places.items[idol->index.value] = nullptr; idol->index.value = -1; }
+    }
+    void reset_all() {
+        int calls = 0;
+        pick::reset_all(&list, [&] { ++calls; original_reset_all(); }, [&](int32_t place) { original_reset(place); },
+            [&](void *model, int32_t rest) { ++shown; pick::put(static_cast<Model *>(model)->index, pick::property_value, rest); });
+        CHECK(calls == 1);
+    }
+    bool empty() const {
+        for (int i = 0; i < items.size; ++i) if (places.items[i]) return false;
+        return mana.index.value == -1 && kotono.index.value == -1 && suzu.index.value == -1;
+    }
     bool stands(int32_t place, Idol *idol) const { return places.items[place] == (idol ? &idol->owned : nullptr); }
 };
 
@@ -129,6 +143,7 @@ void original_click(void *self, void *tile, Method *) {
     CHECK(false);
 }
 void original_reset(void *self, int32_t place, Method *) { CHECK(self == &shown->list); shown->original_reset(place); }
+void original_reset_all(void *self, Method *) { CHECK(self == &shown->list); shown->original_reset_all(); }
 void original_sheet_button(void *self, Method *) { CHECK(self == &shown->live); ++sheets; }
 void original_set(void *model, int32_t place, Method *) { pick::put(static_cast<Model *>(model)->index, pick::property_value, place); }
 void poll(int turns) { for (int i = 0; i < 5 * turns; ++i) poll_same_idol_pick(); }
@@ -143,6 +158,7 @@ int main() {
     same_idol_click_original = original_click;
     same_idol_reset_original = original_reset;
     same_idol_sheet_button_original = original_sheet_button;
+    same_idol_reset_all_original = original_reset_all;
     pin::same_idol_set_index.rva = reinterpret_cast<uintptr_t>(original_set);
     auto tap = [&](Idol &idol) { same_idol_click_hook(&screen.list, &idol.tile, nullptr); };
     auto tap_place = [&](int32_t place) { same_idol_reset_hook(&screen.list, place, nullptr); };
@@ -172,6 +188,9 @@ int main() {
     tap_place(screen.stands(0, &screen.mana) ? 0 : 2);
     CHECK(screen.stands(0, nullptr) && screen.stands(2, nullptr) && screen.mana.index.value == -1);
     same_idol_session.on.store(true);
+    tap(screen.mana); tap(screen.mana); tap(screen.kotono); tap(screen.mana);
+    same_idol_reset_all_hook(&screen.list, nullptr);
+    CHECK(screen.empty());
     tap(screen.mana); tap(screen.kotono);
     same_idol_sheet_button_hook(&screen.live, nullptr);
     CHECK(sheets == 1); // Different idols keep the sheet.
@@ -232,6 +251,25 @@ int main() {
         CHECK(screen.stands(1, nullptr) && screen.mana.index.value == -1 && !pick::sheet_blocked(&screen.list));
         screen.reset(1, true); // an empty place
         CHECK(screen.mana.index.value == -1);
+    }
+    { // Leaving the tab empties every place, also those that no tile shows.
+        Screen screen;
+        screen.click(screen.mana, true); screen.click(screen.mana, true); screen.click(screen.kotono, true);
+        screen.click(screen.mana, true); screen.click(screen.kotono, true);
+        screen.original_reset_all();
+        CHECK(screen.stands(0, &screen.mana) && !screen.empty()); // The original alone leaves unseen idols.
+        Screen again;
+        again.click(again.mana, true); again.click(again.mana, true); again.click(again.kotono, true);
+        again.click(again.mana, true); again.click(again.kotono, true);
+        again.reset_all();
+        CHECK(again.empty());
+        Screen plain; // Without equal idols the original is alone.
+        plain.click(plain.mana, true); plain.click(plain.kotono, true);
+        plain.reset_all();
+        CHECK(plain.empty() && plain.shown == 0);
+        Screen nobody;
+        nobody.reset_all();
+        CHECK(nobody.empty() && nobody.shown == 0);
     }
     { // Outside the live tab the place tap is the original, with its fault.
         Screen screen;
