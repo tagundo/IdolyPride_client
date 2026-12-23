@@ -1,7 +1,10 @@
 // A model of the original selection screen with the layout the header reads.
-#include "../same_idol_pick.hpp"
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include "../same_idol_pick.hpp"
 #include <cstdlib>
 #include <initializer_list>
 
@@ -88,6 +91,103 @@ struct Screen {
     bool stands(int32_t place, Idol *idol) const { return places.items[place] == (idol ? &idol->owned : nullptr); }
 };
 
+#ifdef IDOLY_DARWIN_BRIDGE
+// The hooks as the iOS library ships them, with the bridge around them modelled.
+using Method = const void;
+using VoidMethod = void (*)(void *, Method *);
+namespace pin { struct Entry { uintptr_t rva; }; Entry same_idol_set_index; }
+std::atomic<bool> ready{true};
+uintptr_t image_base = 0;
+bool game_thread = true, mapped = true;
+const char *answer = nullptr;
+int asked = 0;
+bool game_call(bool) { return game_thread; }
+bool exchange_http(const char *, const char *path, const char *, char *output, size_t capacity, char *, size_t, size_t) {
+    ++asked;
+    CHECK(!std::strcmp(path, "/client/same-idol-pick"));
+    if (answer) std::snprintf(output, capacity, "%s", answer);
+    return answer;
+}
+unsigned int mach_task_self_ = 77;
+int vm_read_overwrite(unsigned int task, uintptr_t address, uintptr_t size, uintptr_t data, uintptr_t *copied) {
+    CHECK(task == 77 && size == sizeof(void *));
+    if (!mapped) return 1; // KERN_INVALID_ADDRESS
+    std::memcpy(reinterpret_cast<void *>(data), reinterpret_cast<const void *>(address), size);
+    *copied = size;
+    return 0;
+}
+#include "same_idol_hooks.inc"
+Screen *shown;
+int sheets = 0;
+SameIdolTask original_live(void *self, void *first, void *second, Method *) { CHECK(self == &shown->live && first && second); return {first, 7}; }
+void original_click(void *self, void *tile, Method *) {
+    CHECK(self == &shown->list);
+    for (Idol *idol : shown->idols) if (tile == &idol->tile) return shown->original_click(*idol);
+    CHECK(false);
+}
+void original_reset(void *self, int32_t place, Method *) { CHECK(self == &shown->list); shown->original_reset(place); }
+void original_sheet_button(void *self, Method *) { CHECK(self == &shown->live); ++sheets; }
+void original_set(void *model, int32_t place, Method *) { pick::put(static_cast<Model *>(model)->index, pick::property_value, place); }
+void poll(int turns) { for (int i = 0; i < 5 * turns; ++i) poll_same_idol_pick(); }
+
+int main() {
+    Screen screen;
+    static void *live_class;
+    const void *type = &live_class;
+    std::memcpy(screen.live.head, &type, sizeof type);
+    shown = &screen;
+    same_idol_live_original = original_live;
+    same_idol_click_original = original_click;
+    same_idol_reset_original = original_reset;
+    same_idol_sheet_button_original = original_sheet_button;
+    pin::same_idol_set_index.rva = reinterpret_cast<uintptr_t>(original_set);
+    auto tap = [&](Idol &idol) { same_idol_click_hook(&screen.list, &idol.tile, nullptr); };
+    auto tap_place = [&](int32_t place) { same_idol_reset_hook(&screen.list, place, nullptr); };
+
+    answer = "{\"enabled\":true}";
+    poll(1);
+    CHECK(!asked); // Not installed: the server is not even asked.
+    same_idol_installed.store(true);
+    int first = 0, second = 0;
+    const SameIdolTask task = same_idol_live_hook(&screen.live, &first, &second, nullptr);
+    CHECK(task.source == &first && task.token == 7);
+    tap(screen.mana); tap(screen.mana);
+    CHECK(screen.stands(0, nullptr) && screen.mana.index.value == -1); // Off until the server has answered.
+    poll(1);
+    CHECK(asked == 1);
+    tap(screen.mana); tap(screen.kotono);
+    same_idol_sheet_button_hook(&screen.live, nullptr);
+    CHECK(sheets == 1); // Different idols keep the sheet.
+    tap(screen.mana); tap(screen.mana);
+    CHECK(screen.stands(0, &screen.mana) && screen.stands(1, &screen.kotono) && screen.stands(2, &screen.mana) && screen.stands(3, &screen.mana));
+    same_idol_sheet_button_hook(&screen.live, nullptr);
+    CHECK(sheets == 1); // Equal idols: the tap does nothing.
+    tap_place(0);
+    CHECK(screen.stands(0, nullptr) && screen.stands(2, &screen.mana) && screen.mana.index.value == 3);
+    tap_place(3);
+    CHECK(screen.stands(3, nullptr) && screen.mana.index.value == 2);
+    same_idol_sheet_button_hook(&screen.live, nullptr);
+    CHECK(sheets == 2);
+    // The remembered screen is gone, or another thread calls: a tap means what it always meant.
+    mapped = false;
+    tap(screen.mana);
+    CHECK(screen.stands(2, nullptr) && screen.mana.index.value == -1);
+    mapped = true; game_thread = false;
+    tap(screen.kotono);
+    CHECK(screen.stands(1, nullptr));
+    game_thread = true;
+    // One slow answer keeps the switch, a lasting silence and any other answer turn it off.
+    answer = nullptr; poll(2);
+    CHECK(same_idol_session.on.load());
+    poll(1);
+    CHECK(!same_idol_session.on.load());
+    answer = "{\"enabled\":true}"; poll(1);
+    CHECK(same_idol_session.on.load());
+    answer = "{\"enabled\":false}"; poll(1);
+    CHECK(!same_idol_session.on.load());
+    std::puts("PASS");
+}
+#else
 int main() {
     { // Off, or another tab: a second tap removes, as in the original.
         Screen screen;
@@ -167,3 +267,4 @@ int main() {
     }
     std::puts("PASS");
 }
+#endif

@@ -1,4 +1,5 @@
 """The same idol in several places of a 3D MV: the corrections on a model of the original screen, and where they are installed."""
+import json
 import os
 from pathlib import Path
 import re
@@ -43,12 +44,16 @@ def section():
     return text.split("// BEGIN_SAME_IDOL_PICK_HOOKS\n", 1)[1].split("// END_SAME_IDOL_PICK_HOOKS", 1)[0]
 
 
-def test_taps_on_a_model_of_the_original_screen(tmp_path):
+@pytest.mark.parametrize("ios", [False, True])
+def test_taps_on_a_model_of_the_original_screen(tmp_path, ios):
+    """The corrections alone, and the hooks of the bridge as the iOS library ships them."""
     compiler = shutil.which("c++")
     if compiler is None:
         pytest.skip("A host C++ compiler is unavailable")
     program = tmp_path / "same-idol-pick"
+    (tmp_path / "same_idol_hooks.inc").write_text(section())
     built = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-g", "-fsanitize=address,undefined",
+                            "-I", str(tmp_path), *["-DIDOLY_DARWIN_BRIDGE=1"] * ios,
                             str(NATIVE / "tests/same_idol_pick_test.cpp"), "-o", str(program)],
                            capture_output=True, text=True, timeout=60)
     assert built.returncode == 0, built.stderr
@@ -88,9 +93,34 @@ def test_off_until_the_server_says_so_and_only_in_the_live_tab():
     assert bridge.count("poll_same_idol_pick();pause_ms(2000);") == 1
 
 
-def test_ios_keeps_the_original_selection_screen():
+def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
+    header = (NATIVE / "same_idol_pick.hpp").read_text()
+    profile = json.loads((IOS / "profile.json").read_text())
+    rows = {name: row for name, row in profile["aliases"].items() if name.startswith("same_idol_")}
+    hooked = ["same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button"]
+    assert profile["hook_names"][-4:] == hooked and set(rows) == {*hooked, "same_idol_set_index"}
+    # Four functions are the Android ones. The sheet is not: the iOS compiler merged that method
+    # into the handler of its button and nothing calls the method any more.
+    android = {name: method for name, method, _, _ in PIN.findall(header)}
+    assert rows["same_idol_sheet_button"]["name"] == "Solis.OutGame.LivePhotographyScreenPresenter.<SetEvent>b__13_0"
+    assert {rows[name]["name"] for name in rows if name != "same_idol_sheet_button"} == {
+        android[name] for name in ("live_initialize", "tile_click", "place_reset", "set_selected_index")}
+    # tools/audit_same_idol_pick.py proved each offset of the header in the iOS code.
+    offsets = {name: int(value, 0) for line in re.findall(r"inline constexpr size_t ([^;]+);", header)
+               for name, value in re.findall(r"(\w+) = (0x[0-9a-f]+|\d+)", line)}
+    assert len(offsets) == 20 and profile["same_idol_pick"]["field_offsets"] == offsets
+    assert profile["same_idol_pick"]["runtime_verified"] is False
+    installer = (IOS / "static_install.hpp").read_text()
+    decided = installer.split("unsigned extra_of(", 1)[1].split("\n}\n", 1)[0]
+    assert all(f"at==pin::{name}.rva" in decided for name in rows)
+    assert all(installer.count(f"{{HOOK({name},") == 1 for name in hooked) and installer.count("),extra_pick},") == 4
+    assert "same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);" in installer
+    assert (IOS / "transport.hpp").read_text().count("        poll_same_idol_pick();\n") == 1
+
+
+def test_a_vanished_screen_is_read_by_the_kernel_on_both_platforms():
     hooks = section()
-    assert hooks.count("#ifndef IDOLY_DARWIN_BRIDGE\n") == 1 and "#else\ninline void poll_same_idol_pick() {}\n#endif\n" in hooks
-    for name in ("hook-plan.json", "profile.json", "ios_profile.hpp", "static_install.hpp", "transport.hpp"):
-        text = (IOS / name).read_text()
-        assert "same_idol" not in text and "OnClickCell" not in text and "OpenCharacterPositionSheetAsync" not in text
+    darwin, android = re.search(r"#ifdef IDOLY_DARWIN_BRIDGE\n(bool same_idol_read.+?)#else\n(.+?)#endif\n", hooks, re.S).groups()
+    assert "vm_read_overwrite(mach_task_self_," in darwin and "process_vm_readv" not in darwin
+    assert "process_vm_readv(getpid(),&local,1,&remote,1,0)" in android and "vm_read_overwrite" not in android
+    assert "_vm_read_overwrite" in (IOS / "libSystem.tbd").read_text()

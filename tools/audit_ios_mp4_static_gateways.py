@@ -22,12 +22,15 @@ from audit_mp4_ios_game import Original
 OLD_PROFILE_SHA256 = '09c3106f3aef9f04ca6464b224455cb5a5ffa27ab8ded24d182a65c891242cdc'
 PHONE_HOOKS = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
 PHOTO_LABEL_HOOKS = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
+SAME_IDOL_HOOKS = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button')
 # What a step added besides its gateways: calls without a gateway, and sections.
-OTHER_ADDITIONS = {PHOTO_LABEL_HOOKS: (('label_',), ('korean_labels', 'photo_pictures', 'local_resource_reachability')),
+OTHER_ADDITIONS = {SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),
+                   PHOTO_LABEL_HOOKS: (('label_',), ('korean_labels', 'photo_pictures', 'local_resource_reachability')),
                    PHONE_HOOKS: (('phone_',), ('phone_subtitles',))}
 # Every later addition, newest first: its trailing gateways, then the hook count
 # and the whole SHA-256 of the profile before it.
 PREDECESSORS = (
+    (SAME_IDOL_HOOKS, 182, '1374c50c962120b8590de6d27de2b9af65adfaa02fcf9cee0ddbafd37a0b5bda'),
     (PHOTO_LABEL_HOOKS, 178, '75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d'),
     (PHONE_HOOKS, 175, '720032331d9300b003993d98d0fc1678ef309772072f0c33a9c8b4f493779dc7'),
     (('mp4_director_play',), 174, '0c84cd84045395d2585c390e45a62a84adf668e46fbe393870030be41d45cda4'),
@@ -180,12 +183,14 @@ def audit(native_path, metadata_path):
         'all_previous_174_gateway_mappings_unchanged': True,
         'all_previous_175_gateway_mappings_unchanged': True,
         'all_previous_178_gateway_mappings_unchanged': True,
+        'all_previous_182_gateway_mappings_unchanged': True,
         'new_video_behaviour_gateway_original_32_bytes_zero': True,
         'new_timeline_play_gateway_original_32_bytes_zero': True,
         'new_reset_actor_model_gateway_original_32_bytes_zero': True,
         'new_director_play_gateway_original_32_bytes_zero': True,
         'new_phone_gateways_original_96_bytes_zero': True,
         'new_photo_and_label_gateways_original_128_bytes_zero': True,
+        'new_same_idol_gateways_original_128_bytes_zero': True,
         'patched_executables_published': False, 'runtime_device_verified': False}
 
 

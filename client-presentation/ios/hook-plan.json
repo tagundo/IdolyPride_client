@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "1374c50c962120b8590de6d27de2b9af65adfaa02fcf9cee0ddbafd37a0b5bda",
+  "profile_sha256": "bb94f4af9353c3357bb06b2027c8d87bf7602d043f5363722b04a355a9f336e1",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -188,7 +188,11 @@
     "label_layout",
     "photo_upload",
     "photo_download_url",
-    "resource_can_reach"
+    "resource_can_reach",
+    "same_idol_live_initialize",
+    "same_idol_tile_click",
+    "same_idol_place_reset",
+    "same_idol_sheet_button"
   ],
   "entries": {
     "q_set": {
@@ -2070,7 +2074,47 @@
       "patched_entry": "d9d2cc14",
       "gateway_hex": "30a000901082399110fedfc8500000b400021fd6f657bda9222d3317",
       "registration_pointer_slot": 162381672
+    },
+    "same_idol_live_initialize": {
+      "rva": 54195348,
+      "original16": "ff8302d1f85f06a9f65707a9f44f08a9",
+      "gateway": 158897936,
+      "slot": 179887720,
+      "original_callable": 158897956,
+      "patched_entry": "9f688f15",
+      "gateway_hex": "30a0009010a2399110fedfc8500000b400021fd6ff8302d15c977016",
+      "registration_pointer_slot": 170331784
+    },
+    "same_idol_tile_click": {
+      "rva": 54112708,
+      "original16": "fc6fbaa9fa6701a9f85f02a9f65703a9",
+      "gateway": 158897968,
+      "slot": 179887728,
+      "original_callable": 158897988,
+      "patched_entry": "5bb98f15",
+      "gateway_hex": "30a0009010c2399110fedfc8500000b400021fd6fc6fbaa9a0467016",
+      "registration_pointer_slot": 170328848
+    },
+    "same_idol_place_reset": {
+      "rva": 54115924,
+      "original16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "gateway": 158898000,
+      "slot": 179887736,
+      "original_callable": 158898020,
+      "patched_entry": "3fb68f15",
+      "gateway_hex": "30a0009010e2399110fedfc8500000b400021fd6ff8302d1bc497016",
+      "registration_pointer_slot": 170328872
+    },
+    "same_idol_sheet_button": {
+      "rva": 54202048,
+      "original16": "ff0302d1f65705a9f44f06a9fd7b07a9",
+      "gateway": 158898032,
+      "slot": 179887744,
+      "original_callable": 158898052,
+      "patched_entry": "2c628f15",
+      "gateway_hex": "30a0009010023a9110fedfc8500000b400021fd6ff0302d1cf9d7016",
+      "registration_pointer_slot": 170331904
     }
   },
-  "profile_header_sha256": "7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf"
+  "profile_header_sha256": "5dc8bbde9273e332f7dce3d2cf17bcae92045102d4da7079bbead81d64da0b6a"
 }

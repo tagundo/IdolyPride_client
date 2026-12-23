@@ -2,7 +2,9 @@ import copy
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import tracemalloc
 
 import pytest
@@ -170,9 +172,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf"
+    assert hashlib.sha256(header).hexdigest() == "5dc8bbde9273e332f7dce3d2cf17bcae92045102d4da7079bbead81d64da0b6a"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 273 and len(plan["entries"]) == 182
+    assert len(profile["aliases"]) == 278 and len(plan["entries"]) == 186
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -211,14 +213,42 @@ def test_scene_origin_and_source_factory_observers_arm_before_font_startup():
     assert "!mp4_scene_shader_origin_install()" in publication
 
 
+def test_the_ios_library_uses_no_system_header(tmp_path):
+    """The iOS build has no Apple SDK, so one unguarded include of a shared header stops it."""
+    compiler = shutil.which("c++")
+    if compiler is None:
+        pytest.skip("A host C++ compiler is unavailable")
+    ios = p.PROFILE.parent
+    result = subprocess.run([compiler, "-E", "-nostdinc", "-nostdinc++", "-std=c++17", "-DIDOLY_DARWIN_BRIDGE=1", "-I", str(ios),
+                             str(ios.parent / "native/bridge.cpp"), "-o", str(tmp_path / "bridge.ii")],
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+
+
+SAME_IDOL_APPENDED = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button')
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
+
+
+def before_same_idol(profile):
+    """The exact profile before one idol could take several places; no earlier gateway moved."""
+    import json
+    old = copy.deepcopy(profile)
+    assert tuple(old['hook_names'][-4:]) == SAME_IDOL_APPENDED
+    del old['hook_names'][-4:]
+    old['gateway_region']['bytes'] -= 4 * 32
+    old['slot_region']['bytes'] -= 4 * 8
+    for name in (*SAME_IDOL_APPENDED, 'same_idol_set_index'):
+        del old['aliases'][name]
+    del old['same_idol_pick']
+    assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == '1374c50c962120b8590de6d27de2b9af65adfaa02fcf9cee0ddbafd37a0b5bda'
+    return old
 
 
 def before_photo_labels(profile):
     """The exact profile before photo saving and the label fix; no earlier gateway moved."""
     import json
-    old = copy.deepcopy(profile)
+    old = before_same_idol(profile)
     assert tuple(old['hook_names'][-4:]) == PHOTO_LABEL_APPENDED
     del old['hook_names'][-4:]
     old['gateway_region']['bytes'] -= 4 * 32
@@ -246,8 +276,9 @@ def before_phone_subtitles(profile):
 
 
 def header_before_phone_subtitles(plan):
-    header = re.sub(r'^(inline constexpr Entry (?:label|photo|resource)_\w+\{[^\n]+\};|    (?:label|photo|resource)_\w+,)\n', '',
-                    p.render_header(plan).decode(), flags=re.M)
+    header = re.sub(r'^(inline constexpr Entry same_idol_\w+\{[^\n]+\};|    same_idol_\w+,)\n', '', p.render_header(plan).decode(), flags=re.M)
+    assert hashlib.sha256(header.encode()).hexdigest() == '7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf'
+    header = re.sub(r'^(inline constexpr Entry (?:label|photo|resource)_\w+\{[^\n]+\};|    (?:label|photo|resource)_\w+,)\n', '', header, flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5'
     header = re.sub(r'^(inline constexpr Entry phone_\w+\{[^\n]+\};|    phone_\w+,)\n', '', header, flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '58532ccb2a282e49fe16fef236ddb6c501f0c99007a189d907f9ad4ca6f5b2b8'
@@ -261,7 +292,7 @@ def test_the_original_binary_audit_knows_the_current_profile(monkeypatch):
     profile, plan = p.load_profile(), p.make_plan()
     before = copy.deepcopy(profile)
     assert audit.audit_profile(profile, plan) == [
-        *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
+        *SAME_IDOL_APPENDED, *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
     assert profile == before
     for change in (lambda: profile['hook_names'].append('phone_later'),
                    lambda: profile['aliases']['mp4_director_play'].update(rva=4)):
@@ -508,8 +539,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 182 * 32
-    assert profile["slot_region"]["bytes"] == 182 * 8
+    assert profile["gateway_region"]["bytes"] == 186 * 32
+    assert profile["slot_region"]["bytes"] == 186 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -555,8 +586,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 182 * 32
-    assert original["slot_region"]["bytes"] == 182 * 8
+    assert original["gateway_region"]["bytes"] == 186 * 32
+    assert original["slot_region"]["bytes"] == 186 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -980,16 +1011,28 @@ def test_photo_and_label_gateways_follow_and_leave_every_earlier_one_alone():
     """The code, address, slot and entry branch of the first 178 gateways, those of the MV export included."""
     import json
     plan = p.make_plan()
-    assert tuple(plan['hook_names'][178:]) == PHOTO_LABEL_APPENDED
+    assert tuple(plan['hook_names'][178:182]) == PHOTO_LABEL_APPENDED
     earlier = [(name, plan['entries'][name]) for name in plan['hook_names'][:178]]
     assert hashlib.sha256(json.dumps(earlier).encode()).hexdigest() == '5a8fcd7f78028ee9785d0f3409085d8b0c0f2b89f7ec5c84d355db85dae3eb2d'
     first = p.load_profile()['gateway_region']['rva']
     assert [plan['entries'][name]['gateway'] for name in PHOTO_LABEL_APPENDED] == [first + 32 * index for index in range(178, 182)]
 
 
+def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
+    import json
+    plan = p.make_plan()
+    assert tuple(plan['hook_names'][182:]) == SAME_IDOL_APPENDED
+    earlier = [(name, plan['entries'][name]) for name in plan['hook_names'][:182]]
+    assert hashlib.sha256(json.dumps(earlier).encode()).hexdigest() == '04443857bea074116d68b91b0948aabcd86b62b62297ae194455f01a198ef80d'
+    first = p.load_profile()['gateway_region']['rva']
+    assert [plan['entries'][name]['gateway'] for name in SAME_IDOL_APPENDED] == [first + 32 * index for index in range(182, 186)]
+    # The setter is called and has no gateway.
+    assert 'same_idol_set_index' in p.load_profile()['aliases'] and 'same_idol_set_index' not in plan['entries']
+
+
 @pytest.mark.parametrize('installed', [True, False])
-@pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED)
-def test_photo_and_label_gateways_keep_every_argument_and_the_result_address(name, installed):
+@pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED + SAME_IDOL_APPENDED)
+def test_optional_gateways_keep_every_argument_and_the_result_address(name, installed):
     """Execute the packaged branch to the hook, and the original's own start while the slot is empty."""
     unicorn = pytest.importorskip('unicorn')
     from unicorn import arm64_const as r
@@ -1022,5 +1065,6 @@ def test_photo_and_label_gateways_keep_every_argument_and_the_result_address(nam
     for index, value in vectors.items():
         assert machine.reg_read(getattr(r, f'UC_ARM64_REG_Q{index}')) == value, index
     # The displaced first instruction of each original reserves its own stack frame.
-    frames = {'label_layout': 0x70, 'photo_upload': 0xf0, 'photo_download_url': 0xa0, 'resource_can_reach': 0x30}
+    frames = {'label_layout': 0x70, 'photo_upload': 0xf0, 'photo_download_url': 0xa0, 'resource_can_reach': 0x30,
+              'same_idol_live_initialize': 0xa0, 'same_idol_tile_click': 0x60, 'same_idol_place_reset': 0xa0, 'same_idol_sheet_button': 0x80}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

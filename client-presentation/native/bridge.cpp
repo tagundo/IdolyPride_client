@@ -861,8 +861,7 @@ void label_layout_hook(void *self,int32_t axis,Method *method) {
 
 // BEGIN_SAME_IDOL_PICK_HOOKS
 // The same idol in several places of a 3D MV, see same_idol_pick.hpp. Android
-// only: the iOS entries are not proven, and there the original stays as it is.
-#ifndef IDOLY_DARWIN_BRIDGE
+// installs its hooks here, iOS as an optional set of static_install.hpp.
 namespace same_idol = idoly::presentation::same_idol_pick;
 same_idol::Session same_idol_session;
 std::atomic<bool> same_idol_installed{false};
@@ -871,9 +870,16 @@ struct SameIdolTask { void *source; uint64_t token; };
 SameIdolTask (*same_idol_live_original)(void *,void *,void *,Method *);
 void (*same_idol_click_original)(void *,void *,Method *);
 void (*same_idol_reset_original)(void *,int32_t,Method *);
-SameIdolTask (*same_idol_sheet_original)(void *,void *,Method *,void *);
 bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
 // One pointer of an object that may be gone: a refused read is "not the live tab".
+#ifdef IDOLY_DARWIN_BRIDGE
+bool same_idol_read(const void *address,const void **out) {
+    // The kernel copies, so a page that is gone is an error and not a fault.
+    uintptr_t copied=0;
+    return !vm_read_overwrite(mach_task_self_,reinterpret_cast<uintptr_t>(address),sizeof *out,
+        reinterpret_cast<uintptr_t>(out),&copied) && copied==sizeof *out;
+}
+#else
 bool same_idol_read(const void *address,const void **out) {
     iovec local{out,sizeof *out},remote{const_cast<void *>(address),sizeof *out};
     if (process_vm_readv(getpid(),&local,1,&remote,1,0)==static_cast<ssize_t>(sizeof *out)) return true;
@@ -882,6 +888,7 @@ bool same_idol_read(const void *address,const void **out) {
     const ssize_t copied=pread(fd,out,sizeof *out,static_cast<off_t>(reinterpret_cast<uintptr_t>(address)));close(fd);
     return copied==static_cast<ssize_t>(sizeof *out);
 }
+#endif
 SameIdolTask same_idol_live_hook(void *self,void *first,void *second,Method *method) {
     if (same_idol_enabled()) same_idol_session.enter(self);
     return same_idol_live_original(self,first,second,method);
@@ -889,7 +896,12 @@ SameIdolTask same_idol_live_hook(void *self,void *first,void *second,Method *met
 // The original setter of the number on a tile; it never reads its method argument.
 void same_idol_show(void *model,int32_t place) {
     using Set=void (*)(void *,int32_t,Method *);
-    reinterpret_cast<Set>(image_base+same_idol::set_selected_index.rva)(model,place,nullptr);
+#ifdef IDOLY_DARWIN_BRIDGE
+    const uintptr_t entry=pin::same_idol_set_index.rva;
+#else
+    const uintptr_t entry=same_idol::set_selected_index.rva;
+#endif
+    reinterpret_cast<Set>(image_base+entry)(model,place,nullptr);
 }
 void same_idol_click_hook(void *self,void *tile,Method *method) {
     same_idol::click(self,tile,same_idol_enabled() && same_idol_session.adds(self,same_idol_read),
@@ -900,11 +912,21 @@ void same_idol_reset_hook(void *self,int32_t place,Method *method) {
         [&] { same_idol_reset_original(self,place,method); },same_idol_show);
 }
 // The sheet would fail on equal idols after the loading overlay; a tap that does nothing is the lesser fault.
+bool same_idol_sheet_blocked(void *self) {
+    if (!same_idol_enabled()) return false;
+    same_idol_session.enter(self);
+    return same_idol::sheet_blocked(self);
+}
+#ifdef IDOLY_DARWIN_BRIDGE
+// The iOS compiler merged the method that opens the sheet into the handler of its button.
+VoidMethod same_idol_sheet_button_original;
+void same_idol_sheet_button_hook(void *self,Method *method) {
+    if (!same_idol_sheet_blocked(self)) same_idol_sheet_button_original(self,method);
+}
+#else
+SameIdolTask (*same_idol_sheet_original)(void *,void *,Method *,void *);
 SameIdolTask same_idol_sheet_hook(void *self,void *argument,Method *method,void *spare) {
-    if (same_idol_enabled()) {
-        same_idol_session.enter(self);
-        if (same_idol::sheet_blocked(self)) return {};
-    }
+    if (same_idol_sheet_blocked(self)) return {};
     return same_idol_sheet_original(self,argument,method,spare);
 }
 // All four or none. Each entry is compared with the running image first.
@@ -927,6 +949,7 @@ bool same_idol_install() {
     same_idol_installed.store(installed,std::memory_order_release);
     return installed;
 }
+#endif
 // The switch lives on the server. No answer, or any other answer, is "off".
 void poll_same_idol_pick() {
     static unsigned turn=0;
@@ -937,9 +960,6 @@ void poll_same_idol_pick() {
     missed=answered?0:missed+1;
     if (answered || missed>=3) same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
 }
-#else
-inline void poll_same_idol_pick() {}
-#endif
 // END_SAME_IDOL_PICK_HOOKS
 
 Weak quality_manager, main_controller;
