@@ -614,6 +614,9 @@ FIXTURE_SERVER_TIMEOUT, FIXTURE_RPC_TIMEOUT = 300, 60
 # its card-level mission delta check).
 FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.json")
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
+# QA ONLY: the three original singers of Bittersweet Echo, dressed as three guests.
+GUEST_CAST = {"char-kor": "stm-idol-02", "char-kan": "lmn-idol-00", "char-mhk": "lim-idol-00"}
+GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 
 def load_fixture_boot():
@@ -1457,7 +1460,10 @@ class ActualRun:
         prepared = getattr(self.args, "prepare_completed_opening", False) is True
         if prepared:
             self.prepare_completed_opening_fixture()
-        if started or prepared:
+        dressed = getattr(self.args, "guest_cast", False) is True
+        if dressed:
+            self.dress_guest_cast()
+        if started or prepared or dressed:
             launch = self.wait(launcher_control, 120, "unified_launch_control_unavailable")
         self.report["launcher_main_verified"] = True
         self.record("unified_launcher_start_accepted", {"requested_component": MAIN,
@@ -1686,6 +1692,33 @@ class ActualRun:
             "completed_tutorial_step": 150, "tutorial_cleared": True,
             "actual_game_tutorial_played": False, "gameplay_evidence": False})
         return document
+
+    def dress_guest_cast(self):
+        """QA ONLY: put guest outfits on the original singers, after Running, before Launch."""
+        port = None
+        try:
+            boot = load_fixture_boot()
+            schema = boot.Schema.from_descriptor_set(Path(self.args.descriptor_set))
+            port = self.device.forward(FIXTURE_SERVER_PORT)
+            boot.wait_server(schema, port, timeout=FIXTURE_SERVER_TIMEOUT)
+            fixture = boot.wear_guests(schema, port, GUEST_CAST, timeout=FIXTURE_RPC_TIMEOUT)
+        except Exception as error:  # Every cause is a named stop, without exception text.
+            code = fixture_failure_code("guest_cast", error)
+            self.record(code)
+            raise Rejected(code) from None
+        finally:
+            if port is not None:
+                self.device.adb("forward", "--remove", "tcp:" + str(port), check=False)
+        self.report["guest_cast"] = {"outfits": fixture["outfits"], "qa_only": True}
+        self.record("guest_cast_ready", {"outfits": fixture["outfits"], "calls": len(fixture["rpc_calls"])})
+
+    def look_at_guests(self):
+        """Pictures over one playback, for a person to judge. They prove no export."""
+        for number in range(GUEST_LOOKS):
+            self.device.screenshot(f"guest-look-{number:02}")
+            time.sleep(GUEST_LOOK_SECONDS)
+        self.report["guest_looks"] = GUEST_LOOKS
+        self.record("guest_looks_taken")
 
     def grant_redroid_notification_permission(self):
         """redroid only: pre-grant the app's own runtime notification permission.
@@ -2156,6 +2189,11 @@ class ActualRun:
                  and evidence.get("output_apk_sha256") == sha(self.args.apk), "qa_current_source_identity_differs")
             self.launch()
             baseline = self.open_mv()
+            if getattr(self.args, "guest_cast", False) is True:
+                self.look_at_guests()
+                if self.args.look_only:
+                    self.report["status"] = "PASS_GUEST_LOOKS_ONLY"
+                    return True
             self.server_menu()
             self.export_deadline = time.monotonic() + self.args.export_timeout
             self.configure_and_start()
@@ -2253,6 +2291,9 @@ def main():
                              "(a portrait guest cannot be turned; the game's rotation view has no wired tap)")
     parser.add_argument("--render-scale", choices=("0.25", "0.5", "0.75"),
                         help="QA ONLY: select the app's own custom 3D render scale before Start (slow software GPU)")
+    parser.add_argument("--guest-cast", action="store_true",
+                        help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
+    parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
     parser.add_argument("--master-dir", type=Path, help="server master-json directory for the fixture")
     args = parser.parse_args()
@@ -2261,11 +2302,15 @@ def main():
     need(1 <= len(args.song_label) <= 128 and not any(ord(c) < 32 for c in args.song_label), "song_label_invalid")
     need(1 <= args.startup_timeout <= 3600 and 1 <= args.export_timeout <= 18000, "driver_deadline_invalid")
     need(not (args.viewing_mode and args.prepare_completed_opening), "viewing_mode_and_fixture_are_exclusive")
+    need(not args.guest_cast or args.viewing_mode and args.descriptor_set is not None
+         and args.descriptor_set.is_file(), "guest_cast_needs_viewing_mode_and_descriptor_set")
+    need(args.guest_cast or not args.look_only, "look_only_needs_guest_cast")
     if args.prepare_completed_opening:
         need(args.descriptor_set is not None and args.descriptor_set.is_file() and args.master_dir is not None
              and all((args.master_dir / name).is_file() for name in FIXTURE_TABLES), "profile_fixture_inputs_required")
     else:
-        need(args.descriptor_set is None and args.master_dir is None, "profile_fixture_inputs_without_option")
+        need((args.descriptor_set is None or args.guest_cast) and args.master_dir is None,
+             "profile_fixture_inputs_without_option")
     raise SystemExit(0 if ActualRun(args).run() else 1)
 
 

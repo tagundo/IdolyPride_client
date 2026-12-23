@@ -64,6 +64,14 @@ on:
         default: viewing-mode
         type: choice
         options: [viewing-mode, completed-opening]
+      cast:
+        description: >-
+          Performers of the song: its original singers, or the same singers dressed as three guests
+          (with pictures of the playback, before the export or instead of it)
+        required: true
+        default: original
+        type: choice
+        options: [original, guests, guests-look-only]
 
 permissions:
   contents: read
@@ -216,6 +224,7 @@ jobs:
       # Play Store (its availability check rejects a guest without the Play Store).
       REDROID_GAPPS: ${{ inputs.gapps || 'mindthegapps' }}
       PROFILE_SETUP: ${{ inputs.profile_setup || 'viewing-mode' }}
+      CAST: ${{ inputs.cast || 'original' }}
       # Loopback only and outside adb's emulator scan range 5555-5585, so the
       # container has exactly one adb serial and can never be a LAN device.
       REDROID_SERIAL: 127.0.0.1:15555
@@ -608,6 +617,13 @@ jobs:
             completed-opening) SETUP=(--prepare-completed-opening
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb" --master-dir "$FIXTURE_DIR/master-json") ;;
             *) echo "::error::unknown profile setup $PROFILE_SETUP"; exit 2 ;;
+          esac
+          case "$CAST" in
+            original) ;;
+            guests) SETUP+=(--guest-cast --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            guests-look-only) SETUP+=(--guest-cast --look-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            *) echo "::error::unknown cast $CAST"; exit 2 ;;
           esac
           python -B tools/run_actual_mv_export_qa.py --guest redroid --serial "$REDROID_SERIAL" \
             --apk "$INPUT_DIR/current-unified-observer.apk" \
