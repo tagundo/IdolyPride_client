@@ -10,7 +10,7 @@ from idoly_local import gacha
 from idoly_local.client_errors import ClientError, ClientRefusal
 from idoly_local.client_master_patch import REOPENED
 from idoly_local.conditions import jst_day_end
-from idoly_local.gacha import RATES, WHOLE, Gacha, check_gacha
+from idoly_local.gacha import RATES, WHOLE, WORK, Gacha, check_gacha, check_items
 from idoly_local.rpc import RpcCode
 from idoly_local.runtime_facts import RuntimeFacts
 
@@ -542,3 +542,113 @@ def test_every_card_of_every_pool_can_be_received_twice(tmp_path):
     rows = {row.cardId: row for row in snapshot.cards if row.cardId in original_cards}
     assert set(sum(pools, [])) <= set(rows) and snapshot.balance.freeBalance == 5_000_000 - 2_700 * draws
     assert not any(kit.context.cards.differences(row, snapshot.user.cardSupportLevel) for row in rows.values())
+
+
+FAN, PROMOTION = ([name for name in WORK if kind in name] for kind in ("fan", "promotion"))
+WORK_PIECES = {FAN[0]: "item-gacha_ticket_piece-area-02", PROMOTION[0]: "item-gacha_ticket_piece-area-01"}
+
+
+def with_work_pieces(tmp_path, pieces=600, level=1):
+    """The first of the four fan event banners, with what the masters say about it."""
+    rows = tables()
+    rows["Item"] += [{**rows["Item"][0], "id": identity, "description": ""} for identity in (
+        "item-gacha_ticket_piece-area-02", "item-daily_quest_ticket_01")]
+    rows["Condition"].append({"id": "cd-manager_level_gte-1-69-24-0701", "settings": [
+        {"managerLevel": {"levelGte": 1, "levelLte": 69}}]})
+    rows["Consumption"].append({"id": "con-gacha_ticket_piece-area-02", "resources": [
+        {"resourceType": 1, "resourceIds": ["item-gacha_ticket_piece-area-02"], "amount": 30, "subResourceIds": []}]})
+    rows["Reward"].append({"id": "rd-" + FAN[0].replace("gacha-", "gacha-ratio-", 1), "resources": [
+        {"resourceType": kind, "resourceId": identity, "amount": 0} for kind, identity in (
+            (1, "item-daily_quest_ticket_01"), (2, "card-a-03-schl-00"), (1, "item-card_skill"))]})
+
+    def fill(snapshot):
+        snapshot.user.managerLevel = level
+        snapshot.items.add(itemId="item-gacha_ticket_piece-area-02", amount=pieces)
+    return Kit(tmp_path, tables=rows, edit=fill)
+
+
+def test_the_pieces_of_fan_events_draw_items_and_cards(tmp_path):
+    kit, button = with_work_pieces(tmp_path), "ticket-01-" + FAN[0]
+    pool = [(1, "item-card_skill", amount) for amount in (60, 100, 180, 520, 870)] + [
+        (1, "item-daily_quest_ticket_01", 1), (1, "item-daily_quest_ticket_01", 5), (2, "card-a-03-schl-00", 1)]
+    plain = lambda rows: [(row.resourceType, row.resourceId, row.amount) for row in rows]
+    banner = listed(kit)[FAN[0]]
+    assert plain(banner.itemGachaRewards) == pool and [row.id for row in banner.buttons] == [button]
+    odds = kit.rpc(PROBABILITY, gachaId=FAN[0])
+    assert plain(odds.probabilityInfos) == pool and not odds.rarityProbabilityInfos
+    assert {row.probability for row in odds.probabilityInfos} == {WHOLE // 8}
+    turn = iter(range(8))
+    feature(kit).rng = type("Die", (), {"choice": lambda self, rows: rows[next(turn)]})()
+    before = kit.snapshot()
+    reply = kit.rpc(DRAW, request_id="1", gachaButtonId=button, execCount=8)
+    after = kit.snapshot()
+    assert_reply_covers_changes(before, after, reply)
+    assert plain(reply.rewards) == pool and reply.button.totalCount == 8
+    # The game looks for the result of every reward by its identity (0x7e2c5d8).
+    assert {row.resourceId for row in reply.rewards} <= {row.resourceId for row in reply.rewardResults}
+    assert (owned(kit, "item-card_skill"), owned(kit, "item-daily_quest_ticket_01")) == (1730, 6)
+    assert owned(kit, "item-gacha_ticket_piece-area-02") == 600 - 8 * 30 and card(kit, "card-a-03-schl-00")
+    kit.reopen()
+    assert kit.rpc(DRAW, request_id="1", gachaButtonId=button, execCount=8) == reply and kit.snapshot() == after
+    # The banner of higher managers, and that of the promotions, whose reward these masters lack.
+    for banner in (FAN[1], PROMOTION[0]):
+        kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, DRAW, request_id="2", gachaButtonId="ticket-01-" + banner, execCount=1)
+        kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, PROBABILITY, gachaId=banner)
+
+
+def test_the_history_shows_draws_of_both_kinds_of_item_gachas_in_their_order(tmp_path):
+    kit = with_work_pieces(tmp_path)
+    kit.mutate(lambda tx: tx.snapshot.items.add(itemId=ITEMS[PIECE], amount=60) and None)
+    for number, button in enumerate((PIECE_BUTTON, "ticket-01-" + FAN[0], PIECE_BUTTON), 1):
+        kit.now += HOUR
+        kit.rpc(DRAW, request_id=str(number), gachaButtonId=button, execCount=1)
+    rows = kit.rpc(HISTORY, gachaType=2).histories
+    assert [row.gachaId for row in rows] == [PIECE, FAN[0], PIECE] and all(row.resourceId and row.amount for row in rows)
+    assert list(kit.rpc(HISTORY).histories) == list(rows) and not kit.rpc(HISTORY, gachaType=1).histories
+    # An older app knows only cards, and must be able to read what it finds.
+    assert len(kit.context.document("gacha")["history"]) == 2
+    saved = kit.context.document("gacha_items")
+    check_items(saved)
+    for damage in ({"kind": 0}, {"amount": "1"}, {"id": ""}, {"extra": 1}):
+        with pytest.raises(ValueError):
+            check_items({**saved, "history": [{**saved["history"][0], **damage}]})
+
+
+def test_the_original_masters_hold_the_captured_pools_of_both_work_banners(tmp_path):
+    kit = original(tmp_path)
+    found, catalog = feature(kit)._prizes, kit.context.catalog
+    accessories = lambda low, high, *more: sorted(
+        f"ac-{kind}-{rarity:02}" for kind in ("1-dance", "1-vocal", "1-visual", "2-stamina", "2-mental", "2-technique")
+        for rarity in (*range(low, high + 1), *more))
+    for banner, rarities in zip(PROMOTION, ((2, 9), (6, 13), (11, 18), (12, 19, 21))):
+        rows = [(row.kind, row.id, row.amount) for row in found(banner)]
+        assert rows[:7] == [
+            (1, "item-act_cheer_point_up", 1), (1, "item-act_speed_up", 1), (1, "item-act_super_mode", 1),
+            (1, "item-daily_quest_ticket_02", 1), (1, "item-daily_quest_ticket_02", 5),
+            (2, "card-ktn-02-casl-00", 1), (2, "card-rui-01-casl-00", 1)]
+        assert rows[7:] == [(3, identity, 1) for identity in accessories(*rarities)]
+    for banner in FAN:
+        rows = [(row.kind, row.id, row.amount) for row in found(banner)]
+        assert rows[:2] == [(1, "item-act_promotion_shorten", 1), (1, "item-act_promotion_shorten-sp", 1)]
+        assert [identity for _kind, identity, _amount in rows[2:]] == ["item-card_skill"] * 5 + [
+            "item-daily_quest_ticket_01"] * 2 + ["card-rio-01-casl-00", "card-skr-02-casl-00"]
+    # Every manager level has exactly one banner of each kind, without an end.
+    for level in (1, 69, 70, 129, 130, 179, 180, 230):
+        kit.mutate(lambda tx: setattr(tx.snapshot.user, "managerLevel", level))
+        assert [len(set(names) & set(listed(kit))) for names in (FAN, PROMOTION)] == [1, 1]
+    # Everything can be received, the two cards also a second time.
+    prizes = iter([])
+    feature(kit).rng = type("Die", (), {"choice": lambda self, rows: next(prizes)})()
+    kit.mutate(lambda tx: [tx.snapshot.items.add(itemId=identity, amount=9_000) for identity in WORK_PIECES.values()] and None)
+    number = 0
+    for names, level in ((FAN, 180), (PROMOTION, 180), (PROMOTION, 1)):
+        banner = names[3 if level == 180 else 0]
+        kit.mutate(lambda tx: setattr(tx.snapshot.user, "managerLevel", level))
+        rows = found(banner)
+        rows += rows[:-len(rows) % 10]
+        for start in range(0, len(rows), 10):
+            prizes, number = iter(rows[start:start + 10]), number + 1
+            reply = kit.rpc(DRAW, request_id=str(number), gachaButtonId="ticket-01-" + banner, execCount=10)
+            assert [row.resourceId for row in reply.rewards] == [row.id for row in rows[start:start + 10]]
+    assert all(card in {row.cardId for row in kit.snapshot().cards} for card in ("card-rui-01-casl-00", "card-skr-02-casl-00"))
+    assert catalog.ids("Gacha").keys() >= WORK.keys()

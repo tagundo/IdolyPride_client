@@ -31,6 +31,50 @@
       "rows": 23,
       "source_rows": 23
     },
+    "ActivityFanEvent": {
+      "json_bytes": 9122,
+      "json_sha256": "43ac248cb8bb04b19371c109621ad4745b252414dbfcc730ebaa2313fdbb77b2",
+      "pack": {
+        "bytes": 20480,
+        "file_name": "ce44567f938bc6a80a6a0386b614eda8446f69e6149a453c8886300c5de560a8",
+        "sha256": "a2981d7c21cea2d7dded734d868cda8907759e6b4fd9bf9bbf45e865f96794a6"
+      },
+      "rows": 3,
+      "source_rows": 3
+    },
+    "ActivityPerformance": {
+      "json_bytes": 17370,
+      "json_sha256": "97f782cd496e0df339540e30fd1fb581c3f00e1d81560a2741a3391a18e62358",
+      "pack": {
+        "bytes": 20480,
+        "file_name": "0ac816ef8e4d907c7556416d9f291b94d83d3adaab8dabf2ab87852e3e2602df",
+        "sha256": "361a1850efc9b869001697f2f7452a35499ee87d80ca9a2e78ec235979b64909"
+      },
+      "rows": 46,
+      "source_rows": 46
+    },
+    "ActivityPromotion": {
+      "json_bytes": 15921,
+      "json_sha256": "877b9a8a42219fce3edc403f9d418353be3659099993bca6a3e7dfc3a1868db6",
+      "pack": {
+        "bytes": 24576,
+        "file_name": "2ec64914f44ee7e011f8d68094262bc7121144215e6f2fba9da0664b15d65efd",
+        "sha256": "6894f8f01d010fd0170bc60dc40e1511e0de356e8efa7e94c404c554739880d1"
+      },
+      "rows": 3,
+      "source_rows": 3
+    },
+    "ActivityRefresh": {
+      "json_bytes": 1094,
+      "json_sha256": "91c8157dc79d56a466467402c3bf7fdfec7546bb5ecb202ac72634e29dc8cfc5",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "d8552148e75c59bca808d839befe3c7d80d7daa2ab3e9b76193c29a76e3cfd06",
+        "sha256": "7499990cec6e5085efa59f9143adfe7e5335bedea975af6fed48a8d5c50da4c9"
+      },
+      "rows": 2,
+      "source_rows": 2
+    },
     "CardDuplicateExp": {
       "json_bytes": 145,
       "json_sha256": "d0357484327f91ba6b57a9c4191256eade9ffaefdd0feccaa2f5f746675f28b2",
@@ -108,6 +152,28 @@
       "rows": 247,
       "source_rows": 247
     },
+    "CompanyEnjoyObtainPointItemSetting": {
+      "json_bytes": 58621,
+      "json_sha256": "75e52cd661c612eb7f182d74576b72558fe19a6e1a544f1ff6fc66b7d5390da9",
+      "pack": {
+        "bytes": 98304,
+        "file_name": "12c703249a880f10bb93446a0f89a875682961ee566f24afb290e9ed0fc083ba",
+        "sha256": "1aa94b7a1897bd0319981fb1e94c7063f25a7fedfb1aa46d6476835a60a21497"
+      },
+      "rows": 600,
+      "source_rows": 600
+    },
+    "CompanyPoint": {
+      "json_bytes": 3579,
+      "json_sha256": "295151cf61e19165aec600ccdeefe9d5c78dae016e8b4098bec11a38809db827",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "ba56970c84af1005600a6a64e09453c5dd1fd9dd54c9015f24347b0035acaf52",
+        "sha256": "0e233c7fd2ad5a8f3524369f649594ca1d60b75ae3dcaf7f9e99cafdf0cceddc"
+      },
+      "rows": 22,
+      "source_rows": 22
+    },
     "CompanySalarySetting": {
       "json_bytes": 163,
       "json_sha256": "39b9ea659f25f57e8b144e32c2c6c92069e803e9085fc1237211d3b4c593254f",
@@ -118,6 +184,83 @@
       },
       "rows": 1,
       "source_rows": 1
+    },
+    "Exercise": {
+      "json_bytes": 12971,
+      "json_sha256": "df9ebdc4f47b6b0de8a00933f0bc7424ae65f9487e9d1b1c5813624a6ab1d0c0",
+      "pack": {
+        "bytes": 24576,
+        "file_name": "96afbbe7485cc68ce02d57fbc767ff4a7b297cc262cb45eb7f59f239fdfc861a",
+        "sha256": "4fb0ce21c32cc27ca2041a2b3255035c982cc071f9670d0073412527f6a7805b"
+      },
+      "rows": 24,
+      "source_rows": 24
+    },
+    "ExerciseAccessoryGroup": {
+      "json_bytes": 1068,
+      "json_sha256": "5773de7ffd88b2eb5f99b9b791542e2f039cf09d10f5e6a8c9e8b7174e7b4d91",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "596890a818525c4517af5e5027b7d741eb87c42a26034b339c55eb784e504029",
+        "sha256": "5def8e62bbd33c20e55ecaacd73d5c2ea24d3eb688a7976a61ff73ad4715a6e8"
+      },
+      "rows": 7,
+      "source_rows": 7
+    },
+    "ExerciseCardGroup": {
+      "json_bytes": 3450,
+      "json_sha256": "0043685eef95fabe4faa11f9665f0dd9f1f17382dcd289575dbe22aeb2da8094",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "e0265970c085fd77871bac8e474b31e8b2580be556cd7d01b9f780afe5e0b11d",
+        "sha256": "df5d041e88b6cc2262ddc3bf0080d4c7140722903d380dbe81d70a5f855572f4"
+      },
+      "rows": 24,
+      "source_rows": 24
+    },
+    "ExerciseCostume": {
+      "json_bytes": 1591,
+      "json_sha256": "bad9b35e32f6722ccbc4310ce4a40c3e5dc4addc0675a105ec4dafe05183fcf4",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "d7e5fac95f86210d889440c0fda0a5a1ae7a6c7dab916151bf6b05a1661ce220",
+        "sha256": "3e2d0ffdb00aba1415f8384458979de34d6f8811dd4c1c1638c6ec37d518a7c6"
+      },
+      "rows": 28,
+      "source_rows": 28
+    },
+    "ExerciseDeck": {
+      "json_bytes": 8627,
+      "json_sha256": "0498eae3789ca63a5b027939769a7b671118334a546c9afd16f25010748ec6df",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "b118aeb2d8ba7c11992d9915dad89fafbd5980467b032af5e94a692ec3191ecd",
+        "sha256": "a024e7176f7f9b1cc10f5b98ba2df9e0f5ae1c5a6b413edfaed11d2cc528129d"
+      },
+      "rows": 21,
+      "source_rows": 21
+    },
+    "ExercisePhotoGroup": {
+      "json_bytes": 1181,
+      "json_sha256": "84a8a3270d06dd85beb2147ede9c821aac670e052cf08e821d4f93d4c9f5907c",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "deda302b1c4502ae770a72fc22e876877e52c5b6a5eafee6866984ca1144a8ca",
+        "sha256": "0fd85658943fb0ba9cf1fa3999eafaf16472588ead19c83a6b5ed85fdb328003"
+      },
+      "rows": 7,
+      "source_rows": 7
+    },
+    "ExerciseUser": {
+      "json_bytes": 6636,
+      "json_sha256": "4db8c544819b0a39bbcd739cea46ac9c1f9c78519db83b91f6f105bca8059b9f",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "50d331ccd2b753bfce6ebf74751342d56dcbefb2a147430c7488fc292798e3c9",
+        "sha256": "8be4502f437715c78be4a2f586968aece2b924e59605141b369228ac451f7c81"
+      },
+      "rows": 24,
+      "source_rows": 24
     },
     "FunctionLock": {
       "json_bytes": 4549,
@@ -143,17 +286,25 @@
           "gacha-limited-26-1030-01",
           "gacha-limited-26-1030-02",
           "gacha-link-26-1030-01",
-          "gacha-normal-26-1030-01"
+          "gacha-normal-26-1030-01",
+          "gacha-item-activity-fan-01-mlv-1-24-0701",
+          "gacha-item-activity-fan-01-mlv-70-24-0701",
+          "gacha-item-activity-fan-01-mlv-130-24-0701",
+          "gacha-item-activity-fan-01-mlv-180-24-0701",
+          "gacha-item-activity-promotion-01-mlv-1-24-0701",
+          "gacha-item-activity-promotion-01-mlv-70-24-0701",
+          "gacha-item-activity-promotion-01-mlv-130-24-0701",
+          "gacha-item-activity-promotion-01-mlv-180-24-0701"
         ]
       },
-      "json_bytes": 45352,
-      "json_sha256": "eaa787951411ac089e567976e89e42f4ced613e7afa8d6b40542b2b4a8c17ee5",
+      "json_bytes": 53108,
+      "json_sha256": "95cee6945e2bdf210ac146d945ce4108c65470eb4c0a8199552ea2216199423b",
       "pack": {
         "bytes": 8839168,
         "file_name": "edf94e748310a29111a48287354b70f778ffa949b9f292de33cc57e3647ad869",
         "sha256": "133727df52771dfe18db2280cca4464b3a7bb3b48f8c62ada462d36ee331d64b"
       },
-      "rows": 10,
+      "rows": 18,
       "source_rows": 1644
     },
     "GachaButton": {
@@ -169,18 +320,37 @@
           "gacha-limited-26-1030-01",
           "gacha-limited-26-1030-02",
           "gacha-link-26-1030-01",
-          "gacha-normal-26-1030-01"
+          "gacha-normal-26-1030-01",
+          "gacha-item-activity-fan-01-mlv-1-24-0701",
+          "gacha-item-activity-fan-01-mlv-70-24-0701",
+          "gacha-item-activity-fan-01-mlv-130-24-0701",
+          "gacha-item-activity-fan-01-mlv-180-24-0701",
+          "gacha-item-activity-promotion-01-mlv-1-24-0701",
+          "gacha-item-activity-promotion-01-mlv-70-24-0701",
+          "gacha-item-activity-promotion-01-mlv-130-24-0701",
+          "gacha-item-activity-promotion-01-mlv-180-24-0701"
         ]
       },
-      "json_bytes": 8989,
-      "json_sha256": "23f41882db595c8a66e398505941319f5e79b8e88cb51bfe779b88f69bdf0934",
+      "json_bytes": 12289,
+      "json_sha256": "c8cb56c6ad42da8c52f7fb6e17936d17443b258c0a78fc9e98ace1809f2b00c2",
       "pack": {
         "bytes": 860160,
         "file_name": "eb1e382b5c743b11ba3dd65df5f3d46cd6ce86b065077468380bac17460f516a",
         "sha256": "6eb8a20c8cf1fe2d70bdefa246cc8dceba46f5e1ed9e7415bac58c4b18c5c842"
       },
-      "rows": 24,
+      "rows": 32,
       "source_rows": 3580
+    },
+    "Guild": {
+      "json_bytes": 549,
+      "json_sha256": "768b47f5bee7d3aae472f6b911a4a6dba91fc2b9779d3e22780dde969b7bdfa8",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "a3d69d91779c28cf63785b68456bf5ee1d347f30120ea1fdab8f9e204b078b6d",
+        "sha256": "d5c2791243a66be158cbbe1754bbb84007d557d8c0a6caeb7d4a480c4ec1a4ea"
+      },
+      "rows": 8,
+      "source_rows": 8
     },
     "HierarchyDivisionReward": {
       "json_bytes": 1899,
@@ -373,6 +543,73 @@
       "rows": 195,
       "source_rows": 195
     },
+    "PhotoRecipe": {
+      "filter": {
+        "grouped": [
+          "id",
+          "photoAbilitySetId",
+          "order"
+        ]
+      },
+      "json_bytes": 577203,
+      "json_sha256": "1930c43ab0f684696f21f23164db006750ea541991475ec5f2361fa6517aa63a",
+      "pack": {
+        "bytes": 3338240,
+        "file_name": "69409b72354e6c1e58da504d4287c2f159c6653d6eaf1b1864c26fc9b8672d8a",
+        "sha256": "bb6eb7ae674ed3007d455d14183bcc8fbbf9bc8f5d1c86e421459359a131a5d4"
+      },
+      "rows": 22,
+      "source_rows": 10248
+    },
+    "PhotoRecipeAbilitySet": {
+      "filter": {
+        "field": "id",
+        "prefix": "pab-set-recipe-",
+        "source": "PhotoAbilitySet"
+      },
+      "json_bytes": 538018,
+      "json_sha256": "19d7a5c0a1fcbf5ca40fb811f82281ce253c1ba792cecfc3d5ee678c482041e0",
+      "pack": {
+        "bytes": 888832,
+        "file_name": "a9fccc60cf8a705c0c302e89674558f76a3e7bb1fea12c810e241199618d901e",
+        "sha256": "06433cc33ba988250ac24ecd53783a64599e4fc07c57bc2763f86205470961a7"
+      },
+      "rows": 2131,
+      "source_rows": 3814
+    },
+    "PhotoRetouchEnhance": {
+      "json_bytes": 17717,
+      "json_sha256": "75b0d602cc149b7f8adf95c7c3eccdc32a55db76ca0b503c5db037968fa9a1cd",
+      "pack": {
+        "bytes": 40960,
+        "file_name": "c7b1a5f9ac6ff44f54b8313898fe1736300665fa026e5cc81a56abe7f7e4ee80",
+        "sha256": "63602092a87201a4b965159bcb52d48cd7af226adb8b8c3147ea2482c609cdae"
+      },
+      "rows": 152,
+      "source_rows": 152
+    },
+    "QuestCharacterAdvantage": {
+      "json_bytes": 12432,
+      "json_sha256": "33fc29d46cfe769572bd9f4f285a456e618ca9c6f53db8155ebc88465dcf963f",
+      "pack": {
+        "bytes": 24576,
+        "file_name": "7f1e6c8fbd2e82585904c49e82d1c8171e0cc7d1b5b56d7e98f5b527278feeec",
+        "sha256": "37ba73b53ea42a2bccf105ecadaf89a33506834e62d3e7de00b637835dcf7f12"
+      },
+      "rows": 89,
+      "source_rows": 89
+    },
+    "QuestContestRankingSeason": {
+      "json_bytes": 113,
+      "json_sha256": "1b8d9bb909e54760997db852c365d08af4c1a9d4c2d819195c6ad27deaa0cf22",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "afaae782e384292a674a98a1e32cff5d9a7abda24cd373a63b530d74a7e2a7fe",
+        "sha256": "9fc2a7aa069a2a92ec71f41d1306164697db767b3843b372011ddc2e6e486d36"
+      },
+      "rows": 2,
+      "source_rows": 2
+    },
     "Salary": {
       "json_bytes": 23266,
       "json_sha256": "7914f10f9a8885431b549ab1ce692d873690aaa56d46cfc5bd1c8ff3685560ed",
@@ -383,6 +620,61 @@
       },
       "rows": 520,
       "source_rows": 520
+    },
+    "ShowcaseFrame": {
+      "json_bytes": 791,
+      "json_sha256": "bedb74f4fa06a5ad0400ecc09104a08d74a6de6c16a4b5f101652b4ff37b874f",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "f4beedb28b391f7d71b0670d7bde7e0331c1842544609ee1c87e7a5109a25118",
+        "sha256": "7c4dd8a34bc9e53ea0bfed08980e0cee5d3e11f62be958d9998d1ed9c422b991"
+      },
+      "rows": 4,
+      "source_rows": 4
+    },
+    "ShowcaseHashtag": {
+      "json_bytes": 2876,
+      "json_sha256": "43e47d07989b86cf3e94f8e24276153a439fd7295d46b56270021cbcf5155274",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "2f29807ee8ca126c2655ff3b6704cef376ddc420f36d6d9ebb6c482cc1024b85",
+        "sha256": "737df5e49a16082401460fb55160c31957ce56f97dc6725aeac253c75bfa4374"
+      },
+      "rows": 29,
+      "source_rows": 29
+    },
+    "ShowcaseMusic": {
+      "json_bytes": 8073,
+      "json_sha256": "b57513fdf7422847eece2f1af4cb7febb5fc3f1eed443fdc9a5bf76ec948cca7",
+      "pack": {
+        "bytes": 20480,
+        "file_name": "530ca41b558dd7d6a57017d1643ff843ce8e4d370c001c9687293b917a0186a4",
+        "sha256": "31c55832855a09aed848dace742a40f1904116b4ea13b976e71aed0626c4f74b"
+      },
+      "rows": 80,
+      "source_rows": 80
+    },
+    "ShowcaseSetting": {
+      "json_bytes": 496,
+      "json_sha256": "1d4ccf7187c257405337e6acb92d8a735bdb591b3484a57220254bc92244a144",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "ac0ec1b598819b2e6cba5ff9875b9f9a20c25df799fbe2a38d42fe6d654afe8c",
+        "sha256": "d18dc83135dd3c623561356cce3862f85af7bfb2cc0d87e120c34a8170244f96"
+      },
+      "rows": 1,
+      "source_rows": 1
+    },
+    "ShowcaseToy": {
+      "json_bytes": 414767,
+      "json_sha256": "fddce20d05f3782876196e988807b95ee8ee031ef47952c3a7a67e3d4d9355c2",
+      "pack": {
+        "bytes": 397312,
+        "file_name": "ff6b0b42d98a74f3afd8fd9c02b254f53789286ef117757e40538bc629576925",
+        "sha256": "769faed73cf6961680a5d6b82dcf14089c9ff4ff903e09df1dc059c5abcac2f3"
+      },
+      "rows": 995,
+      "source_rows": 995
     },
     "StaffLevel": {
       "json_bytes": 44441,
@@ -395,6 +687,39 @@
       "rows": 420,
       "source_rows": 420
     },
+    "StaffLevelLimitBreakRank": {
+      "json_bytes": 7129,
+      "json_sha256": "ab940be651a31c70dfd81c5f7b14ae86a97ae0fa4809520699a42e2a7d7bfd68",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "5df4915f9048f9024eb75dd775731ab4f31d7bb03d7c72aef3bc5b0334eda8e5",
+        "sha256": "584e90614319bfcd2fac5c552c3b0a5ac5587fdf89e2777dea1903f88aef2213"
+      },
+      "rows": 66,
+      "source_rows": 66
+    },
+    "StaffTrainingReset": {
+      "json_bytes": 212,
+      "json_sha256": "2985d6537150522bfa7978d957f79ff8a1eac4bea3f0051b023f358006c14bad",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "47477c243f068f02f126073f6c9a25dac41d7e6639ac192d2d9d75969fdd9fe0",
+        "sha256": "22aca6eb5a2a7e2551c0431370163599c70f96991aead6fa53d046bbb01f4c63"
+      },
+      "rows": 2,
+      "source_rows": 2
+    },
+    "StaffTrainingResetGroup": {
+      "json_bytes": 103,
+      "json_sha256": "09e06a319bb7b3aa2b23f240e0dceb94c77e7d430604cb9269c1d1a20b747995",
+      "pack": {
+        "bytes": 12288,
+        "file_name": "7aa37998cc82b4bad57a0889da41d05a8d5cda5e4cfbad4ec4dbafa22fbc698a",
+        "sha256": "a39eac48e20f0df6771447e52d2dbfa418735d7ffaa29d03a5e7985d4e2fafd2"
+      },
+      "rows": 1,
+      "source_rows": 1
+    },
     "Telephone": {
       "json_bytes": 116690,
       "json_sha256": "b77214d94e4b40fa0681c8bd695497e9213d462de55674d12a782a4a2bd38b5b",
@@ -405,6 +730,17 @@
       },
       "rows": 549,
       "source_rows": 549
+    },
+    "TotalStaffEnhanceAdvantage": {
+      "json_bytes": 26092,
+      "json_sha256": "78552093fd95ef1d37954ce6aa767c36077a52ba4f555aa44fddaa1eefd68a33",
+      "pack": {
+        "bytes": 16384,
+        "file_name": "4bf158292cf457d000292ad320c6a5e3dbadf95275a6fc38b8ae0e6be591d25d",
+        "sha256": "ed384b6bbfe60e1ec84c6e9a897dd2bbc5365226fd13bccfc8c0d86836dfa34c"
+      },
+      "rows": 421,
+      "source_rows": 421
     }
   }
 }

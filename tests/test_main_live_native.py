@@ -22,10 +22,12 @@ from idoly_local.grants import CARD, Resource
 from idoly_local.live_engine import RULESET, NativeLiveEngine
 from idoly_local.live_input import _LATEST_MASTER_VERSION, prepare_main_live
 from idoly_local.main_live import MainLives
+from idoly_local.main_live_qa import assert_main_live_retries, run_main_live_checks
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import State
 from feature_kit import schema as real_schema
 from main_live_kit import decode, performer
+from test_daily_live_native import Client, server
 
 START = "/api.Quest/Start"
 SEED = 123456
@@ -104,6 +106,20 @@ def edit_unit(context, prepared, **values):
             setattr(card, name, value)
     prepared["proto"]["UserInfo"] = [base64.b64encode(user.SerializeToString()).decode("ascii")]
     return prepared
+
+
+def test_the_device_check_accepts_the_real_server(server):
+    """The release runs this check on devices. Whatever a clear begins to save has to be known there as well."""
+    if not os.environ.get("IDOLY_LIVE_LIBRARY"):
+        pytest.skip("No native live library is configured")
+    client, schema, master = Client(server), server.schema, Path(server.features.context.master_dir)
+
+    def invoke(path, request, identity):
+        server.clock += 1000
+        return client.send(server, path, identity, **{field.name: value for field, value in request.ListFields()})
+    receipt = run_main_live_checks(schema, invoke, master, label="host")
+    assert receipt["clear_reward_once"] and receipt["mastery_points_per_idol"] == 2
+    assert_main_live_retries(schema, invoke, master, receipt)
 
 
 def test_every_supported_quest_is_calculated_without_an_account_write(native):

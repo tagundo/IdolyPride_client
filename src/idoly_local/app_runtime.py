@@ -580,15 +580,12 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             if loaded is not None:  # The viewing account ran before in this process.
                 loaded.close_guests(master_dir)
         if media_mode:
-            from .guest_performers import favorite_idol, open_guests
-            double = favorite_idol(schema, root / "media-state.db", profile, master_dir)
+            from .guest_performers import open_guests
             media_tag, master_tag = master_tag, open_guests(
                 schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
-                double=double, aes_cbc=aes_cbc)
+                aes_cbc=aes_cbc)
             guests = master_tag != media_tag
-            if guests:
-                runtime._log("여러 자리에 세울 수 있는 메인 아이돌: " + (double or "없음"))
-            else:
+            if not guests:
                 runtime._log("의상 마스터의 사본을 준비하지 못해 게스트 의상은 제공하지 않습니다.")
             # Detect incomplete/invalid media data before inventory seeding.
             # The final response is rebased to the bound HTTP port below.
@@ -722,7 +719,8 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
                                   **media_options, **live_options)
         runtime._experimental_main_live = experimental_main_live
         if experimental_main_live:
-            runtime._log("일반 라이브 실험 기능 사용: 메인 영역 1~125, 데일리 라이브 · 로컬 계산 규칙")
+            more = "" if media_mode else ", 데일리·하이스코어 라이브, VENUS 타워·배틀, 매니저 연수, 이미지 트레이닝"
+            runtime._log("라이브 실험 기능 사용: 메인 영역 1~125" + more + " · 로컬 계산 규칙")
         stage = "grpc"
         runtime._grpc = create_server(application, host=grpc_host, port=grpc_port, log_callback=runtime._log)
         runtime._grpc_address = f"{runtime._grpc.address[0]}:{runtime._grpc.address[1]}"

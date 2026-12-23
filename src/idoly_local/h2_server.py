@@ -29,7 +29,7 @@ from h2.exceptions import H2Error, StreamClosedError
 from h2.settings import SettingCodes
 
 from . import codec
-from .live_rejection_diagnostics import format_quest_start_rejection, quest_start_facts
+from .live_rejection_diagnostics import format_live_rejection, quest_start_facts
 from .rpc import RpcCode, RpcFailure
 
 
@@ -244,7 +244,7 @@ class _Connection:
         stream = self.streams[sid]
         message = f"RPC {stream.path[:180]} -> {failure.code.name}"
         try:
-            diagnostic = format_quest_start_rejection(stream.path, failure.code, failure.details,
+            diagnostic = format_live_rejection(stream.path, failure.code, failure.details,
                 getattr(stream.context, "_quest_start_facts", None))
             if diagnostic is not None:
                 message += " [" + diagnostic + "]"

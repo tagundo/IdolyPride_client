@@ -35,10 +35,12 @@ GATES = (
     Gate(1, 3, 1),  # Area 7: fan events.
     Gate(11, 10, 1), Gate(15, 19, 1),  # Area 8: level assist and card reset, whose second page waits on the screen.
     Gate(3, 5, 1),  # Area 9: refresh.
-    Gate(7, 7, 2),  # Area 11: VENUS League.
+    Gate(7, 7, 2),  # Area 11: VENUS battle. The league is lock 30, in area 15.
     Gate(12, 11, 2), Gate(40, 42, 1),  # Area 12: union and goods case.
     # Area 13: the office, and its exchange, which Home starts as soon as 41 is finished (0x45f2a64).
     Gate(39, 41, 1), Gate(39, 44, 1),
+    # Area 13: the outing. The page of an idol in the office starts it and then allows nothing else (0x52fec18).
+    Gate(53, 50, 1),
     Gate(29, 33, 1),  # Manager level 100: card ranks.
 )
 

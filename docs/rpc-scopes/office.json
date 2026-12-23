@@ -1,0 +1,20 @@
+{
+  "/api.Company/BulkReceiveEnjoy": "up to 50 bond missions of several idols together with every open level reward of these idols; needs x-app-request-id",
+  "/api.Company/BulkReceiveEnjoyCharacterLevelRewards": "every open bond level of every idol; nothing open is an empty success; needs x-app-request-id",
+  "/api.Company/BulkReceiveMission": "up to 50 performance or bond missions; their levels are received by themselves; needs x-app-request-id",
+  "/api.Company/EnjoyCharacterTop": "bond levels and missions of an owned ordinary idol, read only; no rank; the media account sees its saved missions without rewards",
+  "/api.Company/ListEnjoyCharacterRanking": "the player alone; no other managers and no rank",
+  "/api.Company/ListRanking": "the player alone; no other managers and no rank",
+  "/api.Company/ReceiveEnjoyCharacterLevelRewards": "reached bond levels once, an outfit with its hair; needs x-app-request-id",
+  "/api.Company/ReceiveGradeRewards": "reached office ranks once; needs x-app-request-id",
+  "/api.Company/ReceiveTrustLevelRewards": "reached performance levels once; needs x-app-request-id",
+  "/api.Company/Top": "after area 13; reports the missions when the office opens; an imported office has received what it had reached, a local rule; the media account reads levels and saved missions only",
+  "/api.Company/UseEnjoyObtainPointItem": "1 to 100 presents with the original points of the idol; needs x-app-request-id",
+  "/api.Guild/Join": "after area 12, at any time, because there is never a season; joining itself pays nothing",
+  "/api.Guild/List": "the eight unions without members and without a former season",
+  "/api.Guild/Top": "the daily check-in on the first visit of a day, 50 medals and the original staff bonus, a local base; no season, no union live, no medal exchange",
+  "/api.Staff/LevelLimitBreak": "original price at the level limit, up to level 70; needs x-app-request-id",
+  "/api.Staff/Reset": "full refund twice a month, the first free, the second for 50 free stones, never paid ones; needs x-app-request-id",
+  "/api.Staff/Train": "original medals for every new level; needs x-app-request-id",
+  "/api.Story/ReadCharacterCompanyEnjoyStory": "bond stories of an owned idol at their level, 30 free stones the first time; needs x-app-request-id; the media account reads them without a reward"
+}

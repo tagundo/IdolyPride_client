@@ -1,0 +1,9 @@
+{
+  "/api.Excursion/Finish": "keeps the reactions that were seen and ends the outing; no reward, because no source names one; needs x-app-request-id for the ordinary account",
+  "/api.Excursion/List": "the four original places of an owned ordinary idol, from area 13 on",
+  "/api.Excursion/SetWatchedGazeReaction": "keeps one seen reaction; the 6.1.1 game never sends it",
+  "/api.Excursion/Start": "one outing at a time; no cost and no reward; a new one replaces one that was left",
+  "/api.Photo/CheckExcursionShooting": "owned outfits, or the one that the game lends for the place, which only the ordinary account may wear; sends the reserved picture ids once the game client can save pictures; refused while the album is at its limit",
+  "/api.Photo/CreateExcursionShootings": "as Photo.CreateShootings, one film for each photo; the media account uses up no films; needs x-app-request-id",
+  "/api.Photo/Report": "up to five photos for the lives, refreshes and promotion payments of the day before; their pictures stay blank, because the official server drew them; local odds; refused while the album is at its limit; needs x-app-request-id"
+}

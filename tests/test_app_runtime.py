@@ -109,8 +109,7 @@ class EmbeddedRuntimeTests(unittest.TestCase):
         self.module_patcher = mock.patch.dict(sys.modules, {
             "idoly_local.application": SimpleNamespace(Application=_Application),
             "idoly_local.guest_performers": SimpleNamespace(
-                open_guests=lambda schema, tag, *args, **kwargs: tag, close_guests=lambda directory: None,
-                favorite_idol=lambda *args: None),
+                open_guests=lambda schema, tag, *args, **kwargs: tag, close_guests=lambda directory: None),
             "idoly_local.gameplay": SimpleNamespace(seed_starter_profile=seed,
                                                     repair_starter_roster=repair_starter_roster,
                                                     repair_starter_home_positions=repair_starter_home_positions,

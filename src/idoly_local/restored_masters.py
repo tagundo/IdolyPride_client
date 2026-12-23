@@ -17,7 +17,9 @@ from .rpc import RpcCode, RpcFailure
 
 
 # Thousands of equal level rows and names; sharing them saves half of their memory beside the game.
-_REPETITIVE = frozenset(("PhotoAbility", "PhotoAbilitySet"))
+_REPETITIVE = frozenset(("PhotoAbility", "PhotoAbilitySet", "PhotoRecipe", "PhotoRecipeAbilitySet"))
+# What differs between the recipes of one group; see build_restored_masters.grouped.
+_RECIPE_COLUMNS = ("id", "photoAbilitySetId", "order")
 
 
 def _fail(reason):
@@ -60,14 +62,15 @@ def decode_table(table):
 class MasterCatalog(_Catalog):
     """Rows are shared between features and must never be modified by a caller.
 
-    ``Gacha`` and ``GachaButton`` embed ten banners, and ``PhotoAbilitySet`` lacks
-    the sets of photo recipes. A payload that ships such a table supplies every
-    row, so select rows by identity.
+    ``Gacha`` and ``GachaButton`` embed eighteen banners, and ``PhotoAbilitySet`` lacks
+    the sets of photo recipes, which are in ``PhotoRecipeAbilitySet``. A payload
+    that ships such a table supplies every row, so select rows by identity.
+    ``PhotoRecipe`` is grouped: ask ``photo_recipe`` for one row.
     """
 
     def __init__(self, directory):
         super().__init__(directory)
-        self._indexed, self._rewards = {}, None
+        self._indexed, self._rewards, self._recipes = {}, None, None
 
     def _shipped(self, table):
         source = self.directory / (table + ".json")
@@ -124,6 +127,22 @@ class MasterCatalog(_Catalog):
                     _fail("Invalid local master table: Reward")
             self._rewards = dict(rows)
         return self._rewards
+
+    def photo_recipe(self, identity: str) -> dict | None:
+        """One PhotoRecipe row, or None for an unknown identity or on an old payload.
+
+        The 10,248 rows would take 10 MB as dictionaries. They fall into 22 groups
+        that differ in three columns, so a row is put together when it is asked for.
+        A payload that ships the table has ordinary rows.
+        """
+        if self._recipes is None:
+            self._recipes = {}
+            for row in self.rows("PhotoRecipe") if self.available("PhotoRecipe") else ():
+                names = row["id"]
+                self._recipes.update({names: (row, None)} if type(names) is str else
+                                     {name: (row, index) for index, name in enumerate(names)})
+        row, index = self._recipes.get(identity, (None, None))
+        return row if index is None else {**row, **{name: row[name][index] for name in _RECIPE_COLUMNS}}
 
     def setting(self):
         """Return the single Setting row that holds every limit."""

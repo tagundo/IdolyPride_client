@@ -3,7 +3,7 @@
 The original Company portal gates FunctionLock53 on area-main-013. This
 provider exposes original character/place joins, persists watched gaze flags,
 and closes outings without inventing gifts, missions, points or photo grants.
-Ordinary acquisition and reward rules remain outside this gallery provider.
+outings.py answers the same requests for the ordinary account, by its own rules.
 """
 from __future__ import annotations
 

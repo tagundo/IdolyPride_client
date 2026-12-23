@@ -3,7 +3,12 @@
 ``settle`` runs at the end of every FeatureContext.mutate. It judges a mission
 from the snapshot wherever the snapshot shows it, and adds ``tx.events`` for the
 other actions, so the reply of an action already carries its mission rows. The
-rules and their sources are in docs/missions-login-bonus.md.
+rules and their sources are in docs/missions-login-bonus.md; which event or
+number moves which kind of mission is in mission_progress.py.
+
+The missions of the VENUS office share the table and the claims, but have their
+own screens. They stay asleep until a feature marks itself as the ``office``,
+and ``Mission.List`` never shows them.
 """
 from __future__ import annotations
 
@@ -12,8 +17,9 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 from .conditions import jst_day, jst_week
-from .feature_context import Feature
+from .feature_context import Feature, MissionPeriod
 from .grants import write_results
+from .mission_progress import COUNTED, NEEDS_AREA, NEEDS_EVENT, REACHED, SHOWN, Kind, Moves, Shown
 from .rpc import RpcCode, RpcFailure
 
 _LIST, _RECEIVE, _EVENT = "/api.Mission/List", "/api.Mission/Receive", "/api.Mission/Event"
@@ -25,20 +31,9 @@ _ORDER = {_NORMAL: 0, _DAILY: 1, _WEEKLY: 2}
 _PROGRESS, _CLEAR, _NOT_RECEIVED, _RECEIVED = 1, 2, 3, 4
 _CLAIMABLE = (_CLEAR, _NOT_RECEIVED)
 
-# MissionType numbers of the client. An event adds to the first group.
-_COUNTED = {11: ("live_clear", "count"), 12: ("card_level_up", "levels"),
-            14: ("skill_level_up", "levels"), 21: ("card_rarity_up", "levels"),
-            28: ("accessory_fusion", "count"), 33: ("photo_shoot", "count")}
-# The snapshot shows these.
-_LOGIN_DAYS, _CONDITION, _MAIN_CLEARS, _CARD_LEVEL, _ACCESSORY_RARITY = 2, 4, 5, 13, 29
-_GOLD_TOTAL, _PROFILE, _MANAGER_LEVEL, _RELIABILITY = 36, 40, 48, 49
-_PHOTO_LEVEL, _PHOTO_TOTAL = 24, 34
-_SHOWN = (_LOGIN_DAYS, _CONDITION, _MAIN_CLEARS, _CARD_LEVEL, _ACCESSORY_RARITY, _GOLD_TOTAL, _PROFILE,
-          _MANAGER_LEVEL, _RELIABILITY, _PHOTO_LEVEL, _PHOTO_TOTAL)
-# These stay hidden, as nothing could move them, until a feature names the event in ``emits``.
-_NEEDS = {28: "accessory_fusion", 33: "photo_shoot", _PHOTO_LEVEL: "photo_shoot", _PHOTO_TOTAL: "photo_shoot"}
-# Counts tiers cleared by the missions it names.
-_MISSION_CLEARS = 3
+# The office counts its events at once, but looks at the snapshot only here: at the login and on its own
+# screens. A thousand rows with their conditions would take too long for every action on a phone.
+_REPORTS = ("/api.Home/Login", "/api.Company/", _RECEIVE)
 
 
 def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
@@ -59,7 +54,10 @@ def _empty():
 
 
 class _Mission(NamedTuple):
-    """One original mission; ``rewards`` maps each threshold, ascending, to its reward."""
+    """One original mission; ``rewards`` maps each threshold, ascending, to its reward.
+
+    ``office`` is None, or the idol it belongs to and its category on the screens of the office.
+    """
 
     id: str
     category: int
@@ -68,6 +66,7 @@ class _Mission(NamedTuple):
     view: str
     event: str
     rewards: MappingProxyType
+    office: tuple[str, int] | None = None
 
     @property
     def first(self) -> int:
@@ -83,7 +82,9 @@ class _Index(NamedTuple):
 
     missions: dict[str, _Mission]
     listed: tuple[_Mission, ...]
+    office: dict[tuple[str, int], list[_Mission]]
     judged: tuple[_Mission, ...]
+    reported: tuple[_Mission, ...]  # The part of ``judged`` that waits for ``_REPORTS``.
     parents: dict[str, list[str]]
     supported: frozenset[str]  # What some action or state of this server can move.
 
@@ -111,38 +112,49 @@ class Missions(Feature):
         context, missions = self.context, {}
         if _RECEIVE not in context.schema.methods or not context.catalog.available(
                 "Mission", "Condition", "EventMission"):
-            return _Index({}, (), (), {}, frozenset())
+            return _Index({}, (), {}, (), (), {}, frozenset())
+        features = context.features
+        events = {"", _BEGINNER}.union(*(feature.mission_events for feature in features))
+        has_office = any(feature.office for feature in features)
         for row in context.catalog.rows("Mission"):
-            if (row["categoryType"] not in _ORDER or row["eventMissionId"] not in ("", _BEGINNER)
-                    or row["companyEnjoyCharacterId"] or row["companyEnjoyCharacterMissionCategoryType"]
-                    or row["companyTrustMissionCategoryType"]):
+            office = (row["companyEnjoyCharacterId"], row["companyEnjoyCharacterMissionCategoryType"]
+                      or row["companyTrustMissionCategoryType"])
+            if (row["categoryType"] not in _ORDER or row["eventMissionId"] not in events
+                    or any(office) and not has_office):
                 continue
             tiers = sorted((int(tier["threshold"]), tier["rewardSetId"]) for tier in row["progresses"])
             missions[row["id"]] = _Mission(
-                row["id"], row["categoryType"], row["missionType"], tuple(row["targetIds"]),
-                row["viewConditionId"], row["eventMissionId"], MappingProxyType(dict(tiers)))
+                row["id"], row["categoryType"], row["missionType"], tuple(row["targetIds"]), row["viewConditionId"],
+                row["eventMissionId"], MappingProxyType(dict(tiers)), office if any(office) else None)
 
-        emitted = {None}.union(*(feature.emits for feature in context.features))
+        emitted = {None}.union(*(feature.emits for feature in features))
+        areas = {None}.union(*(feature.areas for feature in features))
 
         def supported(mission):
-            if _NEEDS.get(mission.kind) not in emitted:
+            if NEEDS_EVENT.get(mission.kind) not in emitted or NEEDS_AREA.get(mission.kind) not in areas:
                 return False
-            if mission.kind == _MISSION_CLEARS:
+            if mission.kind == Kind.MISSION_CLEARS:
                 return any(child in missions and supported(missions[child]) for child in mission.targets)
-            if mission.kind == _CONDITION:
+            if mission.kind == Kind.CONDITION:
                 return not any(context.conditions.unsupported(target) for target in mission.targets)
-            return mission.kind in _COUNTED or mission.kind in _SHOWN
+            return mission.kind in COUNTED or mission.kind in REACHED or mission.kind in SHOWN
 
-        listed = sorted(missions.values(), key=lambda mission: (_ORDER[mission.category], mission.id))
-        known = [mission for mission in listed if supported(mission)]
-        parents = {}
+        ordered = sorted(missions.values(), key=lambda mission: (_ORDER[mission.category], mission.id))
+        known = [mission for mission in ordered if supported(mission)]
+        parents, offices = {}, {}
         for mission in known:
-            for child in mission.targets if mission.kind == _MISSION_CLEARS else ():
+            for child in mission.targets if mission.kind == Kind.MISSION_CLEARS else ():
                 parents.setdefault(child, []).append(mission.id)
+            if mission.office is not None:
+                offices.setdefault(mission.office, []).append(mission)
         # A condition may read the missions before it, so conditions come last.
-        judged = sorted((mission for mission in known if mission.kind != _MISSION_CLEARS),
-                        key=lambda mission: mission.kind == _CONDITION)
-        return _Index(missions, tuple(listed), tuple(judged), parents, frozenset(mission.id for mission in known))
+        judged = sorted((mission for mission in known if mission.kind != Kind.MISSION_CLEARS),
+                        key=lambda mission: mission.kind == Kind.CONDITION)
+        waits = [mission.office is not None and mission.kind in SHOWN for mission in judged]
+        return _Index(missions, tuple(mission for mission in ordered if mission.office is None), offices,
+                      tuple(mission for mission, wait in zip(judged, waits) if not wait),
+                      tuple(mission for mission, wait in zip(judged, waits) if wait),
+                      parents, frozenset(mission.id for mission in known))
 
     # Requests
 
@@ -160,9 +172,10 @@ class Missions(Feature):
         self._fill(tx, [mission for mission in self._index.listed if not mission.event], tx.response.userMissions)
 
     def _event(self, tx):
-        if tx.request.eventMissionId != _BEGINNER:
+        identity = tx.request.eventMissionId
+        if identity != _BEGINNER and self._runner(identity) is None:
             _fail("this mission event is not supported", RpcCode.UNIMPLEMENTED)
-        event = self._beginner(tx.snapshot, tx.now_ms)
+        event = self._open_event(identity, tx.snapshot, tx.now_ms)
         if event is None:
             _fail("this mission event is not open")
         self.settle(tx)
@@ -182,14 +195,28 @@ class Missions(Feature):
                 target.add(missionId=mission.id, currentThreshold=mission.first, statusType=_PROGRESS,
                            lastUpdateTime=tx.now_ms)
 
+    def fill_office(self, tx, idol: str, category: int, target) -> None:
+        """Append the visible office missions of one category: of an idol, or of the office for an empty ``idol``."""
+        self._fill(tx, self._index.office.get((idol, category), ()), target)
+
     def _receive(self, tx):
-        identities = list(tx.request.missionIds)
+        write_results(self.claim(tx, list(tx.request.missionIds)), tx.response.results)
+
+    def claim(self, tx, identities: list[str]) -> list:
+        """Pay these missions, office ones too, and return what was granted.
+
+        One that does not fit into the account stays unclaimed; it is refused when none can be paid.
+        """
         if not identities or len(set(identities)) != len(identities):
             _fail("different mission identities are required", RpcCode.INVALID_ARGUMENT)
         if any(identity not in self._index.missions for identity in identities):
             _fail("unknown mission", RpcCode.INVALID_ARGUMENT)
-        self.settle(tx)
-        document, rows = tx.load(_DOCUMENT), _rows(tx.snapshot)
+        document, rows = self._levels(tx), _rows(tx.snapshot)
+        self._reset(tx, rows)
+        if any(identity not in rows or rows[identity].statusType not in _CLAIMABLE for identity in identities):
+            # The game claims what its rows show. Only otherwise is it worth judging everything before the reward too.
+            self.settle(tx)
+            document, rows = tx.load(_DOCUMENT), _rows(tx.snapshot)
         accepted, claims, failure = [], [], None
         for identity in identities:
             mission, row = self._index.missions[identity], rows.get(identity)
@@ -207,8 +234,9 @@ class Missions(Feature):
             claims.append((mission, row))
         if not claims:
             raise failure
-        write_results(self.context.grants.grant(tx, accepted), tx.response.results)
+        results = self.context.grants.grant(tx, accepted)
         self._count_clears(tx, document, rows, [mission.id for mission, row in claims if self._claim(tx, mission, row)])
+        return results
 
     @staticmethod
     def _claim(tx, mission, row) -> bool:
@@ -230,18 +258,31 @@ class Missions(Feature):
             self._levels(tx)
 
     def fill_home(self, home, snapshot):
-        event = self._beginner(snapshot, self.context.now_ms()) if self._index.missions else None
+        event = self._open_event(_BEGINNER, snapshot, self.context.now_ms()) if self._index.missions else None
         if event is not None and all(info.id != event.id for info in home.eventInfo.eventMissionInfos):
             home.eventInfo.eventMissionInfos.add(id=event.id, unlocked=event.unlocked, order=event.order)
 
-    def _beginner(self, snapshot, now_ms):
-        """The beginner event while its original condition shows it, else None."""
-        conditions = self.context.conditions
-        row = self.context.catalog.ids("EventMission").get(_BEGINNER)
-        if row is None or not conditions.satisfied(row["viewConditionId"], snapshot, now_ms):
+    def _runner(self, identity):
+        """The feature that runs a mission event, or None for the beginner missions and unknown ones."""
+        return next((feature for feature in self.context.features if identity in feature.mission_events), None)
+
+    def _open_event(self, identity, snapshot, now_ms):
+        """A mission event while its feature, or else its original condition, shows it; None otherwise."""
+        row, runner = self.context.catalog.ids("EventMission").get(identity), self._runner(identity)
+        if row is None:
             return None
-        return _Event(row["id"], conditions.satisfied(row["unlockConditionId"], snapshot, now_ms), row["order"],
-                      tuple(identity for identity in row["missionIds"] if identity in self._index.missions))
+        if runner is not None:
+            period = runner.mission_period(identity, snapshot, now_ms)
+        else:
+            satisfied = self.context.conditions.satisfied
+            period = (MissionPeriod(0, satisfied(row["unlockConditionId"], snapshot, now_ms))
+                      if satisfied(row["viewConditionId"], snapshot, now_ms) else None)
+        if period is None:
+            return None
+        # The feature has decided the period, which the condition of the masters may call over.
+        return _Event(identity, period.unlocked, row["order"],
+                      tuple(name for name in row["missionIds"] if name in self._index.missions),
+                      period.start_ms, row["viewConditionId"] if runner is not None else None)
 
     # Progress
 
@@ -258,21 +299,24 @@ class Missions(Feature):
         document = self._levels(tx)
         rows = _rows(tx.snapshot)
         self._reset(tx, rows)
-        counted = {kind: sum(event.values[field] for event in tx.events if event.name == name)
-                   for kind, (name, field) in _COUNTED.items()}
-        shown = self._shown(tx.snapshot, document)
+        moves, shown = Moves(tx), Shown(tx.snapshot, self.context.catalog, document["profileSet"])
+        idols, moved = {"", *(row.characterId for row in tx.snapshot.characters)}, moves.kinds | SHOWN | {Kind.CONDITION}
         cleared = []
-        for mission in self._index.judged:
-            saved = rows[mission.id].progress if mission.id in rows else 0
-            if mission.kind in _COUNTED:
-                if not counted[mission.kind]:
-                    continue
-                value = saved + counted[mission.kind]
+        for mission in (*self._index.judged, *(self._index.reported if tx.path.startswith(_REPORTS) else ())):
+            if mission.kind not in moved:
+                continue
+            row = rows.get(mission.id)
+            saved = row.progress if row is not None else 0
+            if mission.office is not None and mission.office[0] not in idols or row is not None and _finished(mission, row):
+                continue
+            if mission.kind == Kind.CONDITION:
+                value = int(all(self.context.conditions.satisfied(target, tx.snapshot, tx.now_ms)
+                                for target in mission.targets))
+            elif mission.kind in SHOWN:
+                value = shown.value(mission.kind, mission.targets)
             else:
-                value = self._value(tx, mission, shown)
-                if value <= saved:
-                    continue
-            if self._active(tx, document, mission) and self._advance(tx, mission, rows, value):
+                value = moves.value(mission.kind, mission.targets, saved)
+            if value > saved and self._active(tx, document, mission) and self._advance(tx, mission, rows, value):
                 cleared.append(mission.id)
         self._count_clears(tx, document, rows, cleared)
 
@@ -289,50 +333,31 @@ class Missions(Feature):
         return now
 
     def _reset(self, tx, rows):
-        """Start expired daily and weekly missions again; an unclaimed reward is lost."""
+        """Start the missions of an earlier day, week or event period again; an unclaimed reward is lost."""
         for row in rows.values():
             mission = self._index.missions.get(row.missionId)
-            if mission is None or mission.category == _NORMAL:
+            if mission is None or mission.category == _NORMAL and (
+                    not mission.event or self._runner(mission.event) is None):
                 continue
-            period = jst_day if mission.category == _DAILY else jst_week
+            if mission.event:
+                event = self._open_event(mission.event, tx.snapshot, tx.now_ms)
+                expired = event is not None and row.lastUpdateTime < event.start_ms
+            else:
+                period = jst_day if mission.category == _DAILY else jst_week
+                expired = period(row.lastUpdateTime) < period(tx.now_ms)
             fresh = (mission.first, 0, _PROGRESS)
-            if period(row.lastUpdateTime) < period(tx.now_ms) and (
-                    row.currentThreshold, row.progress, row.statusType) != fresh:
+            if expired and (row.currentThreshold, row.progress, row.statusType) != fresh:
                 row.currentThreshold, row.progress, row.statusType = fresh
                 row.lastUpdateTime = tx.now_ms
                 tx.touch(row)
 
-    def _shown(self, snapshot, document) -> dict:
-        """Everything that missions read from the snapshot, collected once."""
-        accessories = self.context.catalog.ids("Accessory")
-        return {
-            _LOGIN_DAYS: snapshot.totalCount.loginCount,
-            _GOLD_TOTAL: snapshot.totalCount.pointGoldAmount,
-            _MANAGER_LEVEL: snapshot.user.managerLevel,
-            _CARD_LEVEL: max((card.level for card in snapshot.cards), default=0),
-            _ACCESSORY_RARITY: max((accessories[row.accessoryId]["rarity"] for row in snapshot.accessories
-                                    if row.accessoryId in accessories), default=0),
-            _PROFILE: int(document["profileSet"]),
-            _PHOTO_LEVEL: max((photo.level for photo in snapshot.photos), default=0),
-            _PHOTO_TOTAL: snapshot.totalCount.photoShootCount,
-            _MAIN_CLEARS: {row.questId for row in snapshot.quests if row.lastClearedTime > 0},
-            _RELIABILITY: {row.characterId: row.reliability for row in snapshot.characters},
-        }
-
-    def _value(self, tx, mission, shown) -> int:
-        if mission.kind == _CONDITION:
-            return int(all(self.context.conditions.satisfied(target, tx.snapshot, tx.now_ms)
-                           for target in mission.targets))
-        if mission.kind == _MAIN_CLEARS:
-            return sum(target in shown[_MAIN_CLEARS] for target in mission.targets)
-        if mission.kind == _RELIABILITY:
-            return max((shown[_RELIABILITY].get(target, 0) for target in mission.targets), default=0)
-        return shown[mission.kind]
-
     def _active(self, tx, document, mission) -> bool:
         level = {_DAILY: document["dailyLevel"], _WEEKLY: document["weeklyLevel"]}.get(mission.category)
-        return (self.context.conditions.satisfied(mission.view, tx.snapshot, tx.now_ms, manager_level=level)
-                and (not mission.event or self._beginner(tx.snapshot, tx.now_ms) is not None))
+        if mission.event:
+            event = self._open_event(mission.event, tx.snapshot, tx.now_ms)
+            if event is None or mission.view == event.view:
+                return event is not None
+        return self.context.conditions.satisfied(mission.view, tx.snapshot, tx.now_ms, manager_level=level)
 
     def _visible(self, tx, document, mission, row) -> bool:
         """Listed and claimable: open now, and moved by this server or by the account's past."""
@@ -384,10 +409,18 @@ class _Event(NamedTuple):
     unlocked: bool
     order: int
     missions: tuple[str, ...]
+    start_ms: int
+    view: str | None  # The view condition that a running feature replaces.
 
 
 def _rows(snapshot) -> dict:
     return {row.missionId: row for row in snapshot.missions}
+
+
+def _finished(mission, row) -> bool:
+    """True when no further progress could change the row."""
+    return row.progress >= mission.last and (row.statusType == _NOT_RECEIVED or row.statusType == _RECEIVED
+                                             and row.currentThreshold == mission.last)
 
 
 def _readable(mission, row) -> bool:

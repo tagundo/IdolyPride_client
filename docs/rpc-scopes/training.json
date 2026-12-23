@@ -1,0 +1,10 @@
+{
+  "/api.Dream/GenerateArea": "live switch and main area 16; two owned photos and the manuals of the local rules make an area; the material photo is kept in the document of the account until a reset; never a locked, worn, one-time or trained photo or the business card; needs x-app-request-id",
+  "/api.Dream/ListMaterialPhoto": "live switch and main area 16; every photo that would be accepted, with exactly the area that it would bring; growth, size, grade and price are local rules",
+  "/api.Dream/ListQuest": "live switch; the saved stages, original main lives with their own target scores; stages up to the hardest cleared main live can be skipped; imported trained photos have no stages",
+  "/api.Dream/ResetArea": "live switch; the base gets its first values and the material photo comes back, a local rule; manuals and growth are lost; needs x-app-request-id",
+  "/api.Dream/SkipQuest": "live switch; clears the skippable stages with the song mastery of the chosen unit, paid as one gift; needs x-app-request-id",
+  "/api.Dream/StartQuest": "live switch; the next stage with local live-v6 scores; a win raises the options, the song mastery and the missions, a loss nothing; no borrowed idols; needs x-app-request-id",
+  "/api.Dream/Top": "live switch and main area 16; a season from the 15th at 12:00 JST every month with the missions of the last original one; the guide page is empty; without the switch a preserved private capture",
+  "/api.Photo/GetDreamBasePhotoEnhanceLevelInfos": "live switch; the values of a trained base at every higher quality, for areas made by this server only"
+}

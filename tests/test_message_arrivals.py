@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, HOUR, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, schema
+from feature_kit import DAY, HOUR, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, quiet, schema
 from idoly_local import message_arrivals as arrivals
 from idoly_local import messages
 from idoly_local.application import Application
@@ -70,6 +70,12 @@ def tables(**changes):
             {"id": "cd-over", "settings": [{"term": {"nowAfter": "-9000000000000", "nowBefore": "-8000000000000"}}]},
             {"id": "cd-story", "settings": [{"readStory": {"storyId": "st-card-a-3"}}]}],
         **changes}
+
+
+@pytest.fixture(autouse=True)
+def no_other_topic(monkeypatch):
+    """Every function with a tutorial has a notice, so a new one would change these conversations."""
+    quiet(monkeypatch)
 
 
 class Game:

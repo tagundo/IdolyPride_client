@@ -442,13 +442,16 @@ def test_stage_reads_back_six_assets_and_keeps_tag_source_in_final_draft_patch(t
     # An owner reads this before installing over real accounts.
     assert state["patches"][0]["body"].startswith("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.**")
     body = state["patches"][0]["body"]
-    assert "[2차 복원 안내](https://github.com/" + delivery.REPO + "/blob/" + SOURCE + "/" + delivery.GUIDE + ")" in body
+    assert "[3차 복원 안내](https://github.com/" + delivery.REPO + "/blob/" + SOURCE + "/" + delivery.GUIDE + ")" in body
     guides = (delivery.ROOT / "docs").glob("restoration-round-*.md")
     assert delivery.ROOT / delivery.GUIDE == max(guides, key=lambda path: int(path.stem.rsplit("-", 1)[1]))
     # What the update does to the accounts depends on the app that the owner has now.
-    assert body.index("2026.12.23.1까지에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
+    assert body.index("2026.12.22.2부터 2026.12.23.2까지에서 올리면") < body.index("2026.12.22.1에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
     assert delivery.VERSION not in delivery.update_notes(SOURCE), "A new preview needs a version that no owner has yet"
-    assert "자동 사본은 만들지 않습니다" in body and "사진이 든 계정 ZIP은 2026.12.22.1에서 가져올 수 없습니다" in body
+    assert "자동 사본은 만들지 않습니다" in body and "사진이 든 계정 ZIP은 모두 그 앱에서 가져올 수 없습니다" in body
+    assert "굿즈 케이스를 저장했거나" in body and "기본 600장까지" in body
+    revision = json.loads((delivery.ROOT / "data/korean-master-data-pin.json").read_bytes())["source"]["revision"]
+    assert "translations retain the pinned " + revision[:7] + " source" in body
 
 
 def test_valid_untagged_url_is_captured_after_last_patch_without_repair(tmp_path, monkeypatch):

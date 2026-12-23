@@ -2,6 +2,7 @@
 
 The native release gates separately verify the actual pinned 64-table cohort.
 """
+import errno
 import hashlib
 import json
 import os
@@ -11,7 +12,8 @@ import sqlite3
 import stat
 import subprocess
 import sys
-from zipfile import ZipFile, ZipInfo, ZipInfo
+from types import SimpleNamespace
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 from idoly_local import public_payload as public
@@ -283,3 +285,129 @@ def test_incomplete_initial_journal_is_never_published_as_a_pending_cohort(tmp_p
     assert not (data/tx.PENDING).exists() and not (data/tx.STATE).exists()
     assert_owned(data, before)
     with public.acquire_payload_read_lease(data): pass
+
+
+class Interrupted(BaseException):
+    """The system closes the app: no cleanup of ours runs."""
+
+
+@pytest.fixture
+def update(tmp_path):
+    """An installed previous cohort, the next one, and the space that one needs."""
+    data = tmp_path/"data"; owned = seed_owned(data)
+    old, new, later = (tmp_path/(name+".zip") for name in ("old", "new", "later"))
+    old_pin, old_files = make_payload(old, generation="previous")
+    new_pin, new_files = make_payload(new)
+    later_pin, _ = make_payload(later, generation="later")
+    public.install_payload(old, data, **old_pin)
+    return SimpleNamespace(data=data, owned=owned, old=(old, old_pin), new=(new, new_pin), later=(later, later_pin),
+        old_files=old_files, needed=sum(map(len, new_files.values()))+4*tx.MAX_META)
+
+
+def install(update, name):
+    source, pin = getattr(update, name)
+    return public.install_payload(source, update.data, **pin)
+
+
+def assert_previous_starts(update):
+    """The installed cohort is complete, and nothing of the failed update is left."""
+    with public.acquire_payload_read_lease(update.data): pass
+    assert all((update.data/name.removeprefix("data/")).read_bytes() == raw for name, raw in update.old_files.items())
+    assert not list(update.data.glob(".public-payload-init-*")) and not (update.data/tx.PENDING).exists()
+    assert install(update, "old") == {"copied": 0, "preserved": len(update.old_files)}
+    assert_owned(update.data, update.owned)
+
+
+def interrupt_staging(update, monkeypatch, error, *, members=3, name="new"):
+    replace, seen = tx.os.replace, []
+    def limited(source, target):
+        if "staged" in Path(target).parts:
+            if len(seen) == members: raise error
+            seen.append(target)
+        replace(source, target)
+    monkeypatch.setattr(tx.os, "replace", limited)
+    with pytest.raises(type(error)) as raised: install(update, name)
+    monkeypatch.setattr(tx.os, "replace", replace)
+    return raised.value
+
+
+def test_update_without_enough_space_leaves_the_installed_version_startable(update, monkeypatch):
+    from idoly_local.ios_host import _startup_failure
+    from idoly_local.startup_checks import failure_code
+    monkeypatch.setattr(tx.shutil, "disk_usage", lambda path: SimpleNamespace(free=update.needed-1))
+    with pytest.raises(ValueError, match="public_payload_insufficient_space") as raised: install(update, "new")
+    # The diagnostics name the reason that the player can act on.
+    assert failure_code(raised.value) == _startup_failure(raised.value, "catalog")["error_code"] == "insufficient_space"
+    assert_previous_starts(update)
+    monkeypatch.setattr(tx.shutil, "disk_usage", lambda path: SimpleNamespace(free=update.needed))
+    assert install(update, "new")["copied"] > 0
+    with public.acquire_payload_read_lease(update.data): pass
+    assert_owned(update.data, update.owned)
+
+
+def test_storage_that_fills_up_while_staging_leaves_the_installed_version_startable(update, monkeypatch):
+    error = interrupt_staging(update, monkeypatch, OSError(errno.ENOSPC, "synthetic full storage"))
+    assert error.errno == errno.ENOSPC
+    assert_previous_starts(update)
+
+
+@pytest.mark.parametrize("name", ["old", "later"])
+def test_update_interrupted_while_staging_does_not_keep_another_version_out(update, monkeypatch, name):
+    interrupt_staging(update, monkeypatch, Interrupted())
+    with pytest.raises(ValueError, match="recovery_required"): public.acquire_payload_read_lease(update.data)
+    result = install(update, name)
+    if name == "old": assert_previous_starts(update)
+    else: assert result["copied"] > 0
+    with public.acquire_payload_read_lease(update.data): pass
+    assert not (update.data/tx.PENDING).exists()
+    assert_owned(update.data, update.owned)
+
+
+def test_interrupted_update_continues_with_its_staged_copies(update, monkeypatch):
+    interrupt_staging(update, monkeypatch, Interrupted())
+    staged = {path: path.stat().st_ino for path in (update.data/tx.PENDING/"staged").rglob("*")
+              if path.is_file() and not path.name.startswith(".public-payload-")}
+    assert len(staged) == 3
+    kept, commit = [], tx._commit
+    def observe(*args):
+        kept.append({path: path.stat().st_ino for path in staged})
+        return commit(*args)
+    monkeypatch.setattr(tx, "_commit", observe)
+    install(update, "new")
+    assert kept == [staged]
+
+
+def test_staged_copies_do_not_use_up_the_space_of_the_next_attempt(update, monkeypatch):
+    def free(path):
+        used = sum(item.stat().st_size for item in (update.data/tx.PENDING).rglob("*") if item.is_file())
+        return SimpleNamespace(free=update.needed-used)
+    monkeypatch.setattr(tx.shutil, "disk_usage", free)
+    interrupt_staging(update, monkeypatch, Interrupted())
+    assert free(None).free < update.needed
+    assert install(update, "new")["copied"] > 0
+    with public.acquire_payload_read_lease(update.data): pass
+    assert_owned(update.data, update.owned)
+
+
+def test_interrupted_cleanup_is_continued_by_the_next_installation(update, monkeypatch):
+    interrupt_staging(update, monkeypatch, Interrupted())
+    remove = tx.shutil.rmtree
+    def stop_early(path):
+        next(item for item in Path(path).rglob("*") if item.is_file()).unlink()
+        raise Interrupted()
+    monkeypatch.setattr(tx.shutil, "rmtree", stop_early)
+    with pytest.raises(Interrupted): install(update, "old")
+    monkeypatch.setattr(tx.shutil, "rmtree", remove)
+    assert install(update, "old") == {"copied": 0, "preserved": len(update.old_files)}
+    assert_previous_starts(update)
+
+
+def test_a_transaction_that_holds_moved_files_is_never_discarded(update, monkeypatch):
+    interrupt_staging(update, monkeypatch, Interrupted())
+    moved = update.data/tx.PENDING/"originals/master-json/Card.json"
+    moved.parent.mkdir(parents=True); moved.write_bytes(b"only copy of an installed file")
+    monkeypatch.setattr(tx.shutil, "disk_usage", lambda path: SimpleNamespace(free=0))
+    with pytest.raises(ValueError, match="pending_source_differs"): install(update, "later")
+    with pytest.raises(ValueError, match="insufficient_space"): install(update, "new")
+    assert moved.read_bytes() == b"only copy of an installed file"
+    assert_owned(update.data, update.owned)

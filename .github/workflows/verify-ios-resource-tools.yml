@@ -16,7 +16,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   IDOLY_RELEASE_VERSION: '2026.11.17.2'
-  IDOLY_RELEASE_BUILD: '55'
+  IDOLY_RELEASE_BUILD: '56'
 
 jobs:
   ios-unified:

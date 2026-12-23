@@ -83,7 +83,6 @@ class Diary(Feature):
     """List every page, store its read mark once and light the Home badge."""
 
     media = True
-    home_snapshot = False
     documents = {"diary": check_diary}
 
     def handle(self, path, plain, request_id):

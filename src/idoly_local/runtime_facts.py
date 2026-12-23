@@ -7,6 +7,15 @@ defaults, so a feature must stay off, not guess, while its field is empty.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
+
+
+class Text(NamedTuple):
+    """A text that no master holds, in every language of language_settings.LANGUAGES."""
+
+    ja: str
+    ko: str
+    en: str
 
 
 @dataclass(slots=True)
@@ -17,3 +26,7 @@ class RuntimeFacts:
     photo_pictures: object | None = None
     # The language of the served texts, one of language_settings.LANGUAGES. The original ones are Japanese.
     language: str = "ja"
+
+    def text(self, text: Text) -> str:
+        """The text in the language of the served game texts."""
+        return getattr(text, self.language)

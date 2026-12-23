@@ -55,6 +55,7 @@ _EXPRESSION_REJECTION_REASONS = {
     (RpcCode.INVALID_ARGUMENT, "Malformed photo request"): "request_malformed",
     (RpcCode.INVALID_ARGUMENT, "Malformed encrypted protobuf request"): "request_malformed",
 }
+_STORY_TICKETS = 7  # PointType
 RESERVED_IMAGE_COUNT = 20
 MAX_EXPRESSION_ROSTER = 5
 _MV_SCENE = object()
@@ -418,7 +419,7 @@ class PhotoShootings:
                             snapshot, expression, active_count=min(len(characters), max(amounts)))
 
     def _urls(self, request, result, snapshot):
-        """Give every owned photo of type User or Generated its address, and leave out the rest.
+        """Give every owned photo of type User or Generated and every goods case its address, and leave out the rest.
 
         The client asks for all its generated photos before each photo scene and
         then reads the reply without checking it (0x46efa64), so one bad id must
@@ -429,6 +430,8 @@ class PhotoShootings:
             _fail("Unsupported photo image request type", RpcCode.INVALID_ARGUMENT)
         report = snapshot.photoReport.photos if "photoReport" in snapshot.DESCRIPTOR.fields_by_name else ()
         owned = {photo.assetId for photo in (*snapshot.photos, *report) if photo.imageType in (2, 3)}
+        if "showcases" in snapshot.DESCRIPTOR.fields_by_name:
+            owned.update(row.thumbnailAssetId for row in snapshot.showcases)
         for asset in dict.fromkeys(request.assetIds):
             if asset not in owned or not valid_image_id(asset):
                 continue
@@ -459,6 +462,9 @@ class PhotoShootings:
             self._urls(request, result, snapshot)
         elif path == _LIST:
             self._list(result, self._access())
+            if self.media_mode:  # story_photo.py has just refilled the tickets of this account.
+                result.commonResponse.updatedData.points.extend(
+                    row for row in snapshot.points if row.pointType == _STORY_TICKETS)
         elif path == _EXPRESSION_CHECK:
             self._expression(request, snapshot, self._access())
             self._common(result)

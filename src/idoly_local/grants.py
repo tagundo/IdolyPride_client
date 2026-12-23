@@ -6,7 +6,8 @@ the next one. Resource kinds that no restored feature needs raise
 UNIMPLEMENTED. Official captures fix the result order, the merging of equal
 rewards, the duplicate-card medals and the item expiry. The original gacha text
 turns rarity EXP above a card's maximum into Bloom Pieces. The masters give the
-evolution of the ``link`` cards by copies; no capture shows such a draw.
+evolution of the ``link`` cards by copies; no capture shows such a draw. The
+bundled help gives the starting values of the three idols who joined last.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import random
 import re
 
 from .card_projection import grow_card
+from .character_projection import audience_candidates, average, job_level, ordinary, refresh_bond_bonus
 from .conditions import jst_day_end
 from .rpc import RpcCode, RpcFailure
 
@@ -22,20 +24,30 @@ ITEM, CARD, ACCESSORY, CHARACTER, COSTUME, GOLD, PVP_MEDAL, STORY, GUILD_MEDAL =
 MANAGER_EXP, STONE, EMBLEM = 14, 15, 17
 ANIME_POINT, GAME_POINT, GROUP_POINT, HIERARCHY_POINT = 18, 19, 20, 22
 CARD_RARITY_EXP, DECORATION, HAIR, PHOTO_POSE = 24, 26, 28, 34
+PHOTO_RECIPE, STORY_TICKET, COMPANY_POINT, SHOWCASE_TOY, SHOWCASE_MUSIC = 27, 29, 31, 32, 33
 
-_POINTS = {GOLD: 1, ANIME_POINT: 2, GAME_POINT: 3, GROUP_POINT: 4, GUILD_MEDAL: 5, PVP_MEDAL: 6}
+_POINTS = {GOLD: 1, ANIME_POINT: 2, GAME_POINT: 3, GROUP_POINT: 4, GUILD_MEDAL: 5, PVP_MEDAL: 6, STORY_TICKET: 7}
 # kind: (snapshot collection, identity field, master table)
 _UNIQUE = {CHARACTER: ("characters", "characterId", "Character"), COSTUME: ("costumes", "costumeId", "Costume"),
            HAIR: ("hairs", "hairId", "Hair"), STORY: ("stories", "storyId", "Story"),
            EMBLEM: ("emblems", "emblemId", "Emblem"), DECORATION: ("decorations", "decorationId", "Decoration"),
-           PHOTO_POSE: ("photoPoses", "photoPoseId", "PhotoPose")}
-_NAMED = {ITEM: "Item", ACCESSORY: "Accessory"}
+           PHOTO_POSE: ("photoPoses", "photoPoseId", "PhotoPose"),
+           SHOWCASE_MUSIC: ("showcaseMusics", "showcaseMusicId", "ShowcaseMusic")}
+# kind: (snapshot collection, identity field, master table) of what is owned in a number.
+_COUNTED = {ACCESSORY: ("accessories", "accessoryId", "Accessory"),
+            PHOTO_RECIPE: ("photoRecipes", "photoRecipeId", "PhotoRecipe"),
+            SHOWCASE_TOY: ("showcaseToys", "showcaseToyId", "ShowcaseToy")}
+_NAMED = {ITEM: "Item", COMPANY_POINT: "CompanyPoint", **{kind: row[2] for kind, row in _COUNTED.items()}}
 _STARS = (CARD, CARD_RARITY_EXP)  # Both raise the stars of a card.
 KINDS = frozenset((*_STARS, MANAGER_EXP, STONE, HIERARCHY_POINT, *_POINTS, *_UNIQUE, *_NAMED))
 _MAX = (1 << 63) - 1
 _I32 = (1 << 31) - 1
 _UNREAD = 1
 _BLOOM_PIECE = "item-card_limit_break"
+_LAST_GROUP = "character_group_6"  # Its members join with the average of all idols, as the help says.
+# CompanyPoint identities, spelled as in the master. The rest of the first one names an idol.
+_BOND_POINT, _OFFICE_POINTS = "company_grade_point-enjoy-", {"company_grade_point-trust": "trustPoint",
+                                                             "company_grade_point-salaly": "salaryPoint"}
 _EXPIRY = re.compile(r"有効期限：入手後(7|180)日(?:\r?\n|$)")
 
 
@@ -160,31 +172,46 @@ class Grants:
             if len(parts) != 4 or parts[1] not in self._names:
                 _fail("unknown inline reward: " + reward_id)
             return (Resource(self._names[parts[1]], parts[2], _number(parts[3], "reward amount", positive=True)),)
+        fixed, candidates = self.split(reward_id)
+        if candidates:
+            _fail("this reward has candidates without an amount: " + reward_id)
+        return fixed
+
+    def split(self, reward_id: str) -> tuple[tuple[Resource, ...], tuple[Resource, ...]]:
+        """The entries of a Reward row with an amount, and one piece of each entry without one.
+
+        No table says how likely or how many the second ones are. The feature that
+        pays them decides that and names it as a local rule.
+        """
         entries = self.catalog.rewards().get(reward_id)
         if not entries:
-            _fail("unknown reward: " + reward_id)
-        return tuple(Resource(_number(kind, "resource type", positive=True), identity,
-                              _number(amount, "reward amount", positive=True)) for kind, identity, amount in entries)
+            _fail("unknown reward: " + str(reward_id))
+        rows = [Resource(_number(kind, "resource type", positive=True), identity, _number(amount, "reward amount"))
+                for kind, identity, amount in entries]
+        # 2,500 tower rewards name their coins "gold"; every other coin has no identity.
+        rows = [Resource(GOLD, "", row.amount) if (row.kind, row.id) == (GOLD, "gold") else row for row in rows]
+        return (tuple(row for row in rows if row.amount),
+                tuple(Resource(row.kind, row.id, 1) for row in rows if not row.amount))
 
-    def roll(self, reward_id: str, times: int = 1, rng=random.SystemRandom()) -> tuple[Resource, ...]:
+    def roll(self, reward_id: str, times: int = 1, rng=random.SystemRandom(), *,
+             chance: int | None = None) -> tuple[Resource, ...]:
         """A reward paid ``times`` times, where rows of amount zero are candidates.
 
         Some rewards list candidates without a number, like the two films of a
         film live. Local policy, because no table states a weight: each time
         brings one piece of one candidate, all equally likely. A list that mixes
-        candidates and fixed amounts has no known meaning and is refused. Keep
-        the result with the reply, so that a retry repeats it.
+        candidates and fixed amounts has no known meaning and is refused, unless
+        ``chance`` says in how many of a thousand times a candidate comes besides
+        the fixed part. Keep the result with the reply, so that a retry repeats it.
         """
         if type(times) is not int or times < 1:
             _fail("a positive number of rewards is required")
-        entries = () if reward_id.startswith("rd_auto;") else self.catalog.rewards().get(reward_id, ())
-        candidates = [Resource(_number(kind, "resource type", positive=True), identity, 1)
-                      for kind, identity, amount in entries if amount in (0, "0")]
-        if not candidates:
-            return tuple(Resource(row.kind, row.id, row.amount * times) for row in self.resources(reward_id))
-        if len(candidates) != len(entries) or len(candidates) < 2:
+        fixed, candidates = (self.resources(reward_id), ()) if reward_id.startswith("rd_auto;") else self.split(reward_id)
+        if candidates and chance is None and (fixed or len(candidates) < 2):
             _fail("this list of candidates is not supported", RpcCode.UNIMPLEMENTED)
-        return tuple(merged(rng.choices(candidates, k=times)))
+        drawn = times if chance is None else sum(rng.randrange(1000) < chance for _time in range(times))
+        return (*(Resource(row.kind, row.id, row.amount * times) for row in fixed),
+                *merged(rng.choices(candidates, k=drawn) if candidates and drawn else ()))
 
     def cost(self, consumption_id: str, times: int = 1) -> tuple[Resource, ...]:
         """Resolve a Consumption row whose every resource has exactly one choice."""
@@ -247,11 +274,12 @@ class Grants:
 
     def _cut(self, tx, resources):
         """The resources that still fit, and the saved and paid amount of each one that was cut."""
-        rows, cut = [], {}
+        rows, cut, recipes = [], {}, 0
         for row in merged(resources):
             self._check(row)
-            before, limit = self._space(tx, row) or (0, _MAX)
+            before, limit = self._space(tx, row, recipes) or (0, _MAX)
             amount = min(row.amount, max(limit - before, 0))
+            recipes += amount if row.kind == PHOTO_RECIPE else 0
             if amount < row.amount:
                 cut[row.kind, row.id] = before, amount
             if amount:
@@ -296,22 +324,32 @@ class Grants:
         if row.kind == ITEM:
             self._expiry(row.id, 0)
         elif row.kind == CHARACTER:
-            self._character(row.id, 0)
+            self._outfits(row.id)
+            job_level(self.catalog, 0)
 
     def _master(self, table, identity):
         from .profile_preferences import preference_master_rows
         if table == "Decoration":
             return next((row for row in preference_master_rows(self.catalog, table) if row.get("id") == identity), None)
+        if table == "PhotoRecipe":
+            return self.catalog.photo_recipe(identity)
+        if table == "ShowcaseMusic":
+            return next((row for row in self.catalog.rows(table, required=True) if row["musicId"] == identity), None)
         return self.catalog.ids(table, required=True).get(identity)
 
     def _limits(self, tx, totals):
+        recipes = 0
         for row in totals:
-            before, limit = self._space(tx, row) or (0, _MAX)
+            before, limit = self._space(tx, row, recipes) or (0, _MAX)
+            recipes += row.amount if row.kind == PHOTO_RECIPE else 0
             if before + row.amount > limit:
                 _fail("the reward would exceed the resource limit")
 
-    def _space(self, tx, row):
-        """Saved amount and limit of a counted resource; None for one that is owned or not."""
+    def _space(self, tx, row, recipes=0):
+        """Saved amount and limit of a counted resource; None for one that is owned or not.
+
+        ``recipes`` is how many photo recipes of other kinds the same grant has brought already.
+        """
         setting = self.catalog.setting()
         if row.kind in _UNIQUE:
             collection, name, _table = _UNIQUE[row.kind]
@@ -322,9 +360,21 @@ class Grants:
             expiry = self._expiry(row.id, tx.now_ms)
             if sum(item.itemId == row.id and item.expiredTime == expiry for item in tx.snapshot.items) > 1:
                 _fail("the account has ambiguous itemId rows")
-        elif row.kind == ACCESSORY:
-            owned = _find(tx.snapshot.accessories, "accessoryId", row.id)
-            before, limit = owned.amount if owned is not None else 0, setting.get("accessoryLimit")
+        elif row.kind in _COUNTED:
+            collection, name, _table = _COUNTED[row.kind]
+            rows = getattr(tx.snapshot, collection)
+            owned = _find(rows, name, row.id)
+            before = owned.amount if owned is not None else 0
+            if row.kind == ACCESSORY:
+                limit = setting.get("accessoryLimit")
+            elif row.kind == SHOWCASE_TOY:
+                limit = self.catalog.rows("ShowcaseSetting", required=True)[0]["showcaseToyObtainLimit"]
+            else:  # The limit of recipes counts all of them together.
+                others = sum(entry.amount for entry in rows) - before + recipes
+                limit = max(0, _number(setting.get("PhotoRecipeLimit"), "recipe limit") - others)
+        elif row.kind == COMPANY_POINT:
+            target, name = self._office_points(tx, row.id)
+            before, limit = getattr(target, name), _MAX
         elif row.kind == STONE:
             before = tx.snapshot.balance.freeBalance
             limit = min(_I32, _number(setting.get("freeStoneLimit"), "stone limit"))
@@ -346,6 +396,17 @@ class Grants:
         return _number(before, "saved amount"), _number(limit, "resource limit")
 
     @staticmethod
+    def _office_points(tx, identity):
+        """The message and the field that a CompanyPoint raises; the office and the idol must exist."""
+        company = tx.snapshot.company
+        if identity in _OFFICE_POINTS:
+            return company, _OFFICE_POINTS[identity]
+        idol = _find(tx.snapshot.characters, "characterId", "char-" + identity.removeprefix(_BOND_POINT))
+        if idol is None:
+            _fail("the idol of these bond points is not in the account")
+        return idol, "companyEnjoyPoint"
+
+    @staticmethod
     def _usable(tx, identity):
         return sum(row.amount for row in tx.snapshot.items if row.itemId == identity
                    and (row.expiredTime == 0 or row.expiredTime > tx.now_ms))
@@ -365,10 +426,14 @@ class Grants:
             return self._apply_item(tx, row)
         if row.kind in _UNIQUE:
             return self._apply_unique(tx, row)
-        if row.kind == ACCESSORY:
-            owned = _find(tx.snapshot.accessories, "accessoryId", row.id)
+        if row.kind == COMPANY_POINT:
+            return self._apply_office_points(tx, row)
+        if row.kind in _COUNTED:
+            collection, name, _table = _COUNTED[row.kind]
+            rows = getattr(tx.snapshot, collection)
+            owned = _find(rows, name, row.id)
             if owned is None:
-                owned = tx.snapshot.accessories.add(accessoryId=row.id)
+                owned = rows.add(**{name: row.id})
             before, owned.amount = owned.amount, owned.amount + row.amount
             tx.touch(owned)
         elif row.kind in _POINTS:
@@ -381,6 +446,7 @@ class Grants:
             if row.kind == GOLD:
                 tx.snapshot.totalCount.pointGoldAmount += row.amount
                 tx.touch(tx.snapshot.totalCount)
+                tx.emit("gold_gain", count=row.amount)
         elif row.kind == STONE:
             balance = tx.snapshot.balance
             before, balance.freeBalance = balance.freeBalance, balance.freeBalance + row.amount
@@ -393,7 +459,19 @@ class Grants:
         else:
             return self._apply_hierarchy(tx, row)
         return Granted(row.kind, row.id, row.amount, before, before + row.amount,
-                       is_new=row.kind == ACCESSORY and before == 0)
+                       is_new=row.kind in _COUNTED and before == 0)
+
+    def _apply_office_points(self, tx, row):
+        """Points of the office. Bond points also belong to one idol and change the bonus of all of them."""
+        target, name = self._office_points(tx, row.id)
+        before, company = getattr(target, name), tx.snapshot.company
+        setattr(target, name, before + row.amount)
+        if target is not company:
+            company.enjoyPoint += row.amount
+            tx.touch(target)
+            refresh_bond_bonus(tx)
+        tx.touch(company)
+        return Granted(row.kind, row.id, row.amount, before, before + row.amount)
 
     def _apply_item(self, tx, row):
         before, expiry = self._usable(tx, row.id), self._expiry(row.id, tx.now_ms)
@@ -416,8 +494,10 @@ class Grants:
         elif row.kind == STORY:
             values["statusType"] = _UNREAD
         elif row.kind == CHARACTER:
-            values.update(self._character(row.id, tx.now_ms))
+            values.update(self._character(tx, row.id))
         tx.touch(rows.add(**values))
+        if row.kind == CHARACTER and any(idol.companyEnjoyPoint for idol in rows):
+            refresh_bond_bonus(tx)
         return Granted(row.kind, row.id, row.amount, 0, 1, is_new=True)
 
     def _grade(self, snapshot, added):
@@ -448,17 +528,24 @@ class Grants:
             pairs.append((costume, row["defaultHairId"]))
         return pairs
 
-    def _character(self, identity, now_ms):
-        # The official starting activity level depends on the account in a way
-        # no capture explains, so a new idol starts like a local starter idol.
+    def _character(self, tx, identity):
+        """A new idol starts at job level 1 without fans, like a local starter idol.
+
+        The last three idols start with the average of all: their job EXP, 937, 94 and 8
+        fans and full stamina equal the averages of the captured account to the unit.
+        """
         (favorite, hair), (live, live_hair) = self._outfits(identity)
-        stamina = [row.get("maxStamina") for row in self.catalog.rows("CharacterActivityLevel", required=True)
-                   if row.get("level") == 1]
-        if len(stamina) != 1:
-            _fail("activity stamina is missing")
-        return {"favoriteCostumeId": favorite, "favoriteHairId": hair, "liveCostumeId": live, "liveHairId": live_hair,
-                "activityLevel": 1, "activityStamina": _number(stamina[0], "activity stamina"),
-                "staminaUpdatedTime": now_ms}
+        idol = type(tx.snapshot)().characters.add(
+            favoriteCostumeId=favorite, favoriteHairId=hair, liveCostumeId=live, liveHairId=live_hair,
+            staminaUpdatedTime=tx.now_ms)
+        if self._master("Character", identity).get("characterGroupId") == _LAST_GROUP:
+            others = ordinary(self.catalog, tx.snapshot.characters)
+            for name in ("activityExp", "lightFanAmount", "middleFanAmount", "heavyFanAmount"):
+                setattr(idol, name, average(others, name))
+            idol.audienceCandidateAmount = audience_candidates(self.catalog.setting(), idol)
+        level = job_level(self.catalog, idol.activityExp)
+        idol.activityLevel, idol.activityStamina = level["level"], _number(level.get("maxStamina"), "activity stamina")
+        return {field.name: value for field, value in idol.ListFields()}
 
     def _plan_stars(self, tx, row, trials) -> _Stars:
         """What copies or rarity EXP do to one card.

@@ -1,0 +1,16 @@
+{
+  "/api.Showcase/ApplyMyset": "gives a saved layout to the editor and changes nothing; an imported set has a name only and is refused",
+  "/api.Showcase/CheckShooting": "a saved case that holds goods; sends the 20 reserved picture ids; needs room in the album",
+  "/api.Showcase/CheckThumbnailShooting": "a saved case that holds goods; the upload then replaces its preview without another request",
+  "/api.Showcase/CreatePhoto": "as Photo.CreateShootings, without films for one idol; counts as photos but not as photos of an idol; needs x-app-request-id",
+  "/api.Showcase/DeleteMyset": "removes the row and its layout",
+  "/api.Showcase/GalleryTop": "always empty: there is nobody to visit",
+  "/api.Showcase/Get": "always empty; the game then says that the manager has no goods case",
+  "/api.Showcase/RenameMyset": "original length limit; also before the set holds anything",
+  "/api.Showcase/Save": "layout, frame and preview of an open case; refuses what the editor of the game could not load again; needs a reserved picture for the first save and x-app-request-id; at most three hashtags from the goods (local)",
+  "/api.Showcase/SaveDetail": "name, comment, owned song and the private mark with the original text limits; nobody else sees a case",
+  "/api.Showcase/SaveMyset": "five sets (local), checked like a case",
+  "/api.Showcase/SearchFriendRecommendList": "always empty: there is nobody to visit",
+  "/api.Showcase/SearchHashtagList": "always empty and marked as the end of the list",
+  "/api.Showcase/Top": "five cases with their layouts, all four frames, the released songs and the shop of goods; from area 12, once the game client can save pictures; stores tutorial 43 as finished, because it leads only to other players; free frames and songs and the number of sets are local rules"
+}

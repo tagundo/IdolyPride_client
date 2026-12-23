@@ -1,0 +1,7 @@
+{
+  "/api.Exercise/Top": "main live switch, off by default; all 24 lessons in their order with the saved units; 01 to 15 open one after the other from main area 3 on; 16 to 24 stay locked, because no source holds the opponents of their battles",
+  "/api.Exercise/SaveDeck": "a unit of the lent cards, accessories and photos for the free lanes, also with gaps; never changes an own unit",
+  "/api.Exercise/ListAsset": "the training outfits of the five lent idols; a second card of an idol shows another one by a local rule",
+  "/api.Exercise/Start": "main live switch, off by default; local live-v6 scores with one fixed seed for each lesson, no natural criticals in 01 to 07; the first clear pays the original reward; no fans, experience, song mastery or mission progress; a loss leaves the row that opens the second hint; needs x-app-request-id",
+  "/api.Notice/Get": "with the live switch: only the fixed banner of the manager training, whose page is a local text instead of the lost official one; there are no other notices"
+}

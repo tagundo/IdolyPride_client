@@ -17,13 +17,13 @@ def passed():
     return {"actual_os_api_resource_configuration": {
         "authority": "Android public LocaleManager and WindowManager shell APIs", "sdk": 34,
         "languages": [
-            {"language": "en", "title": "IDOLY PRIDE Server  0.3.38", "start": "Start server", "stop": "Stop server", "status": "Stopped", "actual_ui_observed": True},
-            {"language": "ja", "title": "アイプラサーバー  0.3.38", "start": "サーバー開始", "stop": "サーバー停止", "status": "停止中", "actual_ui_observed": True},
-            {"language": "ko", "title": "아이프라 서버  0.3.38", "start": "서버 시작", "stop": "서버 중지", "status": "중지됨", "actual_ui_observed": True}],
+            {"language": "en", "title": "IDOLY PRIDE Server  0.3.39", "start": "Start server", "stop": "Stop server", "status": "Stopped", "actual_ui_observed": True},
+            {"language": "ja", "title": "アイプラサーバー  0.3.39", "start": "サーバー開始", "stop": "サーバー停止", "status": "停止中", "actual_ui_observed": True},
+            {"language": "ko", "title": "아이프라 서버  0.3.39", "start": "서버 시작", "stop": "서버 중지", "status": "중지됨", "actual_ui_observed": True}],
         "running_languages": [
-            {"language": "en", "title": "IDOLY PRIDE Server  0.3.38", "start": "Start server", "stop": "Stop server", "status": "Running", "actual_ui_observed": True},
-            {"language": "ja", "title": "アイプラサーバー  0.3.38", "start": "サーバー開始", "stop": "サーバー停止", "status": "実行中", "actual_ui_observed": True},
-            {"language": "ko", "title": "아이프라 서버  0.3.38", "start": "서버 시작", "stop": "서버 중지", "status": "실행 중", "actual_ui_observed": True}],
+            {"language": "en", "title": "IDOLY PRIDE Server  0.3.39", "start": "Start server", "stop": "Stop server", "status": "Running", "actual_ui_observed": True},
+            {"language": "ja", "title": "アイプラサーバー  0.3.39", "start": "サーバー開始", "stop": "サーバー停止", "status": "実行中", "actual_ui_observed": True},
+            {"language": "ko", "title": "아이프라 서버  0.3.39", "start": "서버 시작", "stop": "서버 중지", "status": "실행 중", "actual_ui_observed": True}],
         "wide": {
             "console": {"width_px": 1920, "height_px": 1080, "density_dpi": 320, "body_height_px": 630, "body_fraction": 0.583333, "visible_categories": 5,
                 "minimum_navigation_target_dp": 44.0, "help_closed": True, "default_panel": "checks", "default_panel_expanded": False},
@@ -45,7 +45,7 @@ def test_complete_current_public_os_observations_are_required_and_copied():
     result = contract.validate_android(report)
     assert result == report[contract.FIELD]
     result["languages"][0]["title"] = "changed"
-    assert report[contract.FIELD]["languages"][0]["title"] == "IDOLY PRIDE Server  0.3.38"
+    assert report[contract.FIELD]["languages"][0]["title"] == "IDOLY PRIDE Server  0.3.39"
 
 
 @pytest.mark.parametrize("report", [None, [], True, 1, {}, {contract.FIELD: True}, {contract.FIELD: {}}])
@@ -74,7 +74,7 @@ def test_all_three_language_readbacks_must_follow_en_ja_ko_order(section, change
 
 @pytest.mark.parametrize("section", ["languages", "running_languages"])
 @pytest.mark.parametrize("index", [0, 1, 2])
-@pytest.mark.parametrize("field,value", [("title", "아이프라 서버  0.3.38"), ("title", 1),
+@pytest.mark.parametrize("field,value", [("title", "아이프라 서버  0.3.39"), ("title", 1),
     ("start", "wrong"), ("stop", "wrong"), ("actual_ui_observed", False), ("actual_ui_observed", 1)])
 def test_titles_controls_and_real_ui_boolean_are_observed_in_each_language(section, index, field, value):
     report = passed(); value = "wrong" if field == "title" and index == 2 else value

@@ -164,7 +164,7 @@
     <string name="latest_game_exception">Latest game exception: %1$s</string>
     <string name="master_transfer_failed">Master file transfer failed · %1$s / %2$s</string>
     <string name="experimental_main_live">Enable the main live experiment</string>
-    <string name="experimental_main_live_notice">Main lives of areas 1 to 125, including NPC battles, and the daily lives of normal accounts are supported. High-score lives and VENUS Tower are not supported yet. Scores use local rules and may differ from the official server. Off by default.</string>
+    <string name="experimental_main_live_notice">Main lives of areas 1 to 125, including NPC battles, are supported, and for normal accounts also the daily lives, the high-score lives, VENUS Tower, manager training lessons 1 to 15, VENUS battles against practice units and image training. Scores use local rules and may differ from the official server. Off by default.</string>
     <string name="download_missing_resources">Download missing game resources</string>
     <string name="download_missing_resources_notice">Only files requested by the game are downloaded and kept on this device. When off, only stored files are served.</string>
     <string name="media_mode">Viewing mode · Unlock all</string>

@@ -1,4 +1,5 @@
 """Restored features share one transaction, one reply and one ordered dispatch."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import logging
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters
+from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, quiet
 import test_gifts
 import test_lesson_areas
 import test_missions
@@ -18,10 +19,12 @@ from idoly_local import feature_routes, gameplay, state as state_module
 from idoly_local.feature_context import EVENTS, Feature, Login
 from idoly_local.gameplay import Gameplay
 from idoly_local.grants import GOLD, Resource
+from idoly_local.language_settings import LANGUAGES
 from idoly_local.lessons import LessonClock, OrdinaryLessons
+from idoly_local.message_arrivals import NOTICES
 from idoly_local.missions import Missions, check_missions
 from idoly_local.rpc import RpcCode
-from idoly_local.runtime_facts import RuntimeFacts
+from idoly_local.runtime_facts import RuntimeFacts, Text
 from idoly_local.state import State
 from idoly_local.tutorial_gates import GATES
 
@@ -78,7 +81,7 @@ def test_login_hooks_and_settle_share_the_login_transaction(kit):
 
     class Bonus(feature_routes.LoginBonuses):
         def on_login(self, tx, login):
-            seen.append((login.first_today, login.first_this_week))
+            seen.append(login.first_today)
             tx.store("bonus", {"count": (tx.load("bonus") or {"count": 0})["count"] + login.first_today})
 
         def settle(self, tx):
@@ -95,15 +98,14 @@ def test_login_hooks_and_settle_share_the_login_transaction(kit):
     assert reply.commonResponse.updatedData.notifications[0].valid
     kit.now += HOUR
     kit.rpc("/api.Home/Login")
-    assert seen == [(True, False), (True, False), (False, False)]
+    assert seen == [True, True, False]
     assert kit.context.document("bonus") == {"count": 1}
 
 
-@pytest.mark.parametrize("previous,day,week", [(0, True, True), (NOON, False, False), (NOON - 13 * HOUR, True, False),
-                                               (NOON - 6 * DAY, True, True), (NOON + DAY, False, False)])
-def test_login_reports_the_first_visit_of_a_day_and_a_week(previous, day, week):
-    login = Login(NOON, previous)
-    assert (login.first_today, login.first_this_week) == (day, week)
+@pytest.mark.parametrize("previous,first", [(0, True), (NOON, False), (NOON - 13 * HOUR, True), (NOON - 6 * DAY, True),
+                                            (NOON + DAY, False)])
+def test_login_reports_the_first_visit_of_a_day(previous, first):
+    assert Login(NOON, previous).first_today is first
 
 
 def test_a_change_commits_all_parts_and_builds_one_reply(kit):
@@ -151,6 +153,17 @@ def test_an_unchanged_snapshot_keeps_its_exact_bytes_and_database(kit):
     assert not kit.mutate(lambda tx: None).commonResponse.HasField("updatedData") and kit.dump() == before
 
 
+def test_an_account_in_another_order_of_fields_keeps_it_until_something_changes(kit):
+    def rename(tx):
+        tx.snapshot.user.name = "renamed"
+    kit.mutate(rename)
+    kit.state.mutate_snapshot("player", kit.schema.fingerprint, lambda raw: UNKNOWN + raw)
+    foreign = kit.state.snapshot("player")
+    for _ in range(2):
+        kit.mutate(lambda tx: None)
+        assert kit.state.snapshot("player") == foreign and foreign[0].startswith(UNKNOWN)
+
+
 def test_a_document_is_checked_by_its_owner_whenever_it_moves(kit):
     def version_one(document):
         if document.get("version") != 1:
@@ -165,6 +178,37 @@ def test_a_document_is_checked_by_its_owner_whenever_it_moves(kit):
     kit.refused(RpcCode.FAILED_PRECONDITION, kit.context.document, "sample")
     kit.mutate(lambda tx: (tx.store("other", {"version": 2}), tx.store("sample", {"version": 1})))
     assert kit.context.document("sample") == {"version": 1} and kit.context.document("other") == {"version": 2}
+
+
+def test_a_document_is_seen_as_the_running_action_has_stored_it(kit):
+    class Owner(Feature):
+        documents = {"sample": lambda document: None}
+        answers = frozenset({"cd-grade"})
+
+        def answer(self, name, snapshot, now_ms):
+            document = self.context.load("sample")
+            return None if document is None else document["grade"] > 1
+
+    use(kit, Owner)
+    context = kit.context
+    context.catalog.rows("Condition").append({"id": "cd-grade", "settings": [{}]})
+    seen = []
+
+    def change(tx):
+        for grade in (1, 2):
+            tx.store("sample", {"grade": grade})
+            seen.append(context.conditions.satisfied("cd-grade", tx.snapshot, tx.now_ms))
+        with ThreadPoolExecutor(1) as other:  # A reader on another thread does not see an open action.
+            seen.append(other.submit(context.load, "sample").result())
+    kit.mutate(change)
+    assert seen == [False, True, None] and context.load("sample") == {"grade": 2}
+
+    def broken(tx):
+        tx.store("sample", {"grade": 9})
+        raise ValueError("bug")
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate, broken)
+    assert context.load("sample") == {"grade": 2}
+    assert context.feature(Owner) is context.features[0] and context.feature(Missions) is None
 
 
 def test_the_lesson_clock_can_follow_an_area_change_in_the_same_transaction(tmp_path):
@@ -223,7 +267,7 @@ def test_a_live_keeps_its_larger_receipt_with_seed_and_time(kit):
     def play(tx):
         tx.seed = 77
         tx.response.questId = "q-1"
-        tx.emit("live_clear", quest_id="q-1", count=1)
+        tx.emit("live_clear", quest_id="q-1", count=1, score=5, character_ids=("char-a",))
     live = dict(path="/api.Quest/Start", request_id="5")
     reply = kit.mutate(play, ruleset="live-v5", **live)
     saved = kit.state.main_live_attempt("player", "5")
@@ -241,14 +285,18 @@ def test_events_reach_settle_and_reject_an_unknown_shape(kit):
         def settle(self, tx):
             seen.extend((event.name, dict(event.values)) for event in tx.events)
     use(kit, Sink)
-    samples = {"_id": "identity", "": 2}
+    def sample(field):
+        return "identity" if field.endswith("_id") else ("one", "two") if field.endswith("_ids") else 2
     for name, fields in EVENTS.items():
-        values = {field: samples["_id" if field.endswith("_id") else ""] for field in fields}
+        values = {field: sample(field) for field in fields}
         kit.mutate(lambda tx, name=name, values=values: tx.emit(name, **values))
         assert seen.pop() == (name, values)
-    for name, values in (("unknown", {}), ("live_clear", {"quest_id": "q"}),
-                         ("live_clear", {"quest_id": "", "count": 1}), ("live_clear", {"quest_id": "q", "count": 0}),
-                         ("live_clear", {"quest_id": "q", "count": True})):
+    clear = {"quest_id": "q", "count": 1, "score": 0, "character_ids": ()}
+    kit.mutate(lambda tx: tx.emit("live_clear", **clear))  # A score may be zero and a photo may show nobody.
+    for name, values in (("unknown", {}), ("live_clear", {"quest_id": "q"}), ("live_clear", {**clear, "quest_id": ""}),
+                         ("live_clear", {**clear, "count": 0}), ("live_clear", {**clear, "count": True}),
+                         ("live_clear", {**clear, "score": -1}), ("live_clear", {**clear, "character_ids": ["a"]}),
+                         ("live_clear", {**clear, "character_ids": ("",)})):
         with pytest.raises(TypeError):
             kit.mutate(lambda tx, name=name, values=values: tx.emit(name, **values))
 
@@ -374,9 +422,10 @@ def test_the_foundation_loads_without_the_mission_module_that_will_be_rewritten(
 def test_the_ios_runtime_lists_every_feature_module():
     root = Path(__file__).resolve().parents[1]
     listed = set(json.loads((root / "ios-unified/runtime_inputs.json").read_text())["project_modules"])
-    names = {"card_projection", "client_errors", "client_master_patch", "conditions", "feature_context",
-             "feature_routes", "grants", "live_opponents", "live_prepare", "main_live_rules", "media_collection",
-             "periods", "photo_store", "restored_master_data", "restored_masters", "shop_catalog"}
+    names = {"activity_tables", "card_projection", "character_projection", "client_errors", "client_master_patch",
+             "conditions", "dream_plan", "feature_context", "feature_routes", "grants", "live_opponents", "live_prepare",
+             "main_live_rules", "media_collection", "mission_progress", "periods", "photo_rules", "photo_store",
+             "restored_master_data", "restored_masters", "shop_catalog", "showcase_layout"}
     assert {"idoly_local." + name for name in names} <= listed
     assert {kind.__module__ for kind in feature_routes.FEATURES} <= listed
 
@@ -401,11 +450,40 @@ def test_a_feature_sees_the_live_engine_only_while_the_switch_is_on(kit):
     assert switched.features.context.live_engine is engine is switched.main_lives.engine
 
 
-def test_features_name_known_events_and_tutorials_and_share_no_document(kit):
+def test_features_name_known_events_and_tutorials_and_share_nothing_that_needs_one_owner():
     known, owners = {gate.tutorial for gate in GATES}, {}
     for kind in feature_routes.FEATURES:
-        for name in kind.documents:
-            assert owners.setdefault(name, kind) is kind
-        assert kind.emits <= EVENTS.keys(), kind.__name__
-        for named in (kind.tutorials, kind.announces):
-            assert isinstance(named, property) or named <= known, kind.__name__
+        assert isinstance(kind.emits, property) or kind.emits <= EVENTS.keys(), kind.__name__
+        assert isinstance(kind.tutorials, property) or kind.tutorials <= known, kind.__name__
+        assert isinstance(kind.announces, property) or kind.announces <= known | set(NOTICES.values()), kind.__name__
+        assert kind.pictures.keys() <= kind.documents.keys(), kind.__name__
+        shared = [kind.documents, kind.mission_events, *(names for names in (kind.answers, kind.tutorials, kind.announces)
+                                                         if not isinstance(names, property))]
+        for name in (name for names in shared for name in names):
+            assert owners.setdefault(name, kind) is kind, name
+    assert sum(kind.office for kind in feature_routes.FEATURES) <= 1
+
+
+def test_a_quiet_server_hears_only_the_feature_that_a_test_is_about(tmp_path, monkeypatch):
+    """So a test about tutorials, notices or missions survives a feature that starts to name some."""
+    monkeypatch.setattr(feature_routes.CompanyGrowth, "office", True)
+    monkeypatch.setattr(feature_routes.Outings, "tutorials", property(lambda feature: frozenset({50})))
+    quiet(monkeypatch, feature_routes.CardSupport)
+    features = Kit(tmp_path).context.features
+    assert [feature.tutorials for feature in features if feature.tutorials] == [feature_routes.CardSupport.tutorials]
+    assert not any(getattr(feature, name) for feature in features if type(feature) is not feature_routes.CardSupport
+                   for name in ("announces", "emits", "areas", "answers", "mission_events", "office"))
+
+
+def test_whatever_moves_missions_settles_before_them():
+    order = [kind.__name__ for kind in feature_routes.FEATURES]
+    late = {"Missions", "Gifts", "Shops", "CoinMarket", "ExchangeBooths", "Gacha", "VenusRank", "Birthdays", "FishHeaven",
+            "Diary", "MessageArrivals"}
+    assert set(order[order.index("Missions"):]) == late and order[-1] == "MessageArrivals"
+    assert order.index("PracticeBattles") < order.index("LiveReplays")
+
+
+def test_a_text_of_our_own_comes_in_the_language_of_the_game():
+    text = Text("休息", "휴식", "Rest")
+    assert [RuntimeFacts(language=language).text(text) for language in LANGUAGES] == list(text)
+    assert RuntimeFacts().text(text) == "休息"

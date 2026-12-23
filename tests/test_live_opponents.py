@@ -1,4 +1,4 @@
-"""The 24 battle units against their sources, and one battle with the real calculator.
+"""The battle units of the main areas and the towers against their sources, and one battle with the real calculator.
 
 IDOLY_TEST_MASTER_DIR and IDOLY_LIVE_MASTER_DIR name a current ``master-json``,
 IDOLY_LIVE_LIBRARY a locally built live engine.
@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from idoly_local import live_opponents, live_prepare, main_live_rules
+from idoly_local import live_opponents, live_prepare, main_live_rules, tower_live
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gameplay import seed_starter_profile
 from idoly_local.live_engine import NativeLiveEngine
@@ -22,7 +22,7 @@ CARD = ("cardId", "position", "level", "rarity", "lightFanAmount", "middleFanAmo
 
 
 def vendored():
-    """The main rosters of npc_rosters.yaml, which has one ``key: value`` in each line."""
+    """The rosters of npc_rosters.yaml, which has one ``key: value`` in each line."""
     quests = {}
     for line in (VENDORED / "npc_rosters.yaml").read_text(encoding="utf-8").splitlines():
         head = re.fullmatch(r"  (qt-[a-z0-9-]+):", line)
@@ -33,12 +33,16 @@ def vendored():
             if field[1]:
                 unit["cards"].append({})
             (unit["cards"][-1] if unit["cards"] else unit)[field[2]] = value
-    return {quest: unit for quest, unit in quests.items() if quest.startswith("qt-main-")}
+    return quests
 
 
 def test_the_units_are_those_that_the_live_engine_vendors():
     expected = vendored()
-    assert len(expected) == 24 == len(live_opponents._UNITS)
+    main = {quest for quest in expected if quest.startswith("qt-main-")}
+    assert len(main) == 24 == len(live_opponents._UNITS)
+    # The engine vendors only the first of the seven lasting towers.
+    assert expected.keys() - main == {quest for quest in live_opponents._TOWER_UNITS if quest.startswith("qt-tower-")}
+    assert len(expected) == 47 and len(live_opponents._TOWER_UNITS) == 73
     info = real_schema().response_type("/api.Quest/Top")().contestArea.quests.add().opponentInfo
     for quest, unit in expected.items():
         info.Clear()
@@ -46,7 +50,7 @@ def test_the_units_are_those_that_the_live_engine_vendors():
         assert (info.name, info.managerLevel) == (unit["name"], unit["managerLevel"])
         assert [{name: getattr(card, name) for name in CARD} for card in info.cardInfos] == sorted(
             unit["cards"], key=lambda card: card["position"]), quest
-    assert all(live_opponents.rival(name) is None for name in ("qt-main-1-007-01", "007-04", "qt-tower-010", ""))
+    assert all(live_opponents.rival(name) is None for name in ("qt-main-1-007-01", "007-04", "qt-tower-010", "tower-050", ""))
 
 
 def test_the_curve_has_the_numbers_of_the_vendored_balance():
@@ -85,17 +89,54 @@ def test_every_main_quest_is_a_score_live_or_one_of_the_24_battles(context):
         assert (live.clear_score == 0) == (live.rival is not None)
         if live.rival is None:
             continue
-        side = live_opponents.opponent(context, live.quest, live.rival)
-        cards = side.user.userDeck.cards
-        assert [card.index for card in cards] == [row["index"] for row in side.cards] == [6, 7, 8, 9, 10]
-        assert len({card.displayCharacterId for card in cards}) == 5
-        for card in cards:
-            assert context.catalog.ids("Costume")[card.displayCostumeId]["characterId"] == card.displayCharacterId
-            assert context.catalog.ids("Hair")[card.displayHairId]["characterId"] == card.displayCharacterId
-            assert len(card.skills) >= 2
-            for skill in card.skills:
-                required = {row["level"]: row["requiredCardLevel"] for row in context.catalog.ids("Skill")[skill.skillId]["levels"]}
-                assert skill.skillLevel == max(level for level, needed in required.items() if needed <= card.level)
+        check_unit(context, live)
+
+
+def check_unit(context, live):
+    """Every idol can stand on the stage, in an outfit of its own and with the skills of its card level."""
+    side = live_opponents.opponent(context, live.quest, live.rival)
+    cards = side.user.userDeck.cards
+    assert [card.index for card in cards] == [row["index"] for row in side.cards] == [6, 7, 8, 9, 10]
+    assert len({card.displayCharacterId for card in cards}) == 5
+    for card in cards:
+        assert context.catalog.ids("Costume")[card.displayCostumeId]["characterId"] == card.displayCharacterId
+        assert context.catalog.ids("Hair")[card.displayHairId]["characterId"] == card.displayCharacterId
+        assert len(card.skills) >= 2
+        for skill in card.skills:
+            required = {row["level"]: row["requiredCardLevel"] for row in context.catalog.ids("Skill")[skill.skillId]["levels"]}
+            assert skill.skillLevel == max(level for level, needed in required.items() if needed <= card.level)
+
+
+def test_every_battle_of_the_lasting_towers_has_its_unit(context):
+    quests, battles = context.catalog.ids("Quest"), set()
+    lasting = [row for row in context.catalog.rows("Area") if row["type"] in (4, 5) and len(row["questIds"]) > 60]
+    assert len(lasting) == 7
+    for area in lasting:
+        for quest in area["questIds"]:
+            live = main_live_rules.read_once(context, quests[quest], area, tower_live._RESTORED_RULES)
+            if live.rival is not None:
+                battles.add(quest)
+                check_unit(context, live)
+    assert battles == set(live_opponents._TOWER_UNITS)
+    # One unit has cards above the last level of the masters, and shows them so.
+    high = live_opponents.opponent(context, quests["qt-ex-tower-001-600"], live_opponents.rival("qt-ex-tower-001-600"))
+    assert {card.level for card in high.user.userDeck.cards} == {232} and high.user.userDeck.cards[4].displayCharacterId == "char-ai"
+    assert high.cards[4]["character_id"] == "char-ngs"  # The second card of an idol still scores as that idol.
+
+
+def test_a_unit_can_have_a_name_of_its_own_and_a_level_above_the_masters(context):
+    first = live_opponents.rival("qt-main-1-125-08")
+    quest, last = context.catalog.ids("Quest")["qt-main-1-125-08"], max(context.cards.levels)
+    high = live_opponents.Rival(240, last + 2, first.fans, first.cards, name="練習ユニット")
+    side, same = (live_opponents.opponent(context, quest, live_opponents.Rival(240, level, first.fans, first.cards))
+                  for level in (last + 2, last))
+    assert {card.level for card in side.user.userDeck.cards} == {last + 2} and side.cards == same.cards
+    for shown, base in zip(side.user.userDeck.cards, same.user.userDeck.cards):
+        assert (shown.vocal, list(shown.skills)) == (base.vocal, list(base.skills))
+    named = live_opponents.opponent(context, quest, high).user
+    info = real_schema().response_type("/api.Quest/Top")().contestArea.quests.add().opponentInfo
+    high.write(info)
+    assert named.name == info.name == "練習ユニット" and side.user.name == live_opponents.NAME and named.isNpc
 
 
 def test_a_grown_unit_wins_the_first_battle_and_a_starter_loses_it(context):

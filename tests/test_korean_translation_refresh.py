@@ -8,6 +8,7 @@ from zipfile import ZipFile
 import pytest
 
 from idoly_local.resource_translation_build import ZipScriptSource
+from tools import korean_server_data_pin as masters
 from tools import refresh_korean_translation_bundle as refresh
 
 REVISION = "a" * 40
@@ -45,6 +46,14 @@ def mock_download(monkeypatch, raw=RAW, *, status=200, encoding="identity", on_o
 
     monkeypatch.setattr(refresh, "build_opener", opener)
     return calls
+
+
+def test_the_masters_the_language_packages_and_the_ios_inputs_come_from_one_commit():
+    pin, inputs = refresh.pins(), json.loads((refresh.ROOT / "ios-unified/runtime_inputs.json").read_bytes())["inputs"]
+    assert pin["source"]["revision"] == masters.REVISION
+    assert {key: pin["archive"][key] for key in ("bytes", "sha256")} == masters.SOURCE_ARCHIVE
+    assert inputs["translations"] == {**pin["platforms"]["ios"]["output"], "platform": "ios", "version": pin["version"]}
+    assert inputs["translations_base"] == pin["platforms"]["ios"]["base"]
 
 
 def test_pinned_source_download_checks_identity_then_publishes_exclusively(tmp_path, monkeypatch):

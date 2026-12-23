@@ -91,6 +91,7 @@ def game(schema, tmp_path):
     first_after.accessories.add(accessoryId="ac-1-visual-02", amount=1)
     for name in "abcde":
         first_after.characterMusics.add(characterId="char-" + name, musicId="music-1", masteryPoint=1, masteryLevel=2)
+    first_after.musics.add(musicId="music-1")
     first_after.missions.add(missionId="mission", progress=1)
     first_after.notifications.add(notificationType=1, valid=True)
     first_after.messages.add(messageId="new-talk", messageStatusType=2)  # Another feature's part of the same reply.
@@ -129,6 +130,7 @@ def game(schema, tmp_path):
                     (3, "ac-1-visual-02", 1, 0, 1), (8, "", 500, 7, 507), (15, "", 50, 100, 150)):
                 result.reward.clearRewards.add(resourceType=kind, resourceId=identity, amountI64=amount,
                     beforeAmount=previous, afterAmount=after, isNew=previous == 0)
+            updated.musics.extend(snapshot.musics)
             for _idol in "abcd":  # Idol e has no reward row for this song.
                 result.reward.musicMasteryRewards.add(resourceType=15, amount=10)
         for card in snapshot.cards:
@@ -194,6 +196,7 @@ def game(schema, tmp_path):
             if self.fault == "repeat-item" and not first: self.current.items[0].amount += 290
             if self.fault == "mastery-stones" and not first: self.current.balance.freeBalance += 10
             if self.fault == "mastery-point": self.current.characterMusics[0].masteryPoint += 1
+            if self.fault == "song": del self.current.musics[:]
             if self.fault == "hidden-mission": self.current.missions[0].progress += 1
             if self.fault == "wrong-card-xp": self.current.cards[0].totalExp += 1
             if self.fault == "extra-reward" and not first: result.reward.clearRewards.add(resourceType=15, amountI64=50)
@@ -293,7 +296,7 @@ def test_request_rejects_invalid_saved_deck_numbers(game, number):
 
 
 @pytest.mark.parametrize("fault", ("paid", "story", "fan", "deck", "enhance-time", "unknown", "repeat-xp",
-    "repeat-item", "missing-gift", "repeat-gift", "gift-deadline", "mastery-stones", "mastery-point", "hidden-mission", "wrong-card-xp", "extra-reward", "missing-deleted", "extra-common", "trace-score",
+    "repeat-item", "missing-gift", "repeat-gift", "gift-deadline", "mastery-stones", "mastery-point", "song", "hidden-mission", "wrong-card-xp", "extra-reward", "missing-deleted", "extra-common", "trace-score",
     "unattributed-zero-skill", "unattributed-passive", "unattributed-active", "identity", "chart", "clear-count", "rerolled-cache"))
 def test_main_live_qa_rejects_incorrect_projection_trace_or_lost_exact_cache(game, fault):
     schema, master, _tables, _before, _first, _final, transport = game

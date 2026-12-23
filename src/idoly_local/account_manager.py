@@ -5,8 +5,9 @@ lock before changing them. Resource archives and account archives are distinct.
 
 The pictures of saved photos are files beside the database (photo_store.py). An
 exported ZIP carries them as extra members; without pictures it is the same two
-members as before. Pictures of a photo are never removed from the folder of an
-account slot, so a restore point needs no copy of them.
+members as before. A restore point carries none: the folder of an account slot
+keeps every picture that one of its restore points names, also when the photo is
+sold (``restorable_pictures``).
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ from .state import (ACCOUNT_SCHEMA, State, decode_feature, unpack_response, _ACC
 MAX_ARCHIVE = 1024 * 1024 * 1024
 MAX_ACCOUNT_JSON = 96 * 1024 * 1024
 MAX_PICTURES = photo_store.MAX_PICTURES  # photo_create.py stops shooting before an album passes it.
-_PICTURES_KEPT = 2 * 2000  # A picture and a thumbnail for every photo of the largest album.
+_PICTURES_KEPT = 2 * (2000 + 10)  # A picture and a thumbnail for every photo of the largest album and every goods case.
 _PICTURE_LIST = "pictures.json"
 _PICTURE_LIST_BYTES = 2 * 1024 * 1024
 KIND = "idoly-local-account"
@@ -278,12 +279,18 @@ def _picture_member(name):
     return "pictures/" + name + ".jpg"
 
 
-def _picture_names(schema, bundle):
-    """The names of all pictures that belong to photos of this account."""
+def _documents(bundle):
+    """Read the feature documents of a bundle by name; None for one that it does not have."""
+    documents = {row["feature"]: row["response"] for row in bundle["tables"]["profile_feature_state"]}
+    return lambda name: decode_feature(documents[name]) if name in documents else None
+
+
+def _album(schema, bundle):
+    """The picture ids of this account, also those of photos that a feature document keeps."""
     if photo_store.field_numbers(schema) is None:
-        return set()
+        return photo_store.Album(*[frozenset()] * 3)
     snapshot = schema.response_type("/api.User/Get").FromString(bundle["tables"]["snapshots"][0]["response"])
-    return photo_store.picture_names(snapshot.photos)
+    return photo_store.album(snapshot, _documents(bundle))
 
 
 def _picture_rows(archive):
@@ -367,11 +374,12 @@ class AccountManager:
         return directory
 
     @contextmanager
-    def _locked(self):
-        with _LOCK:
+    def _locked(self, *, wait=True):
+        _need(_LOCK.acquire(blocking=wait), "account_storage_busy")
+        try:
             lock = self.base/"manager-lock.db"
             _need(not lock.is_symlink(), "account_storage_invalid")
-            db = sqlite3.connect(lock, timeout=10, isolation_level=None)
+            db = sqlite3.connect(lock, timeout=10 if wait else 0, isolation_level=None)
             outcome = {}
             def release(function):
                 try:
@@ -394,6 +402,8 @@ class AccountManager:
                 release(db.commit)
             finally:
                 release(db.close)
+        finally:
+            _LOCK.release()
 
     def _state(self, mode, *, existing=False):
         _mode(mode)
@@ -569,7 +579,7 @@ class AccountManager:
         A damaged file is as good as a missing one, and would only block the import.
         """
         folder = self._folder(mode, bundle["profile"])
-        for name in sorted(_picture_names(self._schema(), bundle)):
+        for name in sorted(_album(self._schema(), bundle).names):
             raw = folder.read(name)
             try:
                 photo_store.check_jpeg(raw or b"")
@@ -577,8 +587,38 @@ class AccountManager:
                 continue
             yield name, raw
 
+    @contextmanager
+    def restorable_pictures(self, mode, profile, known):
+        """Yield the picture names that the restore points of one slot need, for whoever removes pictures.
+
+        No account command runs meanwhile, so none can count on a picture that is about to go. This does
+        not wait for one: while an export or an import runs, it raises. ``known`` keeps what a restore
+        point needs, because reading one takes a while.
+        """
+        with self._locked(wait=False):
+            needed = set()
+            for row in self._index():
+                if (row["mode"], row["profile"]) == (_mode(mode), profile):
+                    if row["id"] not in known:
+                        known[row["id"]] = self._point_pictures(row["id"])
+                    needed |= known[row["id"]]
+            yield needed
+
+    def _point_pictures(self, token):
+        path = self._directory("restore-points")/(token + ".zip")
+        if not path.exists() and not path.is_symlink():
+            return frozenset()  # Nobody can restore it any more.
+        try:
+            stream, before = _file(path, MAX_ARCHIVE)
+            with stream, _bounded_zip(stream, before.st_size) as archive:
+                bundle = State.upgrade_account(_unpack(archive.read("account.json")))
+            return frozenset(photo_store.stored_names(
+                self._schema(), bundle["tables"]["snapshots"][0]["response"], _documents(bundle)))
+        except (BadZipFile, KeyError, RuntimeError, EOFError, zlib.error):
+            raise AccountError("account_archive_invalid") from None
+
     def _picture_bytes(self, mode, bundle):
-        return self._folder(mode, bundle["profile"]).size(_picture_names(self._schema(), bundle))
+        return self._folder(mode, bundle["profile"]).size(_album(self._schema(), bundle).names)
 
     @staticmethod
     def _write_pictures(archive, pictures):
@@ -594,11 +634,12 @@ class AccountManager:
         return hashlib.sha256(listed).hexdigest()
 
     @staticmethod
-    def _receive_pictures(folder, pictures):
+    def _receive_pictures(folder, pictures, cases):
         """Bring pictures into the slot of an account that is about to be installed.
 
         They wait in the upload folder until the account is there. Return the new
-        names, which ``discard`` removes when the installation fails.
+        names, which ``discard`` removes when the installation fails. The preview of
+        a goods case may differ from the file here, because every save replaces it.
         """
         received = []
         try:
@@ -607,12 +648,13 @@ class AccountManager:
                 if saved is not None:
                     if saved.read_bytes() == raw:
                         continue
-                    try:
-                        photo_store.check_jpeg(saved.read_bytes())
-                    except ValueError:
-                        saved.unlink()  # Damaged on this device; the incoming copy repairs it.
-                    else:
-                        raise AccountError("account_picture_conflict")
+                    if name.removesuffix(photo_store.THUMBNAIL) not in cases:
+                        try:
+                            photo_store.check_jpeg(saved.read_bytes())
+                        except ValueError:
+                            saved.unlink()  # Damaged on this device; the incoming copy repairs it.
+                        else:
+                            raise AccountError("account_picture_conflict")
                 received.append(name)
                 folder.put(name, raw)
             # A new identity makes the server replace the reserved picture ids, which may be used elsewhere.
@@ -626,17 +668,19 @@ class AccountManager:
         """Move the pictures that still wait for their photo, before its account leaves the slot.
 
         The app can end between a saved photo and this move. The next start makes up for it, but only for
-        the account that is here by then: it would drop the files, and a restore point carries none.
+        the account that is here by then: it would drop the files, and a restore point carries none. The preview
+        of a goods case stays, because one that waits here is left from an import that ended before its commit.
         """
         if folder.waiting():
             _state, old, _current = self._account(mode, profile, expected)
-            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in _picture_names(self._schema(), old)})
+            album = _album(self._schema(), old)
+            folder.finish(set().union(*album))
 
     @staticmethod
-    def _finish_pictures(folder, received):
+    def _finish_pictures(folder, received, cases):
         """After the commit; an interrupted move is made up for when the server starts."""
         try:
-            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in received})
+            folder.finish({name.removesuffix(photo_store.THUMBNAIL) for name in received}, cases)
         except OSError:
             pass
 
@@ -741,7 +785,7 @@ class AccountManager:
         _need(hashlib.sha256(archive.read(_PICTURE_LIST)).hexdigest() == _revision(manifest["pictures_sha256"]),
               "account_archive_hash_differs")
         _need(set(named) == {"manifest.json", "account.json", _PICTURE_LIST, *(_picture_member(row[0]) for row in rows)}
-              and {row[0] for row in rows} <= _picture_names(self._schema(), bundle), "account_archive_pictures_invalid")
+              and {row[0] for row in rows} <= _album(self._schema(), bundle).names, "account_archive_pictures_invalid")
         for row in rows:
             member = named[_picture_member(row[0])]
             _need(stat.S_IFMT((member.external_attr >> 16) & 0xffff) in (0, stat.S_IFREG) and not member.flag_bits & 1
@@ -897,14 +941,14 @@ class AccountManager:
                     _revision(payload.get("expected_revision"))
                     state, bundle, _ = self._account(mode, payload.get("source_profile"), payload["expected_revision"])
                     _need(state.profile(profile) is None, "account_target_exists")
-                    folder = self._folder(mode, profile)
-                    received = self._receive_pictures(folder, self._saved_pictures(mode, bundle))
+                    folder, cases = self._folder(mode, profile), _album(self._schema(), bundle).cases
+                    received = self._receive_pictures(folder, self._saved_pictures(mode, bundle), cases)
                     try:
                         revision = state.replace_account(profile, bundle)
                     except BaseException:
                         folder.discard(received)
                         raise
-                    self._finish_pictures(folder, received)
+                    self._finish_pictures(folder, received, cases)
                     cloned, _ = state.account_snapshot(profile)
                     result = {"account": self._summary(mode, cloned, revision)}
                 elif action == "accounts_select":
@@ -973,7 +1017,7 @@ class AccountManager:
                     summary = self._summary(mode, installed, State.account_revision(installed))
                     before_status = self.status()
                     backup, committed_revision, consumed = [], [], None
-                    folder, received = self._folder(mode, profile), []
+                    folder, cases, received = self._folder(mode, profile), _album(self._schema(), bundle).cases, []
                     if action == "accounts_import":
                         receipt_path, consumed_path = path.with_suffix(".json"), path.with_suffix(".consumed.json")
                         _need(not consumed_path.exists() and not consumed_path.is_symlink(), "account_preview_changed")
@@ -985,7 +1029,7 @@ class AccountManager:
                         if consumed is not None: _sync_directory(path.parent)
                         if replace: self._settle_pictures(mode, profile, expected, folder)
                         with self._archived_pictures(path) as pictures:
-                            received = self._receive_pictures(folder, pictures)
+                            received = self._receive_pictures(folder, pictures, cases)
                         revision = state.replace_account(profile, bundle, expected_revision=expected,
                             before_replace=lambda old, old_revision: backup.append(self._backup(mode, old, old_revision)),
                             after_commit=lambda value: committed_revision.append(value))
@@ -1006,7 +1050,7 @@ class AccountManager:
                     # Expendable-copy cleanup/status refresh cannot turn that
                     # success into a retry of an already-applied replacement.
                     committed_status = before_status
-                    self._finish_pictures(folder, received)
+                    self._finish_pictures(folder, received, cases)
                     summary["revision"] = revision
                     result = {"account": summary, "restore_point": backup[0] if backup else None,
                               "restart_required": True}

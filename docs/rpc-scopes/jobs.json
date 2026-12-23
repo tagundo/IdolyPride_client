@@ -1,0 +1,20 @@
+{
+  "/api.Activity/FetchFanEventSteps": "letters, cheers and FEVER of the next fans, from the seed of the run; saves nothing",
+  "/api.Activity/FetchPromotionSteps": "the drops of the next ten steps for the screen; the claim pays them; saves nothing",
+  "/api.Activity/FinishFanEvent": "level 3 of the handshake event exact, two last levels second-hand, all others local; core fans, photo recipes by a local chance, no campaigns; needs x-app-request-id",
+  "/api.Activity/FinishPromotion": "an early end or the regular one, with the unspent stamina; no official reply was captured; needs x-app-request-id",
+  "/api.Activity/FinishRefresh": "stamina up to one and a half times the maximum, then natural recovery from the end; one job EXP; not before the end; needs x-app-request-id",
+  "/api.Activity/GetFanEventRanking": "the player's own best result alone; no other managers and no placement rewards",
+  "/api.Activity/LoadFanEvent": "the running event with the fans who came while the screen was closed; saves nothing",
+  "/api.Activity/LoadPromotion": "the running promotion with everything that waits since the last claim; saves nothing",
+  "/api.Activity/LoadRefresh": "the running refresh, unchanged; a refusal that leads Home when none runs",
+  "/api.Activity/ReceivePromotionReward": "everything since the last claim at the old level; four levels captured or half captured, three second-hand, the others local; no campaigns; needs x-app-request-id",
+  "/api.Activity/SaveFanEvent": "results of the open screen, checked for order, time and possible satisfaction; one cheer for a gauge, one FEVER for an event; their lengths are second-hand; needs x-app-request-id",
+  "/api.Activity/StartFanEvent": "three main idols with one jelly, candy and gift at most; needs x-app-request-id",
+  "/api.Activity/StartPromotion": "three main idols spend their whole stamina, one point for ten seconds; needs x-app-request-id",
+  "/api.Activity/StartRefresh": "one to three main idols for coins; levels 1 and 2 captured, 3 and 4 second-hand; needs x-app-request-id",
+  "/api.Activity/UsePromotionItem": "two or ten hours for each watch, never past now; no official reply was captured; needs x-app-request-id",
+  "/api.Activity/UseRefreshItem": "120 minutes for each hourglass, never past now; no official reply was captured; needs x-app-request-id",
+  "/api.Tutorial/ReceivePromotionReward": "the original fixed amounts, once; closes the promotion tutorial; needs x-app-request-id",
+  "/api.Tutorial/StartFanEvent": "the practice event of the original three idols; not a real run and saves nothing"
+}

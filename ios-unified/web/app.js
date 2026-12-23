@@ -515,7 +515,7 @@
   Object.assign(UI_TRANSLATIONS.ja, {"목록에 보관한 MV는 다시 재생하지 않고 내보낼 수 있습니다.": "保存したリストのMVは、再生し直さずに書き出せます。", "저장된 목록을 내보낼 수 있습니다.": "保存したリストを書き出せます。"});
   Object.assign(UI_TRANSLATIONS.en, {
     "메인 라이브 실험 기능 사용": "Enable the main live experiment",
-    "라이브 실험 기능은 메인 라이브 영역 1~125(NPC 대결 포함)와 일반 계정의 데일리 라이브를 지원합니다. 하이스코어 라이브와 VENUS 타워는 아직 지원하지 않습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "The live experiment supports the main lives of areas 1 to 125, including NPC battles, and the daily lives of normal accounts. High-score lives and VENUS Tower are not supported yet. Scores use local rules and may differ from the official server. Off by default.",
+    "라이브 실험 기능은 메인 라이브 영역 1~125(NPC 대결 포함)를 지원하고, 일반 계정에서는 데일리 라이브, 하이스코어 라이브, VENUS 타워, 매니저 연수 1~15, 연습 유닛과 겨루는 VENUS 배틀과 이미지 트레이닝도 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "The live experiment supports the main lives of areas 1 to 125, including NPC battles, and for normal accounts also the daily lives, the high-score lives, VENUS Tower, manager training lessons 1 to 15, VENUS battles against practice units and image training. Scores use local rules and may differ from the official server. Off by default.",
     " · 라이브 실험 ": " · Live experiment ",
     "라이브 계산 엔진 상태 확인 중": "Checking the live calculation engine",
     "계산 엔진 확인": "Check the engine",
@@ -528,7 +528,7 @@
   });
   Object.assign(UI_TRANSLATIONS.ja, {
     "메인 라이브 실험 기능 사용": "メインライブの実験機能を使用",
-    "라이브 실험 기능은 메인 라이브 영역 1~125(NPC 대결 포함)와 일반 계정의 데일리 라이브를 지원합니다. 하이스코어 라이브와 VENUS 타워는 아직 지원하지 않습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "ライブの実験機能はメインライブのエリア1〜125(NPCとの対戦を含む)と、通常アカウントのデイリーライブに対応しています。ハイスコアライブとVENUSタワーにはまだ対応していません。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。",
+    "라이브 실험 기능은 메인 라이브 영역 1~125(NPC 대결 포함)를 지원하고, 일반 계정에서는 데일리 라이브, 하이스코어 라이브, VENUS 타워, 매니저 연수 1~15, 연습 유닛과 겨루는 VENUS 배틀과 이미지 트레이닝도 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.": "ライブの実験機能はメインライブのエリア1〜125(NPCとの対戦を含む)に対応し、通常アカウントではデイリーライブ、ハイスコアライブ、VENUSタワー、マネージャー研修1〜15、練習ユニットとのVENUSバトル、イメージトレーニングにも対応しています。スコアはローカルの計算規則を使用し、公式サーバーと異なる場合があります。初期設定は無効です。",
     " · 라이브 실험 ": "・ライブ実験 ",
     "라이브 계산 엔진 상태 확인 중": "ライブ計算エンジンを確認中",
     "계산 엔진 확인": "計算エンジンを確認",

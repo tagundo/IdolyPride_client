@@ -123,7 +123,7 @@ def apk_fixture(monkeypatch,tmp_path,*,wrong_cert=False,wrong_version=False,tamp
     def capture(arguments,**kwargs):
         name=Path(arguments[0]).name
         if name=="apksigner":return "Verified using v2 scheme (APK Signature Scheme v2): true\nSigner #1 certificate SHA-256 digest: "+("f"*64 if wrong_cert else builds.ANDROID_CERT)+"\n"
-        if name=="aapt":return "package: name='"+builds.ANDROID_PACKAGE+"' versionCode='"+("54" if wrong_version else "55")+"' versionName='0.3.38'\n"+("application-debuggable\n" if debuggable else "")
+        if name=="aapt":return "package: name='"+builds.ANDROID_PACKAGE+"' versionCode='"+("55" if wrong_version else "56")+"' versionName='0.3.39'\n"+("application-debuggable\n" if debuggable else "")
         assert name=="zipalign";return "Verification successful"
     monkeypatch.setattr(builds,"capture",capture)
     return target,{"library_bytes":len(engine),"library_sha256":hashlib.sha256(engine).hexdigest()}
@@ -132,7 +132,7 @@ def apk_fixture(monkeypatch,tmp_path,*,wrong_cert=False,wrong_version=False,tamp
 def test_arm_apk_requires_exact_identity_signer_and_embedded_bytes(monkeypatch,tmp_path):
     target,engine=apk_fixture(monkeypatch,tmp_path)
     result=builds.check_apk(target,"arm64-v8a",{},engine,tmp_path)
-    assert result["certificate_sha256"]==builds.ANDROID_CERT and result["build_number"]==55
+    assert result["certificate_sha256"]==builds.ANDROID_CERT and result["build_number"]==56
 
 
 @pytest.mark.parametrize("change",["wrong_cert","wrong_version","tampered","debuggable"])
@@ -423,7 +423,7 @@ def test_packaged_apk_receipt_is_checked_again_after_signing(tmp_path,monkeypatc
         with pytest.raises(builds.BuildError,match="apk_startup_translation"):
             builds.check_apk(target,"arm64-v8a",{"startup_translations":pin},engine,tmp_path)
     else:
-        assert builds.check_apk(target,"arm64-v8a",{"startup_translations":pin},engine,tmp_path)["build_number"]==55
+        assert builds.check_apk(target,"arm64-v8a",{"startup_translations":pin},engine,tmp_path)["build_number"]==56
 
 
 def test_android_public_os_language_and_landscape_proof_is_a_required_release_gate():

@@ -105,5 +105,14 @@ def test_the_release_checks_restored_features_with_the_original_masters_and_a_re
     assert "native-live-engine/scripts/build.py --target linux" in step and "continue-on-error" not in portable
     # The step finds its files by the inputs they read; the engine test is one of them.
     pattern = re.compile(re.search(r"grep -lE '([^']+)' tests/test_\*\.py", step)[1])
-    files = {path.name for path in (ROOT/"tests").glob("test_*.py") if pattern.search(path.read_text())}
-    assert {"test_main_live_native.py", "test_card_growth.py", "test_missions.py", "test_restored_masters.py"} <= files
+    files = {path.name: path.read_text() for path in (ROOT/"tests").glob("test_*.py")}
+    files = {name: text for name, text in files.items() if pattern.search(text)}
+    assert {"test_main_live_native.py", "test_card_growth.py", "test_missions.py", "test_restored_masters.py"} <= files.keys()
+    # These read them through activity_kit.py.
+    assert {"test_activity_fan_event.py", "test_activity_promotion.py", "test_activity_refresh.py", "test_outings.py",
+            "test_photo_report.py"} <= files.keys()
+    # Nobody has an official account there, and the step accepts only a skip that names the variable.
+    assert "'IDOLY_OFFICIAL_USER_GET_DIR'" in step
+    for name, text in files.items():
+        for reason in re.findall(r'pytest\.skip\("([^"]*official accounts?\b[^"]*)"', text):
+            assert "IDOLY_OFFICIAL_USER_GET_DIR" in reason, name

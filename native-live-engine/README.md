@@ -1,6 +1,6 @@
 # 일반 라이브 계산 라이브러리 기반
 
-`live-v6` 계산 엔진과 C ABI 어댑터의 최소 소스입니다. **명시적인 로컬 규칙이며 공식 서버와 점수가 같다는 검증은 없습니다.** 앱은 이 라이브러리를 선택적으로 포함하고, 기본값이 꺼진 실험 기능으로 메인 영역 1~125와 데일리 라이브의 `Quest.Start`에 연결합니다. 지원 조건·정산·재시도 저장은 [메인 라이브 안내](../docs/first-live-support.md)를 참고합니다.
+`live-v6` 계산 엔진과 C ABI 어댑터의 최소 소스입니다. **명시적인 로컬 규칙이며 공식 서버와 점수가 같다는 검증은 없습니다.** 앱은 이 라이브러리를 선택적으로 포함하고, 기본값이 꺼진 실험 기능으로 메인 영역 1~125, 데일리·하이스코어 라이브, VENUS 타워, VENUS 배틀, 매니저 연수, 이미지 트레이닝에 연결합니다. 지원 조건·정산·재시도 저장은 [메인 라이브 안내](../docs/first-live-support.md)를 참고합니다.
 
 원본은 [vertesan/solis-server](https://github.com/vertesan/solis-server/tree/9b67c06939403d7035e1795745f791340a775868) 커밋 `9b67c06939403d7035e1795745f791340a775868`입니다. Go 엔진 12개·embed YAML 3개·생성 protobuf 4개를 가져왔고, 그중 Go 엔진 5개를 고쳤습니다. [source-manifest.json](source-manifest.json)은 이 19개 파일과 원본 LICENSE의 해시, 별도 작성한 어댑터와 iOS용 `ios/process_guard.c`의 해시를 기록합니다. `papi_grpc.pb.go`, DB·HTTP·gRPC 서버·인증 코드는 포함하지 않습니다.
 
@@ -131,8 +131,8 @@ ABI 버전은 1입니다. 성공은 압축·봉투 없는 `api.LiveResult` proto
 | `input_version` | 카드에 추가되는 항목 |
 | --- | --- |
 | 1 | 없음 |
-| 2 | `bonuses`: 키는 원본 `PhotoAbilityType` 17~23(비트·액티브·스페셜·크리티컬 점수), 값은 0~1,000,000,000 |
-| 3 | `bonuses`의 키 31~33(스킬 1~3의 쿨타임 단축)과 `modifiers`: `{"type": 27~30, "status": 강화 효과 번호, "amount": 1~1000}`의 배열, 최대 64개 |
+| 2 | `bonuses`: 키는 원본 `PhotoAbilityType` 17–23(비트·액티브·스페셜·크리티컬 점수), 값은 0–1,000,000,000 |
+| 3 | `bonuses`의 키 31–33(스킬 1–3의 쿨타임 단축)과 `modifiers`: `{"type": 27~30, "status": 강화 효과 번호, "amount": 1~1000}`의 배열, 최대 64개 |
 
 능력치 보너스는 준비된 `LiveDeckCard`에 이미 반영되어야 하므로 다른 번호는 거부합니다. 버전이 모르는 항목도 무시하지 않고 거부합니다. `modifiers`의 종류는 27·28이 받는 효과의 단계·비트, 29·30이 주는 효과의 단계·비트입니다. `status`는 `Setting`의 강화 효과 목록에 있어야 합니다.
 

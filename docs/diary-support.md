@@ -12,7 +12,7 @@
 
 일기를 담은 마스터 표는 없습니다. 원본 리소스 목록에 `img_ui_diary_YY-MM-DD` 이미지가 정확히 445개(2016-05-05~2017-12-27) 있고, 클라이언트는 이 날짜 이름으로 쪽 이미지를 엽니다. `diary.py`의 날짜 상수는 이 이름을 옮긴 것이며, 테스트가 Android·iOS 리소스 목록과 전부 대조합니다.
 
-쪽 번호(`diary-001`~`diary-501`)는 [solis-server의 공개 목록](https://github.com/vertesan/solis-server/blob/0810dda26734d3f331c4765e7a14fbe01a1a877f/internal/server/rpc/servers/diary/catalogdata/diaries.yaml)을 따릅니다. 파일 SHA-256은 `88f20742498c1202098d0966a31235c5b4d0aec983148dd017812cc87e2e55ca`입니다. 날짜순이지만 058~063과 450~499는 비어 있습니다. 이 목록은 공식 응답 캡처가 아닌 공개 참고 자료이므로 공식 번호라고 단정하지 않습니다. 클라이언트는 번호를 읽음 요청과 마지막으로 연 쪽을 기억하는 데 씁니다. 해당 프로젝트는 AGPL-3.0이며 처리 코드는 복사하지 않았습니다.
+쪽 번호(`diary-001`–`diary-501`)는 [solis-server의 공개 목록](https://github.com/vertesan/solis-server/blob/0810dda26734d3f331c4765e7a14fbe01a1a877f/internal/server/rpc/servers/diary/catalogdata/diaries.yaml)을 따릅니다. 파일 SHA-256은 `88f20742498c1202098d0966a31235c5b4d0aec983148dd017812cc87e2e55ca`입니다. 날짜순이지만 058–063과 450–499는 비어 있습니다. 이 목록은 공식 응답 캡처가 아닌 공개 참고 자료이므로 공식 번호라고 단정하지 않습니다. 클라이언트는 번호를 읽음 요청과 마지막으로 연 쪽을 기억하는 데 씁니다. 해당 프로젝트는 AGPL-3.0이며 처리 코드는 복사하지 않았습니다.
 
 ## 읽음 기록
 

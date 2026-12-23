@@ -3,9 +3,10 @@
 Banners, buttons, costs and duplicate rewards are original master rows. The two
 piece banners draw from their captured pools, which the masters reproduce. The
 memorial banners ended on 2026-11-30 and exist only while client_master_patch.py
-has reopened them for the game as well. All odds and most five-star pools are
-local policies; see docs/gift-and-ticket-gacha.md. Draw and Probability use the
-same groups.
+has reopened them for the game as well. The pieces of promotions and fan events
+draw items, accessories and two cards, as the masters list them for each range of
+manager levels. All odds and most five-star pools are local policies; see
+docs/gift-and-ticket-gacha.md. Draw and Probability use the same groups.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from .social import _validate_enums
 
 _LIST, _DRAW, _HISTORY, _PROBABILITY = (
     "/api.Gacha/" + name for name in ("List", "Draw", "History", "Probability"))
-_NORMAL_GACHA, _ITEM_GACHA = 1, 2  # GachaType: only the two piece banners are item gachas.
+_NORMAL_GACHA, _ITEM_GACHA = 1, 2  # GachaType: the piece banners are item gachas.
 WHOLE = 100_000  # The client divides by 1,000 to show a percentage.
 _USUAL = {5: 3_500, 4: 15_000, 3: 81_500}
 # Banner identity: chance of each initial rarity, in thousandths of a percent.
@@ -40,6 +41,17 @@ RATES = {
 # Part of the five-star chance that belongs to each pickup card. The notice of the beginner
 # banner promises its two cards; the pickups of the memorial banners are only its pictures.
 PICKUP = {"gacha-beginner-21-1126": 750}
+# The banners for the pieces of promotions and fan events, one for each range of manager levels. The masters list what is
+# in them without amounts. These are the amounts of what has more than one; everything else comes once. Those from level 1
+# on are captured, and those from level 180 on are the ones of solis-server, whose other lists equal the captured ones.
+# The powder between them grows evenly in percent, a local policy.
+_POWDER = {1: (60, 100, 180, 520, 870), 70: (90, 150, 270, 800, 1330), 130: (140, 220, 410, 1220, 2030),
+           180: (210, 320, 630, 1870, 3110)}
+WORK = {
+    **{f"gacha-item-activity-fan-01-mlv-{level}-24-0701": {
+        "item-card_skill": powder, "item-daily_quest_ticket_01": (1, 5)} for level, powder in _POWDER.items()},
+    **{f"gacha-item-activity-promotion-01-mlv-{level}-24-0701": {
+        "item-daily_quest_ticket_02": (1, 5)} for level in _POWDER}}
 # The three series that exist for exactly the 17 base idols.
 _SERIES = {3: "-03-schl-00", 4: "-04-casl-00", 5: "-05-idol-00"}
 # The five-star cards that the original banners offered as permanent ones: a pickup of a
@@ -82,16 +94,25 @@ HISTORY_KEPT, HISTORY_MS = 100, 30 * DAY_MS
 _NO_STONES = {"ja": "ブルーダイヤが足りません。", "ko": "무료 다이아가 부족합니다.", "en": "Not enough free gems."}
 
 
-def check_gacha(document):
+def _check_history(document, names, numbers):
     """Refuse a draw history that this version cannot read."""
     if set(document) != {"version", "history"} or document["version"] != 1 or type(document["history"]) is not list:
         raise ValueError("Unknown gacha history")
     for row in document["history"]:
-        if (type(row) is not dict or set(row) != {"type", "gacha", "card", "time"}
-                or any(type(row[key]) is not str or not row[key] for key in ("gacha", "card"))
-                or type(row["type"]) is not int or row["type"] not in (_NORMAL_GACHA, _ITEM_GACHA)
-                or type(row["time"]) is not int or not 0 < row["time"] < 1 << 63):
+        if (type(row) is not dict or set(row) != {*names, *numbers, "time"}
+                or any(type(row[key]) is not str or not row[key] for key in names)
+                or any(type(row[key]) is not int or not 0 < row[key] < 1 << 63 for key in (*numbers, "time"))):
             raise ValueError("Invalid gacha history row")
+
+
+def check_gacha(document):
+    _check_history(document, ("gacha", "card"), ("type",))
+    if any(row["type"] not in (_NORMAL_GACHA, _ITEM_GACHA) for row in document["history"]):
+        raise ValueError("Invalid gacha history row")
+
+
+def check_items(document):
+    _check_history(document, ("gacha", "id"), ("kind", "amount"))
 
 
 class Group(NamedTuple):
@@ -107,8 +128,9 @@ def _recent(rows, now_ms):
     """The results that the client announces, counted for each history sheet."""
     kept, counts = [], {}
     for row in rows:
-        counts[row["type"]] = counts.get(row["type"], 0) + 1
-        if counts[row["type"]] <= HISTORY_KEPT and row["time"] > now_ms - HISTORY_MS:
+        sheet = row.get("type", _ITEM_GACHA)
+        counts[sheet] = counts.get(sheet, 0) + 1
+        if counts[sheet] <= HISTORY_KEPT and row["time"] > now_ms - HISTORY_MS:
             kept.append(row)
     return kept
 
@@ -116,7 +138,8 @@ def _recent(rows, now_ms):
 class Gacha(Feature):
     """Lists the banners that are open for the account, draws, and shows odds and history."""
 
-    documents = {"gacha": check_gacha}
+    # The draws from ``WORK`` have a document of their own, because an older app reads only cards in the first one.
+    documents = {"gacha": check_gacha, "gacha_items": check_items}
     rng = random.SystemRandom()
 
     def handle(self, path, plain, request_id):
@@ -145,7 +168,8 @@ class Gacha(Feature):
         """The game judges the same condition with its own table, so both must agree."""
         condition = gacha["viewConditionId"]
         return (condition in self.context.runtime.reopened_conditions
-                or self.context.conditions.satisfied(condition, snapshot, now_ms))
+                or self.context.conditions.satisfied(condition, snapshot, now_ms)
+                and (gacha["id"] not in WORK or bool(self._prizes(gacha["id"]))))
 
     def _groups(self, gacha_id) -> list[Group]:
         """The odds of a banner, from the highest rarity down; the chances add up to WHOLE."""
@@ -184,11 +208,21 @@ class Gacha(Feature):
                       and series[card] not in other_series and card not in elsewhere]
         return tuple(sorted(chosen))
 
+    def _prizes(self, gacha_id) -> list[Resource]:
+        """Everything in a banner of ``WORK``, each as likely as the others, in the order of the captured lists.
+
+        Nothing where the masters do not name it; then the banner stays closed.
+        """
+        listed = self.context.catalog.rewards().get("rd-gacha-ratio-" + gacha_id.removeprefix("gacha-"), ())
+        amounts = WORK[gacha_id]
+        return [Resource(*row) for row in sorted(
+            (kind, identity, amount) for kind, identity, _none in listed for amount in amounts.get(identity, (1,)))]
+
     def _list(self, target, snapshot):
         """Add every open banner in identity order, as the official server does."""
         now_ms = self.context.now_ms()
         masters, saved = self.context.catalog.ids("Gacha"), {row.gachaButtonId: row for row in snapshot.gachaButtons}
-        for identity in RATES:
+        for identity in sorted((*RATES, *WORK)):
             gacha = masters.get(identity)
             if gacha is None or not self._open(gacha, snapshot, now_ms):
                 continue
@@ -202,14 +236,16 @@ class Gacha(Feature):
                     info.buttons.add(id=button, totalCount=row.totalCount, drawTime=row.drawTime,
                                      todayCount=row.todayCount if jst_day(row.drawTime) == jst_day(now_ms) else 0)
             if gacha["gachaType"] == _ITEM_GACHA:
-                for card in sorted(card for group in self._groups(identity) for card in group.cards):
-                    info.itemGachaRewards.add(resourceType=CARD, resourceId=card, amount=1)
+                prizes = self._prizes(identity) if identity in WORK else [
+                    Resource(CARD, card, 1) for card in sorted(
+                        card for group in self._groups(identity) for card in group.cards)]
+                _write(prizes, info.itemGachaRewards)
 
     def _draw(self, tx):
         catalog, grants, times = self.context.catalog, self.context.grants, tx.request.execCount
         button = catalog.ids("GachaButton").get(tx.request.gachaButtonId)
         gacha = catalog.ids("Gacha").get(button["gachaId"]) if button is not None else None
-        if (gacha is None or gacha["id"] not in RATES or button["id"] not in gacha["buttonIds"]
+        if (gacha is None or gacha["id"] not in (*RATES, *WORK) or button["id"] not in gacha["buttonIds"]
                 or any(button.get(key) for key in ("limitCount", "discountCount", "bonusCount"))):
             raise RpcFailure(RpcCode.UNIMPLEMENTED, "This gacha cannot be drawn locally")
         stones = any(row.kind == STONE for row in grants.cost(button["consumptionId"]))
@@ -223,16 +259,23 @@ class Gacha(Feature):
             raise ClientRefusal(RpcCode.FAILED_PRECONDITION, "not enough free stones", ClientError.RESOURCE_NOT_ENOUGH,
                                 action="continue_dialog", message=_NO_STONES[self.context.runtime.language])
         write_costs(grants.consume(tx, cost), tx.response.consumptionResults)
-        groups = self._groups(gacha["id"])
-        drawn = self.rng.choices(groups, [group.chance for group in groups], k=button["drawCount"] * times)
-        cards = [self.rng.choice(group.cards) for group in drawn]
-        for card in cards:
-            tx.response.rewards.add(resourceType=CARD, resourceId=card, amount=1)
-        write_results(grants.grant(tx, [Resource(CARD, card, 1) for card in cards]), tx.response.rewardResults)
+        count = button["drawCount"] * times
+        if gacha["id"] in WORK:
+            prizes = self._prizes(gacha["id"])
+            drawn = [self.rng.choice(prizes) for _draw in range(count)]
+            name, rows = "gacha_items", [{"gacha": gacha["id"], "kind": row.kind, "id": row.id, "amount": row.amount,
+                                          "time": tx.now_ms} for row in drawn]
+        else:
+            groups = self._groups(gacha["id"])
+            chosen = self.rng.choices(groups, [group.chance for group in groups], k=count)
+            drawn = [Resource(CARD, self.rng.choice(group.cards), 1) for group in chosen]
+            name, rows = "gacha", [{"type": gacha["gachaType"], "gacha": gacha["id"], "card": row.id, "time": tx.now_ms}
+                                   for row in drawn]
+        _write(drawn, tx.response.rewards)
+        write_results(grants.grant(tx, drawn), tx.response.rewardResults)
         self._count(tx, button["id"], times)
-        history = (tx.load("gacha") or {"history": []})["history"]
-        rows = [{"type": gacha["gachaType"], "gacha": gacha["id"], "card": card, "time": tx.now_ms} for card in cards]
-        tx.store("gacha", {"version": 1, "history": _recent(rows + history, tx.now_ms)})
+        history = (tx.load(name) or {"history": []})["history"]
+        tx.store(name, {"version": 1, "history": _recent(rows + history, tx.now_ms)})
 
     @staticmethod
     def _count(tx, identity, times):
@@ -251,13 +294,24 @@ class Gacha(Feature):
 
     def _history(self, request, response):
         _validate_enums(request)
-        document = self.context.document("gacha")
-        for row in _recent(document["history"] if document is not None else (), self.context.now_ms()):
-            if request.gachaType in (0, row["type"]):
-                response.histories.add(gachaType=row["type"], drawTime=row["time"], gachaId=row["gacha"],
-                                       resourceType=CARD, resourceId=row["card"], amount=1)
+        cards, items = ((self.context.document(name) or {"history": []})["history"] for name in ("gacha", "gacha_items"))
+        # Both lists begin with the newest draw, and sorting leaves the results of one draw in their order.
+        rows = sorted((*cards, *items), key=lambda row: -row["time"])
+        for row in _recent(rows, self.context.now_ms()):
+            if request.gachaType in (0, row.get("type", _ITEM_GACHA)):
+                response.histories.add(
+                    gachaType=row.get("type", _ITEM_GACHA), drawTime=row["time"], gachaId=row["gacha"],
+                    resourceType=row.get("kind", CARD), resourceId=row.get("card") or row["id"], amount=row.get("amount", 1))
 
     def _probability(self, request, response):
+        if request.gachaId in WORK:
+            prizes = self._prizes(request.gachaId)
+            if not prizes:
+                raise RpcFailure(RpcCode.FAILED_PRECONDITION, "The rewards of this gacha are not in the local masters")
+            for row in prizes:
+                response.probabilityInfos.add(resourceType=row.kind, resourceId=row.id, amount=row.amount,
+                                              probability=WHOLE // len(prizes))
+            return
         if request.gachaId not in RATES:
             raise RpcFailure(RpcCode.UNIMPLEMENTED, "This gacha has no local odds")
         shown = {rarity: response.rarityProbabilityInfos.add(rarity=rarity, probability=chance)
@@ -268,3 +322,8 @@ class Gacha(Feature):
                 shown[group.rarity].probabilityInfos.add(
                     resourceType=CARD, resourceId=card, amount=1, probability=group.chance // len(group.cards),
                     isRatioUp=group.pickup)
+
+
+def _write(resources, target):
+    for row in resources:
+        target.add(resourceType=row.kind, resourceId=row.id, amount=row.amount)

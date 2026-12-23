@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
-from idoly_local import account_manager as accounts, photo_create
+from idoly_local import account_manager as accounts, feature_routes, photo_create
 from idoly_local.account_manager import AccountError, AccountManager
 from idoly_local.photo_create import MAX_PHOTOS
 from idoly_local.photo_store import PictureFiles, PictureFolder
@@ -16,6 +16,7 @@ from idoly_local.state import State
 
 from feature_kit import Kit, schema
 from photo_kit import jpeg
+from test_photo_store import Keeper
 
 PHOTOS = {"one": jpeg(fill=b"1"), "one_t": jpeg(8, 8, b"1"), "two": jpeg(fill=b"2"), "two_t": jpeg(8, 8, b"2")}
 OLD_MANIFEST = {"kind", "schema", "mode", "profile", "schema_sha256", "account_bytes", "account_sha256", "revision",
@@ -171,6 +172,73 @@ def test_a_different_picture_under_the_same_name_stops_the_import(device):
     assert kept(folder) == PHOTOS
 
 
+@pytest.fixture
+def collector(tmp_path, monkeypatch):
+    """An account with the preview of a goods case and with a photo that a feature document keeps."""
+    monkeypatch.setattr(feature_routes, "FEATURES", (*feature_routes.FEATURES, Keeper))
+
+    def edit(snapshot):
+        snapshot.showcases.add(number=1, thumbnailAssetId="one")
+    kit = Kit(tmp_path / "phone", edit=edit)
+    kit.mutate(lambda tx: tx.store("keeper", {"ids": ["two"]}))
+    phone = Device(tmp_path / "phone")
+    for name, raw in PHOTOS.items():
+        phone.folder("player").put(name, raw)
+    PictureFiles(phone.root, kit.state, kit.schema, "player")  # The next start.
+    return phone
+
+
+def test_kept_photos_and_goods_cases_travel_with_the_account(collector, tmp_path):
+    assert kept(collector.folder("player")) == PHOTOS and not collector.folder("player").waiting()
+    Kit(tmp_path / "tablet")
+    tablet = Device(tmp_path / "tablet")
+    tablet.bring(collector.export(), "moved")
+    assert kept(tablet.folder("moved")) == PHOTOS
+    collector.run("clone", "copy", source_profile="player", expected_revision=collector.revision("player"))
+    assert kept(collector.folder("copy")) == PHOTOS
+
+
+def test_the_preview_of_a_goods_case_may_differ_when_the_account_is_imported_over_itself(collector, monkeypatch):
+    path, folder, newer = collector.export(), collector.folder("player"), jpeg(fill=b"newer")
+    folder.replace("one", newer)
+
+    def full(self, *_args, **_options):
+        raise ValueError("account_state_rejected")
+    with monkeypatch.context() as patched:
+        patched.setattr(State, "replace_account", full)
+        with pytest.raises(ValueError, match="^account_state_rejected$"):
+            collector.bring(path, "player", replace=True)
+    assert folder.read("one") == newer and not folder.waiting()
+    collector.bring(path, "player", replace=True)
+    assert kept(folder) == PHOTOS and not folder.waiting()
+    folder.saved("two").write_bytes(newer)  # The picture of a kept photo is as final as any other.
+    with pytest.raises(AccountError, match="^account_picture_conflict$"):
+        collector.bring(path, "player", replace=True)
+
+
+def test_an_import_that_dies_before_its_commit_leaves_the_preview_of_the_account_that_stays(collector, monkeypatch):
+    path, folder, newer = collector.export(), collector.folder("player"), jpeg(fill=b"newer")
+    folder.replace("one", newer)
+
+    def die(self, *_args, **_options):
+        raise ValueError("died")
+
+    def dying():
+        with monkeypatch.context() as patched:
+            patched.setattr(State, "replace_account", die)
+            patched.setattr(PictureFolder, "discard", lambda _self, _uploads: None)  # A dead app tidies nothing up.
+            with pytest.raises(ValueError, match="^died$"):
+                collector.bring(path, "player", replace=True)
+        assert [name for name, _path in folder.waiting()] == ["one"] and folder.saved("one").read_bytes() == newer
+    dying()
+    PictureFiles(collector.root, State(collector.root / "state.db"), schema(), "player")  # The next start.
+    assert folder.read("one") == newer and not folder.waiting()
+    dying()
+    dying()  # The next import begins with what the last one left.
+    collector.bring(path, "player", replace=True)
+    assert kept(folder) == PHOTOS and not folder.waiting()
+
+
 def test_a_failed_import_leaves_no_pictures_and_can_be_tried_again(device, tmp_path, monkeypatch):
     path = device.export()
     other = Device(tmp_path / "tablet")
@@ -228,7 +296,7 @@ def test_the_size_rules_fit_into_one_zip_and_the_apps_agree():
     root = Path(__file__).resolve().parents[1]
     # The account JSON may have more, but it is compressed and its data are bounded by 64 MiB.
     assert accounts.MAX_PICTURES + accounts.MAX_ACCOUNT_JSON < accounts.MAX_ARCHIVE
-    assert accounts._PICTURES_KEPT == 2 * MAX_PHOTOS, "A full album must fit into the list of a ZIP"
+    assert accounts._PICTURES_KEPT == 2 * (MAX_PHOTOS + 10), "A full album and the goods cases must fit into the list of a ZIP"
     assert photo_create.MAX_PICTURES == accounts.MAX_PICTURES, "Shooting stops at the size that a ZIP can hold"
     value = str(accounts.MAX_ARCHIVE // 1024 // 1024)
     java = root / "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/AccountTransfers.java"

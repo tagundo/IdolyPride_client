@@ -67,7 +67,6 @@ class Salaries(Feature):
     """Measures the running month, shows the payslips and pays each one once."""
 
     documents = {_DOCUMENT: check_salary}
-    home_snapshot = False
 
     def __init__(self, context):
         super().__init__(context)
@@ -190,6 +189,13 @@ class Salaries(Feature):
             if self._due(month, row, self.context.now_ms()):
                 self._write(home.payslip, month, row["slip"])
                 return
+
+    def office_points(self) -> int:
+        """What the payslip of the running month brings the office; its salary button shows this (0x5354fd8)."""
+        year, number, _day = jst_date(self.context.now_ms())
+        document = self.context.document(_DOCUMENT) if self._tables else None
+        row = document["months"].get(f"{year}{number:02}") if document is not None else None
+        return row["slip"][_OFFICE[0]] if row is not None else 0
 
     def _pay(self, tx):
         document, month = tx.load(_DOCUMENT), f"{tx.request.year:04}{tx.request.month:02}"

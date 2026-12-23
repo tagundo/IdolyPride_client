@@ -14,15 +14,18 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 import secrets
+from typing import ClassVar
 
 from .client_errors import ClientError, ClientRefusal
 from .conditions import jst_day
 from .feature_context import Feature
 from .grants import ITEM, MANAGER_EXP, Resource, write_results
 from .live_replays import RECORDS, record_unit
-from .main_live_rules import _HIGHLIGHT_SKIP, Live, _allowed, _number, check_progress, fail, perform, record_clear
+from .main_live_rules import (_HIGHLIGHT_SKIP, Live, _allowed, _number, check_progress, enabled, fail, perform,
+                              record_clear)
 from .rpc import RpcCode
 
+MODES = frozenset({"playCount", "useDailyTicket"})
 _AREA_TYPE = 3
 _TUTORIAL = 8
 _BULK = "/api.Quest/StartBulkDaily"
@@ -34,28 +37,31 @@ _UNRESTORED_QUEST_RULES = ("QuestCharacterAdvantageId", "moodType", "dailyLimitC
                            "achievedRankRewards", "rewardCardExp")
 
 
-@dataclass(frozen=True)
-class DailyLive(Live):
-    """One stage of a daily area. Its rewards are paid for every clear."""
+class RankedLive(Live):
+    """A live that pays every clear, and more for a high score."""
+
+    pluses: ClassVar[tuple[tuple[int, int], ...]]  # S+n and the tenths of the clear score that it needs, the highest first.
 
     @property
     def rank_patterns(self) -> tuple[tuple[int, int, int], ...]:
         """Rank, plus and threshold from the highest down. The client sorts them by itself (0x48985d0)."""
-        return (*((_S_PLUS, plus, self.clear_score * (plus + 1)) for plus in range(_LAST_PLUS, 0, -1)),
-                *((rank, 0, self.clear_score * tenths // 10) for rank, tenths, _reward in _RANKS), (_D, 0, 0))
+        tiers = (*((_S_PLUS, plus, tenths) for plus, tenths in self.pluses), *((rank, 0, tenths) for rank, tenths, _ in _RANKS))
+        return (*((rank, plus, self.clear_score * tenths // 10) for rank, plus, tenths in tiers), (_D, 0, 0))
 
     def rank(self, score: int) -> tuple[int, int]:
         """The rank and plus of a score; every rank above D is a clear."""
         return next((rank, plus) for rank, plus, threshold in self.rank_patterns if score >= threshold)
 
+
+@dataclass(frozen=True)
+class DailyLive(RankedLive):
+    """One stage of a daily area."""
+
+    pluses = tuple((plus, (plus + 1) * 10) for plus in range(_LAST_PLUS, 0, -1))
+
     @property
     def free_plays(self) -> int:
         return _number(self.area.get("dailyLimitCount"))
-
-
-def enabled(context) -> bool:
-    """Daily lives need the live switch. The gallery account has nothing to earn and stays without them."""
-    return context is not None and context.live_engine is not None and not context.media_mode
 
 
 def _read(quest, area) -> DailyLive | None:
@@ -88,13 +94,13 @@ def _free_left(snapshot, live, now_ms) -> int:
     return max(0, live.free_plays - used)
 
 
-def admit(tx, live, plays: int, use_pass: bool) -> tuple[Resource, ...]:
+def admit(tx, live) -> tuple[Resource, ...]:
     """Refuse a live that cannot start now; returns what a clear costs."""
-    context = tx.context
+    context, plays = tx.context, tx.request.playCount
     if not _playable(context, live, tx.snapshot, tx.now_ms):
         fail("this quest is not open yet")
     free = _free_left(tx.snapshot, live, tx.now_ms)
-    if not use_pass:
+    if not tx.request.useDailyTicket:
         if plays > free:
             fail("not enough free daily plays are left")
         return ()
@@ -113,16 +119,24 @@ def admit(tx, live, plays: int, use_pass: bool) -> tuple[Resource, ...]:
 
 def _pass_item(context, area) -> str:
     """The item that pays for a play: the special pass of the area, or the only item of its type."""
-    if area.get("dailySpecialTicketItemId"):
-        return area["dailySpecialTicketItemId"]
-    items = context.catalog.rows("Item", required=True)
-    found = [row["id"] for row in items if row["type"] == area.get("dailyTicketItemType")]
+    return area.get("dailySpecialTicketItemId") or only_item(context, area.get("dailyTicketItemType"))
+
+
+def only_item(context, kind) -> str:
+    """The pass of a kind of lives, which is the only item of its ItemType."""
+    found = [row["id"] for row in context.catalog.rows("Item", required=True) if row["type"] == kind]
     if len(found) != 1:
-        fail("the pass of this daily area is not in the master")
+        fail("the pass of this live is not in the master")
     return found[0]
 
 
-def settle_clear(tx, live, cards, result, reward, plays, cost=()) -> None:
+def settle_clear(tx, live, unit, result, cost=()) -> None:
+    """Settle an ordinary clear and keep its unit for bulk play."""
+    _settle(tx, live, unit.cards, result, tx.response.reward, tx.request.playCount, cost)
+    _remember(tx, live, tx.request.deckNumber, result)
+
+
+def _settle(tx, live, cards, result, reward, plays, cost=()) -> None:
     """Take the passes and pay every play: the clear, its rank, and one more reward for each plus.
 
     Only the reached rank pays. The 180 retouch tickets of that official account fit
@@ -131,17 +145,23 @@ def settle_clear(tx, live, cards, result, reward, plays, cost=()) -> None:
     quest, (rank, plus) = live.quest, live.rank(result.userInfos[0].userResult.score)
     if cost:
         tx.context.grants.consume(tx, cost)
-    _pay(tx, quest.get("clearRewardId"), plays, reward.clearRewards, live.manager_exp * plays)
-    for kind, _tenths, field in _RANKS:
-        if kind == min(rank, _S):
-            _pay(tx, quest.get(field), plays, reward.scoreRankRewards)
-    _pay(tx, quest.get("rankAdditionalRewardId"), plays * plus, reward.scoreRankAdditionalRewards)
+    pay(tx, quest.get("clearRewardId"), plays, reward.clearRewards, live.manager_exp * plays)
+    pay_rank(tx, quest, rank, plays, reward.scoreRankRewards)
+    pay(tx, quest.get("rankAdditionalRewardId"), plays * plus, reward.scoreRankAdditionalRewards)
     record_clear(tx, live, cards, result, reward, plays)
 
 
-def _pay(tx, reward_id, times, target, manager_exp=0):
+def pay_rank(tx, quest, rank, plays, target) -> None:
+    """Pay the reached rank alone. S+ pays like S."""
+    for kind, _tenths, field in _RANKS:
+        if kind == min(rank, _S):
+            pay(tx, quest.get(field), plays, target)
+
+
+def pay(tx, reward_id, times, target, manager_exp=0, chance=None) -> None:
+    """Pay a reward several times. ``chance`` is that of its entries without an amount, in a thousand."""
     grants = tx.context.grants
-    resources = grants.roll(reward_id, times) if reward_id and times else ()
+    resources = grants.roll(reward_id, times, chance=chance) if reward_id and times else ()
     if manager_exp:
         resources = (*resources, Resource(MANAGER_EXP, "", manager_exp))
     if resources:
@@ -149,7 +169,7 @@ def _pay(tx, reward_id, times, target, manager_exp=0):
         write_results([row for row in grants.grant(tx, resources, truncate=True) if row.kind != MANAGER_EXP], target)
 
 
-def remember(tx, live, deck_number, result) -> None:
+def _remember(tx, live, deck_number, result) -> None:
     """Keep the unit of an ordinary clear for bulk play, unless a higher stage of its area already has one."""
     deck = next(row for row in tx.snapshot.decks if row.number == deck_number)
     positions = sorted((row for row in tx.snapshot.deckPositions if row.number == deck_number), key=lambda row: row.position)
@@ -243,9 +263,14 @@ class DailyLives(Feature):
     """Bulk play, the free plays of a new day and the badge. The ordinary start belongs to main_live.py."""
 
     @property
-    def announces(self):
-        """The conversation about the free plays and the passes. The tutorial itself stays finished."""
+    def tutorials(self):
+        """The live menu unlocks its daily button, and the screen behind it shows two texts (0x5707ccc). Nothing but
+        ``Tutorial.Progress`` is asked, so the tutorial cannot get stuck."""
         return frozenset((_TUTORIAL,)) if enabled(self.context) else frozenset()
+
+    @property
+    def areas(self):
+        return frozenset((_AREA_TYPE,)) if enabled(self.context) else frozenset()
 
     def handle(self, path, plain, request_id):
         if path != _BULK or not enabled(self.context):
@@ -287,4 +312,4 @@ class DailyLives(Feature):
             _write_unit(unit, entry.deckPositions)
             entry.reward.SetInParent()
             if result.cleared:
-                settle_clear(tx, live, stage.cards, result, entry.reward, plays)
+                _settle(tx, live, stage.cards, result, entry.reward, plays)

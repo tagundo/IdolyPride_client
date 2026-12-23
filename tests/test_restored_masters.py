@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from idoly_local import restored_master_data as data
+from idoly_local import restored_master_data as data, restored_masters
 from idoly_local.restored_masters import MasterCatalog, decode_table
 from idoly_local.rpc import RpcCode, RpcFailure
 from tools import build_restored_masters as tool
@@ -46,7 +46,7 @@ def test_the_module_is_plain_data_within_the_mobile_source_limit():
 def test_only_the_named_gachas_and_their_buttons_ship_and_none_needs_paid_stones():
     gachas = {row["id"]: row for row in decode_table("Gacha")}
     buttons = {row["id"]: row for row in decode_table("GachaButton")}
-    assert set(gachas) == {*tool.TICKET_GACHAS, *tool.STONE_GACHAS} and len(gachas) == 10
+    assert set(gachas) == {*tool.TICKET_GACHAS, *tool.STONE_GACHAS, *tool.WORK_GACHAS} and len(gachas) == 18
     assert not [row["id"] for row in buttons.values() if "paid" in row["consumptionId"]]
     assert {button for row in gachas.values() for button in row["buttonIds"]} == set(buttons)
     assert {row["gachaId"] for row in buttons.values()} == set(gachas)
@@ -61,6 +61,43 @@ def test_photo_rows_share_equal_parts_and_leave_out_the_sets_of_recipes():
     assert len(sets) == 1683 and not [row["id"] for row in sets if "recipe" in row["id"]]
     assert all(identity in known for row in sets for identity in row["photoAbilityIds"])
     assert {row["abilityTargetId"] for row in abilities} - {""} <= {row["id"] for row in decode_table("PhotoAbilityTarget")}
+
+
+def test_every_photo_recipe_is_put_together_from_its_group(tmp_path):
+    groups, sets = decode_table("PhotoRecipe"), {row["id"]: row for row in decode_table("PhotoRecipeAbilitySet")}
+    assert len(groups) == 22 and tool.FILTERS["PhotoRecipe"]["grouped"] == restored_masters._RECIPE_COLUMNS
+    names, masters = [name for group in groups for name in group["id"]], catalog(tmp_path)
+    assert len(names) == len(set(names)) == 10248 and len(sets) == 2131
+    first = masters.photo_recipe("photo-recipe-5-rare-3-001")
+    assert (first["level"], first["minPhotoLevel"], first["maxPhotoLevel"], first["photoAbilitySetId"], first["order"]) == (
+        3, 125, 145, "pab-set-recipe-5-rare-001", 630001)
+    assert {masters.photo_recipe(name)["photoAbilitySetId"] for name in names} == set(sets)
+    known = {row["id"] for row in decode_table("PhotoAbility")}
+    assert all(identity in known for row in sets.values() for identity in row["photoAbilityIds"])
+    assert masters.photo_recipe("photo-recipe-none") is None is MasterCatalog(None).photo_recipe(names[0])
+    assert catalog(tmp_path / "old", version="0" * 64).photo_recipe(names[0]) is None
+
+
+def test_a_payload_that_ships_the_recipes_has_ordinary_rows(tmp_path):
+    rows = [{"id": f"photo-recipe-{number}", "photoAbilitySetId": f"set-{number}", "order": number} for number in (1, 2)]
+    masters = catalog(tmp_path, PhotoRecipe=json.dumps(rows))
+    assert [masters.photo_recipe(row["id"]) for row in rows] == rows
+    assert masters.photo_recipe("p") is None is masters.photo_recipe("photo-recipe-5-rare-3-001")
+
+
+def test_the_tables_of_the_third_round_refer_to_each_other():
+    decks, users = ({row["id"] for row in decode_table(name)} for name in ("ExerciseDeck", "ExerciseUser"))
+    groups = {name: {row["groupId"] for row in decode_table("Exercise" + name + "Group")} for name in ("Card", "Photo", "Accessory")}
+    photos = {row["id"] for row in decode_table("PhotoAllInOne")}
+    for row in decode_table("Exercise"):
+        assert row["exerciseUserId"] in users and row["exerciseDeckId"] in decks | {""}
+        assert all(row[f"exercise{name}GroupId"] in found | {""} for name, found in groups.items())
+    assert {entry["photoAllInOneId"] for row in decode_table("ExercisePhotoGroup") for entry in row["photos"]} <= photos
+    levels = {(row["parameterType"], row["level"]) for row in decode_table("StaffLevel")}
+    assert {(row["parameterType"], row["levelLimit"]) for row in decode_table("StaffLevelLimitBreakRank")} <= levels
+    assert len(decode_table("CompanyEnjoyObtainPointItemSetting")) == 20 * 30 and len(decode_table("Guild")) == 8
+    tags = {row["id"] for row in decode_table("ShowcaseHashtag")}
+    assert {tag for row in decode_table("ShowcaseToy") for tag in row["hashTagIds"]} <= tags
 
 
 def test_a_catalog_fills_absent_tables_only_for_the_same_master_version(tmp_path):
@@ -126,13 +163,19 @@ def test_the_generator_is_deterministic_and_records_its_filter():
     tables = {table: [{"id": table, "text": "원본"}] for table in tool.TABLES}
     tables["Gacha"] = [{"id": key} for key in (*tool.GACHAS, "gacha-other")]
     tables["GachaButton"] = [{"id": "button", "gachaId": key} for key in (*tool.GACHAS, "gacha-other")]
-    tables["PhotoAbilitySet"] = [{"id": "pab-set-1-0001"}, {"id": "pab-set-recipe-3-0001"}]
+    tables["PhotoAbilitySet"] = tables["PhotoRecipeAbilitySet"] = [{"id": "pab-set-1-0001"}, {"id": "pab-set-recipe-3-0001"}]
+    tables["PhotoRecipe"] = [{"id": number, "photoAbilitySetId": "set", "order": 1, "level": number // 2} for number in range(3)]
     packs = {table: {"file_name": "pack", "bytes": 1, "sha256": "0" * 64} for table in tool.TABLES}
     first, second = (tool.build(tables, packs, {"bytes": 1, "sha256": "0" * 64}) for _ in range(2))
     assert first == second
     proof = json.loads(first[1])["tables"]
-    assert (proof["Gacha"]["source_rows"], proof["Gacha"]["rows"]) == (11, 10)
+    assert (proof["Gacha"]["source_rows"], proof["Gacha"]["rows"]) == (19, 18)
     assert (proof["PhotoAbilitySet"]["source_rows"], proof["PhotoAbilitySet"]["rows"]) == (2, 1)
+    assert proof["PhotoRecipeAbilitySet"]["filter"]["source"] == "PhotoAbilitySet" == tool.pack_name("PhotoRecipeAbilitySet")
+    assert tool.select("PhotoRecipeAbilitySet", tables["PhotoAbilitySet"]) == [{"id": "pab-set-recipe-3-0001"}]
+    assert tool.select("PhotoRecipe", tables["PhotoRecipe"]) == [
+        {"level": 0, "id": [0, 1], "photoAbilitySetId": ["set", "set"], "order": [1, 1]},
+        {"level": 1, "id": [2], "photoAbilitySetId": ["set"], "order": [1]}]
     tables["Gacha"] = tables["Gacha"][1:]
     with pytest.raises(ValueError, match="restored_filter_rows_missing"):
         tool.build(tables, packs, {})

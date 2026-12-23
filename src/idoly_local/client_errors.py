@@ -19,11 +19,13 @@ class ClientError(IntEnum):
     """The ErrorCode numbers of the client that a local handler can mean."""
 
     DATE_CHANGED = 1003
+    OPPONENT_NOT_FOUND = 3002
     CONDITION_INVALID = 3010
     RESOURCE_NOT_ENOUGH = 3011
     MARKET_ITEM_EXPIRED = 3013
     MARKET_RESET_EXPIRED = 3014
     LIVE_RESULT_NOT_FOUND = 3019
+    PVP_SEASON_NOT_OPENED = 3020
     FUNCTION_LOCKED = 3022
 
 

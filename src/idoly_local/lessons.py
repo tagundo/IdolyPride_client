@@ -198,7 +198,7 @@ class OrdinaryLessons:
 
         def update(snapshot_raw, lesson_raw):
             nonlocal result
-            snapshot = self.features.parse(snapshot_raw)
+            snapshot = self.features.glance(snapshot_raw)
             if not self._finished(snapshot):
                 raise _TutorialPreview()
             clock = (self._new(now, Gameplay._current_area(self, snapshot)) if lesson_raw is None

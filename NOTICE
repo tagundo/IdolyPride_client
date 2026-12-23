@@ -9,15 +9,107 @@ Exchange booths, market prices and four shop names (src/idoly_local/shop_catalog
   Files:
     internal/db/internal/migration/catalogdata/exchange/exchange.yaml
       SHA-256 90ff29fd5034b21cd7ffe5ce150ee4a0f609899ef129d2266a44c2308fa38b81
-      148 lines of nine standing booths: identities, rewards, prices, limits and conditions.
-      Changed: ended event booths, rewards that this server cannot pay and all item texts are left out. The four
+      170 lines of ten standing booths: identities, rewards, prices, limits and conditions.
+      Changed: ended event booths, photos, recipes whose term is over and all item texts are left out. The four
       monthly booths have identities without a date, and their limits start again on the first of a month.
     internal/server/rpc/servers/market/catalogdata/market.yaml
       SHA-256 f1e940c8c89ac73b6c2bba47dfff4cfb2d9962e0f282471e7e0227c0f635f70c
-      The slots and the amounts of its two price tiers, as two of the points between which stock is interpolated.
+      The slots and the amounts of its two price tiers, as two of the points between which stock is interpolated, and
+      the battle pass of slot 7 with its price.
     internal/db/internal/migration/catalogdata/shop/shops.yaml and normal_items.yaml
       SHA-256 ec5bea3ef3c03b7700b992d40b90d5d2a27448baeaf051007190ec1ad6c20b9d and
       39f0ad76433b3e38946c71700c5d1db90d0575b373e1b3270c91a6ae7021db68
       The Japanese names of the two shops and of two items, which the public official reply had lost.
   No code was copied. The source does not say where its values come from; they are not verified official values.
-  Names, texts and values of the original game remain with their right holders.
+
+Amounts in the gacha for pieces of fan events (src/idoly_local/gacha.py)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 0810dda26734d3f331c4765e7a14fbe01a1a877f
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    internal/db/internal/migration/catalogdata/gacha-rules/gacha_rules.yaml
+      SHA-256 2cdf890b14c976f2de2ca47fb8ba4fd61b416dca98e1ea362c7e87deb783cfc1
+      The five amounts of skill powder in the banner from manager level 180 on. Its list of the banner from level 1 on
+      equals the public official replies. The chances of ordinary gachas (81.5, 15 and 3.5 percent, 0.75 for a pickup),
+      after which those of this project are modelled, are in the same file.
+  No code was copied. The source does not say where its values come from; they are not verified official values.
+
+Rate of a VENUS battle (src/idoly_local/practice_pvp.py)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 0810dda26734d3f331c4765e7a14fbe01a1a877f
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    internal/makino/competition/pvp_rating.go
+      SHA-256 be15401f091109a0884ba5e663cd8473d10d10ee1fdc8d943edd7baa05cbac90
+      The numbers of a public worksheet as the file states them: points of a lost battle by the own rate, and of a won
+      one by both rates.
+    internal/makino/competition/catalog.json
+      SHA-256 1bb78aabe615a4c92ea252e45cadc031cc51550ae176650f092598d2cd1f8fe9
+      The 50 medals of the last reward tier, which every battle pays here.
+  No code was copied. No public official battle reply was found to check them.
+
+Units of the battles in main areas, VENUS Tower and EX towers (src/idoly_local/live_opponents.py)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 0810dda26734d3f331c4765e7a14fbe01a1a877f
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    internal/makino/live/npc_rosters.yaml
+      SHA-256 1185cbb4d0cf88cdbb3f81a8cfea0d2c2b8626cbbb4c6bd572e8e4b9ebd4a952
+      The 97 line-ups with manager level, card level, stars, fans and cards. The source says that they come from official
+      Quest.Top and Quest.TowerTop replies. The live engine vendors an older state of the file with 47 of them.
+      Changed: rewritten as one row for each unit.
+    internal/makino/live/npc_balance.yaml
+      SHA-256 5a3dc29916b587989d995fc8d30a2cf4285f6c73af7db662f20d42df17d5301b
+      The numbers of its curve npc-balance-v1, which raises the plain card stats of these units.
+  No code was copied. The units of qt-main-1-007-04 and qt-main-1-015-06 equal those in a public official reply; no public
+  reply shows any of the others.
+
+Prices and amounts of some job levels (src/idoly_local/activity_tables.py)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 0810dda26734d3f331c4765e7a14fbe01a1a877f
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    internal/makino/user/catalogdata/god_activity.yaml
+      SHA-256 486b79e76331728ebe7e56a873d9b4be915646b57afd9fdfdb0a775edacb619e
+      Coins and stamina of the refresh levels 3 and 4. The file calls its refresh prices "captured from the
+      official server"; its levels 1 and 2 equal public captures. Rows marked REPORTED in the module.
+      Coins, pieces and fan limit of the last level of each promotion, and the stamina that the last level of each
+      fan event needs, without a statement of their source.
+    internal/server/rpc/servers/activity/catalogdata/fan_event_profiles.yaml
+      SHA-256 b2e9129f18791d107d856790c940723ae291b87b70a02e151ae6ce7e307b6ac6
+      Coefficient, rank threshold, EXP and rank factors of the last levels of two fan events, called "official
+      veteran-account captures" there. The amounts of the lowest rank in the module were calculated from them.
+    internal/server/rpc/servers/internal/viber/fan_event.go
+      SHA-256 ecc20382caeae8de8cb512297ca1af040b0b1fb9f8e6920d20477a87bf1f0396
+      How many fans a cheer (20) and a FEVER (25) last (src/idoly_local/activity_fan_event.py).
+  No code was copied. Values without a public capture are not verified official values.
+
+Manager training (tests/test_exercise.py, docs/manager-training.md)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 0810dda26734d3f331c4765e7a14fbe01a1a877f
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    test/exercise_test.go
+      SHA-256 417dd024e61a5931cc6b2dd71c75e0fc61e88531086e4784361474c59930143c
+      The winning units of the lessons 01 to 07 and the losing units of 01 and 04.
+  No code was copied. The source calls them captured; this repository has no official reply to check them.
+
+Image training (src/idoly_local/dream_plan.py)
+  Source: https://github.com/vertesan/solis-server
+  Commit: 0810dda26734d3f331c4765e7a14fbe01a1a877f
+  License: GNU Affero General Public License, version 3; the text is in LICENSE.
+  Files:
+    internal/makino/dream/rules.go
+      SHA-256 b052b0d0d93af12431e1fd371ce1a6a2b1ccbaef85b85b139e50d035e8b3a833
+      The stage counts 15, 20 and 25 and the range of 2 to 5 manuals.
+  No code was copied. The source says that captures show them; this repository has no official reply to check them.
+
+Korean text of the game tables (data/korean-master-overlay.zip)
+  Source: https://github.com/CyleAR/ipr-translation-data-ko
+  Commit: cb85fac03cd697606620aa3711691fb02a168994
+  Archive: 160873699 bytes, SHA-256 ccce339f498d56d973367318b38443a27a7e4c4841dff7a6d240510e5301590b
+  License: none stated upstream (NOASSERTION). This text is not covered by the AGPL of this repository.
+  Changed: compiled into the encrypted table packs of the game.
+  The two coverage files inside data/korean-master-overlay.zip name Project-Hoshimi as the source by mistake.
+
+Names, texts and values of the original game remain with their right holders.

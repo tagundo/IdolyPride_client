@@ -8,7 +8,8 @@ import time
 
 import pytest
 
-from idoly_local import photo_store
+from idoly_local import feature_routes, photo_store
+from idoly_local.feature_context import Feature
 from idoly_local.photo_store import MAX_IMAGE, MAX_THUMBNAIL, PictureFiles, PictureFolder, check_jpeg
 
 from feature_kit import Kit
@@ -181,14 +182,21 @@ def test_the_wire_reader_agrees_with_protobuf(kit, files):
             photo = tx.snapshot.photos.add(photoId=str(number), assetId=f"asset-{number}", imageType=number % 4,
                                            shootingTime=1 << 40, name="사진")
             photo.abilities.add(photoAbilityId="pab", effectValue=-1, grade=3)
+        for number in range(4):  # Every second one has a preview; an id of a photo stays the photo's.
+            tx.snapshot.showcases.add(number=number, name="ケース", thumbnailAssetId=f"case-{number}" if number % 2 else "")
+        tx.snapshot.showcases.add(number=9, thumbnailAssetId="mine")
 
     kit.mutate(edit)
     snapshot = kit.snapshot()
     used = {row.assetId for row in snapshot.photos if row.imageType == 2}
     assert len(used) > 5
-    assert files._account() == (set(snapshot.user.nextPhotoImageIds) - used, used)
+    cases = {"case-1", "case-3"}
+    assert files._account() == (set(snapshot.user.nextPhotoImageIds) - used - cases, used, cases)
     seen = files._seen
-    assert files._account() == (seen[1], seen[2]) and files._seen is seen, "The same account is read once"
+    assert files._account() == seen[1:] and files._seen is seen, "The same account is read once"
+    same = photo_store.album(snapshot, lambda name: None)
+    assert (same.photos, same.kept, same.cases) == (used, set(), cases)
+    assert photo_store.stored_names(kit.schema, snapshot.SerializeToString(), lambda name: None) == same.names
 
 
 @pytest.mark.parametrize("raw", (b"\x0a", b"\x0a\x05abc", b"\x0b", b"\x80" * 11, b"\x0d\x00"))
@@ -269,6 +277,63 @@ def test_links_in_the_picture_storage_are_not_followed(files, tmp_path):
     link.base.symlink_to(tmp_path)
     with pytest.raises(ValueError):
         link.put("next-1", jpeg())
+
+
+def test_the_preview_of_a_goods_case_is_replaced_by_every_save(kit, files, tmp_path):
+    """The first save uses a reserved id. Later ones upload under the same id, partly without any request after it."""
+    assert files.receive("next-1", jpeg())[0] == 200
+
+    def save(tx):
+        del tx.snapshot.user.nextPhotoImageIds[0]
+        tx.snapshot.showcases.add(number=1, thumbnailAssetId="next-1")
+    kit.mutate(save)
+    assert pictures(kit).folder.saved("next-1"), "The next start makes up for an interrupted move"
+    with server(files, tmp_path) as send:
+        for fill in (b"b", b"c", b"c"):
+            assert send("POST", "/next-1", jpeg(fill=fill), JPEG)[0] == 200
+            assert send("GET", "/next-1")[1] == jpeg(fill=fill)
+    assert not files.folder.waiting()
+    # An upload that waited since before the replacement must not come back.
+    files.folder.put("next-1", jpeg(fill=b"old"))
+    assert files.receive("next-1", jpeg(fill=b"new"))[0] == 200 and not files.folder.waiting()
+
+
+def test_an_upload_that_was_left_behind_never_replaces_the_preview_of_a_goods_case(kit, files):
+    """An import can end before its commit, and its pictures belong to an account that never came."""
+    kit.mutate(lambda tx: tx.snapshot.showcases.add(number=1, thumbnailAssetId="case"))
+    files.folder.replace("case", jpeg())
+    files.folder.put("case", jpeg(fill=b"left"))
+    folder = pictures(kit).folder
+    assert folder.read("case") == jpeg() and not folder.waiting()
+
+
+def check_keeper(document):
+    if set(document) != {"ids"}:
+        raise ValueError("unknown keeper")
+
+
+class Keeper(Feature):
+    """Holds photos in its document, as image training does with the material."""
+
+    documents = {"keeper": check_keeper}
+    pictures = {"keeper": lambda document: document["ids"]}
+
+
+def test_a_photo_that_a_document_keeps_still_owns_its_picture(kit, files, monkeypatch):
+    monkeypatch.setattr(feature_routes, "FEATURES", (*feature_routes.FEATURES, Keeper))
+    files.folder.put("mine", jpeg())
+
+    def hold(tx):
+        tx.delete("photos", next(row for row in tx.snapshot.photos if row.assetId == "mine"))
+        tx.store("keeper", {"ids": ["mine"]})
+    kit.mutate(hold, path="/api.Photo/Delete")
+    assert files._account()[1] == {"mine"}
+    assert pictures(kit).folder.saved("mine"), "An interrupted move is finished, not cleaned away"
+    assert files.receive("mine", jpeg(fill=b"x"))[0] == 409
+    owned = photo_store.album(kit.snapshot(), kit.context.document)
+    assert (owned.photos, owned.kept, owned.names) == (set(), {"mine"}, {"mine", "mine_t"})
+    kit.mutate(lambda tx: tx.store("keeper", {"other": 1}))  # Written by a newer version.
+    assert photo_store.album(kit.snapshot(), kit.context.document).kept == set()
 
 
 def test_a_slot_identity_stays_until_it_is_renewed(files):
