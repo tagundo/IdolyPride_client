@@ -802,3 +802,17 @@ def test_current_delivery_artifact_requires_separate_korean_master_refresh_proof
     items = [item for item in required_entries() if item.filename != "server-data-korean-refresh.json"]
     with pytest.raises(delivery.DeliveryError, match="required_artifact_members_missing"):
         delivery.selected_members(Inventory(items))
+
+
+def test_the_dated_name_of_the_build_stands_for_the_fixed_one(monkeypatch):
+    built = "IdolyPride-Unified-2026.12.23.1-prototype-" + "a" * 12 + "-iOS"
+    assert delivery.canonical_member(built + ".ipa") == delivery.IPA
+    assert delivery.canonical_member(built + ".report.json") == delivery.PACKAGE_REPORT
+    for name in ("README.txt", built + ".ipa.json", built.replace("Unified", "Other") + ".ipa"):
+        assert delivery.canonical_member(name) == name
+    monkeypatch.delenv("IDOLY_RELEASE_VERSION", raising=False)
+    assert delivery.bundle_version() == "156.9117"
+    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.23.1")
+    assert delivery.bundle_version() == "2026.1223.1"
+    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2027.01.05.12")
+    assert delivery.bundle_version() == "2027.0105.12"
