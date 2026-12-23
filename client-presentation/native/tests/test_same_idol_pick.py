@@ -76,8 +76,12 @@ def test_off_until_the_server_says_so_and_only_in_the_live_tab():
     assert "std::atomic<bool> on{false};" in header
     assert 'std::strcmp(reply, "{\\"enabled\\":true}")' in header
     assert "same_idol_session.on.store(answered && same_idol::allowed(reply)" in hooks
-    assert "same_idol_enabled() && same_idol_session.adds(self)" in hooks
-    assert "same_idol_enabled() && same_idol_session.live(self)" in hooks
+    assert "same_idol_enabled() && same_idol_session.adds(self,same_idol_read)" in hooks
+    assert "same_idol_enabled() && same_idol_session.live(self,same_idol_read)" in hooks
+    # The remembered presenter may be gone at a tap: it is never read directly again.
+    session = header.split("struct Session {", 1)[1]
+    assert session.count("at<") == 1 and "read(owner, &type) && type && type == kind.load" in session
+    assert "process_vm_readv(getpid(),&local,1,&remote,1,0)" in hooks
     # A failed installation leaves the library as it was.
     bridge = (NATIVE / "bridge.cpp").read_text()
     assert bridge.count("    same_idol_install(); // Without it the selection screen stays the original one.\n") == 1

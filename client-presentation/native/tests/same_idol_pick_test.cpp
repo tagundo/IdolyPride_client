@@ -139,11 +139,30 @@ int main() {
     { // The switch and the live tab.
         pick::Session session;
         Screen screen, other;
-        CHECK(!session.live(&screen.list) && !session.adds(&screen.list));
+        static void *live_class, *other_class;
+        const void *changed = &live_class; // the first word of an object is its class
+        std::memcpy(screen.live.head, &changed, sizeof changed);
+        bool mapped = true;
+        int reads = 0;
+        auto read = [&](const void *address, const void **out) { ++reads; if (mapped) std::memcpy(out, address, sizeof *out); return mapped; };
+        CHECK(!session.live(&screen.list, read) && !session.adds(&screen.list, read) && !reads);
         session.enter(&screen.live);
-        CHECK(session.live(&screen.list) && !session.adds(&screen.list) && !session.live(&other.list));
+        CHECK(session.live(&screen.list, read) && !session.adds(&screen.list, read) && !session.live(&other.list, read) && !session.live(nullptr, read));
         session.on.store(true);
-        CHECK(session.adds(&screen.list) && !session.adds(&other.list) && !session.adds(nullptr));
+        CHECK(session.adds(&screen.list, read) && !session.adds(&other.list, read));
+        // The list arrives after the presenter was first seen.
+        screen.live.list = nullptr;
+        CHECK(!session.live(&screen.list, read));
+        screen.live.list = &screen.list;
+        CHECK(session.live(&screen.list, read));
+        // Its memory now belongs to an object of another class, or is gone.
+        changed = &other_class;
+        std::memcpy(screen.live.head, &changed, sizeof changed);
+        CHECK(!session.live(&screen.list, read));
+        changed = &live_class;
+        std::memcpy(screen.live.head, &changed, sizeof changed);
+        mapped = false;
+        CHECK(!session.live(&screen.list, read) && !session.adds(&screen.list, read));
         CHECK(pick::allowed("{\"enabled\":true}") && !pick::allowed("{\"enabled\":false}") && !pick::allowed("") && !pick::allowed(nullptr));
     }
     std::puts("PASS");

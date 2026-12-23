@@ -873,6 +873,15 @@ void (*same_idol_click_original)(void *,void *,Method *);
 void (*same_idol_reset_original)(void *,int32_t,Method *);
 SameIdolTask (*same_idol_sheet_original)(void *,void *,Method *,void *);
 bool same_idol_enabled() { return ready.load(std::memory_order_acquire) && game_call(false); }
+// One pointer of an object that may be gone: a refused read is "not the live tab".
+bool same_idol_read(const void *address,const void **out) {
+    iovec local{out,sizeof *out},remote{const_cast<void *>(address),sizeof *out};
+    if (process_vm_readv(getpid(),&local,1,&remote,1,0)==static_cast<ssize_t>(sizeof *out)) return true;
+    const int fd=open("/proc/self/mem",O_RDONLY|O_CLOEXEC);
+    if (fd<0) return false;
+    const ssize_t copied=pread(fd,out,sizeof *out,static_cast<off_t>(reinterpret_cast<uintptr_t>(address)));close(fd);
+    return copied==static_cast<ssize_t>(sizeof *out);
+}
 SameIdolTask same_idol_live_hook(void *self,void *first,void *second,Method *method) {
     if (same_idol_enabled()) same_idol_session.enter(self);
     return same_idol_live_original(self,first,second,method);
@@ -883,11 +892,11 @@ void same_idol_show(void *model,int32_t place) {
     reinterpret_cast<Set>(image_base+same_idol::set_selected_index.rva)(model,place,nullptr);
 }
 void same_idol_click_hook(void *self,void *tile,Method *method) {
-    same_idol::click(self,tile,same_idol_enabled() && same_idol_session.adds(self),
+    same_idol::click(self,tile,same_idol_enabled() && same_idol_session.adds(self,same_idol_read),
         [&] { same_idol_click_original(self,tile,method); },same_idol_show);
 }
 void same_idol_reset_hook(void *self,int32_t place,Method *method) {
-    same_idol::reset(self,place,same_idol_enabled() && same_idol_session.live(self),
+    same_idol::reset(self,place,same_idol_enabled() && same_idol_session.live(self,same_idol_read),
         [&] { same_idol_reset_original(self,place,method); },same_idol_show);
 }
 // The sheet would fail on equal idols after the loading overlay; a tap that does nothing is the lesser fault.

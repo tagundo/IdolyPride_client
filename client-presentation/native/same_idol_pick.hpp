@@ -159,15 +159,23 @@ inline bool sheet_blocked(const void *presenter) {
 inline bool allowed(const char *reply) { return reply && !std::strcmp(reply, "{\"enabled\":true}"); }
 
 // Only the tile list of the live tab is touched; the other tabs share its class.
-// The list is remembered as an address and never read through this copy.
+// The live presenter is remembered as an address while one of its own methods
+// runs. It may be gone at a later tap, so it is read again only through
+// `read(address, &pointer)`, which copies one pointer without faulting, and it
+// must still be an object of the same class that holds the tapped list.
 struct Session {
-    std::atomic<const void *> list{nullptr};
+    std::atomic<const void *> presenter{nullptr}, kind{nullptr};
     std::atomic<bool> on{false};
-    void enter(const void *presenter) {
-        const void *found = presenter ? at<const void *>(presenter, presenter_list) : nullptr;
-        if (found) list.store(found, std::memory_order_release);
+    void enter(const void *owner) {
+        if (!owner) return;
+        kind.store(at<const void *>(owner, 0), std::memory_order_release);
+        presenter.store(owner, std::memory_order_release);
     }
-    bool live(const void *candidate) const { return candidate && candidate == list.load(std::memory_order_acquire); }
-    bool adds(const void *candidate) const { return live(candidate) && on.load(std::memory_order_acquire); }
+    template <class Read> bool live(const void *candidate, Read read) const {
+        const void *owner = presenter.load(std::memory_order_acquire), *type = nullptr, *found = nullptr;
+        return candidate && owner && read(owner, &type) && type && type == kind.load(std::memory_order_acquire)
+            && read(static_cast<const char *>(owner) + presenter_list, &found) && found == candidate;
+    }
+    template <class Read> bool adds(const void *candidate, Read read) const { return on.load(std::memory_order_acquire) && live(candidate, read); }
 };
 }
