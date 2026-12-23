@@ -84,7 +84,7 @@ def test_off_until_the_server_says_so_and_only_in_the_live_tab():
     assert "process_vm_readv(getpid(),&local,1,&remote,1,0)" in hooks
     # A failed installation leaves the library as it was.
     bridge = (NATIVE / "bridge.cpp").read_text()
-    assert bridge.count("    same_idol_install(); // Without it the selection screen stays the original one.\n") == 1
+    assert bridge.count("    same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.\n") == 1
     assert bridge.count("poll_same_idol_pick();pause_ms(2000);") == 1
 
 

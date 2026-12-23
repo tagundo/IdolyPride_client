@@ -79,7 +79,7 @@ bool mp4_scene_shader_origin_install(){return mode!="scene_origin";}
 bool mp4_capture_queue_frontends_bind(const pin::Entry&,const pin::Entry&){return mode!="queue_bind";}
 struct ExtraReady{const char*failure;bool ready(){return mode!=failure;}}phone_overlay{"phone_unready"},label_repair{"label_unready"},picture_store{"photo_unready"};
 // The same-idol selection installs apart from every table; its own tests cover what it hooks.
-int same_idol_installs=0;bool same_idol_install(){++same_idol_installs;return mode!="same_idol_hook";}
+int same_idol_installs=0;bool same_idol_install(){++same_idol_installs;return mode!="same_idol_hook"&&mode!="no_extra_hook";}
 namespace rotation{bool ready_for_publish(){return mode!="base_ready";}}
 struct Ready{bool ready(){return true;}}preview_ui,korean_fallback,korean_list_factory,wardrobe_lifecycle,wardrobe_exit_tracker,sound_tracker;
 bool mp4_install_native_clock_api(){clock_installed=mode!="clock_api";return clock_installed;}
@@ -120,7 +120,8 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  const bool label=mode!="label_hook"&&mode!="label_unready"&&mode!="no_extra_hook";
  assert(mp4_export_observer_install_complete.load()==(mode=="normal"||mode=="same_idol_hook"||!phone||!photo||!label));
  assert(same_idol_installs==1); // Tried once after the others; its failure changes nothing above or below.
- assert(phone_polls==(phone||photo)&&poll_subtitles==phone&&photo_hooks_installed.load()==photo);
+ const bool same_idol=mode!="same_idol_hook"&&mode!="no_extra_hook"; // It asks for its switch even alone.
+ assert(phone_polls==(phone||photo||same_idol)&&poll_subtitles==phone&&photo_hooks_installed.load()==photo);
  for(auto*entry:{&pin::photo_upload,&pin::photo_download_url})assert(live_hooks.count(image_base+entry->rva)==photo);
  assert(ordinary_calls[image_base+pin::photo_upload.rva]==(mode!="photo_unready"));
  assert(live_hooks.count(image_base+pin::label_layout.rva)==label);

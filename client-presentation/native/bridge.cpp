@@ -55578,8 +55578,10 @@ void *install(void *) {
     const bool phone_installed=phone_overlay.ready() && install_optional(phone_hooks,3);
     photo_hooks_installed.store(picture_store.ready() && install_optional(photo_hooks,2),std::memory_order_release);
     if (label_repair.ready()) install_optional(label_hooks,1);
+    bool same_idol_ready=false;
 #ifndef IDOLY_DARWIN_BRIDGE
-    same_idol_install(); // Without it the selection screen stays the original one.
+    same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.
+    mp4_bootstrap_note("same_idol_pick",same_idol_ready?"installed":"not_installed");
 #endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
@@ -55599,7 +55601,7 @@ void *install(void *) {
     if(!pthread_create(&actor_worker,nullptr,mp4_install_actor_burst,nullptr))pthread_detach(actor_worker);
     else mp4_actor_route_error.store("actor_burst_worker_failed",std::memory_order_release);
     pthread_t phone_worker;
-    if ((phone_installed || photo_hooks_installed.load(std::memory_order_acquire))
+    if ((phone_installed || same_idol_ready || photo_hooks_installed.load(std::memory_order_acquire))
             && !pthread_create(&phone_worker,nullptr,phone_poll,phone_installed?&phone_overlay:nullptr)) pthread_detach(phone_worker);
     return nullptr;
 }
