@@ -38,26 +38,21 @@
 
 한 번에 한 아이돌만 이렇게 쓸 수 있습니다. 바꾸면 전에 입혀 둔 자리는 원래 의상으로 돌아갑니다. **MP4 내보내기 대기열에 그 의상이 있으면 모두 끝낸 뒤에 바꾸세요.** 시작할 때의 목소리는 그 자리 아이돌의 것입니다. 메인 아이돌을 모두 비우면 이 의상들도 사라집니다.
 
-## 선택 화면에서 같은 아이돌을 바로 여러 번 고르기 (Android와 iOS, 아직 기기에서 확인하지 못함)
+## 같은 아이돌을 직접 고르고 자리마다 다른 옷 입히기
 
-위의 옷장 방식과 따로, **촬영 → 라이브**의 아이돌 선택 화면에서 같은 아이돌을 여러 번 눌러 여러 자리에 세울 수 있게 게임 앱의 선택 화면을 고쳤습니다. 화면 보정 라이브러리가 들어간 게임에서 동작합니다. 통합 Android 앱과 iOS용 IPA(PlayCover 포함)가 그렇습니다. iOS에서는 이 기능이 들어간 뒤에 만든 IPA를 새로 설치해야 합니다.
+이 기능이 포함된 통합 Android 앱이나 iOS용 IPA(PlayCover 포함)가 필요합니다. 기존 앱은 서버만 업데이트해도 의상을 아이돌별로 하나씩 기억합니다.
 
-**Android와 iOS 모두 지금은 꺼져 있습니다.** 실제 게임에서 확인하기 전이라 `src/idoly_local/app_runtime.py`의 `SAME_IDOL_PICK = False`로 막아 두었습니다. 켜는 방법은 [인수인계 문서](handover-2026-12-23.md)에 있습니다. 스위치는 하나라서 켜면 두 플랫폼에서 함께 켜집니다. 아래는 켠 뒤의 사용법이며 두 플랫폼이 같습니다.
+1. 서버를 **감상 모드**로 시작하고 **아이돌 → 촬영 → 라이브**를 엽니다.
+2. 같은 아이돌을 원하는 횟수만큼 누릅니다. 한 번 누를 때마다 다음 빈 자리에 들어갑니다. 위쪽의 작은 캐릭터를 누르면 그 자리만 비웁니다. 다섯 자리가 다 찼을 때 아이돌 그림을 누르면 그림에 적힌 번호의 자리가 비워집니다.
+3. 출연진을 결정하고 **곡 선택 화면에서 의상 변경**을 엽니다. 같은 아이돌이 여러 칸에 나오면 원하는 칸을 눌러 의상과 머리 모양을 고르고 확정합니다. 다른 칸도 같은 방법으로 바꿉니다.
+4. 의상 창을 다시 열면 각 칸의 선택을 확인할 수 있습니다. 곡과 무대를 결정해 3D MV를 재생합니다.
 
-1. 서버를 **감상 모드**로 시작하고 게임을 켭니다. 일반 모드에서는 원래 게임과 같습니다.
-2. **아이돌 → 촬영 → 라이브**에서 아이돌을 누릅니다. **이미 고른 아이돌을 다시 누르면** 빠지는 대신 다음 빈 자리에 한 번 더 들어갑니다. 빈 자리가 있는 동안 누를 때마다 한 자리씩 늘어납니다.
-3. **빼려면 위쪽의 자리(작은 캐릭터)를 누릅니다.** 그 자리 한 명만 빠집니다. 자리가 모두 찼을 때 아이돌 그림을 누르면 그림에 적힌 번호의 자리가 빠집니다.
-4. 아이돌 그림의 번호는 그 아이돌이 선 자리 가운데 하나만 보여 줍니다.
+예를 들어 코토노를 세 번 고른 뒤 나머지 두 자리를 채우면, 코토노 세 칸에 각각 교복, 무대 의상, 사복을 입힐 수 있습니다. 같은 옷을 입히고 머리만 바꿀 수도 있습니다. 프로필의 메인 아이돌을 바꾸거나 서버를 다시 시작할 필요가 없습니다.
 
-알아 둘 점:
-
-- **같은 아이돌은 모두 같은 의상과 머리**를 입습니다. 게임이 의상을 아이돌마다 하나만 기억하기 때문입니다. 자리마다 다른 옷을 입히려면 위의 옷장 방식을 쓰세요. 두 방식은 함께 쓸 수 있습니다.
-- 같은 아이돌이 두 자리 이상 있으면 **자리 바꾸기 창은 열리지 않습니다.** 원래 창이 같은 아이돌을 구분하지 못해 오류가 나기 때문입니다. 순서를 바꾸려면 자리를 눌러 빼고 원하는 순서로 다시 고릅니다.
-- 의상을 바꾸면 위쪽의 작은 캐릭터는 같은 아이돌 가운데 첫 자리만 새 의상으로 바뀝니다. 무대에는 모두 새 의상으로 나옵니다.
-- 서버의 촬영 확인과 MP4 내보내기 대기열은 같은 아이돌이 여러 자리에 있는 출연진을 그대로 받습니다(테스트로 확인). 실제 내보내기는 해 보지 못했습니다.
-- **360° LIVE, 활동, 포즈 탭에서는 되지 않고** 원래대로 한 번만 고를 수 있습니다. 서버도 360° LIVE에 같은 아이돌이 두 번 오면 거절합니다.
-- 이 수정을 설치하지 못하면(다른 버전의 게임 등) 선택 화면만 원래대로이고 다른 기능은 그대로 동작합니다.
-- **실제 Android 기기, iPhone, iPad, PlayCover에서 확인하지 못했습니다.** 원본 게임 코드를 읽어 만든 것이고, 화면 동작을 흉내 낸 모형 테스트와 컴파일을 통과했습니다. iOS는 원본 게임의 해당 함수들과 만든 라이브러리를 CPU 에뮬레이터에서 함께 실행해 위의 동작을 확인했지만, 게임 전체를 켠 것은 아닙니다. Android 에뮬레이터의 실제 게임 화면을 볼 곳은 [인수인계 문서](handover-2026-12-23.md)에 있습니다. 선택 화면이 이상하면 일반 모드로 시작하면 꺼집니다.
+- 여러 자리에 선 아이돌의 의상은 **현재 곡 선택 화면에서만** 따로 기억합니다. 바꾸지 않은 칸은 원래 의상을 입습니다. 출연진을 다시 정하거나 곡 선택 화면에 새로 들어가면 자리별 선택이 초기화됩니다. 계정의 기본 의상과 편성 화면의 작은 캐릭터는 그대로입니다.
+- 한 자리만 차지한 아이돌은 기존 방식으로 의상을 기억합니다. 같은 아이돌이 두 자리 이상 있으면 자리 바꾸기 창은 열리지 않습니다. 출연진을 정할 때 원하는 자리부터 채우세요.
+- 일반 모드와 360° LIVE, 활동, 포즈 탭에는 적용되지 않습니다. 설정은 `src/idoly_local/app_runtime.py`의 `SAME_IDOL_PICK`으로 두 플랫폼에 함께 적용됩니다.
+- 기존 Android 가상 기기 검사에서는 같은 아이돌 직접 선택과 옷장 복사 방식을 각각 확인했습니다. 새 자리별 의상 기능은 화면 동작을 재현한 테스트, 촬영 요청 검사, MP4 대기열 저장·불러오기 검사와 양쪽 라이브러리 빌드를 통과했습니다. 실제 게임의 의상 변경 화면과 재생, MP4 출력은 추가 확인이 필요합니다.
 
 ## 할 수 없는 것
 
@@ -88,14 +83,8 @@ The stage builds a performer from three names: `Costume.bodyAssetId`, `Hair.hair
 
 Checked against the original models: all 52 humanoid bones, the bind poses, the hand and look targets, and every curve of two dances and two face clips have a target in all four guests. The Avatar is built at run time from the skeleton of the model. See also [the earlier audit](npc-mv-feasibility.md).
 
-**Picking the same idol several times in the selection screen** is a separate client patch, `client-presentation/native/same_idol_pick.hpp` (Android and iOS 6.1.1 arm64; the addresses here are the Android ones). The original `PhotographyCharacterSelectListPresenter` stores the cast per place and nothing later asks whether an idol stands twice; only `OnClickCell` (`0x59a2744`) prevents it, because a tap on a chosen tile always removes her. Three corrections, limited to the tile list of `LivePhotographyScreenPresenter`:
+**Picking the same idol several times** uses the optional Android and iOS 6.1.1 arm64 hooks in `client-presentation/native/same_idol_pick.hpp` and `bridge.cpp`. The library polls `GET /client/same-idol-pick` every ten seconds. The server enables it only for viewing accounts. The first five hooks identify the live tab of PhotographyTopScreenPresenter, handle tile taps, clear one or all places and block the position sheet for duplicate idols.
 
-- `OnClickCell`: for a chosen tile with a free place the tile's number is set to -1 for the call, so the original fills the first free place.
-- `ResetCell` (`0x59a31ac`) removes the place of the tile that shows its number. The tile of the idol in the tapped place shows that number for the call; afterwards the original setter shows her last remaining place.
-- `OpenCharacterPositionSheetAsync` (`0x59b5fcc`) returns a finished task while equal idols are in the cast, because the sheet looks places up by character.
+**Per-place outfits** use the later LivePhotographyScreenPresenter. Its costume sheet sorts indexed characters for display. The row selector records the original stage index and returns the chosen ActorCostume when the sheet is reopened. The sheet's replacement event updates the thumbnail and synchronously calls the change handler. Only for a repeated idol, that handler keeps the costume and hair together in a managed handle for that place and skips the character-wide preference write. The confirmation selector reads the choices in stage order before the game builds the request and the actor list. Changing the screen or cast clears the choices. The original methods still handle ordinary casts, other screens and unrecognized events.
 
-The four entries (with `LivePhotographyScreenPresenter.InitializeAsync`, which tells which list belongs to the live tab) and the setter are compared with the running image first and installed all or none, apart from the pinned profile, so a failure leaves everything else alone.
-
-iOS shares the code and the object offsets. Its four gateways are one more optional set of `static_install.hpp`; a wrong entry or a missing gateway leaves the original screen. One entry differs: the iOS compiler merged `OpenCharacterPositionSheetAsync` into the handler of its button, `<SetEvent>b__13_0` (`0x33b0ec0`), and nothing calls the method itself (`0x33b0c84`) any more, so the handler is hooked. `tools/audit_same_idol_pick.py` derives the iOS rows and proves every offset in the code of both clients.
-
-The library asks `GET /client/same-idol-pick` every ten seconds and adds only after the exact answer `{"enabled":true}`, which the server gives in the viewing mode. Outfits are kept per character by the client, so equal idols share one. Not done: a switch of its own in the settings pages, 360 LIVE, a run in the game.
+`tools/audit_same_idol_pick.py` checks both clients' pinned functions and field offsets, including the shared generic code of the costume sheet. The iOS position sheet uses the button handler because the compiler inlined the call there.

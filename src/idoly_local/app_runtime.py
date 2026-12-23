@@ -14,8 +14,8 @@ import threading
 _HTTP_COUNTER_LIMIT = 2**53 - 1
 
 
-# Whether a second tap on an idol adds her once more to a 3D MV (viewing mode, Android; docs/guest-performers.md).
-# It stays off until pictures of the real game show that it works: set it to True after a "picked-look-only" run.
+# Enable repeated performers and per-place MV outfits in viewing mode on Android and iOS.
+# See docs/guest-performers.md for the selection flow and device verification status.
 SAME_IDOL_PICK = True
 
 

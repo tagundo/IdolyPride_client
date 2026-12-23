@@ -207,12 +207,14 @@ game's Internet check on Android and iOS; see [its history](../../docs/android-l
 ## The same idol in several places
 
 `same_idol_pick.hpp` lets a further tap in the selection screen of the photography live tab put the same idol in another place of a 3D MV
-(on only after the server's answer in the viewing mode). On Android its five entries are compared with the running image and its four
+(on only after the server's answer in the viewing mode). On Android its eleven entries are compared with the running image and its ten
 hooks are installed all or none, apart from the pinned profile. On iOS they are the optional set `extra_pick` of the gateway plan, and
 the position sheet is hooked at the handler of its button, into which the compiler merged the method. A remembered screen is read again
 only through the kernel (`process_vm_readv`, `vm_read_overwrite`), because it may be gone. `tools/audit_same_idol_pick.py` derives the
 iOS rows and proves the object offsets of the header in both clients. What to press and the limits are in
-[the guest page](../../docs/guest-performers.md). It has not run in the game yet.
+[the guest page](../../docs/guest-performers.md). On the song screen, `PlaceOutfits` maps the sorted costume cells to
+their original stage positions. A selection for a duplicate is kept for that screen and cast only. Confirmation reads
+the selected costume and hair in stage order. This path still needs an in-game check.
 
 ## Korean labels
 

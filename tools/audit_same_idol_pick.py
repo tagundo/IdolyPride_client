@@ -2,7 +2,7 @@
 """Derive the iOS pins for picking one idol several times from the original 6.1.1 clients.
 
 Works like ``audit_phone_subtitles.py`` and shares its options. Android keeps its
-five pins in ``same_idol_pick.hpp`` and gets no profile row; the run compares them
+pins in ``same_idol_pick.hpp`` and gets no profile row; the run compares them
 and proves every object offset of that header in the code of both clients.
 """
 from __future__ import annotations
@@ -24,6 +24,31 @@ SHEET = (SCREEN, "OpenCharacterPositionSheetAsync", (TOKEN,))
 SHEET_STEP = (SCREEN + "/<OpenCharacterPositionSheetAsync>d__23", "MoveNext", ())
 HOOKS = ("same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
          "same_idol_all_reset")
+OUTFIT_HOOKS = ("same_idol_song", "same_idol_row", "same_idol_replace", "same_idol_change", "same_idol_actor")
+BASE = SCREEN + "Base`3"
+ACTOR = "Solis.Common.Data.ActorCostume"
+USER = "Solis.Common.Proto.Transaction.UserCharacter"
+CHARACTER = "Solis.Common.Proto.Master.Character"
+
+
+def outfit_rows(original, platform):
+    rows = pins.method_rows(original, platform, {
+        "same_idol_song": (SCREEN, "InitializeAsync", ("Solis.OutGame.LivePhotographyScreenTransitionParam", TOKEN),
+                           "UniTask(void*,void*,void*,const MethodInfo*)"),
+        "same_idol_replace": ("Solis.OutGame.CostumeSheetPresenter", "<Bind>b__5_0",
+                              ("UniRx.CollectionReplaceEvent`1<" + ACTOR + ">",), "void(void*,void*,const MethodInfo*)"),
+        "same_idol_actor": (SCREEN + "/<>c__DisplayClass18_0", "<OnExecuteConfirmSheetAsync>b__0",
+                            (USER,), "void*(void*,void*,const MethodInfo*)"),
+    })
+    rows["same_idol_row"] = pins.shared_method(original, platform, BASE + "/<>c__DisplayClass32_0",
+        "<SetupCostumeSheet>b__2", "ActorPair(void*,void*,const MethodInfo*)",
+        (".<>f__AnonymousType1`2<" + USER + ",System.Int32>",), 3)
+    rows["same_idol_change"] = pins.shared_method(original, platform, BASE, "<OnCostumeChange>b__31_1",
+        "void(void*,void*,void*,const MethodInfo*)", (CHARACTER, ACTOR), 3)
+    need(rows["same_idol_row"]["return_type"] == f"System.ValueTuple`2<{CHARACTER},{ACTOR}>", "pair_type_differs")
+    return {key: rows[key] for key in OUTFIT_HOOKS}
+
+
 METHODS = {
     "same_idol_live_initialize": (TOP, "InitializeAsync", (PARAM, TOKEN),
                                   "UniTask(void*,void*,void*,const MethodInfo*)"),
@@ -45,6 +70,12 @@ SHEET_CALL = 0x33B0F40
 # that instruction adds to the offset. Entries of the dictionary start behind the array
 # header, which the Android code keeps in the displacement.
 CODE = {
+    "song_cast": ((0x59B8390, 0), (0x33B32E4, 0)),
+    "row_owner": ((0x7E227D8, 0), (0x60877BC, 0)),
+    "row_user": ((0x7E227C8, 0), (0x60877A8, 0)),
+    "row_place": ((0x7E22760, 0), (0x6087734, 0)),
+    "event_new_actor": ((0x51E9510, 0), (0x2B41AC8, 0)),
+    "confirm_owner": ((0x59B65C8, 0), (0x33B13C0, 0)),
     # The step of the sheet goes from the screen with the tabs over its live page to the list.
     "screen_live_page": ((0x59B9A44, 0), (0x33B4AC8, 0)),
     "presenter_list": ((0x65355DC, 0), (0x41B9B8C, 0)), "list_tiles": ((0x59A3228, 0), (0x339BEE0, 0)),
@@ -59,6 +90,7 @@ CODE = {
 }
 # The same offsets as the metadata names them, where the class is not generic.
 FIELDS = {
+    "confirm_owner": (SCREEN + "/<>c__DisplayClass18_0", "<>4__this"),
     "list_tiles": (LIST, "_cells"), "list_cast": (LIST, "_selectedCharacters"),
     "list_places": (LIST, "_requiredSelectedCharacterCount"), "tile_model": (TILE, "<Model>k__BackingField"),
     "model_character": (MODEL, "<Character>k__BackingField"), "model_index": (MODEL, "_selectedIndexProperty"),
@@ -110,12 +142,16 @@ def derive(original, platform):
         need(original.fields(owner)[field]["offset"] == offsets[name], platform + "_field_offset_differs:" + name)
     need(original.fields("Solis.Common.Proto.Transaction.UserCharacter")["characterId_"]["offset"]
          == offsets["character_id"], platform + "_user_character_differs")
+    outfits = outfit_rows(original, platform)
     if platform == "android":
         found = {name: original.method(owner, method, len(types), types) for name, (owner, method, types) in ANDROID.items()}
-        need({name: (int(row["rva"], 16), row["prefix"]) for name, row in found.items()} == header_pins(text),
+        expected = {name: (int(row["rva"], 16), row["prefix"]) for name, row in found.items()}
+        expected.update({name.removeprefix("same_idol_"): (int(row["rva"], 16), row["prefix16"])
+                         for name, row in outfits.items()})
+        need(expected == header_pins(text),
              "android_pins_differ")
         return {}, {}
-    rows = pins.method_rows(original, platform, METHODS)
+    rows = pins.method_rows(original, platform, METHODS) | outfits
     step = original.method(SHEET_STEP[0], SHEET_STEP[1], 0, ())
     need(rows["same_idol_sheet_button"]["rva"] < SHEET_CALL < rows["same_idol_sheet_button"]["rva"] + 0xAC
          and branch_target(original, SHEET_CALL) == int(step["rva"], 16), "ios_sheet_button_differs")
@@ -126,7 +162,7 @@ def derive(original, platform):
 
 
 def main(argv=None):
-    pins.run(__doc__, derive, argv, hooks=HOOKS, prefixes=("same_idol_",))
+    pins.run(__doc__, derive, argv, hooks=HOOKS + OUTFIT_HOOKS, prefixes=("same_idol_",))
 
 
 if __name__ == "__main__":

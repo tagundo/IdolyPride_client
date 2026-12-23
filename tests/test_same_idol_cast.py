@@ -54,3 +54,27 @@ def test_live_check_accepts_one_idol_in_every_place(game):
                 characterIds=["char-a"] * 2, costumeIds=["cos-a"] * 2, hairIds=["hair-a"] * 2)
     call(game, CHECK, **cast)
     assert dump(game[1]) == before
+
+
+def test_live_check_keeps_distinct_costumes_and_hair_for_one_idol(game, schema):
+    import json
+
+    _, state, master, _ = game
+    for table, row in (
+        ("Costume", dict(id="cos-alt", characterId="char-a", costumeTypeId="idol")),
+        ("Hair", dict(id="hair-alt", characterId="char-a", wearableCostumeIds=["cos-alt"], notWearableCostumeIds=[])),
+    ):
+        path = master / (table + ".json")
+        path.write_text(json.dumps([*json.loads(path.read_text()), row]))
+
+    def own_alternate(raw):
+        snapshot = schema.response_type("/api.User/Get").FromString(raw)
+        snapshot.costumes.add(costumeId="cos-alt")
+        snapshot.hairs.add(hairId="hair-alt")
+        return snapshot.SerializeToString()
+
+    state.mutate_snapshot("player", schema.fingerprint, own_alternate)
+    before = dump(state)
+    call(game, CHECK, actionType=3, photoMusicId="music-a", photoStageId="stage-a",
+         characterIds=["char-a", "char-a"], costumeIds=["cos-a", "cos-alt"], hairIds=["hair-a", "hair-alt"])
+    assert dump(state) == before

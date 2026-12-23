@@ -133,7 +133,108 @@ int vm_read_overwrite(unsigned int task, uintptr_t address, uintptr_t size, uint
     *copied = size;
     return 0;
 }
+struct Weak {
+    void *value=nullptr;
+    void *get() const { return value; }
+    void clear() { value=nullptr; }
+    void set(void *object) { value=object; }
+};
+void *roots[8]{};
+int retained=0;
+uint32_t font_strong(void *actor,bool) {
+    for(uint32_t i=1;i<8;++i) if(!roots[i]) { roots[i]=actor; ++retained; return i; }
+    return 0;
+}
+void *weak_get(uint32_t handle) { CHECK(handle<8 && roots[handle]); return roots[handle]; }
+void weak_free(uint32_t handle) { CHECK(weak_get(handle)); roots[handle]=nullptr; --retained; }
 #include "same_idol_hooks.inc"
+// Simulate the sorted sheet projection and the original synchronous Bind callback.
+// A and B alternate. The two wardrobe rows for B are separated by all three As.
+struct Song { char header[0xd8]; Array *cast; };
+struct RowClosure { char header[0x18]; Song *owner; };
+struct Indexed { char header[0x10]; Character *user; int32_t index; };
+struct Confirm { char header[0x10]; Song *owner; };
+struct Replacement { int32_t index; void *old_actor, *new_actor; };
+static_assert(offsetof(Song,cast)==pick::song_cast && offsetof(RowClosure,owner)==pick::row_owner);
+static_assert(offsetof(Indexed,user)==pick::row_user && offsetof(Indexed,index)==pick::row_place);
+static_assert(offsetof(Confirm,owner)==pick::confirm_owner && offsetof(Replacement,new_actor)==pick::event_new_actor);
+struct Look { int costume, hair; };
+Look usual{1,10}, red{2,20}, blue{3,30}, blue_alt{3,31}, green{4,40};
+struct Cell { Song *owner; Character *master; };
+int shared_changes=0, thumbnails=0;
+void outfits_test(Screen &screen) {
+    same_idol_song_original=[](void *,void *,void *,Method *) { return SameIdolTask{}; };
+    same_idol_row_original=[](void *,void *item,Method *) {
+        return ActorPair{static_cast<Indexed *>(item)->user, &usual};
+    };
+    same_idol_actor_original=[](void *,void *,Method *) -> void * { return &usual; };
+    same_idol_change_original=[](void *,void *,void *,Method *) { ++shared_changes; };
+    same_idol_replace_original=[](void *self,void *event,Method *) {
+        auto cell=static_cast<Cell *>(self);
+        ++thumbnails;
+        same_idol_change_hook(cell->owner,cell->master,static_cast<Replacement *>(event)->new_actor,nullptr);
+    };
+    auto &a=screen.kotono, &b=screen.mana;
+    Array cast{{},5,{&a.owned,&b.owned,&a.owned,&b.owned,&a.owned}};
+    Song song{{},&cast}, other{{},&cast};
+    same_idol_song_hook(&song,nullptr,nullptr,nullptr);
+    int order[]={3,1,0,2,4};
+    auto open=[&](Look *const *expected) {
+        RowClosure closure{{},&song};
+        for(int place:order) {
+            Indexed item{{},static_cast<Character *>(cast.items[place]),place};
+            ActorPair pair=same_idol_row_hook(&closure,&item,nullptr);
+            CHECK(pair.character==item.user && pair.actor==expected[place]);
+        }
+    };
+    auto edit=[&](Song &owner,int index,Idol &idol,Look &look) {
+        Cell cell{&owner,&idol.master};
+        Replacement event{index,&usual,&look};
+        same_idol_replace_hook(&cell,&event,nullptr);
+        CHECK(!same_idol_outfits.replacement);
+    };
+    auto play=[&](Look *const *expected) {
+        Confirm first{{},&song}, retry{{},&song};
+        CHECK(same_idol_actor_hook(&first,cast.items[0],nullptr)==expected[0]);
+        for(int run=0;run<2;++run)
+            for(int i=0;i<5;++i) CHECK(same_idol_actor_hook(&retry,cast.items[i],nullptr)==expected[i]);
+    };
+    Look *original[]={&usual,&usual,&usual,&usual,&usual};
+    open(original);
+    edit(song,3,a,blue); edit(song,0,b,green); edit(song,2,a,red); edit(song,3,a,blue_alt);
+    CHECK(shared_changes==0 && thumbnails==4);
+    Look *dressed[]={&red,&usual,&blue_alt,&green,&usual};
+    open(dressed); play(dressed);
+    edit(other,2,a,green); edit(song,5,a,green); edit(song,1,a,green);
+    same_idol_change_hook(&song,&a.master,&green,nullptr);
+    CHECK(shared_changes==4);
+    play(dressed);
+    same_idol_session.on.store(false);
+    edit(song,2,a,green); play(original);
+    CHECK(shared_changes==5);
+    same_idol_session.on.store(true);
+    cast.items[2]=&b.owned; // Same array, new occupant of a dressed place.
+    play(original);
+    CHECK(!retained);
+    cast.items[2]=&a.owned;
+    open(original); edit(song,3,a,blue);
+    CHECK(retained==1);
+    Array changed=cast;
+    song.cast=&changed;
+    open(original); play(original);
+    CHECK(!retained);
+    cast.items[3]=&a.owned; // B is now unique and retains ordinary saving.
+    song.cast=&cast;
+    open(original); edit(song,1,b,blue);
+    CHECK(shared_changes==6);
+    edit(song,2,a,blue);
+    CHECK(retained==1);
+    same_idol_song_hook(&other,nullptr,nullptr,nullptr);
+    CHECK(!retained);
+    play(original);
+    same_idol_outfits.enter(nullptr);
+}
+
 Screen *shown;
 int sheets = 0;
 SameIdolTask original_live(void *self, void *first, void *second, Method *) { CHECK(self == &shown->top && first && second); return {first, 7}; }
@@ -174,6 +275,7 @@ int main() {
     CHECK(screen.stands(0, nullptr) && screen.mana.index.value == -1); // Off until the server has answered.
     poll(1);
     CHECK(asked == 1);
+    outfits_test(screen);
     // The start of the live tab alone made the screen known, before the sheet button is ever touched.
     tap(screen.mana); tap(screen.mana);
     CHECK(screen.stands(0, &screen.mana) && screen.stands(1, &screen.mana));

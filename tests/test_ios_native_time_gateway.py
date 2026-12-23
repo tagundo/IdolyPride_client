@@ -19,7 +19,7 @@ MANAGER, REPLACEMENT, STOP, STACK = 0x20000000, 0x22000000, 0x30000000, 0x400000
 RETURN = bytes.fromhex("c0035fd6")
 EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_reach",
           "same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
-          "same_idol_all_reset")
+          "same_idol_all_reset", "same_idol_song", "same_idol_row", "same_idol_replace", "same_idol_change", "same_idol_actor")
 
 
 def double_bits(value):
@@ -257,6 +257,8 @@ def host_static_verifier(tmp_path_factory):
         "pick_tile": f"image[{rva('same_idol_tile_click')}] ^= 1;",
         "pick_place": f"image[{entries['same_idol_place_reset']['original_callable']}] ^= 1;",
         "pick_sheet": f"put<uint64_t>({entries['same_idol_sheet_button']['slot']}, 1);",
+        "pick_actor": f"image[{rva('same_idol_actor') + 8}] ^= 1;",
+        "pick_row": f"image[{entries['same_idol_row']['gateway']}] ^= 1;",
         "pick_setter": f"image[{rva('same_idol_set_index') + 15}] ^= 1;",
         # A game image of an older release knows none of these gateways.
         "older_image": "".join(f"patch({entries[name]['rva']}, \"{entries[name]['original16'][:8]}\");"
@@ -317,7 +319,8 @@ def test_static_verifier_accepts_the_real_plan_and_rejects_native_relay_tamperin
 
 @pytest.mark.parametrize("damage, failed", [
     ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 15),
-    ("pick_live", 8), ("pick_tile", 8), ("pick_place", 8), ("pick_sheet", 8), ("pick_setter", 8)])
+    ("pick_live", 8), ("pick_tile", 8), ("pick_place", 8), ("pick_sheet", 8), ("pick_setter", 8),
+    ("pick_actor", 8), ("pick_row", 8)])
 def test_static_verifier_only_drops_the_damaged_extra(host_static_verifier, damage, failed):
     result = subprocess.run([str(host_static_verifier), damage], capture_output=True, text=True, timeout=5)
     assert (result.returncode, result.stdout) == (0, f"1 {failed}\n"), result.stderr

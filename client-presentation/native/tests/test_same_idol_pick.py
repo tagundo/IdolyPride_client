@@ -11,10 +11,11 @@ import pytest
 
 NATIVE = Path(__file__).resolve().parents[1]
 IOS = NATIVE.parent / "ios"
-HOOKS = ("live_initialize", "tile_click", "place_reset", "all_reset", "position_sheet")
+OUTFITS = ("song", "row", "replace", "change", "actor")
+HOOKS = ("live_initialize", "tile_click", "place_reset", "all_reset", "position_sheet") + OUTFITS
 
 
-PIN = re.compile(r'inline constexpr Pin (\w+)\{"([\w.`]+)", (0x[0-9a-f]+)u,\s*\{([^}]+)\}\};')
+PIN = re.compile(r'inline constexpr Pin (\w+)\{"([^"]+)", (0x[0-9a-f]+)u,\s*\{([^}]+)\}\};')
 
 
 def test_pins_are_the_entries_of_the_original_library():
@@ -23,7 +24,7 @@ def test_pins_are_the_entries_of_the_original_library():
     if not original.is_file():
         pytest.skip("The original public 6.1.1 native library is unavailable")
     pins = PIN.findall((NATIVE / "same_idol_pick.hpp").read_text())
-    assert len(pins) == 6
+    assert len(pins) == 11
     with original.open("rb") as source:
         data = os.pread(source.fileno(), 64, 0)
         assert data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == 183
@@ -61,10 +62,10 @@ def test_taps_on_a_model_of_the_original_screen(tmp_path, ios):
     assert (result.returncode, result.stdout) == (0, "PASS\n"), result.stderr
 
 
-def test_every_entry_is_compared_before_all_five_hooks_or_none():
+def test_every_entry_is_compared_before_all_hooks_or_none():
     header, hooks = (NATIVE / "same_idol_pick.hpp").read_text(), section()
     pins = {name: rva for name, _, rva, _ in PIN.findall(header)}
-    assert set(pins) == {*HOOKS, "set_selected_index"} and len(set(pins.values())) == 6
+    assert set(pins) == {*HOOKS, "set_selected_index"} and len(set(pins.values())) == 11
     listed = re.search(r"pins\[\] = \{([^}]+)\}", header)[1]
     assert [name.strip().lstrip("&") for name in listed.split(",")] == list(pins)
     install = hooks.split("bool same_idol_install() {", 1)[1].split("\n}\n", 1)[0]
@@ -98,28 +99,28 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     profile = json.loads((IOS / "profile.json").read_text())
     rows = {name: row for name, row in profile["aliases"].items() if name.startswith("same_idol_")}
     hooked = ["same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
-              "same_idol_all_reset"]
-    assert profile["hook_names"][-5:] == hooked and set(rows) == {*hooked, "same_idol_set_index"}
-    # Four functions are the Android ones. The sheet is not: the iOS compiler merged that method
+              "same_idol_all_reset", *("same_idol_" + name for name in OUTFITS)]
+    assert profile["hook_names"][-len(hooked):] == hooked and set(rows) == {*hooked, "same_idol_set_index"}
+    # Nine functions are the Android ones. The sheet is not: the iOS compiler merged that method
     # into the handler of its button and nothing calls the method any more.
     android = {name: method for name, method, _, _ in PIN.findall(header)}
     assert rows["same_idol_sheet_button"]["name"] == "Solis.OutGame.LivePhotographyScreenPresenter.<SetEvent>b__13_0"
     assert {rows[name]["name"] for name in rows if name != "same_idol_sheet_button"} == {
-        android[name] for name in ("live_initialize", "tile_click", "place_reset", "all_reset", "set_selected_index")}
+        android[name] for name in ("live_initialize", "tile_click", "place_reset", "all_reset", "set_selected_index", *OUTFITS)}
     # tools/audit_same_idol_pick.py proved each offset of the header in the iOS code.
     offsets = {name: int(value, 0) for line in re.findall(r"inline constexpr size_t ([^;]+);", header)
                for name, value in re.findall(r"(\w+) = (0x[0-9a-f]+|\d+)", line)}
-    assert len(offsets) == 21 and profile["same_idol_pick"]["field_offsets"] == offsets
+    assert len(offsets) == 27 and profile["same_idol_pick"]["field_offsets"] == offsets
     assert profile["same_idol_pick"]["runtime_verified"] is False
     installer = (IOS / "static_install.hpp").read_text()
     decided = installer.split("unsigned extra_of(", 1)[1].split("\n}\n", 1)[0]
     assert all(f"at==pin::{name}.rva" in decided for name in rows)
     # A swapped pair would hand a place number to the tile hook, so each whole row is compared.
     for name, hook in (("live_initialize", "live"), ("tile_click", "click"), ("place_reset", "reset"),
-                       ("sheet_button", "sheet_button"), ("all_reset", "reset_all")):
+                       ("sheet_button", "sheet_button"), ("all_reset", "reset_all"), *((key, key) for key in OUTFITS)):
         row = f"{{HOOK(same_idol_{name},same_idol_{hook}_hook,same_idol_{hook}_original),extra_pick}},"
         assert installer.count(row) == 1, name
-    assert installer.count("),extra_pick},") == 5
+    assert installer.count("),extra_pick},") == 10
     assert "same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);" in installer
     assert (IOS / "transport.hpp").read_text().count("        poll_same_idol_pick();\n") == 1
 

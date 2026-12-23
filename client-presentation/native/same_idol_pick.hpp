@@ -10,9 +10,9 @@
 //                 remaining place on the tile
 //   position sheet stays closed while equal idols are in the cast, because its
 //                 lookup by character leaves an empty place and then fails
-// Every offset below was read in the disassembly of the pinned Android library;
-// the address beside it is where. tools/audit_same_idol_pick.py proves each of
-// them in the code of both clients. Anything unexpected leaves the original alone.
+// On the later song screen PlaceOutfits maps costume sheet rows back to
+// stage positions and supplies the selected ActorCostume during confirmation.
+// tools/audit_same_idol_pick.py checks the offsets and entries on both platforms.
 #pragma once
 #ifndef IDOLY_DARWIN_BRIDGE
 #include <atomic>
@@ -34,10 +34,21 @@ inline constexpr Pin all_reset{"Solis.OutGame.PhotographyCharacterSelectListPres
     {0xff, 0x03, 0x02, 0xd1, 0xfe, 0x23, 0x00, 0xf9, 0xf8, 0x5f, 0x05, 0xa9, 0xf6, 0x57, 0x06, 0xa9}};
 inline constexpr Pin position_sheet{"Solis.OutGame.LivePhotographyScreenPresenter.OpenCharacterPositionSheetAsync", 0x59b5fccu,
     {0xff, 0x03, 0x02, 0xd1, 0xfe, 0x2b, 0x00, 0xf9, 0xf6, 0x57, 0x06, 0xa9, 0xf4, 0x4f, 0x07, 0xa9}};
+inline constexpr Pin song{"Solis.OutGame.LivePhotographyScreenPresenter.InitializeAsync", 0x59b4b88u,
+    {0xff, 0x43, 0x02, 0xd1, 0xfe, 0x5f, 0x06, 0xa9, 0xf6, 0x57, 0x07, 0xa9, 0xf4, 0x4f, 0x08, 0xa9}};
+inline constexpr Pin row{"Solis.OutGame.LivePhotographyScreenPresenterBase`3/<>c__DisplayClass32_0.<SetupCostumeSheet>b__2", 0x7e22784u,
+    {0xff, 0xc3, 0x00, 0xd1, 0xfe, 0x57, 0x01, 0xa9, 0xf4, 0x4f, 0x02, 0xa9, 0x55, 0x12, 0x01, 0x90}};
+inline constexpr Pin replace{"Solis.OutGame.CostumeSheetPresenter.<Bind>b__5_0", 0x51e94a8u,
+    {0xfe, 0x57, 0xbe, 0xa9, 0xf4, 0x4f, 0x01, 0xa9, 0x95, 0x73, 0x02, 0xf0, 0xa8, 0xf2, 0x44, 0x39}};
+inline constexpr Pin change{"Solis.OutGame.LivePhotographyScreenPresenterBase`3.<OnCostumeChange>b__31_1", 0x6ca19a4u,
+    {0xfe, 0x57, 0xbe, 0xa9, 0xf4, 0x4f, 0x01, 0xa9, 0x08, 0x00, 0x40, 0xf9, 0xf5, 0x03, 0x01, 0xaa}};
+inline constexpr Pin actor{"Solis.OutGame.LivePhotographyScreenPresenter/<>c__DisplayClass18_0.<OnExecuteConfirmSheetAsync>b__0", 0x59b65c4u,
+    {0xfe, 0x4f, 0xbf, 0xa9, 0x00, 0x08, 0x40, 0xf9, 0x60, 0x01, 0x00, 0xb4, 0x08, 0x00, 0x40, 0xf9}};
 // Called, not hooked.
 inline constexpr Pin set_selected_index{"Solis.OutGame.PhotographyCharacterSelectListCellModel.set_SelectedIndex", 0x59a0a98u,
     {0xfe, 0x57, 0xbe, 0xa9, 0xf4, 0x4f, 0x01, 0xa9, 0xf5, 0x35, 0x02, 0xf0, 0xa8, 0xfe, 0x5d, 0x39}};
-inline constexpr const Pin *pins[] = {&live_initialize, &tile_click, &place_reset, &all_reset, &position_sheet, &set_selected_index};
+inline constexpr const Pin *pins[] = {&live_initialize, &tile_click, &place_reset, &all_reset, &position_sheet,
+                                     &song, &row, &replace, &change, &actor, &set_selected_index};
 
 // PhotographyTopScreenPresenter, the screen with the tabs: the page of the live tab. The original sheet goes the
 // same way from the screen to the list (0x59b9a44, 0x59b9a54). The page of the schedule tab is the next field.
@@ -76,6 +87,11 @@ inline bool same_text(const void *left, const void *right) {
         && !std::memcmp(static_cast<const char *>(left) + text_first, static_cast<const char *>(right) + text_first, size_t(size) * 2);
 }
 inline const void *id_of(const void *character) { return character ? at<const void *>(character, character_id) : nullptr; }
+
+// The song screen takes the cast in stage order. Its costume sheet sorts
+// (UserCharacter, index) for display but keeps that original index in each row.
+inline constexpr size_t song_cast = 0xd8, row_owner = 0x18, row_user = 0x10, row_place = 0x18;
+inline constexpr size_t event_new_actor = 0x10, confirm_owner = 0x10;
 
 struct Cast { void *const *places = nullptr; int32_t count = 0; };
 // False for anything but the list the original builds: one entry per place.

@@ -54,6 +54,16 @@ int main(int argc,char**argv){assert(argc>=3);const char*mode=argv[1];const char
         exact(q.enqueue(d,options(),id),Error::ok);const Job*j=q.find(id);assert(j&&j->descriptor.actor_count==2);
         assert(!strcmp(j->descriptor.actors[0].character_id,j->descriptor.actors[1].character_id)&&!strcmp(j->descriptor.actors[1].assets[1],"mdl_live_dress_0"));
         assert(!strcmp(j->descriptor.photo.actors[0].costume_id,j->descriptor.photo.actors[1].costume_id)&&!strcmp(j->descriptor.photo.actors[1].hair_id,"hair-char-0"));
+        // A second job for the same cast can carry different looks, in stage order.
+        strcpy(d.actors[1].assets[1],"mdl_live_dress_1");
+        strcpy(d.photo.actors[1].costume_id,"costume-char-0-alt");
+        strcpy(d.photo.actors[1].hair_id,"hair-char-0-alt");
+        exact(q.enqueue(d,options(),id),Error::ok);
+        q.close();exact(q.open(root,profile),Error::ok);
+        j=q.find(id);assert(j&&!strcmp(j->descriptor.actors[1].assets[1],"mdl_live_dress_1"));
+        assert(!strcmp(j->descriptor.photo.actors[0].costume_id,"costume-char-0"));
+        assert(!strcmp(j->descriptor.photo.actors[1].costume_id,"costume-char-0-alt"));
+        assert(!strcmp(j->descriptor.photo.actors[1].hair_id,"hair-char-0-alt"));
         // The places themselves still have to differ.
         d.actors[1].track_index=0;exact(q.enqueue(d,options(),id),Error::invalid_descriptor);printf("photo_same_idol\n");return 0;
     }
