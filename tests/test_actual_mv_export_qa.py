@@ -2319,3 +2319,20 @@ def test_video_songs_are_hidden_through_the_checkbox_of_the_menu(already):
     run.wait, run.record = (lambda action, _limit, _code: action()), (lambda phase, _value=None: journal.append(phase))
     run.hide_video_songs()
     assert taps == ["tab", *["box"] * (not already), "top"] and journal == ["qa_video_songs_hidden"]
+
+
+@pytest.mark.parametrize("size, kept", [(5000, True), (0, False)])
+def test_the_screen_of_the_game_is_recorded_beside_its_pictures(tmp_path, size, kept):
+    calls, running = [], ["812", "812", ""]
+    run = qa.ActualRun.__new__(qa.ActualRun)
+
+    def adb(*command, binary=False, **_kwargs):
+        calls.append(command)
+        return b"m" * size if binary else running.pop(0) if "pidof" in command else ""
+    run.device, run.proof, run.record = SimpleNamespace(adb=adb), tmp_path, lambda *_: None
+    run.wait = lambda action, _limit, _code: next(value for value in iter(action, 0) if value)
+    run.record_screen()
+    run.keep_screen_recording()
+    # In the background and without the pipes of adb, or the step would wait for the end of the recording.
+    assert "screenrecord --time-limit 180" in calls[0][1] and calls[0][1].endswith("</dev/null >/dev/null 2>&1 &")
+    assert (tmp_path / "game-screen.mp4").exists() is kept

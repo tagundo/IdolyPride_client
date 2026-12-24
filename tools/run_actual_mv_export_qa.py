@@ -616,6 +616,7 @@ FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.jso
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
+SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 GUEST_LOOKS_BEFORE_EXPORT = 4  # The shortest songs end within 96 s, and a closed MV has nothing to export.
@@ -1905,6 +1906,21 @@ class ActualRun:
         self.report["guest_cast"] = {"outfits": fixture["outfits"], "qa_only": True}
         self.record("guest_cast_ready", {"outfits": fixture["outfits"], "calls": len(fixture["rpc_calls"])})
 
+    def record_screen(self):
+        """The screen of the game itself for three minutes, to tell what an export adds from what the game shows."""
+        self.device.adb("shell", "rm -f " + SCREEN_RECORDING + "; screenrecord --time-limit 180 --size 360x760 --bit-rate 4000000 "
+                        + SCREEN_RECORDING + " </dev/null >/dev/null 2>&1 &", check=False)
+        self.screen_recorded_at = time.monotonic()
+
+    def keep_screen_recording(self):
+        """It is evidence only: a guest without a working recorder still keeps its pictures."""
+        self.wait(lambda: True if not self.device.adb("shell", "pidof", "screenrecord", check=False).strip()
+                  else None, 240, "screen_recording_unfinished")
+        raw = self.device.adb("exec-out", "cat", SCREEN_RECORDING, binary=True, check=False, timeout=120)
+        if 1000 < len(raw) <= 128 * 1024 * 1024:
+            (self.proof / "game-screen.mp4").write_bytes(raw)
+        self.record("game_screen_recorded", {"bytes": len(raw)})
+
     def look_at_guests(self):
         """Pictures over one playback, for a person to judge. They prove no export."""
         looks = GUEST_LOOKS if self.args.look_only else GUEST_LOOKS_BEFORE_EXPORT
@@ -1967,6 +1983,8 @@ class ActualRun:
         self.select_song()
         if cast == "own":
             self.dress_guest()
+        if getattr(self.args, "look_only", False) is True:
+            self.record_screen()
         self.live_song_decide_and_view()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         def scene_ready():
@@ -2401,6 +2419,7 @@ class ActualRun:
             if getattr(self.args, "guest_cast", None) is not None:
                 self.look_at_guests()
                 if self.args.look_only:
+                    self.keep_screen_recording()
                     self.report["status"] = "PASS_GUEST_LOOKS_ONLY"
                     return True
             self.server_menu()
