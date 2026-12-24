@@ -1363,37 +1363,21 @@ class ActualRun:
             time.sleep(5)
 
     def select_song(self):
-        """Choose the requested song. A video of it can stand under the same name; only the 3D MV has stages."""
-        for again in (False, True):
-            self.touch_song(again)
-            try:
-                return self.wait(self.stages_shown, 20, "song_without_stages")
-            except Rejected:
-                self.record("qa_mv_video_song_passed_over")
-        raise Rejected("only_a_video_of_the_requested_song")
-
-    def stages_shown(self):
-        snap = self.route_snapshot()
-        return snap is not None and any("PhotographyTopScreen" not in b["path"] and STAGE_CELL_PATH.search(b["path"])
-                                        for b in self.ui.buttons(snap)) or None
-
-    def touch_song(self, again=False):
-        """Touch the requested song in the Live photography song list; `again` passes over the one shown now.
+        """Touch the requested song in the Live photography song list.
 
         The list is scrolled along its observed axis; at an unchanged end it
         reverses once. Every song label seen is reported.
         """
         pattern = re.escape(self.args.song_label)
         seen = self.report.setdefault("photography_song_labels_seen", [])
-        state = {"swipes": 0, "direction": 1, "reversals": 0, "last": None, "list_seen_at": None, "passed": not again}
+        state = {"swipes": 0, "direction": 1, "reversals": 0, "last": None, "list_seen_at": None}
         def attempt():
             snap = self.route_snapshot()
             if snap is None:
                 return None
             candidates = [b for b in self.ui.buttons(snap) if "PhotographyTopScreen" not in b["path"]]
             found = [b for b in candidates if re.search(pattern, b["label"], re.I)]
-            state["passed"] = state["passed"] or bool(candidates and not found)
-            if len(found) == 1 and state["passed"]:
+            if len(found) == 1:
                 return True if self.route_touch(snap, found[0], "qa_mv_song",
                                                 {"label": found[0]["label"], "swipes": state["swipes"]}) else None
             cells = [b for b in candidates if MUSIC_CELL_PATH.search(b["path"]) and b["label"]]
@@ -1639,6 +1623,7 @@ class ActualRun:
         # store). A fresh post-tutorial profile has Photography locked (run 8).
         if getattr(self.args, "viewing_mode", False) is True:
             self.enable_viewing_mode()
+            self.hide_video_songs()
         if getattr(self.args, "no_orientation_wait", False) is True:
             self.disable_orientation_wait()
         if getattr(self.args, "render_scale", None):
@@ -1717,6 +1702,19 @@ class ActualRun:
         self.wait(enabled, 30, "viewing_mode_not_enabled")
         self.device.screenshot("viewing-mode-enabled")
         self.record("viewing_mode_enabled", {"control": "idoly.options.media-mode", "qa_only": True})
+
+    def hide_video_songs(self):
+        """Check the Main UI's own "hide video MVs". A video can stand in the list under the name of the 3D MV."""
+        tab = self.device.android_control({"idoly.nav.content"}, scroll=False)
+        need(tab is not None, "video_songs_content_tab_unavailable")
+        self.device.touch(tab)
+        names = labels("library_hide_video_mv")
+        find = lambda: self.device.android_control(names, cls="android.widget.CheckBox", scrolls=40)
+        if find().get("checked") != "true":
+            self.device.touch(find())
+        self.wait(lambda: True if find().get("checked") == "true" else None, 30, "video_songs_not_hidden")
+        self.record("qa_video_songs_hidden", {"qa_only": True})
+        self.device.scroll_to_top()
 
     def disable_orientation_wait(self, checked="false"):
         """Uncheck the Main UI's own "wait for rotation at MV entry/exit" (Graphics tab).

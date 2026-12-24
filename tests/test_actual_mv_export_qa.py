@@ -1775,7 +1775,6 @@ def test_song_is_found_by_scrolling_the_observed_list(monkeypatch):
     run = route_run(lambda: song_list(pages[state["page"]]), monkeypatch)
     swipes = []
     run.unity_list_swipe = lambda snap, cells, direction: swipes.append(direction) or state.update(page=1)
-    run.stages_shown = lambda: True
     run.select_song()
     assert swipes == [1] and run.taps == [("qa_mv_song", "Bittersweet Echo")]
     assert run.journal[-1]["observation"]["swipes"] == 1
@@ -1789,23 +1788,6 @@ def test_missing_song_reverses_once_at_the_list_end_then_fails(monkeypatch):
     with pytest.raises(qa.Rejected, match="requested_song_not_in_photography_list"):
         run.select_song()
     assert swipes == [1, -1] and run.taps == []
-
-
-def test_a_video_of_the_same_name_is_passed_over(monkeypatch):
-    pages = [["Song A", "Bittersweet Echo"], ["Song B", "Song C"], ["Song C", "Bittersweet Echo"]]
-    state = {"page": 0}
-
-    def snapshot():
-        shown = song_list(pages[state["page"]])
-        if state["page"] == 2 and len(run.taps) == 2:
-            shown["nodes"] += labelled_button(LIVE_SCREEN + "/StageList/Viewport/Content/LivePhotographyStageListCell(Clone)",
-                                              (20, 700, 260, 800), "Stage 1", iid=900)
-        return shown
-    run = route_run(snapshot, monkeypatch)
-    run.unity_list_swipe = lambda snap, cells, direction: state.update(page=min(2, state["page"] + 1))
-    run.select_song()
-    assert state["page"] == 2 and [role for role, _ in run.taps] == ["qa_mv_song", "qa_mv_song"]
-    assert "qa_mv_video_song_passed_over" in [entry["phase"] for entry in run.journal]
 
 
 def confirm_sheet():
@@ -2309,3 +2291,21 @@ def test_the_confirmation_must_name_the_requested_song(asked, shown, error):
         return run.require_decided_song({"nodes": nodes})
     with pytest.raises(qa.Rejected, match=error):
         run.require_decided_song({"nodes": nodes})
+
+
+@pytest.mark.parametrize("already", [False, True])
+def test_video_songs_are_hidden_through_the_checkbox_of_the_menu(already):
+    box, taps, journal = {"checked": str(already).lower()}, [], []
+    run = qa.ActualRun.__new__(qa.ActualRun)
+
+    def control(values, **_kwargs):
+        return {"id": "tab"} if values == {"idoly.nav.content"} else box if values == qa.labels("library_hide_video_mv") else None
+
+    def touch(node):
+        taps.append("tab" if node is not box else "box")
+        if node is box:
+            box["checked"] = "true"
+    run.device = SimpleNamespace(android_control=control, touch=touch, scroll_to_top=lambda: taps.append("top"))
+    run.wait, run.record = (lambda action, _limit, _code: action()), (lambda phase, _value=None: journal.append(phase))
+    run.hide_video_songs()
+    assert taps == ["tab", *["box"] * (not already), "top"] and journal == ["qa_video_songs_hidden"]
