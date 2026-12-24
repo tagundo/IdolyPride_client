@@ -29,7 +29,7 @@ REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-mp4-preview.yml"
 CODEC_WORKFLOW = ".github/workflows/verify-mp4-codecs.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
-VERSION = "2026.12.24.1"
+VERSION = "2026.12.24.2"
 APK = "IdolyPride-Unified-" + VERSION + "-prototype.apk"
 APK_REPORT = APK.removesuffix(".apk") + ".provenance.json"
 VERIFICATION = "MP4-PREVIEW-VERIFICATION.json"
@@ -76,6 +76,8 @@ def update_notes(source):
     """What an owner must read before installing; the guide has the details."""
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
+            "**새로 된 것:**\n\n"
+            "- 360° LIVE에서도 같은 사람을 여러 자리에 세우고 자리마다 다른 옷을 입힐 수 있습니다.\n\n"
             "**2026.12.23.3에서 고친 것 (MP4 내보내기):**\n\n"
             "- iPhone, iPad, Mac의 `fresh_actor_collect_late_route_unrecognized`: IPA에서 캐릭터를 인정하지 않아 모든 곡이 실패하던 문제입니다.\n"
             "- iPhone, iPad, Mac의 보관된 영상 목록이 늘 \"영상 목록을 불러오지 못했습니다\"로 나오던 문제도 고쳤습니다.\n"
@@ -330,7 +332,7 @@ def ios_files(folder, source):
                 need(hashlib.file_digest(incoming, "sha256").hexdigest() == members[row.filename], "ipa_member_bytes_differ")
         app = "Payload/IDOLY PRIDE.app/"
         info = plistlib.loads(archive.read(app + "Info.plist"))
-        need(info.get("CFBundleVersion") == "2026.1224.1", "ipa_preview_version_differs")
+        need(info.get("CFBundleVersion") == "2026.1224.2", "ipa_preview_version_differs")
         need(members[app + "Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer"] == native["post_sign_binary_sha256"]
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")

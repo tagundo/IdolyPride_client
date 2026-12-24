@@ -66,7 +66,7 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     installer = (IOS / "static_install.hpp").read_text()
     for name, hook in HOOKS.items():
         assert installer.count(f"{{HOOK(guest_{name},guest_{hook}_hook,guest_{hook}_original),extra_guests}},") == 1
-    assert "if (extra_failures&extra_pick) extra_failures|=extra_guests;" in installer
+    assert "if (extra_failures&extra_pick) extra_failures|=extra_guests|extra_panorama;" in installer
     assert "guest_tiles_installed.store(!(extra_failures&extra_guests),std::memory_order_release);" in installer
     assert (IOS / "transport.hpp").read_text().count("        announce_guest_tiles();\n") == 1
 

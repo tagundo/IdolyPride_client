@@ -2213,6 +2213,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
              window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
     page = {"scrolled": False, "cast": [], "sheet": True}
+    views = []
 
     def snapshot():
         nodes = []
@@ -2225,7 +2226,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                 nodes += [ui_node("text", cell + "/Number(Clone)", box, text=label, iid=920 + i)] if label else []
             nodes.append(ui_node("button", cell, (20, 600, 100, 680), iid=940))
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 800, 400, 850), text="실행", iid=950))
-        else:
+        elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
         return {**live_page(decide=False), "nodes": nodes}
 
@@ -2234,7 +2235,9 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
             assert node["path"] == ahead.pop(0)
         elif role == "qa_mv_panorama_decided":
             page["sheet"] = len(page["cast"]) < 5
-        elif role != "qa_mv_view":
+        elif role == "qa_mv_view":
+            views.append(role)
+        else:
             page["cast"].append(node["label"])
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
@@ -2247,6 +2250,60 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     run.open_panorama()
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()
+
+
+@pytest.mark.parametrize("client", ["adds", "toggles"])
+def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_path, monkeypatch, client):
+    window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
+    sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
+    ahead = [window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
+    page = {"cast": [], "sheet": True, "dressed_with": None, "touches": 0}
+    views = []
+
+    def snapshot():
+        nodes = []
+        if ahead:
+            nodes.append(ui_node("button", ahead[0], (0, 0, 540, 1140)))
+        elif page["sheet"]:
+            for i in range(5):
+                nodes.append(ui_node("button", sheet + "SheetContainer/Content/SelectedCharacterList/PhotographySelectedCharacterCell"
+                                     + (f" ({i})" if i else "") + "/Button", (17 + 99 * i, 578, 107 + 99 * i, 768), iid=800 + i))
+                if i >= len(page["cast"]):
+                    nodes.append({**ui_node("text", nodes[-1]["path"].replace("/Button", "/Root/UnselectedRoot/NumberLabel"),
+                                            (40 + 99 * i, 640, 90 + 99 * i, 690), iid=850 + i), "text": str(i + 1)})
+                nodes.append(ui_node("button", sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)",
+                                     (20 + 90 * i, 800, 100 + 90 * i, 880), iid=900 + i))
+            nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 1000, 400, 1050), text="결정", iid=950))
+        elif len(views) < 2:  # The first touch on it is lost.
+            nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
+        return {**live_page(decide=False), "nodes": nodes}
+
+    def tap(snap, node, role, index):
+        if role == "qa_mv_panorama_next":
+            assert node["path"] == ahead.pop(0)
+        elif role == "qa_mv_panorama_decided":
+            page["sheet"] = False
+        elif role == "qa_mv_panorama_same":
+            page["touches"] += 1
+            tile = node["instance_id"] - 900
+            if page["touches"] % 2:  # Every second touch is lost.
+                page["cast"].remove(tile) if client == "toggles" and tile in page["cast"] else page["cast"].append(tile)
+        else:
+            views.append(role)
+            assert role == "qa_mv_view"
+        return True
+    run = route_run(snapshot, monkeypatch, iterations=300)
+    run.explorer._tap, run.proof = tap, tmp_path
+    run.route, run.tap_to_start = (lambda *args, **kwargs: True), (lambda snap: None)
+    run.device = SimpleNamespace(screenshot=lambda name: None)
+    run.dress_guest = lambda outfit_touches: page.update(dressed_with=len(page["cast"]))
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    if client == "toggles":  # The original sheet: a second touch takes her away again.
+        with pytest.raises(qa.Rejected, match="panorama_place_was_emptied"):
+            run.open_panorama(same=True)
+        return
+    run.open_panorama(same=True)
+    assert page["cast"] == [0, 0, 1, 1, 2] and page["dressed_with"] == 5 and run.journal[-1]["phase"] == "qa_mv_view"
 
 
 def test_the_server_menu_goes_back_to_its_top_before_the_next_control(monkeypatch):
@@ -2336,3 +2393,41 @@ def test_the_screen_of_the_game_is_recorded_beside_its_pictures(tmp_path, size, 
     # In the background and without the pipes of adb, or the step would wait for the end of the recording.
     assert "screenrecord --time-limit 180" in calls[0][1] and calls[0][1].endswith("</dev/null >/dev/null 2>&1 &")
     assert (tmp_path / "game-screen.mp4").exists() is kept
+
+
+def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch):
+    page = {"at": "song", "touches": 0, "worn": None}
+
+    def snapshot():
+        nodes = {"song": [("/Header/CostumeButton", 453)],
+                 "sheet": [(f"/CostumeSheet(Clone)/CellsRoot/CostumeConfirmCell ({i})/Button", 20 + 100 * i) for i in range(5)] + [("/CostumeSheet(Clone)/Header/Title", 30)],
+                 "change": [(f"/CostumeChangeSheet(Clone)/CostumeInfiniteSnapListCell({i})/CostumeThumbnail/Button", 20 + 100 * i) for i in range(4)]
+                 + [("/CostumeChangeSheet(Clone)/Actions/Execute/TextButtonNormal", 300)]}[page["at"]]
+        return {**live_page(decide=False), "nodes": [ui_node("button", path, (x, 500, x + 60, 560), iid=700 + i) for i, (path, x) in enumerate(nodes)]}
+
+    def tap(snap, node, role, index):
+        page["touches"] += 1
+        if page["touches"] % 3 == 1:
+            return True  # The guest lost it.
+        step = role.removeprefix("qa_mv_costume_")
+        if step == "outfit":
+            page["worn"] = node["path"]
+        else:
+            page["at"] = {"open": "sheet", "place": "change", "apply": "sheet"}[step]
+        return True
+    run = route_run(snapshot, monkeypatch, iterations=300)
+    run.explorer._tap, run.proof = tap, tmp_path
+    closes = []
+
+    def close(way):
+        closes.append(way)
+        if len(closes) == 3:  # BACK does nothing in 360 LIVE, and the flick was lost.
+            page["at"] = "song"
+
+    def adb(*command):
+        close(command[2])
+    run.unity_swipe = lambda snap, a, b, milliseconds: close((a[1] < b[1], milliseconds))
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=adb)
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    run.dress_guest(outfit_touches=3)
+    assert page["at"] == "song" and "ListCell(1)" in page["worn"] and closes == ["keyevent", (True, 250), (True, 900)]

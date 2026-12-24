@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "7afbd3a1c2ad7b4f57e6ce26d2e3d7afe43fe59837df8d4dbe4a6c9525e07119",
+  "profile_sha256": "dfc17b18910a619e040256280431a5d9160b4453f5b899827e4485fe2bced29e",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -205,7 +205,15 @@
     "guest_panorama_list",
     "guest_panorama_tile",
     "guest_panorama_voice",
-    "mp4_actor_solis_late"
+    "mp4_actor_solis_late",
+    "panorama_open",
+    "panorama_click",
+    "panorama_reset",
+    "panorama_reset_all",
+    "panorama_figure",
+    "panorama_row",
+    "panorama_change",
+    "panorama_actor"
   ],
   "entries": {
     "q_set": {
@@ -2257,7 +2265,87 @@
       "patched_entry": "ee20a014",
       "gateway_hex": "30a0009010a23b9110fedfc8500000b400021fd6f657bda90ddf5f17",
       "registration_pointer_slot": 175304720
+    },
+    "panorama_open": {
+      "rva": 53518636,
+      "original16": "f44fbea9fd7b01a9fd430091012800f9",
+      "gateway": 158898480,
+      "slot": 179887856,
+      "original_callable": 158898500,
+      "patched_entry": "01fe9115",
+      "gateway_hex": "30a0009010c23b9110fedfc8500000b400021fd6f44fbea9fa016e16",
+      "registration_pointer_slot": 170311504
+    },
+    "panorama_click": {
+      "rva": 53507676,
+      "original16": "fc6fbaa9fa6701a9f85f02a9f65703a9",
+      "gateway": 158898512,
+      "slot": 179887864,
+      "original_callable": 158898532,
+      "patched_entry": "bd089215",
+      "gateway_hex": "30a0009010e23b9110fedfc8500000b400021fd6fc6fbaa93ef76d16",
+      "registration_pointer_slot": 170311024
+    },
+    "panorama_reset": {
+      "rva": 53510672,
+      "original16": "ff4302d1fa6704a9f85f05a9f65706a9",
+      "gateway": 158898544,
+      "slot": 179887872,
+      "original_callable": 158898564,
+      "patched_entry": "d8059215",
+      "gateway_hex": "30a0009010023c9110fedfc8500000b400021fd6ff4302d123fa6d16",
+      "registration_pointer_slot": 170311048
+    },
+    "panorama_reset_all": {
+      "rva": 53510112,
+      "original16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "gateway": 158898576,
+      "slot": 179887880,
+      "original_callable": 158898596,
+      "patched_entry": "6c069215",
+      "gateway_hex": "30a0009010223c9110fedfc8500000b400021fd6ff8302d18ff96d16",
+      "registration_pointer_slot": 170311040
+    },
+    "panorama_figure": {
+      "rva": 54136108,
+      "original16": "ffc302d1fa6706a9f85f07a9f65708a9",
+      "gateway": 158898608,
+      "slot": 179887888,
+      "original_callable": 158898628,
+      "patched_entry": "21a38f15",
+      "gateway_hex": "30a0009010423c9110fedfc8500000b400021fd6ffc302d1da5c7016",
+      "registration_pointer_slot": 170329424
+    },
+    "panorama_row": {
+      "rva": 53525520,
+      "original16": "ff0301d1f65701a9f44f02a9fd7b03a9",
+      "gateway": 158898640,
+      "slot": 179887896,
+      "original_callable": 158898660,
+      "patched_entry": "70f79115",
+      "gateway_hex": "30a0009010623c9110fedfc8500000b400021fd6ff0301d18b086e16",
+      "registration_pointer_slot": 170311736
+    },
+    "panorama_change": {
+      "rva": 53525480,
+      "original16": "fd7bbfa9fd030091e10000b4002c40f9",
+      "gateway": 158898672,
+      "slot": 179887904,
+      "original_callable": 158898692,
+      "patched_entry": "82f79115",
+      "gateway_hex": "30a0009010823c9110fedfc8500000b400021fd6fd7bbfa979086e16",
+      "registration_pointer_slot": 170311728
+    },
+    "panorama_actor": {
+      "rva": 53550332,
+      "original16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "gateway": 158898704,
+      "slot": 179887912,
+      "original_callable": 158898724,
+      "patched_entry": "45df9115",
+      "gateway_hex": "30a0009010a23c9110fedfc8500000b400021fd6f657bda9b6206e16",
+      "registration_pointer_slot": 170312832
     }
   },
-  "profile_header_sha256": "b63e6ceb3187f16012f54795e0fe37a85ba3f2997c07514704d335d9e7095c67"
+  "profile_header_sha256": "b350f304f357f4d37f0ffa0c87ca869a6160ab18a222024e052fed62968e5b48"
 }

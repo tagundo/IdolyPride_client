@@ -172,9 +172,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "b63e6ceb3187f16012f54795e0fe37a85ba3f2997c07514704d335d9e7095c67"
+    assert hashlib.sha256(header).hexdigest() == "b350f304f357f4d37f0ffa0c87ca869a6160ab18a222024e052fed62968e5b48"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 292 and len(plan["entries"]) == 199
+    assert len(profile["aliases"]) == 300 and len(plan["entries"]) == 207
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -230,15 +230,31 @@ SAME_IDOL_APPENDED = ('same_idol_live_initialize', 'same_idol_tile_click', 'same
                       'same_idol_change', 'same_idol_actor')
 GUEST_APPENDED = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 'guest_panorama_list', 'guest_panorama_tile',
                   'guest_panorama_voice')
+PANORAMA_APPENDED = ('panorama_open', 'panorama_click', 'panorama_reset', 'panorama_reset_all',
+                  'panorama_figure', 'panorama_row', 'panorama_change', 'panorama_actor')
 ACTOR_APPENDED = ('mp4_actor_solis_late',)
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
 
 
+def before_panorama(profile):
+    """The exact profile before one idol could take several places in 360 LIVE; no earlier gateway moved."""
+    import json
+    old = copy.deepcopy(profile)
+    assert tuple(old['hook_names'][-8:]) == PANORAMA_APPENDED
+    del old['hook_names'][-8:], old['panorama_pick']
+    for name in PANORAMA_APPENDED:
+        del old['aliases'][name]
+    old['gateway_region']['bytes'] -= 8 * 32
+    old['slot_region']['bytes'] -= 8 * 8
+    assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == '7afbd3a1c2ad7b4f57e6ce26d2e3d7afe43fe59837df8d4dbe4a6c9525e07119'
+    return old
+
+
 def before_actor(profile):
     """The exact profile before the game's own actors could be exported; no earlier gateway moved."""
     import json
-    old = copy.deepcopy(profile)
+    old = before_panorama(profile)
     assert tuple(old['hook_names'][-1:]) == ACTOR_APPENDED
     del old['hook_names'][-1:], old['aliases'][ACTOR_APPENDED[0]]
     old['gateway_region']['bytes'] -= 32
@@ -308,7 +324,7 @@ def before_phone_subtitles(profile):
 
 
 def header_before_phone_subtitles(plan):
-    header = re.sub(r'^(inline constexpr Entry (?:same_idol|guest|mp4_actor_solis)_\w+\{[^\n]+\};|    (?:same_idol|guest|mp4_actor_solis)_\w+,)\n', '', p.render_header(plan).decode(), flags=re.M)
+    header = re.sub(r'^(inline constexpr Entry (?:same_idol|guest|panorama|mp4_actor_solis)_\w+\{[^\n]+\};|    (?:same_idol|guest|panorama|mp4_actor_solis)_\w+,)\n', '', p.render_header(plan).decode(), flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf'
     header = re.sub(r'^(inline constexpr Entry (?:label|photo|resource)_\w+\{[^\n]+\};|    (?:label|photo|resource)_\w+,)\n', '', header, flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5'
@@ -324,7 +340,7 @@ def test_the_original_binary_audit_knows_the_current_profile(monkeypatch):
     profile, plan = p.load_profile(), p.make_plan()
     before = copy.deepcopy(profile)
     assert audit.audit_profile(profile, plan) == [
-        *ACTOR_APPENDED, *GUEST_APPENDED, *SAME_IDOL_APPENDED, *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
+        *PANORAMA_APPENDED, *ACTOR_APPENDED, *GUEST_APPENDED, *SAME_IDOL_APPENDED, *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
     assert profile == before
     for change in (lambda: profile['hook_names'].append('phone_later'),
                    lambda: profile['aliases']['mp4_director_play'].update(rva=4)):
@@ -571,8 +587,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 199 * 32
-    assert profile["slot_region"]["bytes"] == 199 * 8
+    assert profile["gateway_region"]["bytes"] == 207 * 32
+    assert profile["slot_region"]["bytes"] == 207 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -618,8 +634,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 199 * 32
-    assert original["slot_region"]["bytes"] == 199 * 8
+    assert original["gateway_region"]["bytes"] == 207 * 32
+    assert original["slot_region"]["bytes"] == 207 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -1053,7 +1069,7 @@ def test_photo_and_label_gateways_follow_and_leave_every_earlier_one_alone():
 def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
     import json
     plan = p.make_plan()
-    assert tuple(plan['hook_names'][182:]) == SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED
+    assert tuple(plan['hook_names'][182:]) == SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED + PANORAMA_APPENDED
     earlier = [(name, plan['entries'][name]) for name in plan['hook_names'][:182]]
     assert hashlib.sha256(json.dumps(earlier).encode()).hexdigest() == '04443857bea074116d68b91b0948aabcd86b62b62297ae194455f01a198ef80d'
     first = p.load_profile()['gateway_region']['rva']
@@ -1063,7 +1079,7 @@ def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
 
 
 @pytest.mark.parametrize('installed', [True, False])
-@pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED + SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED)
+@pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED + SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED + PANORAMA_APPENDED)
 def test_optional_gateways_keep_every_argument_and_the_result_address(name, installed):
     """Execute the packaged branch to the hook, and the original's own start while the slot is empty."""
     unicorn = pytest.importorskip('unicorn')
@@ -1102,5 +1118,7 @@ def test_optional_gateways_keep_every_argument_and_the_result_address(name, inst
               'same_idol_song': 0xa0, 'same_idol_row': 0x40, 'same_idol_replace': 0x30,
               'same_idol_change': 0x30, 'same_idol_actor': 0x20,
               'guest_collection_new': 0x30, 'guest_tile_new': 0x40, 'guest_voice_wait': 0x10, 'guest_panorama_list': 0x40,
-              'guest_panorama_tile': 0x40, 'guest_panorama_voice': 0x10, 'mp4_actor_solis_late': 0x30}
+              'guest_panorama_tile': 0x40, 'guest_panorama_voice': 0x10, 'mp4_actor_solis_late': 0x30,
+              'panorama_open': 0x20, 'panorama_click': 0x60, 'panorama_reset': 0x90, 'panorama_reset_all': 0xa0, 'panorama_figure': 0xb0,
+              'panorama_row': 0x40, 'panorama_change': 0x10, 'panorama_actor': 0x30}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

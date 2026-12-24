@@ -159,6 +159,13 @@ def test_invalid_or_unverified_scene_and_cast_is_rejected_without_state_changes(
     assert dump(game[1]) == before
 
 
+def test_a_person_may_stand_in_several_places(game):
+    before = dump(game[1])
+    call(game, CHECK, **(cast(game) | {"characterIds": ["char-0", "char-0", "char-2"],
+        "costumeIds": ["costume-0", "costume-0", "costume-2"], "hairIds": ["hair-0", "hair-0", "hair-2"]}))
+    assert dump(game[1]) == before
+
+
 def test_hair_compatibility_is_enforced_without_touching_snapshot(game):
     rewrite(game, "Hair", lambda rows: rows[0].update(notWearableCostumeIds=["costume-0"]))
     before = dump(game[1])

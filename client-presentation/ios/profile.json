@@ -5886,6 +5886,201 @@
       "registration_pointer_slot_rva": 175304720,
       "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
       "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "panorama_open": {
+      "name": "Solis.OutGame.PanoramaCharacterSelectSheetPresenter.InitializeCharacterList",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9022,
+      "metadata_method_index": 44224,
+      "token_row": 44225,
+      "rva": 53518636,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "selectDataPresenter",
+          "metadata_type_index": 68149,
+          "type_name": "Solis.OutGame.PhotographySelectDataPresenter"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170311504,
+      "prefix16": "f44fbea9fd7b01a9fd430091012800f9",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "panorama_click": {
+      "name": "Solis.OutGame.PanoramaCharacterSelectListPresenter.OnClickCell",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9010,
+      "metadata_method_index": 44164,
+      "token_row": 44165,
+      "rva": 53507676,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "cell",
+          "metadata_type_index": 91425,
+          "type_name": ".PanoramaCharacter"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170311024,
+      "prefix16": "fc6fbaa9fa6701a9f85f02a9f65703a9",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "panorama_reset": {
+      "name": "Solis.OutGame.PanoramaCharacterSelectListPresenter.ResetCell",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9010,
+      "metadata_method_index": 44167,
+      "token_row": 44168,
+      "rva": 53510672,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "selectedListIndex",
+          "metadata_type_index": 61162,
+          "type_name": "System.Int32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170311048,
+      "prefix16": "ff4302d1fa6704a9f85f05a9f65706a9",
+      "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "panorama_reset_all": {
+      "name": "Solis.OutGame.PanoramaCharacterSelectListPresenter.ResetCells",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9010,
+      "metadata_method_index": 44166,
+      "token_row": 44167,
+      "rva": 53510112,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170311040,
+      "prefix16": "ff8302d1fc6f04a9fa6705a9f85f06a9",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "panorama_figure": {
+      "name": "Solis.OutGame.PhotographySelectedCharacterListPresenter.SetSDCharacterAsync",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9498,
+      "metadata_method_index": 46464,
+      "token_row": 46465,
+      "rva": 54136108,
+      "return_type_index": 76556,
+      "parameters": [
+        {
+          "name": "index",
+          "metadata_type_index": 61162,
+          "type_name": "System.Int32"
+        },
+        {
+          "name": "userCharacter",
+          "metadata_type_index": 76986,
+          "type_name": "Solis.Common.Proto.Transaction.UserCharacter"
+        },
+        {
+          "name": "actorCostume",
+          "metadata_type_index": 48151,
+          "type_name": "Solis.Common.Data.ActorCostume"
+        },
+        {
+          "name": "ct",
+          "metadata_type_index": 50712,
+          "type_name": "System.Threading.CancellationToken"
+        },
+        {
+          "name": "isOriginal",
+          "metadata_type_index": 50298,
+          "type_name": "System.Boolean"
+        }
+      ],
+      "parameter_count": 5,
+      "method_flags": 134,
+      "return_type": "Cysharp.Threading.Tasks.UniTask",
+      "registration_pointer_slot_rva": 170329424,
+      "prefix16": "ffc302d1fa6706a9f85f07a9f65708a9",
+      "native_abi": "UniTask(void*,int32_t,void*,void*,void*,bool,const MethodInfo*)"
+    },
+    "panorama_row": {
+      "name": "Solis.OutGame.PanoramaCharacterSelectSheetPresenter.<SetupCostumeSheet>b__32_2",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9022,
+      "metadata_method_index": 44253,
+      "token_row": 44254,
+      "rva": 53525520,
+      "return_type_index": 43181,
+      "parameters": [
+        {
+          "name": "character",
+          "metadata_type_index": 6970,
+          "type_name": ".<>f__AnonymousType1`2<Solis.Common.Proto.Transaction.UserCharacter,System.Int32>"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.ValueTuple`2<Solis.Common.Proto.Master.Character,Solis.Common.Data.ActorCostume>",
+      "registration_pointer_slot_rva": 170311736,
+      "prefix16": "ff0301d1f65701a9f44f02a9fd7b03a9",
+      "native_abi": "ActorPair(void*,void*,const MethodInfo*)"
+    },
+    "panorama_change": {
+      "name": "Solis.OutGame.PanoramaCharacterSelectSheetPresenter.<OnOpenCostumeChangeSheet>b__31_2",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9022,
+      "metadata_method_index": 44252,
+      "token_row": 44253,
+      "rva": 53525480,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "character",
+          "metadata_type_index": 51331,
+          "type_name": "Solis.Common.Proto.Master.Character"
+        },
+        {
+          "name": "actorCostume",
+          "metadata_type_index": 48151,
+          "type_name": "Solis.Common.Data.ActorCostume"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170311728,
+      "prefix16": "fd7bbfa9fd030091e10000b4002c40f9",
+      "native_abi": "void(void*,void*,void*,const MethodInfo*)"
+    },
+    "panorama_actor": {
+      "name": "Solis.OutGame.PanoramaMusicSelectScreenPresenter/<>c__DisplayClass17_0.<OnExecuteConfirmSheetAsync>b__0",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 9038,
+      "metadata_method_index": 44390,
+      "token_row": 44391,
+      "rva": 53550332,
+      "return_type_index": 48151,
+      "parameters": [
+        {
+          "name": "x",
+          "metadata_type_index": 76986,
+          "type_name": "Solis.Common.Proto.Transaction.UserCharacter"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 131,
+      "return_type": "Solis.Common.Data.ActorCostume",
+      "registration_pointer_slot_rva": 170312832,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void*(void*,void*,const MethodInfo*)"
     }
   },
   "hook_names": [
@@ -6087,7 +6282,15 @@
     "guest_panorama_list",
     "guest_panorama_tile",
     "guest_panorama_voice",
-    "mp4_actor_solis_late"
+    "mp4_actor_solis_late",
+    "panorama_open",
+    "panorama_click",
+    "panorama_reset",
+    "panorama_reset_all",
+    "panorama_figure",
+    "panorama_row",
+    "panorama_change",
+    "panorama_actor"
   ],
   "segments": {
     "__TEXT": {
@@ -6129,12 +6332,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 6368,
+    "bytes": 6624,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1592,
+    "bytes": 1656,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {
@@ -6584,6 +6787,26 @@
       "text_first": 20,
       "array_length": 24,
       "array_first": 32
+    },
+    "original_calls_forwarded_at_most_once": true,
+    "runtime_verified": false
+  },
+  "panorama_pick": {
+    "schema": 1,
+    "scope": "Sheet that picks the performers and outfits of a 360 LIVE, only while the server allows it",
+    "field_offsets": {
+      "sheet_figures": 56,
+      "sheet_list": 64,
+      "list_pages": 48,
+      "list_cast": 184,
+      "list_places": 200,
+      "page_model": 48,
+      "model_item": 16,
+      "item_tiles": 16,
+      "tile_index": 16,
+      "tile_character": 24,
+      "list_draw": 856,
+      "list_draw_method": 864
     },
     "original_calls_forwarded_at_most_once": true,
     "runtime_verified": false
