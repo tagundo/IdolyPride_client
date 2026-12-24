@@ -118,7 +118,7 @@ def test_environment_evidence_and_bounded_redacted_logs_are_always_retained():
                      "cmd gpu vkjson", "wm size", "dumpsys media.audio_flinger", "com.android.documentsui",
                      "docker logs", "dmesg", "logcat -d -b all", 'grep -viE "$REDACT"', "tail -c 8388608"):
         assert evidence in runtime
-    uploads = re.findall(r"- name: [^\n]+\n\s+if: always\(\) && steps\.claim\.outcome == 'success'\n\s+uses: actions/upload-artifact@v4\n\s+with:\n\s+name: ([^\n]+)", runtime)
+    uploads = re.findall(r"- name: [^\n]+\n\s+if: always\(\) && steps\.claim\.outputs\.taken == 'yes'\n\s+uses: actions/upload-artifact@v4\n\s+with:\n\s+name: ([^\n]+)", runtime)
     assert uploads == ["redroid-actual-mv-proof-${{ matrix.case }}-${{ github.sha }}-${{ github.run_attempt }}",
                        "redroid-actual-mv-movie-${{ matrix.case }}-${{ github.sha }}-${{ github.run_attempt }}"]
     assert "!${{ runner.temp }}/redroid-mv-evidence/video/" in runtime
@@ -150,7 +150,7 @@ def test_workflow_is_valid_yaml_when_a_parser_is_available():
                                         + GAPPS_RELEASE + "/" + GAPPS_RELEASE + ".zip"}
     names = [step.get("name", "") for step in runtime["steps"]]
     settle = next(step for step in runtime["steps"] if step.get("name", "").startswith("Let Google Play services settle"))
-    assert settle["if"] == "env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outcome == 'success'" and settle["continue-on-error"] is True
+    assert settle["if"] == "env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outputs.taken == 'yes'" and settle["continue-on-error"] is True
     assert names.index(boot["name"]) < names.index(settle["name"]) < names.index(
         next(step["name"] for step in runtime["steps"] if step.get("id") == "probe"))
 
@@ -228,7 +228,7 @@ def test_derived_image_is_local_from_the_pinned_digest_and_boots_with_the_same_p
 def test_google_play_services_settle_is_bounded_recorded_and_never_blocks_the_game():
     runtime = job("actual-game-redroid")
     settle = runtime[runtime.index("- name: Let Google Play services settle"):runtime.index("- name: Record redroid environment")]
-    assert "if: env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outcome == 'success'\n        continue-on-error: true\n        timeout-minutes: 10\n" in settle
+    assert "if: env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outputs.taken == 'yes'\n        continue-on-error: true\n        timeout-minutes: 10\n" in settle
     assert "LIMIT=180" in settle and 'while [ $((SECONDS - start)) -lt "$LIMIT" ]; do' in settle
     assert "pm path com.google.android.gms 2> /dev/null" in settle and "pidof com.google.android.gms.persistent" in settle
     assert "for package in com.google.android.gms com.google.android.gsf com.android.vending; do" in settle
@@ -409,12 +409,12 @@ def test_game_step_prepares_the_completed_opening_fixture_and_the_x86_workflow_d
 
 
 def test_one_suitable_machine_plays_and_a_run_without_any_fails():
-    machine, claim, *rest = runtime_steps()
+    machine, offer, claim, *rest = runtime_steps()
     assert machine["id"] == "machine" and "setarch linux32 true" in machine["run"]
-    assert claim["id"] == "claim" and claim["continue-on-error"] is True
-    assert claim["if"] == "steps.machine.outputs.suitable == 'yes'"
-    assert claim["with"]["name"] == "redroid-machine-${{ matrix.case }}-${{ github.run_attempt }}"
-    assert rest and all(step["if"].endswith("steps.claim.outcome == 'success'") for step in rest)
+    assert offer["if"] == claim["if"] == "steps.machine.outputs.suitable == 'yes'"
+    assert offer["with"]["name"] == claim["env"]["OFFER"] + "${{ matrix.host }}"
+    assert claim["id"] == "claim" and "sort_by(.created_at, .name) | .[0].name" in claim["run"]
+    assert rest and all(step["if"].endswith("steps.claim.outputs.taken == 'yes'") for step in rest)
     game = next(step for step in rest if step.get("id") == "game")
     assert "continue-on-error" not in game  # A failed game fails the run.
     last = text()[text().index("  game-was-played:"):]
