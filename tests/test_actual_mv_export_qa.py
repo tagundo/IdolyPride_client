@@ -2273,9 +2273,19 @@ def test_the_pictures_before_an_export_leave_time_in_a_short_song(monkeypatch, l
     monkeypatch.setattr(qa.time, "sleep", slept.append)
     runner = qa.ActualRun.__new__(qa.ActualRun)
     runner.args, runner.report, runner.record = SimpleNamespace(look_only=look_only), {}, lambda *_: None
-    runner.device = SimpleNamespace(screenshot=taken.append)
+    runner.device = SimpleNamespace(screenshot=taken.append, adb=lambda *_args, **_kwargs: "5664\n")
     runner.look_at_guests()
     assert len(taken) == runner.report["guest_looks"] == looks and (look_only or sum(slept) <= 20)
+
+
+@pytest.mark.parametrize("pids", [["5664", "5664", ""], ["5664", "14971"], [""]])
+def test_a_game_that_ended_during_the_pictures_does_not_pass(monkeypatch, pids):
+    monkeypatch.setattr(qa.time, "sleep", lambda _seconds: None)
+    runner, left = qa.ActualRun.__new__(qa.ActualRun), list(pids)
+    runner.args, runner.report, runner.record = SimpleNamespace(look_only=True), {}, lambda *_: None
+    runner.device = SimpleNamespace(screenshot=lambda _name: None, adb=lambda *_args, **_kwargs: left.pop(0) if len(left) > 1 else left[0])
+    with pytest.raises(qa.Rejected, match="game_process_exited"):
+        runner.look_at_guests()
 
 
 @pytest.mark.parametrize("asked, shown, error", [

@@ -1908,8 +1908,11 @@ class ActualRun:
     def look_at_guests(self):
         """Pictures over one playback, for a person to judge. They prove no export."""
         looks = GUEST_LOOKS if self.args.look_only else GUEST_LOOKS_BEFORE_EXPORT
+        pid = lambda: self.device.adb("shell", "pidof", PACKAGE, check=False).strip()
+        process = pid()
         for number in range(looks):
             self.device.screenshot(f"guest-look-{number:02}")
+            need(process and pid() == process, "game_process_exited")  # The app starts again by itself.
             time.sleep(GUEST_LOOK_SECONDS)
         self.report["guest_looks"] = looks
         self.record("guest_looks_taken")
