@@ -94,7 +94,8 @@ def test_controller_waits_for_live_game_and_resumes_without_recreating_it(tmp_pa
                 "beginPending", "gameResumed", "gamePaused", "gameStarted", "gameStopped", "suspendForLifecycle",
                 "resumeForLifecycle", "togglePause", "requestPause", "requestResume", "focusChanged", "gameDestroyed", "cancel",
                 "requestQueueRun", "bringQueueToForeground", "serverMenuOpening", "serverMenuOpenFailed", "geometryChanged",
-                "invalidateQueueSelection", "observeGameOwner", "cancelFrom", "geometryFreeStage"]]
+                "invalidateQueueSelection", "observeGameOwner", "cancelFrom", "geometryFreeStage", "holdOrientation", "orientationRequested",
+                "backgroundQueueHasWork"]]
     selected += [method(source, "requestStart", 1), method(source, "requestEnqueue", 1)]
     prefix = r'''package game.qualiarts.idolypride.localserver;
 import java.io.*;import java.nio.file.*;import java.lang.ref.WeakReference;import java.util.*;
@@ -111,7 +112,11 @@ public final class ControllerHarness {
     boolean optBoolean(String k){return Boolean.TRUE.equals(map.get(k));}
     String optString(String k,String d){return map.containsKey(k)?map.get(k).toString():d;}}
   static class Handler {int scheduled;void postDelayed(Runnable r,long delay){scheduled++;}void removeCallbacks(Runnable r){}}
-  static class Activity {Intent intent;boolean destroyed,finishing,multiWindow;boolean isDestroyed(){return destroyed;}boolean isFinishing(){return finishing;}
+  static class ActivityInfo {static final int SCREEN_ORIENTATION_UNSPECIFIED=-1,SCREEN_ORIENTATION_LANDSCAPE=0;}
+  static boolean orientationHeld,orientationApplying;static int gameOrientation=-1;
+  static class Activity {Intent intent;boolean destroyed,finishing,multiWindow;int shown=-1;
+    int getRequestedOrientation(){return shown;}void setRequestedOrientation(int v){if(orientationRequested(this,v))shown=v;}
+    boolean isDestroyed(){return destroyed;}boolean isFinishing(){return finishing;}
     boolean isInMultiWindowMode(){return multiWindow;}
     void startActivity(Intent i){intent=i;}}
   static class Intent {static final int FLAG_ACTIVITY_REORDER_TO_FRONT=1,FLAG_ACTIVITY_SINGLE_TOP=2;int flags;Class<?> target;
@@ -221,6 +226,22 @@ public final class ControllerHarness {
     beginPending();require(!pendingQueueRun&&starts==startsBeforeQueue,"expired foreground bookkeeping clears without invoking a one-shot exporter");
     gameDestroyed(photo);
     require(cancelOrigins.get(cancelOrigins.size()-1).equals("game_destroyed"),"a destroyed game owner attributes its cancel");
+    // The game asks for portrait (1) and landscape (6) while an export closes and opens its scenes.
+    JSONObject queueBefore=lastQueue;Activity turning=new Activity();game=new WeakReference<>(turning);last=new JSONObject();lastQueue=new JSONObject();pendingQueueRun=false;pending=null;
+    turning.setRequestedOrientation(6);holdOrientation(turning);require(turning.shown==6&&!orientationHeld,"ordinary play turns as the game likes");
+    last=new JSONObject().put("phase","preparing_audio").put("job_stage","scene_acquire");holdOrientation(turning);
+    require(turning.shown==0&&orientationHeld,"an export holds landscape");
+    for(String phase:new String[]{"rendering","finishing"}){last=new JSONObject().put("phase",phase);turning.setRequestedOrientation(1);turning.setRequestedOrientation(6);holdOrientation(turning);
+      require(turning.shown==0,"the scenes of an export never turn the window: "+phase);}
+    last=new JSONObject().put("phase","failed").put("job_stage","restore_retire");turning.setRequestedOrientation(1);holdOrientation(turning);
+    require(turning.shown==0,"the first scene is still being opened again");
+    last=new JSONObject().put("phase","failed").put("job_stage","idle");holdOrientation(turning);
+    require(turning.shown==1&&!orientationHeld,"afterwards the last wish of the game is shown");
+    turning.setRequestedOrientation(6);require(turning.shown==6,"and later ones again");
+    lastQueue=new JSONObject().put("running",true);holdOrientation(turning);turning.setRequestedOrientation(1);require(turning.shown==0,"a queue holds it between its jobs");
+    lastQueue=new JSONObject();holdOrientation(turning);require(turning.shown==1,"and lets go after the last");
+    lastQueue=queueBefore;
+    Activity other=new Activity();other.setRequestedOrientation(1);require(other.shown==1,"another window is never held");
     Activity rotating=new Activity();game=new WeakReference<>(rotating);last=new JSONObject();
     resumed=true;stopped=false;gameFocused=true;foregroundSelectionReady=false;allowNative=true;
     gamePaused(rotating);allowNative=false;

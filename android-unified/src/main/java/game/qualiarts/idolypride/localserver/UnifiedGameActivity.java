@@ -88,6 +88,11 @@ public final class UnifiedGameActivity extends com.google.firebase.MessagingUnit
         }
     }
 
+    /** Unity turns the window through this call; an MP4 export keeps one orientation until it is over. */
+    @Override public void setRequestedOrientation(int orientation) {
+        if (UnifiedMP4Export.orientationRequested(this, orientation)) super.setRequestedOrientation(orientation);
+    }
+
     /** The configuration fields that move or resize the game surface. */
     private static int[] windowShape(Configuration c) {
         return c == null ? null : new int[] {c.orientation, c.screenWidthDp, c.screenHeightDp,
