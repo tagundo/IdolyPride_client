@@ -21,7 +21,7 @@ EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_re
           "same_idol_live_initialize", "same_idol_tile_click", "same_idol_place_reset", "same_idol_sheet_button",
           "same_idol_all_reset", "same_idol_song", "same_idol_row", "same_idol_replace", "same_idol_change", "same_idol_actor",
           "guest_collection_new", "guest_tile_new", "guest_voice_wait", "guest_panorama_list", "guest_panorama_tile",
-          "guest_panorama_voice")
+          "guest_panorama_voice", "mp4_actor_solis_late")
 
 
 def double_bits(value):
@@ -322,7 +322,7 @@ def test_static_verifier_accepts_the_real_plan_and_rejects_native_relay_tamperin
 
 
 @pytest.mark.parametrize("damage, failed", [
-    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 31),
+    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 63),
     ("pick_live", 8), ("pick_tile", 8), ("pick_place", 8), ("pick_sheet", 8), ("pick_setter", 8),
     ("pick_actor", 8), ("pick_row", 8),
     ("guest_tile", 16), ("guest_voice", 16)])

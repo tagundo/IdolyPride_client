@@ -3567,9 +3567,7 @@ bool mp4_actor_present_node(mp4actor::PresentationInventory& i,void* object,cons
     for(size_t n=0;n<i.node_count;++n)if(i.nodes[n].object==object)return i.nodes[n].schema==schema;
     if(i.node_count==256)return false;i.nodes[i.node_count++]={object,schema};return true;
 }
-#ifndef IDOLY_DARWIN_BRIDGE
 mp4actor::MonoCallback mp4_actor_solis_late_original=nullptr;
-#endif
 bool mp4_actor_present_callback_route(void* object,mp4actor::MonoPhase phase){
     if(!object||!font_method)return false;
     const char* name=phase==mp4actor::MonoPhase::actor_update?"Update":phase==mp4actor::MonoPhase::foot_apply?"ApplyJob":"LateUpdate";
@@ -3580,12 +3578,9 @@ bool mp4_actor_present_callback_route(void* object,mp4actor::MonoPhase phase){
         case mp4actor::MonoPhase::actor_update:return expected(mp4_actor_profile.actor_update);
         case mp4actor::MonoPhase::actor_late:return expected(mp4_actor_profile.actor_late)
             ||expected(mp4_actor_profile.derived_late_ref)||expected(mp4_actor_profile.derived_late_shared)
-#ifndef IDOLY_DARWIN_BRIDGE
             // The SolisActorController override is accepted only while its
             // own hook gates the whole body (nested derived/base forward once).
-            ||(mp4_actor_solis_late_original&&pointer==image_base+pin::mp4_actor_solis_late.rva)
-#endif
-            ;
+            ||(mp4_actor_solis_late_original&&pointer==image_base+pin::mp4_actor_solis_late.rva);
         case mp4actor::MonoPhase::eye_late:return expected(mp4_actor_profile.eye_late);
         case mp4actor::MonoPhase::face_late:return expected(mp4_actor_profile.face_late);
         case mp4actor::MonoPhase::foot_apply:return expected(mp4_actor_profile.foot_apply);
@@ -5427,9 +5422,7 @@ mp4actor::MonoCallback mp4_actor_derived_late_ref_original=nullptr;
 void mp4_actor_derived_late_ref_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::actor_late,mp4_actor_derived_late_ref_original,self,method);}
 mp4actor::MonoCallback mp4_actor_derived_late_shared_original=nullptr;
 void mp4_actor_derived_late_shared_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::actor_late,mp4_actor_derived_late_shared_original,self,method);}
-#ifndef IDOLY_DARWIN_BRIDGE
 void mp4_actor_solis_late_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::actor_late,mp4_actor_solis_late_original,self,method);}
-#endif
 mp4actor::MonoCallback mp4_actor_foot_apply_original=nullptr;
 void mp4_actor_foot_apply_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::foot_apply,mp4_actor_foot_apply_original,self,method);}
 using Mp4ControlSimulate=void(*)(void*,float,bool,Method*);
@@ -35234,10 +35227,7 @@ bool mp4_srp_dispatch_mono_add(const Mp4SrpDispatchHost&h,void*action,uintptr_t 
  if(!mp4_actor_mono_gate.invocation(invocation)||invocation.epoch!=h.epoch||!invocation.serial||!invocation.invocation
   ||invocation.phase!=mp4actor::MonoPhase::actor_late||!invocation.random_depth
   ||(invocation.callback!=mp4_actor_late_original&&invocation.callback!=mp4_actor_derived_late_ref_original&&invocation.callback!=mp4_actor_derived_late_shared_original
-#ifndef IDOLY_DARWIN_BRIDGE
-   &&invocation.callback!=mp4_actor_solis_late_original
-#endif
-  )
+   &&invocation.callback!=mp4_actor_solis_late_original)
   ||!mp4_actor_field(action,32,target)||!mp4_actor_field(action,16,pointer)
   ||!mp4_renderer_srp_actor(h.state->source,invocation.receiver,false))return false;
  if(pointer==image_base+mp4_srp_pins.aabb.rva){

@@ -27,6 +27,7 @@ SAME_IDOL_HOOKS = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_id
                    'same_idol_change', 'same_idol_actor')
 GUEST_HOOKS = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 'guest_panorama_list', 'guest_panorama_tile',
                   'guest_panorama_voice')
+ACTOR_HOOKS = ('mp4_actor_solis_late',)
 # What a step added besides its gateways: calls without a gateway, and sections.
 OTHER_ADDITIONS = {GUEST_HOOKS: (('guest_',), ('guest_tiles',)),
                    SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),
@@ -35,6 +36,7 @@ OTHER_ADDITIONS = {GUEST_HOOKS: (('guest_',), ('guest_tiles',)),
 # Every later addition, newest first: its trailing gateways, then the hook count
 # and the whole SHA-256 of the profile before it.
 PREDECESSORS = (
+    (ACTOR_HOOKS, 198, 'cb6a086363d2ca5c8fb684cc0ea13fb39fec9e469f0ac71562faba603798deaf'),
     (GUEST_HOOKS, 192, 'f03f5ba1dd2e0534a108b0dd78450023a166edd4ff5986b6427f1e4df37310fd'),
     (SAME_IDOL_HOOKS, 182, '1374c50c962120b8590de6d27de2b9af65adfaa02fcf9cee0ddbafd37a0b5bda'),
     (PHOTO_LABEL_HOOKS, 178, '75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d'),

@@ -269,7 +269,7 @@ jobs:
             '[.artifacts[] | select(.name | startswith(env.OFFER))] | sort_by(.created_at, .name) | .[0].name')
           echo "earliest: $first"
           test -n "$first"
-          if [ "$first" = "$OFFER${{ matrix.host }}" ]; then echo 'taken=yes' >> "$GITHUB_OUTPUT"; fi
+          if [ "$first" = "${OFFER}${{ matrix.host }}" ]; then echo 'taken=yes' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.claim.outputs.taken == 'yes'
         with:

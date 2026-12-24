@@ -10,9 +10,10 @@ bool arm_branch(uintptr_t from, uintptr_t to, uint32_t *instruction) {
     *instruction=0x14000000u | (static_cast<uint32_t>(delta/4)&0x3ffffffu); return true;
 }
 // A function whose failure costs only its own work: the label fix, photo saving,
-// offline downloads or one idol in several places. Every other pin still decides
+// offline downloads, one idol in several places or the performers of an MP4
+// export, which names this when it is missing. Every other pin still decides
 // about the whole library.
-constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8, extra_guests=16;
+constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8, extra_guests=16, extra_actor=32;
 unsigned extra_failures=0;
 unsigned extra_of(const pin::Entry &entry) {
     const uintptr_t at=entry.rva;
@@ -25,6 +26,7 @@ unsigned extra_of(const pin::Entry &entry) {
     if (at==pin::guest_collection_new.rva || at==pin::guest_tile_new.rva || at==pin::guest_voice_wait.rva
         || at==pin::guest_panorama_list.rva || at==pin::guest_panorama_tile.rva || at==pin::guest_panorama_voice.rva
         || at==pin::guest_user_character.rva) return extra_guests;
+    if (at==pin::mp4_actor_solis_late.rva) return extra_actor;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -321,6 +323,7 @@ void *install(void *) {
         {HOOK(guest_panorama_list,guest_panorama_list_hook,guest_panorama_list_original),extra_guests},
         {HOOK(guest_panorama_tile,guest_panorama_tile_hook,guest_panorama_tile_original),extra_guests},
         {HOOK(guest_panorama_voice,guest_panorama_voice_hook,guest_panorama_voice_original),extra_guests},
+        {HOOK(mp4_actor_solis_late,mp4_actor_solis_late_hook,mp4_actor_solis_late_original),extra_actor},
     };
 #undef HOOK
     for (auto &hook:hooks) {
@@ -377,6 +380,7 @@ void *install(void *) {
     same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);
     guest_tiles_installed.store(!(extra_failures&extra_guests),std::memory_order_release);
     mp4_bootstrap_note("guest_tiles",extra_failures&extra_guests?"not_installed":"installed");
+    mp4_bootstrap_note("actor_solis_late",extra_failures&extra_actor?"not_installed":"installed");
     mp4_bootstrap_note("same_idol_pick",extra_failures&extra_pick?"not_installed":"installed");
     ready.store(true,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");

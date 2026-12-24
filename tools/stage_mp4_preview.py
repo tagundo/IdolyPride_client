@@ -77,6 +77,7 @@ def update_notes(source):
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
             "**2026.12.23.3에서 고친 것 (MP4 내보내기):**\n\n"
+            "- iPhone, iPad, Mac의 `fresh_actor_collect_late_route_unrecognized`: IPA에서 캐릭터를 인정하지 않아 모든 곡이 실패하던 문제입니다.\n"
             "- `fresh_scene_admission_timeout`: 화면 회전 대기를 켜 두어도(기본값) 내보내기가 시작됩니다.\n"
             "- `fresh_video_nonidentity_timing_unsupported`: 무대 영상이 노래보다 한두 프레임 먼저 끝나는 곡(サヨナラから始まる物語 등)도 내보냅니다.\n"
             "- 내보내는 동안 화면을 가로로 고정합니다. 기기를 돌려도, 게임이 장면을 다시 열어도 돌아가지 않습니다.\n\n"

@@ -29,13 +29,13 @@ pin::Entry*entries[]={
 void**originals[]={
 // ORIGINAL_POINTERS
 };
-constexpr size_t extra_count=20,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
-constexpr unsigned extra_label=1,extra_photo=2,extra_download=4,extra_pick=8,extra_guests=16;unsigned extra_failures=0;
+constexpr size_t extra_count=21,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
+constexpr unsigned extra_label=1,extra_photo=2,extra_download=4,extra_pick=8,extra_guests=16,extra_actor=32;unsigned extra_failures=0;
 std::atomic<bool>photo_hooks_installed{false},same_idol_installed{false},guest_tiles_installed{false};
 unsigned expected_failures(){
  if(mode=="label_rejected"||mode=="label_unready"||mode=="label_gateway")return extra_label;
  if(mode=="photo_rejected"||mode=="photo_unready"||mode=="photo_slot")return extra_photo;
- return mode=="download_rejected"?extra_download:mode=="all_extras_rejected"?31:mode.rfind("pick_",0)==0?extra_pick|extra_guests:mode.rfind("guest_",0)==0?extra_guests:0;
+ return mode=="download_rejected"?extra_download:mode=="all_extras_rejected"?63:mode.rfind("actor_",0)==0?extra_actor:mode.rfind("pick_",0)==0?extra_pick|extra_guests:mode.rfind("guest_",0)==0?extra_guests:0;
 }
 unsigned publications=0,original_calls=0,verify_calls=0,load_calls_count=0,finished=0;
 bool all_originals(){for(size_t i=0;i<hook_count;++i)if(!*originals[i])return false;return true;}
@@ -85,6 +85,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  if(mode=="label_gateway")pin::label_layout.gateway=0;
  if(mode=="photo_slot")pin::photo_download_url.slot=0;
  if(mode=="pick_gateway")pin::same_idol_sheet_button.gateway=0;
+ if(mode=="actor_gateway")pin::mp4_actor_solis_late.gateway=0;
  if(mode=="guest_slot")pin::guest_tile_new.slot=0;
  if(mode=="pick_slot")pin::same_idol_live_initialize.slot=0;
  install(nullptr);
@@ -100,7 +101,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
   {&pin::same_idol_live_initialize,8},{&pin::same_idol_tile_click,8},{&pin::same_idol_place_reset,8},{&pin::same_idol_sheet_button,8},{&pin::same_idol_all_reset,8},
   {&pin::same_idol_song,8},{&pin::same_idol_row,8},{&pin::same_idol_replace,8},{&pin::same_idol_change,8},{&pin::same_idol_actor,8},
   {&pin::guest_collection_new,16},{&pin::guest_tile_new,16},{&pin::guest_voice_wait,16},
-  {&pin::guest_panorama_list,16},{&pin::guest_panorama_tile,16},{&pin::guest_panorama_voice,16}};
+  {&pin::guest_panorama_list,16},{&pin::guest_panorama_tile,16},{&pin::guest_panorama_voice,16},{&pin::mp4_actor_solis_late,32}};
  size_t published=hook_count;for(auto&row:extras){
   const bool wanted=!(failed&row.second);uintptr_t replacement=0;if(row.first->slot)std::memcpy(&replacement,image+row.first->slot,sizeof replacement);
   assert((replacement!=0)==wanted);published+=wanted;

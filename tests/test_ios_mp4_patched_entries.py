@@ -83,3 +83,16 @@ def test_every_patched_function_of_the_ipa_is_accepted_by_its_original_bytes(tmp
 def test_replay_accepts_a_patched_entry_like_the_other_calls():
     body = function("void mp4_verify_original_calls() {").split("for(const auto& binding:mp4_replay_bindings){", 1)[1]
     assert "if(!mp4_prefix(pin)&&!mp4_hook_was_statically_verified(pin)){" in body and "memcmp" not in body
+
+
+def test_ios_has_every_mp4_entry_of_android():
+    """The export of every performer was refused on iOS because one entry existed on Android only."""
+    import json
+    folder = Path(__file__).resolve().parents[1] / "client-presentation"
+    android, ios = (json.loads((folder / name / "profile.json").read_text()) for name in ("native", "ios"))
+    entries = {name for name in android["aliases"] if name.startswith("mp4_")}
+    assert "mp4_actor_solis_late" in entries and entries <= set(ios["aliases"])
+    assert "mp4_actor_solis_late" in ios["hook_names"]
+    bridge = (folder / "native/bridge.cpp").read_text()
+    for part in bridge.split("mp4_actor_solis_late")[:-1]:  # None of its uses may be left out of the iOS build.
+        assert part.rfind("#ifndef IDOLY_DARWIN_BRIDGE") <= part.rfind("#endif") or "HOOK(" in part[-40:]

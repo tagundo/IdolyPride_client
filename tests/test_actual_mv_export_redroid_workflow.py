@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import subprocess
 import zipfile
 
 import pytest
@@ -408,13 +409,22 @@ def test_game_step_prepares_the_completed_opening_fixture_and_the_x86_workflow_d
         assert absent not in x86
 
 
-def test_one_suitable_machine_plays_and_a_run_without_any_fails():
+def test_one_suitable_machine_plays_and_a_run_without_any_fails(tmp_path):
     machine, offer, claim, *rest = runtime_steps()
     assert machine["id"] == "machine" and "setarch linux32 true" in machine["run"]
     assert offer["if"] == claim["if"] == "steps.machine.outputs.suitable == 'yes'"
     assert offer["with"]["name"] == claim["env"]["OFFER"] + "${{ matrix.host }}"
     assert claim["id"] == "claim" and "sort_by(.created_at, .name) | .[0].name" in claim["run"]
     assert rest and all(step["if"].endswith("steps.claim.outputs.taken == 'yes'") for step in rest)
+    script = claim["run"].replace("${{ matrix.host }}", "2").replace("sleep 45", "")
+    for first, taken in (("redroid-machine-case-1-2", True), ("redroid-machine-case-1-1", False)):
+        (tmp_path / "gh").write_text(f"#!/bin/sh\necho {first}\n")
+        (tmp_path / "gh").chmod(0o755)
+        (tmp_path / "output").write_text("")
+        subprocess.run(["bash", "-c", script], check=True, capture_output=True, timeout=10, env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin", "OFFER": "redroid-machine-case-1-", "GITHUB_OUTPUT": str(tmp_path / "output"),
+            "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1"})
+        assert ((tmp_path / "output").read_text() == "taken=yes\n") is taken
     game = next(step for step in rest if step.get("id") == "game")
     assert "continue-on-error" not in game  # A failed game fails the run.
     last = text()[text().index("  game-was-played:"):]
