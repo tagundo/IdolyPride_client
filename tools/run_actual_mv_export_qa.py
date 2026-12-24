@@ -1387,7 +1387,10 @@ class ActualRun:
                 return False
             view = choose_route_button(self.ui, snap, VIEW_LABEL, VIEW_NAME, prefer=OVERLAY_PATH)
             if view is not None:
-                return touch(view, "qa_mv_view", {"label": view["label"]}) or None
+                state["viewed"] = touch(view, "qa_mv_view", {"label": view["label"]}) or state.get("viewed")
+                return None  # A dropped touch leaves the sheet open, so its end counts.
+            if state.get("viewed") and not any("/PhotographyConfirmSheet" in b["path"] for b in buttons):
+                return True
             tiles = sorted((b for b in buttons if PANORAMA_CELL_PATH.search(b["path"])),
                            key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
             if tiles and state["picked"] < len(names):
@@ -1423,6 +1426,7 @@ class ActualRun:
             snap = self.explorer._snapshot()
             if snap.get("ok") is True and not self.handle_dialog(snap):
                 self.tap_to_start(snap)
+                need(not any("/PhotographyConfirmSheet" in b["path"] for b in self.ui.buttons(snap)), "panorama_scene_not_started")
             time.sleep(5)
 
     def select_song(self):

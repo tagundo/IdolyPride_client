@@ -2213,6 +2213,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
              window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
     page = {"scrolled": False, "cast": [], "sheet": True}
+    views = []
 
     def snapshot():
         nodes = []
@@ -2225,7 +2226,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                 nodes += [ui_node("text", cell + "/Number(Clone)", box, text=label, iid=920 + i)] if label else []
             nodes.append(ui_node("button", cell, (20, 600, 100, 680), iid=940))
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 800, 400, 850), text="실행", iid=950))
-        else:
+        elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
         return {**live_page(decide=False), "nodes": nodes}
 
@@ -2234,7 +2235,9 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
             assert node["path"] == ahead.pop(0)
         elif role == "qa_mv_panorama_decided":
             page["sheet"] = len(page["cast"]) < 5
-        elif role != "qa_mv_view":
+        elif role == "qa_mv_view":
+            views.append(role)
+        else:
             page["cast"].append(node["label"])
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
@@ -2255,6 +2258,7 @@ def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_p
     sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     ahead = [window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     page = {"cast": [], "sheet": True, "dressed_with": None, "touches": 0}
+    views = []
 
     def snapshot():
         nodes = []
@@ -2270,7 +2274,7 @@ def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_p
                 nodes.append(ui_node("button", sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)",
                                      (20 + 90 * i, 800, 100 + 90 * i, 880), iid=900 + i))
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 1000, 400, 1050), text="결정", iid=950))
-        else:
+        elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
         return {**live_page(decide=False), "nodes": nodes}
 
@@ -2285,6 +2289,7 @@ def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_p
             if page["touches"] % 2:  # Every second touch is lost.
                 page["cast"].remove(tile) if client == "toggles" and tile in page["cast"] else page["cast"].append(tile)
         else:
+            views.append(role)
             assert role == "qa_mv_view"
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
