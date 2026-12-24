@@ -5870,6 +5870,22 @@
       "registration_pointer_slot_rva": 170481504,
       "prefix16": "f44fbea9fd7b01a9fd430091f30300aa",
       "native_abi": "void*(void*,const MethodInfo*)"
+    },
+    "mp4_actor_solis_late": {
+      "name": "Solis.Common.SolisActorController.LateUpdate",
+      "module": "solis-submodule.Runtime.dll",
+      "type_definition_index": 23232,
+      "metadata_method_index": 159546,
+      "token_row": 1529,
+      "rva": 116921688,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 196,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 175304720,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void(void*,const MethodInfo*)"
     }
   },
   "hook_names": [
@@ -6070,7 +6086,8 @@
     "guest_voice_wait",
     "guest_panorama_list",
     "guest_panorama_tile",
-    "guest_panorama_voice"
+    "guest_panorama_voice",
+    "mp4_actor_solis_late"
   ],
   "segments": {
     "__TEXT": {
@@ -6112,12 +6129,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 6336,
+    "bytes": 6368,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1584,
+    "bytes": 1592,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {

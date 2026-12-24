@@ -73,6 +73,7 @@ def test_window_changes_keep_game_and_cancel_old_touch_without_restart(tmp_path)
             public boolean isInMultiWindowMode(){return multiWindow;}
             protected void onSaveInstanceState(android.os.Bundle b){}protected void onActivityResult(int r,int c,android.content.Intent i){}
             public boolean dispatchTouchEvent(android.view.MotionEvent e){dispatches++;if(e.getActionMasked()==3)cancels++;return false;}
+            public int orientation=-1;public void setRequestedOrientation(int v){orientation=v;}
             public void onConfigurationChanged(Configuration c){configs++;lastConfig=c;}
             public void onMultiWindowModeChanged(boolean m,Configuration c){multiWindows++;lastMultiConfig=c;multiWindow=m;}
             public void onWindowFocusChanged(boolean f){focusEvents++;lastFocus=f;}
@@ -92,7 +93,8 @@ def test_window_changes_keep_game_and_cancel_old_touch_without_restart(tmp_path)
       final class UnifiedGameAssets {static int freezes;static String freeze(android.content.Context c,String l)throws java.io.IOException{freezes++;return "selected-data.zip";} }'''
     sources[package + "MainActivity.java"] = "package game.qualiarts.idolypride.localserver; public class MainActivity extends android.app.Activity {}"
     sources[package + "UnifiedMP4Export.java"] = '''package game.qualiarts.idolypride.localserver;
-      final class UnifiedMP4Export {static void restoreState(android.content.Context c,android.os.Bundle b){}
+      final class UnifiedMP4Export {static boolean held;static boolean orientationRequested(android.app.Activity a,int v){return !held;}
+        static void restoreState(android.content.Context c,android.os.Bundle b){}
         static void attachGame(android.app.Activity a){}static int geometries;static void geometrySource(String s,int a,int b,int c,int d){}static void geometryChanged(android.app.Activity a){geometries++;}
         static void serverMenuOpening(android.app.Activity a){}static void serverMenuOpenFailed(android.app.Activity a){}
         static void focusChanged(android.app.Activity a,boolean focused){}
@@ -123,6 +125,8 @@ def test_window_changes_keep_game_and_cancel_old_touch_without_restart(tmp_path)
           up(a,900,50);need(a.dispatches==dispatched,"old resized stream leaked");
           down(a,150,30);Handler.advance(4000);need(a.starts==0,"old window region reused");up(a,150,30);
           down(a,350,30);Handler.advance(6000);need(a.starts==1,"new narrow corner unavailable");up(a,350,30);
+          UnifiedMP4Export.held=true;a.setRequestedOrientation(1);need(a.orientation==-1,"an export keeps the window as it is");
+          UnifiedMP4Export.held=false;a.setRequestedOrientation(1);need(a.orientation==1,"the game turns its own window");
           int geometries=UnifiedMP4Export.geometries;
           a.resources.metrics.density=2;Configuration density=new Configuration();a.onConfigurationChanged(density);
           need(a.configs==1&&a.lastConfig==density,"parent configuration lost");

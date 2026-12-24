@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import subprocess
 import zipfile
 
 import pytest
@@ -118,7 +119,7 @@ def test_environment_evidence_and_bounded_redacted_logs_are_always_retained():
                      "cmd gpu vkjson", "wm size", "dumpsys media.audio_flinger", "com.android.documentsui",
                      "docker logs", "dmesg", "logcat -d -b all", 'grep -viE "$REDACT"', "tail -c 8388608"):
         assert evidence in runtime
-    uploads = re.findall(r"- name: [^\n]+\n\s+if: always\(\)\n\s+uses: actions/upload-artifact@v4\n\s+with:\n\s+name: ([^\n]+)", runtime)
+    uploads = re.findall(r"- name: [^\n]+\n\s+if: always\(\) && steps\.claim\.outputs\.taken == 'yes'\n\s+uses: actions/upload-artifact@v4\n\s+with:\n\s+name: ([^\n]+)", runtime)
     assert uploads == ["redroid-actual-mv-proof-${{ matrix.case }}-${{ github.sha }}-${{ github.run_attempt }}",
                        "redroid-actual-mv-movie-${{ matrix.case }}-${{ github.sha }}-${{ github.run_attempt }}"]
     assert "!${{ runner.temp }}/redroid-mv-evidence/video/" in runtime
@@ -137,7 +138,7 @@ def test_workflow_is_valid_yaml_when_a_parser_is_available():
     data = yaml.safe_load(text())
     triggers = data[True]
     assert triggers["push"]["branches"] == ["ccr-135ccacf-oukoym"]
-    assert set(data["jobs"]) == {"current-input", "actual-game-redroid"}
+    assert set(data["jobs"]) == {"current-input", "actual-game-redroid", "game-was-played"}
     assert data["jobs"]["actual-game-redroid"]["runs-on"] == "ubuntu-24.04-arm"
     assert triggers["workflow_dispatch"]["inputs"]["gapps"] == {
         "description": "Google Play services in the guest (QA environment only; the game is unchanged)",
@@ -150,7 +151,7 @@ def test_workflow_is_valid_yaml_when_a_parser_is_available():
                                         + GAPPS_RELEASE + "/" + GAPPS_RELEASE + ".zip"}
     names = [step.get("name", "") for step in runtime["steps"]]
     settle = next(step for step in runtime["steps"] if step.get("name", "").startswith("Let Google Play services settle"))
-    assert settle["if"] == "env.REDROID_GAPPS == 'mindthegapps'" and settle["continue-on-error"] is True
+    assert settle["if"] == "env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outputs.taken == 'yes'" and settle["continue-on-error"] is True
     assert names.index(boot["name"]) < names.index(settle["name"]) < names.index(
         next(step["name"] for step in runtime["steps"] if step.get("id") == "probe"))
 
@@ -228,7 +229,7 @@ def test_derived_image_is_local_from_the_pinned_digest_and_boots_with_the_same_p
 def test_google_play_services_settle_is_bounded_recorded_and_never_blocks_the_game():
     runtime = job("actual-game-redroid")
     settle = runtime[runtime.index("- name: Let Google Play services settle"):runtime.index("- name: Record redroid environment")]
-    assert "if: env.REDROID_GAPPS == 'mindthegapps'\n        continue-on-error: true\n        timeout-minutes: 10\n" in settle
+    assert "if: env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outputs.taken == 'yes'\n        continue-on-error: true\n        timeout-minutes: 10\n" in settle
     assert "LIMIT=180" in settle and 'while [ $((SECONDS - start)) -lt "$LIMIT" ]; do' in settle
     assert "pm path com.google.android.gms 2> /dev/null" in settle and "pidof com.google.android.gms.persistent" in settle
     assert "for package in com.google.android.gms com.google.android.gsf com.android.vending; do" in settle
@@ -406,3 +407,25 @@ def test_game_step_prepares_the_completed_opening_fixture_and_the_x86_workflow_d
     x86 = X86_WORKFLOW.read_text()
     for absent in ("--prepare-completed-opening", "--descriptor-set", "--master-dir", "actual_mv_fixture_inputs", "grpcio"):
         assert absent not in x86
+
+
+def test_one_suitable_machine_plays_and_a_run_without_any_fails(tmp_path):
+    machine, offer, claim, *rest = runtime_steps()
+    assert machine["id"] == "machine" and "setarch linux32 true" in machine["run"]
+    assert offer["if"] == claim["if"] == "steps.machine.outputs.suitable == 'yes'"
+    assert offer["with"]["name"] == claim["env"]["OFFER"] + "${{ matrix.host }}"
+    assert claim["id"] == "claim" and "sort_by(.created_at, .name) | .[0].name" in claim["run"]
+    assert rest and all(step["if"].endswith("steps.claim.outputs.taken == 'yes'") for step in rest)
+    script = claim["run"].replace("${{ matrix.host }}", "2").replace("sleep 45", "")
+    for first, taken in (("redroid-machine-case-1-2", True), ("redroid-machine-case-1-1", False)):
+        (tmp_path / "gh").write_text(f"#!/bin/sh\necho {first}\n")
+        (tmp_path / "gh").chmod(0o755)
+        (tmp_path / "output").write_text("")
+        subprocess.run(["bash", "-c", script], check=True, capture_output=True, timeout=10, env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin", "OFFER": "redroid-machine-case-1-", "GITHUB_OUTPUT": str(tmp_path / "output"),
+            "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1"})
+        assert ((tmp_path / "output").read_text() == "taken=yes\n") is taken
+    game = next(step for step in rest if step.get("id") == "game")
+    assert "continue-on-error" not in game  # A failed game fails the run.
+    last = text()[text().index("  game-was-played:"):]
+    assert "if: always() && needs.current-input.result == 'success'" in last and "exit 1" in last

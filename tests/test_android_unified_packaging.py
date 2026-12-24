@@ -468,6 +468,7 @@ def test_game_menu_hold_policy_and_original_touch_dispatch(tmp_path):
           protected void onCreate(android.os.Bundle b){}protected void onPause(){pauses++;}protected void onDestroy(){destroys++;}
           protected void onResume(){}protected void onStart(){}protected void onStop(){}public boolean isInMultiWindowMode(){return false;}
           protected void onSaveInstanceState(android.os.Bundle b){}protected void onActivityResult(int r,int c,android.content.Intent i){}
+          public int orientation=-1;public void setRequestedOrientation(int v){orientation=v;}
           public void onConfigurationChanged(android.content.res.Configuration c){}
           public void onMultiWindowModeChanged(boolean m,android.content.res.Configuration c){}
           public void onWindowFocusChanged(boolean focused){}
@@ -491,7 +492,8 @@ def test_game_menu_hold_policy_and_original_touch_dispatch(tmp_path):
       final class UnifiedWindowing {static void update(boolean mode){} }'''
     sources[package + "MainActivity.java"] = "package game.qualiarts.idolypride.localserver; public class MainActivity extends android.app.Activity { static RuntimeException failure; public MainActivity(){if(failure!=null)throw failure;} }"
     sources[package + "UnifiedMP4Export.java"] = '''package game.qualiarts.idolypride.localserver;
-      final class UnifiedMP4Export {static void restoreState(android.content.Context c,android.os.Bundle b){}
+      final class UnifiedMP4Export {static boolean held;static boolean orientationRequested(android.app.Activity a,int v){return !held;}
+        static void restoreState(android.content.Context c,android.os.Bundle b){}
         static void attachGame(android.app.Activity a){}static void geometrySource(String s,int a,int b,int c,int d){}static void geometryChanged(android.app.Activity a){}
         static boolean menuOpening;static int menuOpenFailures;
         static void serverMenuOpening(android.app.Activity a){menuOpening=true;}

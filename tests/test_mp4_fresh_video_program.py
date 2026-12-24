@@ -72,7 +72,9 @@ bool mp4_fresh_control_roster_current(const Mp4FreshControlRoster&r){
 }
 
 // ACTUAL_PROGRAM_STATE
+// ACTUAL_SONG_TIME
 // ACTUAL_IDENTITY_TIME
+// ACTUAL_ENDED
 // ACTUAL_CLOCK_PATH
 // ACTUAL_PROGRAM_CURRENT
 
@@ -137,9 +139,20 @@ int main(int argc,char**argv){
   else if(test=="identity_blend_out")timing[7]=.1;
   else if(test=="identity_nonfinite")timing[1]=std::numeric_limits<double>::quiet_NaN();
   else assert(false);
-  assert(!mp4_fresh_video_identity_time(timing,p.duration));return 0;
+  assert(!mp4_fresh_video_identity_time(timing,p.duration));
+  // A video may end before the song; nothing else about its time may differ.
+  assert(mp4_fresh_video_song_time(timing)==(test=="identity_short_duration"));return 0;
  }
 
+ if(test=="authored_end"){
+  // Bittersweet hours: 95.533 s of song, 95.517 s of video, exported at 30, 60 and 120 fps.
+  for(double fps:{30.,60.,120.})for(double end:{95.516666,85.,.5}){
+   int last=-1;for(int tick=0;tick/fps<95.533333;++tick)if(!mp4_fresh_video_ended(tick/fps,end,95.533333)){assert(last==tick-1);last=tick;}
+   assert(last>=0&&last/fps<end&&end-last/fps<=1/fps+.005); // Every frame of the clip, then never again.
+  }
+  assert(!mp4_fresh_video_ended(95.53,95.533333,95.533333)&&!mp4_fresh_video_ended(95.1,95.1,95.1)); // A full one ends with the song.
+  return 0;
+ }
  if(test=="changed_binding")f.directors[7].binding=&f.foreign;
  else if(test=="changed_track_binding_key")f.directors[7].track=&f.foreign;
  else if(test=="changed_clip_asset")write(f.clip,0x10,static_cast<void*>(&f.foreign));
@@ -204,7 +217,9 @@ def video_program_binary(tmp_path_factory):
     state = program[:program.index("const Mp4FreshControlRoster::List*")]
     actual = {
         "// ACTUAL_PROGRAM_STATE": state,
+        "// ACTUAL_SONG_TIME": _function(program, "bool mp4_fresh_video_song_time("),
         "// ACTUAL_IDENTITY_TIME": _function(program, "bool mp4_fresh_video_identity_time("),
+        "// ACTUAL_ENDED": _function(program, "bool mp4_fresh_video_ended("),
         "// ACTUAL_CLOCK_PATH": _function(program, "bool mp4_fresh_video_clock_path("),
         "// ACTUAL_PROGRAM_CURRENT": _function(program, "bool mp4_fresh_video_program_current("),
     }
@@ -224,7 +239,7 @@ def video_program_binary(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
-    "full_song_external_monitor", "nested_control",
+    "full_song_external_monitor", "nested_control", "authored_end",
     "identity_clip_in", "identity_scale", "identity_start", "identity_short_duration",
     "identity_ease_in", "identity_ease_out", "identity_blend_in", "identity_blend_out",
     "identity_nonfinite", "changed_binding", "changed_track_binding_key", "changed_clip_asset",
@@ -243,3 +258,17 @@ def test_shipping_authored_video_clock_program(video_program_binary, case):
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
              "UBSAN_OPTIONS": "halt_on_error=1"})
     assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
+def test_a_track_without_a_video_and_a_player_nobody_plays_do_not_end_the_export():
+    """hsm-003: its stage player holds no video, as PrepareVideo expects, and an effect has a player that never starts."""
+    bridge = (ROOT / "client-presentation/native/bridge.cpp").read_text()
+    inventory = _function(bridge, "Mp4FreshResult mp4_fresh_video_inventory(")
+    empty = inventory.index("if(!clip.get()){")
+    assert inventory.index('"fresh_video_player_binding_ambiguous"') < empty < inventory.index('"fresh_video_clip_unavailable"')
+    assert "p.empty[p.empty_count++]=t.player;t=Mp4FreshVideoProgram::Track{};continue;" in inventory[empty:]
+    # A player that plays, is prepared or starts by itself must still belong to a track.
+    idle = _function(bridge, "bool mp4_fresh_video_idle(")
+    assert all("!mp4_cam_call<Bool>(mp4_cam_profile.%s)(player,nullptr)" % name in idle
+               for name in ("video_play_on_awake", "video_playing", "video_prepared"))
+    assert "if(!found&&mp4_fresh_video_idle(values[j]))" in inventory and "fresh_video_player_outside_authored_program" in inventory

@@ -616,8 +616,10 @@ FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.jso
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
+SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
+GUEST_LOOKS_BEFORE_EXPORT = 4  # The shortest songs end within 96 s, and a closed MV has nothing to export.
 
 
 def load_fixture_boot():
@@ -909,6 +911,22 @@ class Device:
             box = list(map(int, re.findall(r"\d+", scrollable[0].get("bounds"))))
             self.adb("shell", "input", "swipe", str(x), str(box[3] - 40), str(x), str(box[1] + 40), "300")
         raise Rejected("android_control_missing")
+
+    def scroll_to_top(self, pages=30):
+        """The controls are looked for downwards only."""
+        before = None
+        for _ in range(pages):
+            tree = self.android()
+            found = [n for n in tree.iter("node") if n.get("package") == PACKAGE and n.get("scrollable") == "true"
+                     and n.get("class") in ("android.widget.ScrollView", "androidx.core.widget.NestedScrollView")]
+            shown = [(n.get("text"), n.get("bounds")) for n in tree.iter("node")]
+            if len(found) != 1 or shown == before:
+                return
+            before = shown
+            x, _ = self.point(found[0])
+            box = list(map(int, re.findall(r"\d+", found[0].get("bounds"))))
+            self.adb("shell", "input", "swipe", str(x), str(box[1] + 40), str(x), str(box[3] - 40), "300")
+            time.sleep(.5)
 
     def press_resource(self, name):
         self.touch(self.android_control(labels(name), cls="android.widget.Button"))
@@ -1388,6 +1406,16 @@ class ActualRun:
             return None
         self.wait(attempt, 300, "photography_song_list_unavailable")
 
+    def require_decided_song(self, snap):
+        """The confirmation sheet names the song. A touch that did not choose it leaves the former one."""
+        shown = [node.get("text") or "" for node in snap.get("nodes", ())
+                 if node.get("path", "").endswith("/Labels/MusicLabel/Name")]
+        need(len(shown) == 1, "decided_song_not_shown")
+        shown, wanted = shown[0].strip(), self.args.song_label.rstrip("\x03").strip()
+        self.record("qa_mv_song_confirmed", {"label": shown[:128]})
+        # The list cuts long names off; the sheet shows them whole.
+        need(shown.startswith(wanted[:-1]) if wanted.endswith("…") else shown == wanted, "another_song_was_decided")
+
     def live_song_decide_and_view(self):
         """Song list Decide, then the confirmation sheet's watch control.
 
@@ -1403,6 +1431,7 @@ class ActualRun:
             if state["decides"]:
                 view = choose_route_button(self.ui, snap, VIEW_LABEL, VIEW_NAME, prefer=OVERLAY_PATH)
                 if view is not None:
+                    self.require_decided_song(snap)
                     return True if self.route_touch(snap, view, "qa_mv_view", {"label": view["label"]}) else None
                 if now - state["at"] < 15:
                     return None
@@ -1595,6 +1624,7 @@ class ActualRun:
         # store). A fresh post-tutorial profile has Photography locked (run 8).
         if getattr(self.args, "viewing_mode", False) is True:
             self.enable_viewing_mode()
+            self.hide_video_songs()
         if getattr(self.args, "no_orientation_wait", False) is True:
             self.disable_orientation_wait()
         if getattr(self.args, "render_scale", None):
@@ -1674,7 +1704,20 @@ class ActualRun:
         self.device.screenshot("viewing-mode-enabled")
         self.record("viewing_mode_enabled", {"control": "idoly.options.media-mode", "qa_only": True})
 
-    def disable_orientation_wait(self):
+    def hide_video_songs(self):
+        """Check the Main UI's own "hide video MVs". A video can stand in the list under the name of the 3D MV."""
+        tab = self.device.android_control({"idoly.nav.content"}, scroll=False)
+        need(tab is not None, "video_songs_content_tab_unavailable")
+        self.device.touch(tab)
+        names = labels("library_hide_video_mv")
+        find = lambda: self.device.android_control(names, cls="android.widget.CheckBox", scrolls=40)
+        if find().get("checked") != "true":
+            self.device.touch(find())
+        self.wait(lambda: True if find().get("checked") == "true" else None, 30, "video_songs_not_hidden")
+        self.record("qa_video_songs_hidden", {"qa_only": True})
+        self.device.scroll_to_top()
+
+    def disable_orientation_wait(self, checked="false"):
         """Uncheck the Main UI's own "wait for rotation at MV entry/exit" (Graphics tab).
 
         The portrait guest cannot be turned; the game's rotation view has no
@@ -1697,13 +1740,17 @@ class ActualRun:
         if box is None:
             # The MV playback panel follows the long Graphics and photography panel.
             box = self.device.android_control(names, cls="android.widget.CheckBox", scrolls=40)
-        if box.get("checked") == "true":
+        if box.get("checked") != checked:
             self.device.touch(box)
 
         def disabled():
             current = checkbox()
-            return True if current is not None and current.get("checked") == "false" else None
+            return True if current is not None and current.get("checked") == checked else None
         self.wait(disabled, 30, "orientation_wait_not_disabled")
+        if checked == "true":
+            # As every player has it. An export must start all the same: 2026.12.23.3 ended with
+            # fresh_scene_admission_timeout because its own scene waited for a turn or a tap.
+            return self.record("orientation_wait_enabled_before_export")
         self.device.screenshot("orientation-wait-disabled")
         self.record("orientation_wait_disabled", {"control": "playback_wait_for_orientation", "qa_only": True})
 
@@ -1859,12 +1906,31 @@ class ActualRun:
         self.report["guest_cast"] = {"outfits": fixture["outfits"], "qa_only": True}
         self.record("guest_cast_ready", {"outfits": fixture["outfits"], "calls": len(fixture["rpc_calls"])})
 
+    def record_screen(self):
+        """The screen of the game itself for three minutes, to tell what an export adds from what the game shows."""
+        self.device.adb("shell", "rm -f " + SCREEN_RECORDING + "; screenrecord --time-limit 180 --size 360x760 --bit-rate 4000000 "
+                        + SCREEN_RECORDING + " </dev/null >/dev/null 2>&1 &", check=False)
+        self.screen_recorded_at = time.monotonic()
+
+    def keep_screen_recording(self):
+        """It is evidence only: a guest without a working recorder still keeps its pictures."""
+        self.wait(lambda: True if not self.device.adb("shell", "pidof", "screenrecord", check=False).strip()
+                  else None, 240, "screen_recording_unfinished")
+        raw = self.device.adb("exec-out", "cat", SCREEN_RECORDING, binary=True, check=False, timeout=120)
+        if 1000 < len(raw) <= 128 * 1024 * 1024:
+            (self.proof / "game-screen.mp4").write_bytes(raw)
+        self.record("game_screen_recorded", {"bytes": len(raw)})
+
     def look_at_guests(self):
         """Pictures over one playback, for a person to judge. They prove no export."""
-        for number in range(GUEST_LOOKS):
+        looks = GUEST_LOOKS if self.args.look_only else GUEST_LOOKS_BEFORE_EXPORT
+        pid = lambda: self.device.adb("shell", "pidof", PACKAGE, check=False).strip()
+        process = pid()
+        for number in range(looks):
             self.device.screenshot(f"guest-look-{number:02}")
+            need(process and pid() == process, "game_process_exited")  # The app starts again by itself.
             time.sleep(GUEST_LOOK_SECONDS)
-        self.report["guest_looks"] = GUEST_LOOKS
+        self.report["guest_looks"] = looks
         self.record("guest_looks_taken")
 
     def grant_redroid_notification_permission(self):
@@ -1917,6 +1983,8 @@ class ActualRun:
         self.select_song()
         if cast == "own":
             self.dress_guest()
+        if getattr(self.args, "look_only", False) is True:
+            self.record_screen()
         self.live_song_decide_and_view()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         def scene_ready():
@@ -1984,6 +2052,9 @@ class ActualRun:
         self.device.number("mp4_height_pixels", self.args.height)
 
     def configure_and_start(self):
+        self.disable_orientation_wait("true")
+        self.device.scroll_to_top()
+        time.sleep(15)  # The client reads the setting every few seconds.
         self.configure_options()
         self.device.press_resource("mp4_queue_immediate")
         self.record("normal_direct_export_button_pressed")
@@ -2146,6 +2217,10 @@ class ActualRun:
                     else:
                         previous_tick = validate_running(payload, previous_tick)
                     observed_running = True
+                    if getattr(self.args, "start_only", False) and state.get("frames", 0) >= 60:
+                        self.record("export_renders_frames", payload)
+                        self.capture_mp4_diagnostics("export_started", force=True)
+                        return None, baseline
                     if fresh_pipeline(state):
                         # No acquired-source baseline and no pause exercise exist for the fresh
                         # pipeline yet; the completion checks then fail closed, after the movie
@@ -2344,12 +2419,16 @@ class ActualRun:
             if getattr(self.args, "guest_cast", None) is not None:
                 self.look_at_guests()
                 if self.args.look_only:
+                    self.keep_screen_recording()
                     self.report["status"] = "PASS_GUEST_LOOKS_ONLY"
                     return True
             self.server_menu()
             self.export_deadline = time.monotonic() + self.args.export_timeout
             self.configure_and_start()
             final, baseline = self.await_export(baseline)
+            if final is None:
+                self.report["status"] = "PASS_EXPORT_STARTED_ONLY"
+                return True
             path, digest = self.retrieve_and_decode(final, "direct")
             saved = self.save_steps(path, digest, final["native"]["export_id"])
             self.report["direct_playing_source_export_and_restore_verified"] = True
@@ -2445,6 +2524,7 @@ def main():
                         help="QA ONLY: select the app's own custom 3D render scale before Start (slow software GPU)")
     parser.add_argument("--guest-cast", choices=tuple(GUEST_CASTS),
                         help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
+    parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 60 frames")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
     parser.add_argument("--master-dir", type=Path, help="server master-json directory for the fixture")

@@ -1,6 +1,8 @@
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include "../orientation.hpp"
 namespace o=idoly::presentation::ios_orientation;
 bool available=false,wait=true,on_thread=true,cancelled=false;
@@ -18,15 +20,23 @@ int h(o::Method *) { return height; }
 bool token_cancelled(o::CancellationToken *token,o::Method *) { last_source=token->source;return cancelled; }
 void synchronous_start() {
     if(change_during_entry)wait=!wait;
-    if(start_inside){int state=-1;o::internal_move_hook(&state,nullptr);}
+    if(start_inside){alignas(8) char state[0x60]{};int begin=-1;std::memcpy(state,&begin,4);o::internal_move_hook(state,nullptr);}
 }
-o::UniTask setter(int type,o::Method *method) { assert(type==3 && method==nullptr);++set_calls;synchronous_start();return sentinel((void*)0x2220,91); }
+bool holding=false;int expected_type=3;
+bool hold() { return holding; }
+o::UniTask setter(int type,o::Method *method) { assert(type==expected_type && method==nullptr);++set_calls;synchronous_start();return sentinel((void*)0x2220,91); }
 o::UniTask original(int desc,o::CancellationToken token,o::Method *method) {
     ++original_calls;last_description=desc;last_source=token.source;last_method=method;synchronous_start();return sentinel((void*)0x1110,37);
 }
 o::UniTask label(int desc,void *value,o::CancellationToken token,o::Method *method) { last_label=value;return original(desc,token,method); }
 o::UniTask option(int desc,bool value,o::CancellationToken token,o::Method *method) { last_option=value;return original(desc,token,method); }
-void move(void *,o::Method *) { ++move_calls; }
+struct Machine { int state=-1; char pad[0x14]{}; char *controller=nullptr; int type=0; char rest[0x40]{}; };
+static_assert(offsetof(Machine,controller)==o::move_controller && offsetof(Machine,type)==o::move_type);
+int shown=0;
+void move(void *self,o::Method *) { // The first step of the original: store the type and turn to it.
+    ++move_calls;Machine now;std::memcpy(static_cast<void *>(&now),self,offsetof(Machine,rest));
+    if(now.state==-1 && holding){std::memcpy(now.controller+o::controller_type,&now.type,4);shown=now.type;}
+}
 bool predicate(void *,o::Method *) { ++predicate_calls;return true; }
 int main() {
     o::configure({enabled,preference,thread,frames,w,h,token_cancelled,setter});
@@ -52,7 +62,7 @@ int main() {
     assert(set_calls==4 && original_calls==8);
     on_thread=false;o::wait_hook(9,token,method);assert(original_calls==9 && last_description==9);on_thread=true;
     assert(o::after_hook(nullptr,nullptr)); // No observed original start: fail open.
-    int state=-1;frame=100;o::internal_move_hook(&state,method);
+    alignas(8) int machine[24]{};int &state=machine[0];state=-1;frame=100;o::internal_move_hook(&state,method);
     assert(state==-1 && move_calls==1 && o::begin_seen && o::begin_frame==100);
     assert(!o::starts_portrait_hook(nullptr,nullptr));
     assert(!o::starts_landscape_hook(nullptr,nullptr));
@@ -83,5 +93,17 @@ int main() {
     cancelled=true;change_during_entry=false;o::wait_preview_hook(1,true,token,method);
     assert(!o::begin_bypass && !o::entry_selection_known);
     assert(o::after_hook(nullptr,nullptr));
+    // While an export runs the window stays in landscape (3), and the game still finds what it asked for.
+    cancelled=false;change_during_entry=start_inside=false;alignas(8) char controller[0x60]{};
+    const auto current=[&]{int type=0;std::memcpy(&type,controller+o::controller_type,4);return type;};
+    const auto turn=[&](int type){Machine m;m.controller=controller;m.type=type;o::internal_move_hook(&m,method);};
+    o::calls.hold_landscape=hold;const int set_before=set_calls;
+    holding=true;
+    for(int type:{2,3,4,5,1,2}){turn(type);assert(shown==3 && current()==type);}
+    o::release_hold();assert(set_calls==set_before); // Not before the export is over.
+    holding=false;expected_type=2;o::release_hold();assert(set_calls==set_before+1); // Then once, to its last wish.
+    o::release_hold();assert(set_calls==set_before+1);
+    holding=true;turn(2);turn(3);holding=false;o::release_hold();assert(set_calls==set_before+1); // Already landscape.
+    holding=true;turn(2);holding=false;turn(3);o::release_hold();assert(set_calls==set_before+1); // A newer wish came by itself.
     o::original_after=nullptr;assert(!o::ready_for_publish());
 }

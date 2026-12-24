@@ -71,7 +71,8 @@ on:
         required: true
         default: original
         type: choice
-        options: [original, guests, guests-look-only, picked-look-only, panorama-look-only]
+        options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
+                  guests-export-start]
 
 permissions:
   contents: read
@@ -121,6 +122,9 @@ jobs:
           rows = [row for row in table if chosen in ("all", row["case"])]
           if not rows:
               raise SystemExit("unknown runtime case: " + chosen)
+          # Some of GitHub's ARM machines cannot boot the image. Several are asked for and the
+          # first suitable one plays; a game that fails is never played again by another.
+          rows = [dict(row, host=host) for row in rows for host in range(1, 5)]
           print("matrix=" + json.dumps(rows, separators=(",", ":")))
           EOF
       - name: Require the exact caller source and strict runtime-verdict tests
@@ -212,6 +216,9 @@ jobs:
     needs: current-input
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read  # The offers of the other machines.
     strategy:
       fail-fast: false
       matrix:
@@ -229,18 +236,56 @@ jobs:
       # container has exactly one adb serial and can never be a LAN device.
       REDROID_SERIAL: 127.0.0.1:15555
     steps:
+      - name: See whether this machine can boot the image
+        id: machine
+        # Newer ARM machines (CPU part 0xd84) are 64-bit only, and Android 11 needs 32-bit code.
+        run: |
+          grep -m1 'CPU part' /proc/cpuinfo | tee "$RUNNER_TEMP/machine.txt" || true
+          if [ "$REDROID_TAG" != 11.0.0-latest ] || setarch linux32 true 2>/dev/null; then
+            echo 'suitable=yes' | tee -a "$RUNNER_TEMP/machine.txt" >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::This machine cannot run 32-bit ARM code; another one plays the game.'
+          fi
+      - name: Offer this machine for the game
+        if: steps.machine.outputs.suitable == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: redroid-machine-${{ matrix.case }}-${{ github.run_attempt }}-${{ matrix.host }}
+          path: ${{ runner.temp }}/machine.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Take the game, unless another machine offered itself earlier
+        id: claim
+        if: steps.machine.outputs.suitable == 'yes'
+        # Every machine waits longer than an offer needs to be listed and then reads the same
+        # list, so the earliest one is the same for all of them. A later offer is never first.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OFFER: redroid-machine-${{ matrix.case }}-${{ github.run_attempt }}-
+        run: |
+          set -euo pipefail
+          sleep 45
+          first=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq \
+            '[.artifacts[] | select(.name | startswith(env.OFFER))] | sort_by(.created_at, .name) | .[0].name')
+          echo "earliest: $first"
+          test -n "$first"
+          if [ "$first" = "${OFFER}${{ matrix.host }}" ]; then echo 'taken=yes' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.claim.outputs.taken == 'yes'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set runner-local evidence directories
+        if: steps.claim.outputs.taken == 'yes'
         run: |
           printf '%s\n' "INPUT_DIR=$RUNNER_TEMP/actual-mv-input" "EVIDENCE_DIR=$RUNNER_TEMP/redroid-mv-evidence" \
             "REDROID_DATA=$RUNNER_TEMP/redroid-data" "FIXTURE_DIR=$RUNNER_TEMP/actual-mv-fixture" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
+        if: steps.claim.outputs.taken == 'yes'
         with:
           python-version: '3.13'
       - name: Install the pinned host RPC packages for the QA-only profile fixture
+        if: steps.claim.outputs.taken == 'yes'
         # The driver reuses qa_game_boot's fixture, which talks to the embedded server with
         # grpcio. uv.lock versions; aarch64/cp313 wheels only, each checked by its uv.lock hash.
         run: |
@@ -256,11 +301,13 @@ jobs:
           # The driver's own lazy import, checked here instead of after the redroid boot.
           python -B -c 'import sys; sys.path.insert(0, "tools"); import run_actual_mv_export_qa as q; print(q.load_fixture_boot().prepare_completed_opening.__name__)'
       - uses: actions/download-artifact@v4
+        if: steps.claim.outputs.taken == 'yes'
         with:
           artifact-ids: ${{ needs.current-input.outputs.artifact_id }}
           path: ${{ runner.temp }}/actual-mv-input
           merge-multiple: true
       - name: Verify exact input checkout and retain producer identity
+        if: steps.claim.outputs.taken == 'yes'
         run: |
           test "$EXPECTED_SOURCE" = "$SOURCE_SHA"
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -269,12 +316,14 @@ jobs:
           cp "$INPUT_DIR"/*.json "$EVIDENCE_DIR/"
           printf '%s\n' '${{ needs.current-input.outputs.artifact_digest }}' > "$EVIDENCE_DIR/transport-artifact-digest.txt"
       - name: Extract the profile fixture inputs from the app under test (pinned; setup, not gameplay evidence)
+        if: steps.claim.outputs.taken == 'yes'
         # The descriptor set and master tables of the APK's own assets/ServerData.zip, every byte
         # checked against data/korean-master-data-pin.json; nothing is added to the transport.
         run: |
           python -B tools/actual_mv_fixture_inputs.py --apk "$INPUT_DIR/current-unified-observer.apk" \
             --output "$FIXTURE_DIR" --receipt "$EVIDENCE_DIR/profile-fixture-inputs.json"
       - name: Host gate (native ARM64 kernel, binder, FUSE; record DMA-BUF heap and memfd)
+        if: steps.claim.outputs.taken == 'yes'
         run: |
           set -euo pipefail
           H="$EVIDENCE_DIR/redroid/host-capabilities.txt"
@@ -312,6 +361,7 @@ jobs:
           { adb version; ffmpeg -version | head -n 1; docker version --format 'docker {{.Server.Version}} {{.Server.Arch}}'; } >> "$H" 2>&1
           cat "$H"
       - name: Start the pinned redroid image (software guest GPU) and wait for boot
+        if: steps.claim.outputs.taken == 'yes'
         id: boot
         # Bounds the GApps download/build retries as well as the boot wait.
         timeout-minutes: 60
@@ -483,7 +533,7 @@ jobs:
         # game included. Cut only the Play Store's network; GmsCore, GSF and the
         # game keep theirs, and every package stays installed and enabled (the
         # game's Google Play services check requires an enabled Play Store).
-        if: env.REDROID_GAPPS == 'mindthegapps'
+        if: env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outputs.taken == 'yes'
         continue-on-error: true
         timeout-minutes: 5
         run: |
@@ -512,7 +562,7 @@ jobs:
           } 2>&1 | tee "$R/vending-network.txt"
           exit 0
       - name: Let Google Play services settle and record it (bounded; a slow start is recorded, not fatal)
-        if: env.REDROID_GAPPS == 'mindthegapps'
+        if: env.REDROID_GAPPS == 'mindthegapps' && steps.claim.outputs.taken == 'yes'
         continue-on-error: true
         timeout-minutes: 10
         run: |
@@ -561,6 +611,7 @@ jobs:
           fi
           exit 0
       - name: Record redroid environment evidence (properties, ABI, GLES/Vulkan, display, codecs, packages)
+        if: steps.claim.outputs.taken == 'yes'
         # Best-effort evidence: a missing property or tool must not stop the game run.
         continue-on-error: true
         timeout-minutes: 10
@@ -590,12 +641,14 @@ jobs:
           adb -s "$S" shell ime list -s > "$R/ime.txt" 2>&1 || true
           adb devices -l > "$R/adb-devices.txt" 2>&1 || true
       - name: Environment probe (GLES vec4[300] and the original FCVTZS opcode); verdict recorded, game still runs
+        if: steps.claim.outputs.taken == 'yes'
         id: probe
         continue-on-error: true
         run: |
           python -B tools/emulator_environment_probe/run_probe.py --serial "$REDROID_SERIAL" --guest redroid \
             --apk "$INPUT_DIR/EnvironmentProbe.apk" --output "$EVIDENCE_DIR/environment" --timeout 300
       - name: Run the real game, play its MV, export, decode, restore and save
+        if: steps.claim.outputs.taken == 'yes'
         id: game
         timeout-minutes: 240
         run: |
@@ -621,6 +674,8 @@ jobs:
           case "$CAST" in
             original) ;;
             guests) SETUP+=(--guest-cast own --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            guests-export-start) SETUP+=(--guest-cast own --start-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             guests-look-only) SETUP+=(--guest-cast own --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             picked-look-only) SETUP+=(--guest-cast picked --look-only
@@ -637,7 +692,7 @@ jobs:
             --fps '${{ matrix.fps }}' --width '${{ matrix.width }}' --height '${{ matrix.height }}' \
             --startup-timeout 3600 --export-timeout 9600 ${{ matrix.extra }}
       - name: Collect bounded container, kernel and redacted Android logs
-        if: always()
+        if: always() && steps.claim.outputs.taken == 'yes'
         # Runs 36 and 51: after a failed boot an adb/docker call here never returned (2.5 h).
         timeout-minutes: 10
         run: |
@@ -660,7 +715,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "$EVIDENCE_DIR"
           exit 0
       - name: Summarize where the run stopped
-        if: always()
+        if: always() && steps.claim.outputs.taken == 'yes'
         env:
           PROBE_OUTCOME: ${{ steps.probe.outcome }}
           GAME_OUTCOME: ${{ steps.game.outcome }}
@@ -690,7 +745,7 @@ jobs:
           print("- persisted failed trace:", json.dumps(report.get("persisted_mp4_diagnostics", {}))[:2000])
           EOF
       - name: Retain small proof even when the actual game cannot launch
-        if: always()
+        if: always() && steps.claim.outputs.taken == 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: redroid-actual-mv-proof-${{ matrix.case }}-${{ github.sha }}-${{ github.run_attempt }}
@@ -700,7 +755,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Retain the bounded actual-game movie separately
-        if: always()
+        if: always() && steps.claim.outputs.taken == 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: redroid-actual-mv-movie-${{ matrix.case }}-${{ github.sha }}-${{ github.run_attempt }}
@@ -709,7 +764,27 @@ jobs:
           compression-level: 0
           retention-days: 7
       - name: Remove the disposable container and its data
-        if: always()
+        if: always() && steps.claim.outputs.taken == 'yes'
         run: |
           docker rm -f redroid || true
           sudo rm -rf "$REDROID_DATA"
+
+  game-was-played:
+    # Machines that left the game to another end green, so a run without any player must fail here.
+    needs: [current-input, actual-game-redroid]
+    if: always() && needs.current-input.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: redroid-machine-*-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/machines
+      - name: Require one machine for every case
+        env:
+          CASES: ${{ needs.current-input.outputs.cases }}
+        run: |
+          for case in $(jq -r '[.[].case] | unique | .[]' <<< "$CASES"); do
+            compgen -G "$RUNNER_TEMP/machines/redroid-machine-$case-$GITHUB_RUN_ATTEMPT-*/machine.txt" || {
+              echo "::error::No ARM machine could boot the Android 11 image for $case. The game was not played."; exit 1; }
+          done

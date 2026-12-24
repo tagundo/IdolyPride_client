@@ -57,7 +57,7 @@ def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
     header = (NATIVE / "guest_tiles.hpp").read_text()
     profile = json.loads((IOS / "profile.json").read_text())
     rows = {name: row for name, row in profile["aliases"].items() if name.startswith("guest_")}
-    assert profile["hook_names"][-6:] == list(rows)[:6] == ["guest_" + name for name in HOOKS]
+    assert profile["hook_names"][192:198] == list(rows)[:6] == ["guest_" + name for name in HOOKS]
     assert list(rows)[6:] == ["guest_user_character"]
     assert [row["name"] for row in rows.values()] == [name for _, name, *_ in PIN.findall(header)]
     offsets = {name: int(value, 0) for line in re.findall(r"inline constexpr size_t ([^;]+);", header)

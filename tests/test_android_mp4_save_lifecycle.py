@@ -80,6 +80,7 @@ public class Activity extends Context {
  public static final int RESULT_OK=-1,RESULT_CANCELED=0;
  public boolean destroyed,finishing,multiWindow,throwPicker;public int pickerLaunches,activityLaunches,lastRequest;public Intent lastPicker;
  public Activity(File root){super(root);}public boolean isDestroyed(){return destroyed;}public boolean isFinishing(){return finishing;}
+ public int getRequestedOrientation(){return -1;}public void setRequestedOrientation(int v){}
  public boolean isInMultiWindowMode(){return multiWindow;}public void addContentView(View view,ViewGroup.LayoutParams p){}
  public void startActivity(Intent i){activityLaunches++;}
  public void startActivityForResult(Intent i,int request){if(throwPicker)throw new IllegalStateException("no picker");pickerLaunches++;lastPicker=i;lastRequest=request;}
@@ -87,6 +88,7 @@ public class Activity extends Context {
         "android/content/res/Resources.java": r'''package android.content.res;
 public class Resources {public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();}}''',
         "android/util/DisplayMetrics.java": "package android.util;public class DisplayMetrics {public float density=1;}",
+        "android/content/pm/ActivityInfo.java": "package android.content.pm;public class ActivityInfo {public static final int SCREEN_ORIENTATION_UNSPECIFIED=-1,SCREEN_ORIENTATION_LANDSCAPE=0;}",
         "android/graphics/Color.java": "package android.graphics;public final class Color {public static final int WHITE=-1;}",
         "android/net/Uri.java": r'''package android.net;public final class Uri {private final String value;private Uri(String v){value=v;}public static Uri parse(String v){return new Uri(v);}public String toString(){return value;}}''',
         "android/os/Bundle.java": r'''package android.os;import java.util.*;public class Bundle {final Map<String,String> values=new HashMap<>();public void putString(String k,String v){values.put(k,v);}public String getString(String k){return values.get(k);}}''',

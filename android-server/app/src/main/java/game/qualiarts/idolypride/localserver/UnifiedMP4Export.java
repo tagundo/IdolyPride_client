@@ -3,6 +3,7 @@ package game.qualiarts.idolypride.localserver;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -764,6 +765,28 @@ public final class UnifiedMP4Export {
             if (pending == null && !geometryFreeStage()) cancelFrom("geometry_changed");
         }
     }
+    // An export closes the MV, opens its own and at the end opens the first one again; the game turns the window each
+    // time. All of that happens behind the progress page, so the window stays in landscape until it is over. The
+    // game's last wish is kept and applied then. Folding the device or resizing a split window still changes it.
+    private static boolean orientationHeld, orientationApplying;
+    private static int gameOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    /** The game window asks before every change; false keeps the held one. Unity may ask from its own thread. */
+    static synchronized boolean orientationRequested(Activity activity, int orientation) {
+        if (orientationApplying || game.get() != activity) return true;
+        gameOrientation = orientation;
+        return !orientationHeld;
+    }
+    private static synchronized void holdOrientation(Activity activity) {
+        String stage = last.optString("job_stage", "idle");
+        boolean hold = busy() || backgroundQueueHasWork() || !(stage.isEmpty() || stage.equals("idle"));
+        if (hold == orientationHeld) return;
+        if (hold) gameOrientation = activity.getRequestedOrientation();
+        orientationHeld = hold; orientationApplying = true;
+        try {
+            activity.setRequestedOrientation(hold ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : gameOrientation);
+        } catch (RuntimeException refused) { /* A window that cannot turn keeps its shape, which is all that is asked. */ }
+        finally { orientationApplying = false; }
+    }
     private static boolean geometryFreeStage() {
         String stage = last.optString("job_stage", "");
         return !(stage.equals("frame_request") || stage.equals("frame_readback") || stage.equals("encoder_append"));
@@ -786,7 +809,7 @@ public final class UnifiedMP4Export {
     static void gameDestroyed(Activity activity) {
         if (game.get() != activity) return;
         invalidateQueueSelection();
-        cancelFrom("game_destroyed"); pending = null; game.clear(); resumed = false; stopped = true;
+        cancelFrom("game_destroyed"); pending = null; game.clear(); orientationHeld = false; resumed = false; stopped = true;
         foregroundSelectionReady = false; foregroundMvSelected = false; gameFocused = false; menuHandoffDeadline = 0;
         if (overlay != null && overlay.getParent() instanceof ViewGroup) ((ViewGroup) overlay.getParent()).removeView(overlay);
         overlay = null; overlayText = null; overlaySave = null; overlayCancel = null; overlayPause = null; overlayDismiss = null;
@@ -833,6 +856,7 @@ public final class UnifiedMP4Export {
         UnifiedMP4Background.sample(last);
         Activity activity = game.get();
         if (activity != null) {
+            holdOrientation(activity);
             observeForegroundReadiness(last.optBoolean("ready"));
             observeForegroundSelection(Boolean.TRUE.equals(last.opt("selected_mv")));
         }

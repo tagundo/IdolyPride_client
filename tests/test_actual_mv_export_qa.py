@@ -1791,8 +1791,8 @@ def test_missing_song_reverses_once_at_the_list_end_then_fails(monkeypatch):
 
 
 def confirm_sheet():
-    return (labelled_button(SHEET + "/Preview/TextButtonNormal", (40, 900, 260, 960), "감상")
-            + labelled_button(SHEET + "/Execute/TextButtonNormal", (280, 900, 500, 960), "촬영"))
+    return [{**ui_node("text", SHEET + "/Labels/MusicLabel/Name", (40, 300, 260, 340)), "text": "Bittersweet Echo"}] + ((labelled_button(SHEET + "/Preview/TextButtonNormal", (40, 900, 260, 960), "감상")
+            + labelled_button(SHEET + "/Execute/TextButtonNormal", (280, 900, 500, 960), "촬영")))
 
 
 def test_song_decide_opens_the_sheet_and_watches_without_shooting(monkeypatch):
@@ -2247,3 +2247,92 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     run.open_panorama()
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()
+
+
+def test_the_server_menu_goes_back_to_its_top_before_the_next_control(monkeypatch):
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    device, state = qa.Device.__new__(qa.Device), {"at": 3, "swipes": []}
+
+    def tree():
+        root = ET.Element("hierarchy")
+        ET.SubElement(root, "node", {"package": qa.PACKAGE, "class": "android.widget.ScrollView", "scrollable": "true", "bounds": "[0,200][1140,540]"})
+        ET.SubElement(root, "node", {"package": qa.PACKAGE, "text": f"page {state['at']}", "bounds": "[0,210][100,240]"})
+        return root
+
+    def adb(*command, **_kwargs):
+        state["swipes"].append((int(command[4]), int(command[6])))
+        state["at"] = max(0, state["at"] - 1)
+    device.android, device.adb = tree, adb
+    device.scroll_to_top()
+    assert state["at"] == 0 and len(state["swipes"]) == 4 and all(start < end for start, end in state["swipes"])
+
+
+@pytest.mark.parametrize("look_only, looks", [(True, 20), (False, 4)])
+def test_the_pictures_before_an_export_leave_time_in_a_short_song(monkeypatch, look_only, looks):
+    slept, taken = [], []
+    monkeypatch.setattr(qa.time, "sleep", slept.append)
+    runner = qa.ActualRun.__new__(qa.ActualRun)
+    runner.args, runner.report, runner.record = SimpleNamespace(look_only=look_only), {}, lambda *_: None
+    runner.device = SimpleNamespace(screenshot=taken.append, adb=lambda *_args, **_kwargs: "5664\n")
+    runner.look_at_guests()
+    assert len(taken) == runner.report["guest_looks"] == looks and (look_only or sum(slept) <= 20)
+
+
+@pytest.mark.parametrize("pids", [["5664", "5664", ""], ["5664", "14971"], [""]])
+def test_a_game_that_ended_during_the_pictures_does_not_pass(monkeypatch, pids):
+    monkeypatch.setattr(qa.time, "sleep", lambda _seconds: None)
+    runner, left = qa.ActualRun.__new__(qa.ActualRun), list(pids)
+    runner.args, runner.report, runner.record = SimpleNamespace(look_only=True), {}, lambda *_: None
+    runner.device = SimpleNamespace(screenshot=lambda _name: None, adb=lambda *_args, **_kwargs: left.pop(0) if len(left) > 1 else left[0])
+    with pytest.raises(qa.Rejected, match="game_process_exited"):
+        runner.look_at_guests()
+
+
+@pytest.mark.parametrize("asked, shown, error", [
+    ("이별에서 시작되는 이야기", "이별에서 시작되는 이야기", None), ("Bang Bang(스즈, 사…\x03", "Bang Bang(스즈, 사키, 시즈쿠ver.)", None),
+    ("이별에서 시작되는 이야기", "Bang Bang(스즈, 사키, 시즈쿠ver.)", "another_song_was_decided"),
+    ("Bang Bang", "Bang Bang(스즈, 사키, 시즈쿠ver.)", "another_song_was_decided"), ("Bang Bang", None, "decided_song_not_shown")])
+def test_the_confirmation_must_name_the_requested_song(asked, shown, error):
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.record = SimpleNamespace(song_label=asked), lambda *_: None
+    path = "ConfirmSheet(Clone)/Content/Labels/MusicLabel/"
+    nodes = [{"path": path + "Label", "text": "무대곡: "}] + [{"path": path + "Name", "text": shown}] * bool(shown)
+    if error is None:
+        return run.require_decided_song({"nodes": nodes})
+    with pytest.raises(qa.Rejected, match=error):
+        run.require_decided_song({"nodes": nodes})
+
+
+@pytest.mark.parametrize("already", [False, True])
+def test_video_songs_are_hidden_through_the_checkbox_of_the_menu(already):
+    box, taps, journal = {"checked": str(already).lower()}, [], []
+    run = qa.ActualRun.__new__(qa.ActualRun)
+
+    def control(values, **_kwargs):
+        return {"id": "tab"} if values == {"idoly.nav.content"} else box if values == qa.labels("library_hide_video_mv") else None
+
+    def touch(node):
+        taps.append("tab" if node is not box else "box")
+        if node is box:
+            box["checked"] = "true"
+    run.device = SimpleNamespace(android_control=control, touch=touch, scroll_to_top=lambda: taps.append("top"))
+    run.wait, run.record = (lambda action, _limit, _code: action()), (lambda phase, _value=None: journal.append(phase))
+    run.hide_video_songs()
+    assert taps == ["tab", *["box"] * (not already), "top"] and journal == ["qa_video_songs_hidden"]
+
+
+@pytest.mark.parametrize("size, kept", [(5000, True), (0, False)])
+def test_the_screen_of_the_game_is_recorded_beside_its_pictures(tmp_path, size, kept):
+    calls, running = [], ["812", "812", ""]
+    run = qa.ActualRun.__new__(qa.ActualRun)
+
+    def adb(*command, binary=False, **_kwargs):
+        calls.append(command)
+        return b"m" * size if binary else running.pop(0) if "pidof" in command else ""
+    run.device, run.proof, run.record = SimpleNamespace(adb=adb), tmp_path, lambda *_: None
+    run.wait = lambda action, _limit, _code: next(value for value in iter(action, 0) if value)
+    run.record_screen()
+    run.keep_screen_recording()
+    # In the background and without the pipes of adb, or the step would wait for the end of the recording.
+    assert "screenrecord --time-limit 180" in calls[0][1] and calls[0][1].endswith("</dev/null >/dev/null 2>&1 &")
+    assert (tmp_path / "game-screen.mp4").exists() is kept

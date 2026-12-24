@@ -119,6 +119,7 @@ def test_multiwindow_orientation_bypass_retains_configured_value_and_revision(tm
         start=bridge.index(name)
         return bridge[start:bridge.index("\n}\n",start)+3]
     wait=function("bool playback_wait_for_orientation() {")
+    scene=next(line for line in bridge.splitlines() if line.startswith("bool scene_waits_for_orientation()"))
     status=function("void playback_status_json(char *output,size_t size) {")
     setter=function('extern "C" JNIEXPORT void JNICALL Java_game_qualiarts_idolypride_localserver_UnifiedWindowing_setMultiWindow(')
     source=tmp_path/"orientation.cpp"
@@ -140,9 +141,13 @@ pthread_mutex_t playback_mutex=PTHREAD_MUTEX_INITIALIZER;
 PlaybackSettings playback_settings;
 std::atomic<bool> ready{true};
 std::atomic<bool> android_multi_window{false};
-''' + wait + status + ("" if darwin else setter) + r'''
+namespace idoly_mp4_runtime { bool exporting=false;bool export_owns_scene(){return exporting;} }
+''' + wait + scene + status + ("" if darwin else setter) + r'''
 int main(){
  assert(playback_settings.accept(1,17,true));assert(playback_wait_for_orientation());
+ // The scene that an export opens never waits for a turn; the setting itself stays.
+ assert(scene_waits_for_orientation());idoly_mp4_runtime::exporting=true;
+ assert(!scene_waits_for_orientation()&&playback_wait_for_orientation());idoly_mp4_runtime::exporting=false;assert(scene_waits_for_orientation());
  char report[512];playback_status_json(report,sizeof report);
  assert(std::strstr(report,"\"revision\":17")&&std::strstr(report,"\"wait_for_orientation\":true"));
 #ifndef IDOLY_DARWIN_BRIDGE

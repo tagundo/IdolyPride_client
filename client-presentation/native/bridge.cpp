@@ -132,6 +132,9 @@ bool playback_wait_for_orientation() {
     return wait;
 #endif
 }
+// An export opens the MV again behind its progress page. Nobody turns the device or taps the prompt there:
+// the original never started to play and the export ended with fresh_scene_admission_timeout.
+bool scene_waits_for_orientation() { return !idoly_mp4_runtime::export_owns_scene() && playback_wait_for_orientation(); }
 bool orientation_available() { return ready.load(std::memory_order_acquire); }
 void playback_status_json(char *output,size_t size) {
     const bool supported=ready.load(std::memory_order_acquire);
@@ -3564,9 +3567,7 @@ bool mp4_actor_present_node(mp4actor::PresentationInventory& i,void* object,cons
     for(size_t n=0;n<i.node_count;++n)if(i.nodes[n].object==object)return i.nodes[n].schema==schema;
     if(i.node_count==256)return false;i.nodes[i.node_count++]={object,schema};return true;
 }
-#ifndef IDOLY_DARWIN_BRIDGE
 mp4actor::MonoCallback mp4_actor_solis_late_original=nullptr;
-#endif
 bool mp4_actor_present_callback_route(void* object,mp4actor::MonoPhase phase){
     if(!object||!font_method)return false;
     const char* name=phase==mp4actor::MonoPhase::actor_update?"Update":phase==mp4actor::MonoPhase::foot_apply?"ApplyJob":"LateUpdate";
@@ -3577,12 +3578,9 @@ bool mp4_actor_present_callback_route(void* object,mp4actor::MonoPhase phase){
         case mp4actor::MonoPhase::actor_update:return expected(mp4_actor_profile.actor_update);
         case mp4actor::MonoPhase::actor_late:return expected(mp4_actor_profile.actor_late)
             ||expected(mp4_actor_profile.derived_late_ref)||expected(mp4_actor_profile.derived_late_shared)
-#ifndef IDOLY_DARWIN_BRIDGE
             // The SolisActorController override is accepted only while its
             // own hook gates the whole body (nested derived/base forward once).
-            ||(mp4_actor_solis_late_original&&pointer==image_base+pin::mp4_actor_solis_late.rva)
-#endif
-            ;
+            ||(mp4_actor_solis_late_original&&pointer==image_base+pin::mp4_actor_solis_late.rva);
         case mp4actor::MonoPhase::eye_late:return expected(mp4_actor_profile.eye_late);
         case mp4actor::MonoPhase::face_late:return expected(mp4_actor_profile.face_late);
         case mp4actor::MonoPhase::foot_apply:return expected(mp4_actor_profile.foot_apply);
@@ -5424,9 +5422,7 @@ mp4actor::MonoCallback mp4_actor_derived_late_ref_original=nullptr;
 void mp4_actor_derived_late_ref_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::actor_late,mp4_actor_derived_late_ref_original,self,method);}
 mp4actor::MonoCallback mp4_actor_derived_late_shared_original=nullptr;
 void mp4_actor_derived_late_shared_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::actor_late,mp4_actor_derived_late_shared_original,self,method);}
-#ifndef IDOLY_DARWIN_BRIDGE
 void mp4_actor_solis_late_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::actor_late,mp4_actor_solis_late_original,self,method);}
-#endif
 mp4actor::MonoCallback mp4_actor_foot_apply_original=nullptr;
 void mp4_actor_foot_apply_hook(void* self,mp4actor::Method* method){mp4_actor_mono_gate.invoke(mp4actor::MonoPhase::foot_apply,mp4_actor_foot_apply_original,self,method);}
 using Mp4ControlSimulate=void(*)(void*,float,bool,Method*);
@@ -34092,6 +34088,9 @@ void mp4_observe_photography_presenter() {
 void mp4_unity_tick() {
     static bool observed=false;
     if(!observed){observed=true;idoly_mp4_runtime::diagnostic_event("unity_observation","original_callback_entered");}
+#ifdef IDOLY_DARWIN_BRIDGE
+    rotation::release_hold();
+#endif
     if(mp4_prepare_runtime()){
         if(mp4_prepare_actor_types())(void)mp4_install_animation_root();
 #ifndef IDOLY_DARWIN_BRIDGE
@@ -35228,10 +35227,7 @@ bool mp4_srp_dispatch_mono_add(const Mp4SrpDispatchHost&h,void*action,uintptr_t 
  if(!mp4_actor_mono_gate.invocation(invocation)||invocation.epoch!=h.epoch||!invocation.serial||!invocation.invocation
   ||invocation.phase!=mp4actor::MonoPhase::actor_late||!invocation.random_depth
   ||(invocation.callback!=mp4_actor_late_original&&invocation.callback!=mp4_actor_derived_late_ref_original&&invocation.callback!=mp4_actor_derived_late_shared_original
-#ifndef IDOLY_DARWIN_BRIDGE
-   &&invocation.callback!=mp4_actor_solis_late_original
-#endif
-  )
+   &&invocation.callback!=mp4_actor_solis_late_original)
   ||!mp4_actor_field(action,32,target)||!mp4_actor_field(action,16,pointer)
   ||!mp4_renderer_srp_actor(h.state->source,invocation.receiver,false))return false;
  if(pointer==image_base+mp4_srp_pins.aabb.rva){
@@ -55451,8 +55447,11 @@ void load_calls() {
     CALL(orientation_calls.frame_count, orientation_frame_count);
     CALL(orientation_calls.token_cancelled, orientation_token_cancelled);
     CALL(orientation_calls.set_orientation_async, orientation_set_async);
-    orientation_calls.available=orientation_available; orientation_calls.wait_for_orientation=playback_wait_for_orientation;
+    orientation_calls.available=orientation_available; orientation_calls.wait_for_orientation=scene_waits_for_orientation;
     orientation_calls.game_thread=game_call;
+#ifdef IDOLY_DARWIN_BRIDGE
+    orientation_calls.hold_landscape=idoly_mp4_runtime::export_owns_scene; // On Android the activity holds its window.
+#endif
     orientation_calls.screen_width=screen_width; orientation_calls.screen_height=screen_height;
     rotation::configure(orientation_calls);
 #ifdef IDOLY_DARWIN_BRIDGE
@@ -57370,9 +57369,13 @@ Mp4FreshResult mp4_fresh_video_prepare_all(){
 // this long the export continues without that video screen
 // (fresh_video / dropped_seek_stalled, frame = bank index).
 constexpr uint64_t mp4_fresh_video_seek_drop_after_ms=8000;
+bool mp4_fresh_video_past_clip(size_t index,double seconds);
 Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
  const char*wait=nullptr;
- for(size_t i=0;i<mp4_fresh_video_count;++i){auto&e=mp4_fresh_videos[i];if(e.dropped)continue;const auto r=e.frames.request(seconds);
+ for(size_t i=0;i<mp4_fresh_video_count;++i){auto&e=mp4_fresh_videos[i];if(e.dropped)continue;
+  // The bank holds the tracks of the program in their order.
+  if(mp4_fresh_video_past_clip(i,seconds)){e.dropped=true;idoly_mp4_runtime::diagnostic_event("fresh_video","authored_end",i);continue;}
+  const auto r=e.frames.request(seconds);
   if(r==mp4freshvideo::Result::waiting&&seconds<=0){
    const uint64_t now=idoly_mp4_runtime::milliseconds();
    if(!e.prewarm_wait_started)e.prewarm_wait_started=now;
@@ -57468,6 +57471,7 @@ void mp4_fresh_video_clear_after_end(){
 struct Mp4FreshVideoProgram {
  struct Track {size_t node=0;void*track=nullptr,*clip=nullptr,*asset=nullptr,*player=nullptr,*image=nullptr;double timing[8]{},extrapolation[2]{};int32_t extrapolation_mode[2]{};uint8_t loop=0;};
  Track tracks[16]{};size_t count=0;double duration=0;bool ready=false,adopted=false;
+ void*empty[16]{};size_t empty_count=0; // Players of a video track to which no video is attached.
 }mp4_fresh_video_program;
 const Mp4FreshControlRoster::List*mp4_fresh_video_list(void*owner,size_t offset){
  const auto*r=mp4_fresh_host.roster;if(!r)return nullptr;
@@ -57475,11 +57479,18 @@ const Mp4FreshControlRoster::List*mp4_fresh_video_list(void*owner,size_t offset)
  for(size_t i=0;i<r->list_count;++i)if(r->lists[i].owner==owner&&r->lists[i].offset==offset){const auto&fact=r->lists[i];if(found&&(found->list!=fact.list||found->array!=fact.array||found->count!=fact.count||found->version!=fact.version))return nullptr;found=&fact;}
  return found;
 }
-bool mp4_fresh_video_identity_time(const double*t,double duration){
+// From the first frame of the song at normal speed. Every authored video is such a clip, but many end before
+// the song does: by one frame, or by some seconds.
+bool mp4_fresh_video_song_time(const double*t){
  for(size_t i=0;i<8;++i)if(!std::isfinite(t[i]))return false;
- return std::fabs(t[0])<0.000001&&t[1]+0.002>=duration&&std::fabs(t[2])<0.000001&&std::fabs(t[3]-1)<0.000001
+ return std::fabs(t[0])<0.000001&&t[1]>0&&std::fabs(t[2])<0.000001&&std::fabs(t[3]-1)<0.000001
   &&t[4]<=0&&t[5]<=0&&t[6]<=0&&t[7]<=0;
 }
+bool mp4_fresh_video_identity_time(const double*t,double duration){return mp4_fresh_video_song_time(t)&&t[1]+0.002>=duration;}
+// Past its clip the game itself stops the player and hides the screen (ProcessFrame without a weighted input
+// calls StopVideo), so no frame may be asked of it any more. The margin is below half a frame at 60 fps: the
+// game's own clock may reach the end one rounding earlier, and until then the screen keeps its last frame.
+bool mp4_fresh_video_ended(double seconds,double end,double duration){return end+0.002<duration&&seconds+0.005>=end;}
 bool mp4_fresh_video_clock_path(size_t node,double duration){
  const auto&r=*mp4_fresh_host.roster;uint8_t seen[129]{};
  while(node<r.count){if(seen[node])return false;seen[node]=1;
@@ -57508,6 +57519,14 @@ bool mp4_fresh_video_program_current(){
   for(size_t j=0;j<8;++j){double now=0;if(!mp4_actor_field(t.clip,offsets[j],now)||now!=t.timing[j])return false;}
  }
  return true;
+}
+// No track plays it, it does not start by itself, and it has not started: it shows nothing (hsm-003, an effect).
+bool mp4_fresh_video_idle(void*player){
+ using Bool=bool(*)(void*,Method*);
+ return mp4_video_exact(player,mp4_cam_types.video_player,mp4camp::type_names.video_player)&&mp4_alive(player)
+  &&!mp4_cam_call<Bool>(mp4_cam_profile.video_play_on_awake)(player,nullptr)
+  &&!mp4_cam_call<Bool>(mp4_cam_profile.video_playing)(player,nullptr)
+  &&!mp4_cam_call<Bool>(mp4_cam_profile.video_prepared)(player,nullptr);
 }
 Mp4FreshResult mp4_fresh_video_inventory(void*player){
  auto&h=mp4_fresh_host;auto&p=mp4_fresh_video_program;
@@ -57539,7 +57558,7 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
     ||!mp4_actor_field(track,mp4camp::RenderLayout::video_track_loop,t.loop)||t.loop>1)return fail("fresh_video_clip_type_unsupported");
    const size_t offsets[]={0x18,0x30,0x20,0x38,0x48,0x50,0x58,0x60};
    for(size_t j=0;j<8;++j)if(!mp4_actor_field(t.clip,offsets[j],t.timing[j]))return fail("fresh_video_timing_unavailable");
-   if(!mp4_fresh_video_identity_time(t.timing,p.duration)||!mp4_fresh_video_clock_path(node,p.duration))return fail("fresh_video_nonidentity_timing_unsupported");
+   if(!mp4_fresh_video_song_time(t.timing)||!mp4_fresh_video_clock_path(node,p.duration))return fail("fresh_video_nonidentity_timing_unsupported");
    const char*mode_names[]={"m_PostExtrapolationMode","m_PreExtrapolationMode"};const char*time_names[]={"m_PostExtrapolationTime","m_PreExtrapolationTime"};
    for(size_t j=0;j<2;++j)if(!mp4_root_track_field(t.clip,mode_names[j],0x94+j*4)
     ||!mp4_root_track_field(t.clip,time_names[j],0xa0+j*8)
@@ -57549,7 +57568,15 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
    t.player=mp4_api.director_get_binding(r.nodes[node].director,track,nullptr);
    if(!mp4_video_exact(t.player,mp4_cam_types.video_player,mp4camp::type_names.video_player)||!mp4_alive(t.player)||!mp4_api.active_enabled(t.player,nullptr))return fail("fresh_video_player_binding_unsupported");
    for(size_t i=0;i<p.count;++i)if(p.tracks[i].player==t.player)return fail("fresh_video_player_binding_ambiguous");
+   for(size_t i=0;i<p.empty_count;++i)if(p.empty[i]==t.player)return fail("fresh_video_player_binding_ambiguous");
    Mp4ActorTempRoot clip(mp4_cam_call<Object>(mp4_cam_profile.video_clip)(t.player,nullptr));
+   // One authored scene (hsm-003) has a track whose player holds no video. The original PrepareVideo returns
+   // for it, so its screen stays hidden and the song goes on. There is nothing to seek here either.
+   if(!clip.get()){
+    if(p.empty_count==16||!mp4_fresh_keep(t.player))return fail("fresh_video_inventory_root_failed");
+    idoly_mp4_runtime::diagnostic_event("fresh_video","track_without_video",p.empty_count);
+    p.empty[p.empty_count++]=t.player;t=Mp4FreshVideoProgram::Track{};continue;
+   }
    if(!mp4_video_exact(clip.get(),mp4_cam_types.video_clip,mp4camp::type_names.video_clip)||!mp4_alive(clip.get()))return fail("fresh_video_clip_unavailable");
    if(mp4_cam_call<Audio>(mp4_cam_profile.video_clip_audio)(clip.get(),nullptr)!=0)return fail("fresh_video_audio_pcm_unsupported");
    // The game pairs them exactly like this: SolisVideoPlayerTrack.CreateTrackMixer
@@ -57581,9 +57608,14 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
   const auto count=mp4_array_length(array.get());auto**values=static_cast<void**>(mp4_array_data(array.get()));
   if(count>128||(count&&!values))return fail("fresh_video_player_limit");
   for(size_t j=0;j<count;++j){bool found=false;for(size_t k=0;k<p.count;++k)if(values[j]==p.tracks[k].player)found=true;
+   for(size_t k=0;k<p.empty_count;++k)if(values[j]==p.empty[k])found=true;
+   if(!found&&mp4_fresh_video_idle(values[j])){found=true;idoly_mp4_runtime::diagnostic_event("fresh_video","idle_player_ignored",j);}
    if(!found)return fail("fresh_video_player_outside_authored_program");}
  }
  p.ready=true;return mp4_fresh_video_program_current()?Mp4FreshResult::ok:fail("fresh_video_program_changed");
+}
+bool mp4_fresh_video_past_clip(size_t index,double seconds){
+ const auto&p=mp4_fresh_video_program;return index<p.count&&mp4_fresh_video_ended(seconds,p.tracks[index].timing[1],p.duration);
 }
 Mp4FreshResult mp4_fresh_video_adopt(){
  auto&p=mp4_fresh_video_program;if(p.adopted)return mp4_fresh_video_program_current()?Mp4FreshResult::ok:mp4_fresh_fail(Mp4FreshResult::stale,"fresh_video_program_changed");
