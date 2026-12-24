@@ -1791,8 +1791,8 @@ def test_missing_song_reverses_once_at_the_list_end_then_fails(monkeypatch):
 
 
 def confirm_sheet():
-    return (labelled_button(SHEET + "/Preview/TextButtonNormal", (40, 900, 260, 960), "감상")
-            + labelled_button(SHEET + "/Execute/TextButtonNormal", (280, 900, 500, 960), "촬영"))
+    return [{**ui_node("text", SHEET + "/Labels/MusicLabel/Name", (40, 300, 260, 340)), "text": "Bittersweet Echo"}] + ((labelled_button(SHEET + "/Preview/TextButtonNormal", (40, 900, 260, 960), "감상")
+            + labelled_button(SHEET + "/Execute/TextButtonNormal", (280, 900, 500, 960), "촬영")))
 
 
 def test_song_decide_opens_the_sheet_and_watches_without_shooting(monkeypatch):
@@ -2276,3 +2276,18 @@ def test_the_pictures_before_an_export_leave_time_in_a_short_song(monkeypatch, l
     runner.device = SimpleNamespace(screenshot=taken.append)
     runner.look_at_guests()
     assert len(taken) == runner.report["guest_looks"] == looks and (look_only or sum(slept) <= 20)
+
+
+@pytest.mark.parametrize("asked, shown, error", [
+    ("이별에서 시작되는 이야기", "이별에서 시작되는 이야기", None), ("Bang Bang(스즈, 사…\x03", "Bang Bang(스즈, 사키, 시즈쿠ver.)", None),
+    ("이별에서 시작되는 이야기", "Bang Bang(스즈, 사키, 시즈쿠ver.)", "another_song_was_decided"),
+    ("Bang Bang", "Bang Bang(스즈, 사키, 시즈쿠ver.)", "another_song_was_decided"), ("Bang Bang", None, "decided_song_not_shown")])
+def test_the_confirmation_must_name_the_requested_song(asked, shown, error):
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.record = SimpleNamespace(song_label=asked), lambda *_: None
+    path = "ConfirmSheet(Clone)/Content/Labels/MusicLabel/"
+    nodes = [{"path": path + "Label", "text": "무대곡: "}] + [{"path": path + "Name", "text": shown}] * bool(shown)
+    if error is None:
+        return run.require_decided_song({"nodes": nodes})
+    with pytest.raises(qa.Rejected, match=error):
+        run.require_decided_song({"nodes": nodes})

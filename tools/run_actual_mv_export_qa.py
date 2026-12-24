@@ -1405,6 +1405,16 @@ class ActualRun:
             return None
         self.wait(attempt, 300, "photography_song_list_unavailable")
 
+    def require_decided_song(self, snap):
+        """The confirmation sheet names the song. A touch that did not choose it leaves the former one."""
+        shown = [node.get("text") or "" for node in snap.get("nodes", ())
+                 if node.get("path", "").endswith("/Labels/MusicLabel/Name")]
+        need(len(shown) == 1, "decided_song_not_shown")
+        shown, wanted = shown[0].strip(), self.args.song_label.rstrip("\x03").strip()
+        self.record("qa_mv_song_confirmed", {"label": shown[:128]})
+        # The list cuts long names off; the sheet shows them whole.
+        need(shown.startswith(wanted[:-1]) if wanted.endswith("…") else shown == wanted, "another_song_was_decided")
+
     def live_song_decide_and_view(self):
         """Song list Decide, then the confirmation sheet's watch control.
 
@@ -1420,6 +1430,7 @@ class ActualRun:
             if state["decides"]:
                 view = choose_route_button(self.ui, snap, VIEW_LABEL, VIEW_NAME, prefer=OVERLAY_PATH)
                 if view is not None:
+                    self.require_decided_song(snap)
                     return True if self.route_touch(snap, view, "qa_mv_view", {"label": view["label"]}) else None
                 if now - state["at"] < 15:
                     return None

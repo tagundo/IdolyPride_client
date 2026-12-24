@@ -57471,6 +57471,7 @@ void mp4_fresh_video_clear_after_end(){
 struct Mp4FreshVideoProgram {
  struct Track {size_t node=0;void*track=nullptr,*clip=nullptr,*asset=nullptr,*player=nullptr,*image=nullptr;double timing[8]{},extrapolation[2]{};int32_t extrapolation_mode[2]{};uint8_t loop=0;};
  Track tracks[16]{};size_t count=0;double duration=0;bool ready=false,adopted=false;
+ void*empty[16]{};size_t empty_count=0; // Players of a video track to which no video is attached.
 }mp4_fresh_video_program;
 const Mp4FreshControlRoster::List*mp4_fresh_video_list(void*owner,size_t offset){
  const auto*r=mp4_fresh_host.roster;if(!r)return nullptr;
@@ -57519,6 +57520,14 @@ bool mp4_fresh_video_program_current(){
  }
  return true;
 }
+// No track plays it, it does not start by itself, and it has not started: it shows nothing (hsm-003, an effect).
+bool mp4_fresh_video_idle(void*player){
+ using Bool=bool(*)(void*,Method*);
+ return mp4_video_exact(player,mp4_cam_types.video_player,mp4camp::type_names.video_player)&&mp4_alive(player)
+  &&!mp4_cam_call<Bool>(mp4_cam_profile.video_play_on_awake)(player,nullptr)
+  &&!mp4_cam_call<Bool>(mp4_cam_profile.video_playing)(player,nullptr)
+  &&!mp4_cam_call<Bool>(mp4_cam_profile.video_prepared)(player,nullptr);
+}
 Mp4FreshResult mp4_fresh_video_inventory(void*player){
  auto&h=mp4_fresh_host;auto&p=mp4_fresh_video_program;
  if(p.ready)return mp4_fresh_video_program_current()?Mp4FreshResult::ok:mp4_fresh_fail(Mp4FreshResult::stale,"fresh_video_program_changed");
@@ -57559,7 +57568,15 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
    t.player=mp4_api.director_get_binding(r.nodes[node].director,track,nullptr);
    if(!mp4_video_exact(t.player,mp4_cam_types.video_player,mp4camp::type_names.video_player)||!mp4_alive(t.player)||!mp4_api.active_enabled(t.player,nullptr))return fail("fresh_video_player_binding_unsupported");
    for(size_t i=0;i<p.count;++i)if(p.tracks[i].player==t.player)return fail("fresh_video_player_binding_ambiguous");
+   for(size_t i=0;i<p.empty_count;++i)if(p.empty[i]==t.player)return fail("fresh_video_player_binding_ambiguous");
    Mp4ActorTempRoot clip(mp4_cam_call<Object>(mp4_cam_profile.video_clip)(t.player,nullptr));
+   // One authored scene (hsm-003) has a track whose player holds no video. The original PrepareVideo returns
+   // for it, so its screen stays hidden and the song goes on. There is nothing to seek here either.
+   if(!clip.get()){
+    if(p.empty_count==16||!mp4_fresh_keep(t.player))return fail("fresh_video_inventory_root_failed");
+    idoly_mp4_runtime::diagnostic_event("fresh_video","track_without_video",p.empty_count);
+    p.empty[p.empty_count++]=t.player;t=Mp4FreshVideoProgram::Track{};continue;
+   }
    if(!mp4_video_exact(clip.get(),mp4_cam_types.video_clip,mp4camp::type_names.video_clip)||!mp4_alive(clip.get()))return fail("fresh_video_clip_unavailable");
    if(mp4_cam_call<Audio>(mp4_cam_profile.video_clip_audio)(clip.get(),nullptr)!=0)return fail("fresh_video_audio_pcm_unsupported");
    // The game pairs them exactly like this: SolisVideoPlayerTrack.CreateTrackMixer
@@ -57591,6 +57608,8 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
   const auto count=mp4_array_length(array.get());auto**values=static_cast<void**>(mp4_array_data(array.get()));
   if(count>128||(count&&!values))return fail("fresh_video_player_limit");
   for(size_t j=0;j<count;++j){bool found=false;for(size_t k=0;k<p.count;++k)if(values[j]==p.tracks[k].player)found=true;
+   for(size_t k=0;k<p.empty_count;++k)if(values[j]==p.empty[k])found=true;
+   if(!found&&mp4_fresh_video_idle(values[j])){found=true;idoly_mp4_runtime::diagnostic_event("fresh_video","idle_player_ignored",j);}
    if(!found)return fail("fresh_video_player_outside_authored_program");}
  }
  p.ready=true;return mp4_fresh_video_program_current()?Mp4FreshResult::ok:fail("fresh_video_program_changed");

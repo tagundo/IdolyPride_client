@@ -258,3 +258,17 @@ def test_shipping_authored_video_clock_program(video_program_binary, case):
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
              "UBSAN_OPTIONS": "halt_on_error=1"})
     assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
+def test_a_track_without_a_video_and_a_player_nobody_plays_do_not_end_the_export():
+    """hsm-003: its stage player holds no video, as PrepareVideo expects, and an effect has a player that never starts."""
+    bridge = (ROOT / "client-presentation/native/bridge.cpp").read_text()
+    inventory = _function(bridge, "Mp4FreshResult mp4_fresh_video_inventory(")
+    empty = inventory.index("if(!clip.get()){")
+    assert inventory.index('"fresh_video_player_binding_ambiguous"') < empty < inventory.index('"fresh_video_clip_unavailable"')
+    assert "p.empty[p.empty_count++]=t.player;t=Mp4FreshVideoProgram::Track{};continue;" in inventory[empty:]
+    # A player that plays, is prepared or starts by itself must still belong to a track.
+    idle = _function(bridge, "bool mp4_fresh_video_idle(")
+    assert all("!mp4_cam_call<Bool>(mp4_cam_profile.%s)(player,nullptr)" % name in idle
+               for name in ("video_play_on_awake", "video_playing", "video_prepared"))
+    assert "if(!found&&mp4_fresh_video_idle(values[j]))" in inventory and "fresh_video_player_outside_authored_program" in inventory
