@@ -2412,7 +2412,13 @@ def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
     run.explorer._tap, run.proof = tap, tmp_path
-    run.device = SimpleNamespace(screenshot=lambda name: None, adb=lambda *command: page.update(back=command[-1]))
+    closes = []
+
+    def adb(*command):
+        closes.append(command[2])
+        if len(closes) == 3:  # Two of them were lost as well.
+            page["at"] = "song"
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=adb)
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     run.dress_guest(outfit_touches=3)
-    assert page["at"] == "sheet" and "ListCell(1)" in page["worn"] and page["back"] == "KEYCODE_BACK"
+    assert page["at"] == "song" and "ListCell(1)" in page["worn"] and closes == ["keyevent", "swipe", "keyevent"]

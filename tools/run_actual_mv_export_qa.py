@@ -1319,8 +1319,21 @@ class ActualRun:
                 state.update(done=state["done"] + 1, at=time.monotonic())
             return None
         self.wait(attempt, 240, "guest_costume_step_unavailable")
-        self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        time.sleep(6)
+        closes = {"count": 0, "at": -1e9}
+        def closed():
+            snap = self.route_snapshot()
+            if snap is None or time.monotonic() - closes["at"] < 8:
+                return None
+            if not any("/CostumeSheet(" in b["path"] for b in self.ui.buttons(snap)):
+                return True
+            if closes["count"] % 2 == 0:
+                self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            else:  # The sheet also closes by a touch above it. A longer touch survives a slow frame.
+                self.device.adb("shell", "input", "swipe", "540", "500", "540", "500", "180")
+            closes.update(count=closes["count"] + 1, at=time.monotonic())
+            self.record("qa_mv_costume_close", {"count": closes["count"]})
+            return None
+        self.wait(closed, 180, "costume_sheet_still_open")
 
     def pick_same_in_panorama(self):
         """Two idols twice and others in the rest of the places; the middle place gets another outfit."""
