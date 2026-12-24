@@ -174,10 +174,11 @@ class MediaPanorama:
         costumes, hairs = list(request.costumeIds), list(request.hairIds)
         # Original SetMusicAndCameraData (0x591b550) reads Music's cast amount;
         # OnExecuteConfirmSheetAsync (0x5925618) sends the API row's musicId.
+        # The same person may stand in several places, as in the 3D MV of this mode.
         if (len(characters) != scene.cast_count or len(costumes) != len(characters)
-                or len(hairs) != len(characters) or len(set(characters)) != len(characters)
+                or len(hairs) != len(characters)
                 or any(not identity for identity in (*characters, *costumes, *hairs))):
-            _fail("Matching unique 360 LIVE characters and outfits are required", RpcCode.INVALID_ARGUMENT)
+            _fail("Matching 360 LIVE characters and outfits are required", RpcCode.INVALID_ARGUMENT)
         character_master = self.catalog.ids("Character", required=True)
         costume_master = self.catalog.ids("Costume", required=True)
         hair_master = self.catalog.ids("Hair", required=True)

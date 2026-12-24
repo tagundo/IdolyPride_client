@@ -35,6 +35,7 @@
 #include "orientation.hpp"
 #include "playback_config.hpp"
 #include "panorama_ui_edges.hpp"
+#include "panorama_pick.hpp"
 #include "photography_ui.hpp"
 #include "sound_persistence.hpp"
 #include "mp4_game_bindings.hpp"
@@ -1162,6 +1163,108 @@ void poll_same_idol_pick() {
     if (answered || missed>=3) same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
 }
 // END_SAME_IDOL_PICK_HOOKS
+// BEGIN_PANORAMA_PICK_HOOKS
+// The same for 360 LIVE, see panorama_pick.hpp. It shares the switch, and the hook that names the changed row.
+namespace panorama = idoly::presentation::panorama_pick;
+struct PanoramaRoots {
+    static uint32_t retain(void *object) { return font_strong(object,false); }
+    static void *target(uint32_t handle) { return weak_get(handle); }
+    static void release(uint32_t handle) { weak_free(handle); }
+};
+panorama::Outfits<PanoramaRoots> panorama_outfits;
+Weak panorama_sheet;
+VoidMethod panorama_reset_all_original;
+void (*panorama_open_original)(void *,void *,Method *);
+void (*panorama_click_original)(void *,void *,Method *);
+void (*panorama_reset_original)(void *,int32_t,Method *);
+SameIdolTask (*panorama_figure_original)(void *,int32_t,void *,void *,void *,bool,Method *);
+ActorPair (*panorama_row_original)(void *,void *,Method *);
+void (*panorama_change_original)(void *,void *,void *,Method *);
+void *(*panorama_actor_original)(void *,void *,Method *);
+bool panorama_cast(void *sheet,same_idol::Cast &cast) {
+    return sheet && panorama::panorama_cast_of(same_idol::at<void *>(sheet,panorama::sheet_list),cast);
+}
+void panorama_draw(void *list) {
+    void *type=object_class(list);
+    using Draw=void (*)(void *,Method *);
+    same_idol::at<Draw>(type,panorama::list_draw)(list,same_idol::at<Method *>(type,panorama::list_draw_method));
+}
+void panorama_open_hook(void *self,void *data,Method *method) {
+    if (same_idol_enabled()) {
+        panorama_sheet.set(self);
+        if (!same_idol_session.on.load(std::memory_order_acquire)) panorama_outfits.clear();
+    }
+    panorama_open_original(self,data,method);
+    same_idol::Cast cast;
+    if (same_idol_enabled()) panorama_outfits.count=panorama_cast(self,cast)?cast.count:0;
+}
+void panorama_click_hook(void *self,void *tile,Method *method) {
+    panorama::click(self,tile,same_idol_dressing(),[&] { panorama_click_original(self,tile,method); },[&] { panorama_draw(self); });
+}
+void panorama_reset_hook(void *self,int32_t place,Method *method) {
+    if (!same_idol_enabled()) return panorama_reset_original(self,place,method);
+    panorama::reset(self,place,[&] { panorama_reset_original(self,place,method); },[&] { panorama_draw(self); });
+}
+void panorama_reset_all_hook(void *self,Method *method) {
+    if (!same_idol_enabled()) return panorama_reset_all_original(self,method);
+    panorama::reset_all(self,[&] { panorama_reset_all_original(self,method); },
+        [&](int32_t place) { panorama_reset_original(self,place,nullptr); },[&] { panorama_draw(self); });
+}
+// The other tabs show their figures through the same class.
+SameIdolTask panorama_figure_hook(void *self,int32_t place,void *user,void *actor,void *token,bool original,Method *method) {
+    if (same_idol_dressing()) {
+        void *sheet=panorama_sheet.get();
+        if (sheet && same_idol::at<void *>(sheet,panorama::sheet_figures)==self && user) {
+            panorama_outfits.stand(place,user);
+            if (actor) actor=panorama_outfits.chosen(place,actor);
+        }
+    }
+    return panorama_figure_original(self,place,user,actor,token,original,method);
+}
+ActorPair panorama_row_hook(void *self,void *item,Method *method) {
+    ActorPair pair=panorama_row_original(self,item,method);
+    same_idol::Cast cast;
+    if (same_idol_dressing() && item && pair.actor && panorama_cast(self,cast)) pair.actor=panorama_outfits.row(cast,item,pair.actor);
+    return pair;
+}
+void panorama_change_hook(void *self,void *character,void *actor,Method *method) {
+    same_idol::Cast cast;
+    const int32_t place=same_idol_dressing() && character && panorama_cast(self,cast)
+        ?panorama_outfits.change(cast,same_idol_outfits.replacement,character,actor):-1;
+    if (place<0) return panorama_change_original(self,character,actor,method);
+    // The original dresses the figures of a character; this one is dressed by her place.
+    if (void *figures=same_idol::at<void *>(self,panorama::sheet_figures))
+        (void)panorama_figure_original(figures,place,cast.places[place],actor,nullptr,false,nullptr);
+}
+void *panorama_actor_hook(void *self,void *user,Method *method) {
+    void *actor=panorama_actor_original(self,user,method);
+    return same_idol_dressing() && user && actor?panorama_outfits.confirm(self,user,actor):actor;
+}
+#ifndef IDOLY_DARWIN_BRIDGE
+bool panorama_install() {
+    for (const same_idol::Pin *pin : panorama::pins)
+        if (std::memcmp(reinterpret_cast<void *>(image_base+pin->rva),pin->bytes,16)) return false;
+    struct Row { const same_idol::Pin *pin; void *replacement; void **original; void *stub; };
+    Row rows[]={
+        {&panorama::sheet_open,reinterpret_cast<void *>(panorama_open_hook),reinterpret_cast<void **>(&panorama_open_original),nullptr},
+        {&panorama::tile_click,reinterpret_cast<void *>(panorama_click_hook),reinterpret_cast<void **>(&panorama_click_original),nullptr},
+        {&panorama::place_reset,reinterpret_cast<void *>(panorama_reset_hook),reinterpret_cast<void **>(&panorama_reset_original),nullptr},
+        {&panorama::all_reset,reinterpret_cast<void *>(panorama_reset_all_hook),reinterpret_cast<void **>(&panorama_reset_all_original),nullptr},
+        {&panorama::figure,reinterpret_cast<void *>(panorama_figure_hook),reinterpret_cast<void **>(&panorama_figure_original),nullptr},
+        {&panorama::row,reinterpret_cast<void *>(panorama_row_hook),reinterpret_cast<void **>(&panorama_row_original),nullptr},
+        {&panorama::change,reinterpret_cast<void *>(panorama_change_hook),reinterpret_cast<void **>(&panorama_change_original),nullptr},
+        {&panorama::actor,reinterpret_cast<void *>(panorama_actor_hook),reinterpret_cast<void **>(&panorama_actor_original),nullptr},
+    };
+    bool installed=true;
+    for (Row &row : rows) {
+        row.stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+row.pin->rva),row.replacement,row.original);
+        if (!row.stub) { installed=false;break; }
+    }
+    for (Row &row : rows) if (!installed && row.stub) shadowhook_unhook(row.stub);
+    return installed;
+}
+#endif
+// END_PANORAMA_PICK_HOOKS
 void *(*mp4_array_new)(void*,uintptr_t);
 // BEGIN_GUEST_TILES_HOOKS
 // Satomi, Lemon, Lime and Kohei as tiles of the photography screen, see guest_tiles.hpp.
@@ -55925,6 +56028,7 @@ void *install(void *) {
 #ifndef IDOLY_DARWIN_BRIDGE
     same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.
     mp4_bootstrap_note("same_idol_pick",same_idol_ready?"installed":"not_installed");
+    mp4_bootstrap_note("panorama_pick",same_idol_ready && panorama_install()?"installed":"not_installed");
     // Without a tap that repeats or ignores a tile the guests are not offered either.
     const bool guests_ready=same_idol_ready && guest_tiles_install();
     mp4_bootstrap_note("guest_tiles",guests_ready?"installed":"not_installed");
@@ -56993,7 +57097,7 @@ struct Mp4FreshVideoEntry {
  void*image=nullptr;uintptr_t image_native=0;void*script=nullptr;
  void*textures[4]{};uintptr_t texture_native[4]{};size_t texture_count=0;
  bool active=false,prepare_reissued=false,adopted_prepared=false,dropped=false;
- uint64_t prewarm_wait_started=0;
+ uint64_t prewarm_wait_started=0,prewarm_restarted=0;
 };
 Mp4FreshVideoEntry mp4_fresh_videos[16];size_t mp4_fresh_video_count=0;
 std::atomic<void*>mp4_fresh_video_players[16];
@@ -57283,7 +57387,7 @@ bool mp4_fresh_video_add(void*player,void*image,bool loop){
   ||!mp4_video_native(player,&vp)||!mp4_video_native(clip.get(),&native)||!mp4_video_native(image,&inative)
   ||!mp4_fresh_video_image_bound(image,player,false)
   ||!mp4_fresh_keep(player)||!mp4_fresh_keep(clip.get())||!mp4_fresh_keep(image))return false;
- e.identity={player,clip.get(),vp,native,mp4_fresh_host.source.generation,mp4_fresh_host.job};e.image=image;e.image_native=inative;e.prepare_reissued=false;e.adopted_prepared=false;e.dropped=false;e.prewarm_wait_started=0;
+ e.identity={player,clip.get(),vp,native,mp4_fresh_host.source.generation,mp4_fresh_host.job};e.image=image;e.image_native=inative;e.prepare_reissued=false;e.adopted_prepared=false;e.dropped=false;e.prewarm_wait_started=e.prewarm_restarted=0;
  e.clip={mp4_cam_call<Rate>(mp4_cam_profile.video_clip_rate)(clip.get(),nullptr),mp4_cam_call<Rate>(mp4_cam_profile.video_clip_length)(clip.get(),nullptr),mp4_cam_call<Count>(mp4_cam_profile.video_clip_frames)(clip.get(),nullptr),loop};
  const mp4freshvideo::Api api={&e,mp4_fresh_video_current,mp4_fresh_video_read,mp4_fresh_video_configure,mp4_fresh_video_prepare,
   mp4_fresh_video_pause,mp4_fresh_video_reference,mp4_fresh_video_set_frame,mp4_fresh_video_native_pump,mp4_fresh_video_publish,
@@ -57368,7 +57472,8 @@ Mp4FreshResult mp4_fresh_video_prepare_all(){
 // software decoder). Only at time zero, before any frame was accepted: after
 // this long the export continues without that video screen
 // (fresh_video / dropped_seek_stalled, frame = bank index).
-constexpr uint64_t mp4_fresh_video_seek_drop_after_ms=8000;
+// Until then the first frame is asked for again a few times, by way of another frame.
+constexpr uint64_t mp4_fresh_video_seek_drop_after_ms=8000,mp4_fresh_video_seek_restart_after_ms=1500;
 bool mp4_fresh_video_past_clip(size_t index,double seconds);
 Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
  const char*wait=nullptr;
@@ -57378,9 +57483,16 @@ Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
   const auto r=e.frames.request(seconds);
   if(r==mp4freshvideo::Result::waiting&&seconds<=0){
    const uint64_t now=idoly_mp4_runtime::milliseconds();
-   if(!e.prewarm_wait_started)e.prewarm_wait_started=now;
+   if(!e.prewarm_wait_started)e.prewarm_wait_started=e.prewarm_restarted=now;
    else if(now-e.prewarm_wait_started>=mp4_fresh_video_seek_drop_after_ms){
+    mp4freshvideo::State st{};const bool read=mp4_fresh_video_read(&e,e.identity,&st);
+    idoly_mp4_runtime::diagnostic_event("fresh_video_stall","received_and_event_frame",e.frames.received(),uint64_t(e.frames.event_frame()+1));
+    idoly_mp4_runtime::diagnostic_event("fresh_video_stall",e.adopted_prepared?"adopted_player_frame":"own_player_frame",read?uint64_t(st.frame+1):0,
+     (st.prepared?1:0)|(st.playing?2:0)|(st.paused?4:0)|(st.texture?8:0)|(st.configured?16:0));
     e.dropped=true;idoly_mp4_runtime::diagnostic_event("fresh_video","dropped_seek_stalled",i);continue;}
+   else if(now-e.prewarm_restarted>=mp4_fresh_video_seek_restart_after_ms){
+    e.prewarm_restarted=now;const uint64_t received=e.frames.received();
+    if(e.frames.restart())idoly_mp4_runtime::diagnostic_event("fresh_video","first_frame_restarted",received,uint64_t(e.frames.event_frame()+1));}
   }else if(seconds<=0)e.prewarm_wait_started=0;
   if(r==mp4freshvideo::Result::waiting){if(!wait)wait=e.frames.error();}
   else if(r!=mp4freshvideo::Result::ready)return mp4_fresh_fail(Mp4FreshResult::unsupported,e.frames.error());

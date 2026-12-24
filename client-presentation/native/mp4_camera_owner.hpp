@@ -5086,6 +5086,19 @@ public:
     uint64_t receipt()const noexcept{return receipt_;}
     int64_t accepted_frame()const noexcept{return accepted_;}
     bool inflight()const noexcept{return inflight_;}
+    // Before any frame was accepted, a wait that does not end may start over. Unity sends no FrameReady for a
+    // frame that it already shows, so a player that went back to zero by itself, following its reference time,
+    // never answers a seek to zero. The proof starts again from the frame that is shown now, by way of another.
+    bool restart()noexcept{
+        if(!bound_||failed_||issuing_||pumping_||receipt_||!prepare_issued_||!(inflight_||priming_))return false;
+        inflight_=priming_=initial_ready_=false;return true;
+    }
+    // What a request that never ends has received: 1 seek completed, 2 frame ready, 4 step instead of a seek,
+    // 8 drained. With the frame of the last event (0 = none) this names the missing receipt.
+    uint64_t received()const noexcept{
+        return (seek_event_>request_start_?1:0)|(frame_event_>request_start_?2:0)|(request_needs_seek_?0:4)|(drained_>=events_?8:0);
+    }
+    int64_t event_frame()const noexcept{return event_frame_;}
     bool on_prepared(const Identity&id)noexcept {
         if(!bound_||failed_||!prepare_issued_||!same(id,identity_)||!event())return false;
         prepared_event_=true;return true;
