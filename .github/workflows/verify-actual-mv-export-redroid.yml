@@ -71,7 +71,8 @@ on:
         required: true
         default: original
         type: choice
-        options: [original, guests, guests-look-only, picked-look-only, panorama-look-only]
+        options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
+                  guests-export-start]
 
 permissions:
   contents: read
@@ -621,6 +622,8 @@ jobs:
           case "$CAST" in
             original) ;;
             guests) SETUP+=(--guest-cast own --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            guests-export-start) SETUP+=(--guest-cast own --start-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             guests-look-only) SETUP+=(--guest-cast own --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             picked-look-only) SETUP+=(--guest-cast picked --look-only

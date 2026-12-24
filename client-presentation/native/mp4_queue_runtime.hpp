@@ -214,6 +214,13 @@ inline bool fresh_factory_request_scope(FreshFactoryRequest*out){
     auto&replay=queue_active_id[0]?queue_replay():immediate_replay();
     return replay.fresh_request_scope(&out->serial,&out->identity,&out->player);
 }
+// Any thread. From the request until the player's own scene is back, the scenes that open belong to the export.
+inline bool export_owns_scene(){
+    pthread_mutex_lock(&control_mutex);
+    const bool owned=start_pending||control_busy||queue_scene_owned;
+    pthread_mutex_unlock(&control_mutex);
+    return owned;
+}
 inline void fresh_release_start(){
     if(!queue_active_id[0]){(void)immediate_replay().reset();
         fresh_immediate_saved=fresh_immediate_started=fresh_immediate_failed=fresh_immediate_cleanup=false;}

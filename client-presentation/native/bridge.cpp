@@ -132,6 +132,9 @@ bool playback_wait_for_orientation() {
     return wait;
 #endif
 }
+// An export opens the MV again behind its progress page. Nobody turns the device or taps the prompt there:
+// the original never started to play and the export ended with fresh_scene_admission_timeout.
+bool scene_waits_for_orientation() { return !idoly_mp4_runtime::export_owns_scene() && playback_wait_for_orientation(); }
 bool orientation_available() { return ready.load(std::memory_order_acquire); }
 void playback_status_json(char *output,size_t size) {
     const bool supported=ready.load(std::memory_order_acquire);
@@ -55451,7 +55454,7 @@ void load_calls() {
     CALL(orientation_calls.frame_count, orientation_frame_count);
     CALL(orientation_calls.token_cancelled, orientation_token_cancelled);
     CALL(orientation_calls.set_orientation_async, orientation_set_async);
-    orientation_calls.available=orientation_available; orientation_calls.wait_for_orientation=playback_wait_for_orientation;
+    orientation_calls.available=orientation_available; orientation_calls.wait_for_orientation=scene_waits_for_orientation;
     orientation_calls.game_thread=game_call;
     orientation_calls.screen_width=screen_width; orientation_calls.screen_height=screen_height;
     rotation::configure(orientation_calls);
@@ -57370,9 +57373,13 @@ Mp4FreshResult mp4_fresh_video_prepare_all(){
 // this long the export continues without that video screen
 // (fresh_video / dropped_seek_stalled, frame = bank index).
 constexpr uint64_t mp4_fresh_video_seek_drop_after_ms=8000;
+bool mp4_fresh_video_past_clip(size_t index,double seconds);
 Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
  const char*wait=nullptr;
- for(size_t i=0;i<mp4_fresh_video_count;++i){auto&e=mp4_fresh_videos[i];if(e.dropped)continue;const auto r=e.frames.request(seconds);
+ for(size_t i=0;i<mp4_fresh_video_count;++i){auto&e=mp4_fresh_videos[i];if(e.dropped)continue;
+  // The bank holds the tracks of the program in their order.
+  if(mp4_fresh_video_past_clip(i,seconds)){e.dropped=true;idoly_mp4_runtime::diagnostic_event("fresh_video","authored_end",i);continue;}
+  const auto r=e.frames.request(seconds);
   if(r==mp4freshvideo::Result::waiting&&seconds<=0){
    const uint64_t now=idoly_mp4_runtime::milliseconds();
    if(!e.prewarm_wait_started)e.prewarm_wait_started=now;
@@ -57475,11 +57482,18 @@ const Mp4FreshControlRoster::List*mp4_fresh_video_list(void*owner,size_t offset)
  for(size_t i=0;i<r->list_count;++i)if(r->lists[i].owner==owner&&r->lists[i].offset==offset){const auto&fact=r->lists[i];if(found&&(found->list!=fact.list||found->array!=fact.array||found->count!=fact.count||found->version!=fact.version))return nullptr;found=&fact;}
  return found;
 }
-bool mp4_fresh_video_identity_time(const double*t,double duration){
+// From the first frame of the song at normal speed. Every authored video is such a clip, but many end before
+// the song does: by one frame, or by some seconds.
+bool mp4_fresh_video_song_time(const double*t){
  for(size_t i=0;i<8;++i)if(!std::isfinite(t[i]))return false;
- return std::fabs(t[0])<0.000001&&t[1]+0.002>=duration&&std::fabs(t[2])<0.000001&&std::fabs(t[3]-1)<0.000001
+ return std::fabs(t[0])<0.000001&&t[1]>0&&std::fabs(t[2])<0.000001&&std::fabs(t[3]-1)<0.000001
   &&t[4]<=0&&t[5]<=0&&t[6]<=0&&t[7]<=0;
 }
+bool mp4_fresh_video_identity_time(const double*t,double duration){return mp4_fresh_video_song_time(t)&&t[1]+0.002>=duration;}
+// Past its clip the game itself stops the player and hides the screen (ProcessFrame without a weighted input
+// calls StopVideo), so no frame may be asked of it any more. The margin is below half a frame at 60 fps: the
+// game's own clock may reach the end one rounding earlier, and until then the screen keeps its last frame.
+bool mp4_fresh_video_ended(double seconds,double end,double duration){return end+0.002<duration&&seconds+0.005>=end;}
 bool mp4_fresh_video_clock_path(size_t node,double duration){
  const auto&r=*mp4_fresh_host.roster;uint8_t seen[129]{};
  while(node<r.count){if(seen[node])return false;seen[node]=1;
@@ -57539,7 +57553,7 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
     ||!mp4_actor_field(track,mp4camp::RenderLayout::video_track_loop,t.loop)||t.loop>1)return fail("fresh_video_clip_type_unsupported");
    const size_t offsets[]={0x18,0x30,0x20,0x38,0x48,0x50,0x58,0x60};
    for(size_t j=0;j<8;++j)if(!mp4_actor_field(t.clip,offsets[j],t.timing[j]))return fail("fresh_video_timing_unavailable");
-   if(!mp4_fresh_video_identity_time(t.timing,p.duration)||!mp4_fresh_video_clock_path(node,p.duration))return fail("fresh_video_nonidentity_timing_unsupported");
+   if(!mp4_fresh_video_song_time(t.timing)||!mp4_fresh_video_clock_path(node,p.duration))return fail("fresh_video_nonidentity_timing_unsupported");
    const char*mode_names[]={"m_PostExtrapolationMode","m_PreExtrapolationMode"};const char*time_names[]={"m_PostExtrapolationTime","m_PreExtrapolationTime"};
    for(size_t j=0;j<2;++j)if(!mp4_root_track_field(t.clip,mode_names[j],0x94+j*4)
     ||!mp4_root_track_field(t.clip,time_names[j],0xa0+j*8)
@@ -57584,6 +57598,9 @@ Mp4FreshResult mp4_fresh_video_inventory(void*player){
    if(!found)return fail("fresh_video_player_outside_authored_program");}
  }
  p.ready=true;return mp4_fresh_video_program_current()?Mp4FreshResult::ok:fail("fresh_video_program_changed");
+}
+bool mp4_fresh_video_past_clip(size_t index,double seconds){
+ const auto&p=mp4_fresh_video_program;return index<p.count&&mp4_fresh_video_ended(seconds,p.tracks[index].timing[1],p.duration);
 }
 Mp4FreshResult mp4_fresh_video_adopt(){
  auto&p=mp4_fresh_video_program;if(p.adopted)return mp4_fresh_video_program_current()?Mp4FreshResult::ok:mp4_fresh_fail(Mp4FreshResult::stale,"fresh_video_program_changed");

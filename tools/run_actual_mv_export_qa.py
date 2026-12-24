@@ -1674,7 +1674,7 @@ class ActualRun:
         self.device.screenshot("viewing-mode-enabled")
         self.record("viewing_mode_enabled", {"control": "idoly.options.media-mode", "qa_only": True})
 
-    def disable_orientation_wait(self):
+    def disable_orientation_wait(self, checked="false"):
         """Uncheck the Main UI's own "wait for rotation at MV entry/exit" (Graphics tab).
 
         The portrait guest cannot be turned; the game's rotation view has no
@@ -1697,13 +1697,17 @@ class ActualRun:
         if box is None:
             # The MV playback panel follows the long Graphics and photography panel.
             box = self.device.android_control(names, cls="android.widget.CheckBox", scrolls=40)
-        if box.get("checked") == "true":
+        if box.get("checked") != checked:
             self.device.touch(box)
 
         def disabled():
             current = checkbox()
-            return True if current is not None and current.get("checked") == "false" else None
+            return True if current is not None and current.get("checked") == checked else None
         self.wait(disabled, 30, "orientation_wait_not_disabled")
+        if checked == "true":
+            # As every player has it. An export must start all the same: 2026.12.23.3 ended with
+            # fresh_scene_admission_timeout because its own scene waited for a turn or a tap.
+            return self.record("orientation_wait_enabled_before_export")
         self.device.screenshot("orientation-wait-disabled")
         self.record("orientation_wait_disabled", {"control": "playback_wait_for_orientation", "qa_only": True})
 
@@ -1984,6 +1988,8 @@ class ActualRun:
         self.device.number("mp4_height_pixels", self.args.height)
 
     def configure_and_start(self):
+        self.disable_orientation_wait("true")
+        time.sleep(15)  # The client reads the setting every few seconds.
         self.configure_options()
         self.device.press_resource("mp4_queue_immediate")
         self.record("normal_direct_export_button_pressed")
@@ -2146,6 +2152,10 @@ class ActualRun:
                     else:
                         previous_tick = validate_running(payload, previous_tick)
                     observed_running = True
+                    if getattr(self.args, "start_only", False) and state.get("frames", 0) >= 60:
+                        self.record("export_renders_frames", payload)
+                        self.capture_mp4_diagnostics("export_started", force=True)
+                        return None, baseline
                     if fresh_pipeline(state):
                         # No acquired-source baseline and no pause exercise exist for the fresh
                         # pipeline yet; the completion checks then fail closed, after the movie
@@ -2350,6 +2360,9 @@ class ActualRun:
             self.export_deadline = time.monotonic() + self.args.export_timeout
             self.configure_and_start()
             final, baseline = self.await_export(baseline)
+            if final is None:
+                self.report["status"] = "PASS_EXPORT_STARTED_ONLY"
+                return True
             path, digest = self.retrieve_and_decode(final, "direct")
             saved = self.save_steps(path, digest, final["native"]["export_id"])
             self.report["direct_playing_source_export_and_restore_verified"] = True
@@ -2445,6 +2458,7 @@ def main():
                         help="QA ONLY: select the app's own custom 3D render scale before Start (slow software GPU)")
     parser.add_argument("--guest-cast", choices=tuple(GUEST_CASTS),
                         help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
+    parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 60 frames")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
     parser.add_argument("--master-dir", type=Path, help="server master-json directory for the fixture")
