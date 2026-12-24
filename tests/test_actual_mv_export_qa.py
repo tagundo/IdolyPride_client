@@ -2249,6 +2249,47 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     assert (tmp_path / "panorama-01.json").is_file()
 
 
+def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_path, monkeypatch):
+    window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
+    sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
+    ahead = [window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
+    page = {"cast": [], "sheet": True, "dressed_with": None}
+
+    def snapshot():
+        nodes = []
+        if ahead:
+            nodes.append(ui_node("button", ahead[0], (0, 0, 540, 1140)))
+        elif page["sheet"]:
+            for i in range(5):
+                nodes.append(ui_node("button", sheet + "SheetContainer/Content/SelectedCharacterList/PhotographySelectedCharacterCell"
+                                     + (f" ({i})" if i else "") + "/Button", (17 + 99 * i, 578, 107 + 99 * i, 768), iid=800 + i))
+                nodes.append(ui_node("button", sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)",
+                                     (20 + 90 * i, 800, 100 + 90 * i, 880), iid=900 + i))
+            nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 1000, 400, 1050), text="결정", iid=950))
+        else:
+            nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
+        return {**live_page(decide=False), "nodes": nodes}
+
+    def tap(snap, node, role, index):
+        if role == "qa_mv_panorama_next":
+            assert node["path"] == ahead.pop(0)
+        elif role == "qa_mv_panorama_decided":
+            page["sheet"] = False
+        elif role == "qa_mv_panorama_same":
+            page["cast"].append(node["instance_id"] - 900)
+        else:
+            assert role == "qa_mv_view"
+        return True
+    run = route_run(snapshot, monkeypatch, iterations=300)
+    run.explorer._tap, run.proof = tap, tmp_path
+    run.route, run.tap_to_start = (lambda *args, **kwargs: True), (lambda snap: None)
+    run.device = SimpleNamespace(screenshot=lambda name: None)
+    run.dress_guest = lambda: page.update(dressed_with=len(page["cast"]))
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    run.open_panorama(same=True)
+    assert page["cast"] == [0, 0, 1, 1, 2] and page["dressed_with"] == 5 and run.journal[-1]["phase"] == "qa_mv_view"
+
+
 def test_the_server_menu_goes_back_to_its_top_before_the_next_control(monkeypatch):
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     device, state = qa.Device.__new__(qa.Device), {"at": 3, "swipes": []}
