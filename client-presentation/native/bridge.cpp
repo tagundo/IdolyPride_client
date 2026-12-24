@@ -57096,8 +57096,8 @@ struct Mp4FreshVideoEntry {
   bool awake=false,loop=false,skip=false,frames=false,captured=false,restored=false;}saved;
  void*image=nullptr;uintptr_t image_native=0;void*script=nullptr;
  void*textures[4]{};uintptr_t texture_native[4]{};size_t texture_count=0;
- bool active=false,prepare_reissued=false,adopted_prepared=false,dropped=false,ahead=false;
- uint64_t prewarm_wait_started=0,prewarm_restarted=0;uint32_t ahead_traces=0;
+ bool active=false,prepare_reissued=false,adopted_prepared=false,dropped=false;
+ uint64_t prewarm_wait_started=0;
 };
 Mp4FreshVideoEntry mp4_fresh_videos[16];size_t mp4_fresh_video_count=0;
 std::atomic<void*>mp4_fresh_video_players[16];
@@ -57387,7 +57387,7 @@ bool mp4_fresh_video_add(void*player,void*image,bool loop){
   ||!mp4_video_native(player,&vp)||!mp4_video_native(clip.get(),&native)||!mp4_video_native(image,&inative)
   ||!mp4_fresh_video_image_bound(image,player,false)
   ||!mp4_fresh_keep(player)||!mp4_fresh_keep(clip.get())||!mp4_fresh_keep(image))return false;
- e.identity={player,clip.get(),vp,native,mp4_fresh_host.source.generation,mp4_fresh_host.job};e.image=image;e.image_native=inative;e.ahead=false;e.ahead_traces=0;e.prepare_reissued=false;e.adopted_prepared=false;e.dropped=false;e.prewarm_wait_started=e.prewarm_restarted=0;
+ e.identity={player,clip.get(),vp,native,mp4_fresh_host.source.generation,mp4_fresh_host.job};e.image=image;e.image_native=inative;e.prepare_reissued=false;e.adopted_prepared=false;e.dropped=false;e.prewarm_wait_started=0;
  e.clip={mp4_cam_call<Rate>(mp4_cam_profile.video_clip_rate)(clip.get(),nullptr),mp4_cam_call<Rate>(mp4_cam_profile.video_clip_length)(clip.get(),nullptr),mp4_cam_call<Count>(mp4_cam_profile.video_clip_frames)(clip.get(),nullptr),loop};
  const mp4freshvideo::Api api={&e,mp4_fresh_video_current,mp4_fresh_video_read,mp4_fresh_video_configure,mp4_fresh_video_prepare,
   mp4_fresh_video_pause,mp4_fresh_video_reference,mp4_fresh_video_set_frame,mp4_fresh_video_native_pump,mp4_fresh_video_publish,
@@ -57472,10 +57472,7 @@ Mp4FreshResult mp4_fresh_video_prepare_all(){
 // software decoder). Only at time zero, before any frame was accepted: after
 // this long the export continues without that video screen
 // (fresh_video / dropped_seek_stalled, frame = bank index).
-// Until then the first frame is asked for again a few times, by way of another frame.
-constexpr uint64_t mp4_fresh_video_seek_drop_after_ms=8000,mp4_fresh_video_seek_restart_after_ms=1500;
-constexpr double mp4_fresh_video_ahead_seconds=0.5;
-constexpr uint64_t mp4_fresh_video_ahead_again_after_ms=600,mp4_fresh_video_ahead_drop_after_ms=2500;
+constexpr uint64_t mp4_fresh_video_seek_drop_after_ms=8000;
 bool mp4_fresh_video_past_clip(size_t index,double seconds);
 Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
  const char*wait=nullptr;
@@ -57485,34 +57482,10 @@ Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
   const auto r=e.frames.request(seconds);
   if(r==mp4freshvideo::Result::waiting&&seconds<=0){
    const uint64_t now=idoly_mp4_runtime::milliseconds();
-   if(!e.prewarm_wait_started)e.prewarm_wait_started=e.prewarm_restarted=now;
+   if(!e.prewarm_wait_started)e.prewarm_wait_started=now;
    else if(now-e.prewarm_wait_started>=mp4_fresh_video_seek_drop_after_ms){
-    mp4freshvideo::State st{};const bool read=mp4_fresh_video_read(&e,e.identity,&st);
-    idoly_mp4_runtime::diagnostic_event("fresh_video_stall","received_and_event_frame",e.frames.received(),uint64_t(e.frames.event_frame()+1));
-    idoly_mp4_runtime::diagnostic_event("fresh_video_stall",e.adopted_prepared?"adopted_player_frame":"own_player_frame",read?uint64_t(st.frame+1):0,
-     (st.prepared?1:0)|(st.playing?2:0)|(st.paused?4:0)|(st.texture?8:0)|(st.configured?16:0));
     e.dropped=true;idoly_mp4_runtime::diagnostic_event("fresh_video","dropped_seek_stalled",i);continue;}
-   else if(now-e.prewarm_restarted>=mp4_fresh_video_seek_restart_after_ms){
-    e.prewarm_restarted=now;const uint64_t received=e.frames.received();
-    if(e.frames.accept_ahead(int64_t(e.clip.rate*mp4_fresh_video_ahead_seconds))){
-     e.ahead=true;idoly_mp4_runtime::diagnostic_event("fresh_video","first_frame_ahead",uint64_t(e.frames.lead()),i);continue;}
-    if(e.frames.restart())idoly_mp4_runtime::diagnostic_event("fresh_video","first_frame_restarted",received,uint64_t(e.frames.event_frame()+1));}
-  }else if(r==mp4freshvideo::Result::waiting&&e.ahead){
-   // Such a player may leave a later request without an answer too. The capture of the picture ends the whole
-   // export after 5 s, so the screen has to go before that.
-   const uint64_t now=idoly_mp4_runtime::milliseconds();
-   const bool first=!e.prewarm_wait_started;
-   if(first)e.prewarm_wait_started=e.prewarm_restarted=now;
-   const bool give_up=now-e.prewarm_wait_started>=mp4_fresh_video_ahead_drop_after_ms;
-   if(give_up||now-e.prewarm_restarted>=mp4_fresh_video_ahead_again_after_ms){
-    e.prewarm_restarted=now;
-    if(give_up||e.ahead_traces<8){++e.ahead_traces;mp4freshvideo::State st{};
-     idoly_mp4_runtime::diagnostic_event("fresh_video_stall","ahead_received_and_event_frame",e.frames.received(),uint64_t(e.frames.event_frame()+1));
-     idoly_mp4_runtime::diagnostic_event("fresh_video_stall","ahead_player_and_accepted_frame",mp4_fresh_video_read(&e,e.identity,&st)?uint64_t(st.frame+1):0,uint64_t(e.frames.accepted_frame()+1));}
-    if(give_up){e.dropped=true;idoly_mp4_runtime::diagnostic_event("fresh_video","dropped_seek_stalled_later",i);continue;}
-    e.frames.again();
-   }
-  }else e.prewarm_wait_started=0;
+  }else if(seconds<=0)e.prewarm_wait_started=0;
   if(r==mp4freshvideo::Result::waiting){if(!wait)wait=e.frames.error();}
   else if(r!=mp4freshvideo::Result::ready)return mp4_fresh_fail(Mp4FreshResult::unsupported,e.frames.error());
  }

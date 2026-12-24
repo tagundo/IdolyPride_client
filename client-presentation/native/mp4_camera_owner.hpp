@@ -5016,8 +5016,7 @@ class Scope {
     bool initial_ready_=false,priming_=false,request_needs_seek_=true;
     uint64_t events_=0,drained_=0,frame_event_=0,seek_event_=0,request_start_=0,receipt_=0;
     uint64_t prime_start_=0;int64_t prime_wanted_=-1;
-    int64_t event_frame_=-1,wanted_=-1,accepted_=-1,lead_=-1,ahead_limit_=0;
-    bool force_seek_=false;
+    int64_t event_frame_=-1,wanted_=-1,accepted_=-1;
     void* accepted_texture_=nullptr;uintptr_t accepted_native_=0;
     const char*error_="none";
     Result fail(Result result,const char*error) noexcept {
@@ -5066,16 +5065,6 @@ class Scope {
     static bool usable(const State&s)noexcept {
         return s.configured&&s.prepared&&s.paused&&!s.playing&&s.texture&&s.texture_native&&s.frame>=0;
     }
-    // The shown frame stands for the ones before it, until the song has reached it.
-    Result accept_lead(const State&now) {
-        if(receipt_==~uint64_t(0))return fail(Result::failed,"fresh_video_receipt_exhausted");
-        inflight_=false;++receipt_;accepted_=lead_=now.frame;accepted_texture_=now.texture;accepted_native_=now.texture_native;
-        return publish(now);
-    }
-    bool ahead_of(const State&now,int64_t wanted)const noexcept {
-        return ahead_limit_&&receipt_&&now.frame>wanted&&now.frame-wanted<=ahead_limit_
-            &&event_frame_==now.frame&&drained_>=frame_event_;
-    }
     Result publish(const State&now) {
         if(!api_.publish(api_.context,identity_,now.texture,now.texture_native)
             ||!api_.current(api_.context,identity_))return fail(Result::stale,"fresh_video_image_publish_failed");
@@ -5097,39 +5086,6 @@ public:
     uint64_t receipt()const noexcept{return receipt_;}
     int64_t accepted_frame()const noexcept{return accepted_;}
     bool inflight()const noexcept{return inflight_;}
-    // Before any frame was accepted, a wait that does not end may start over. Unity sends no FrameReady for a
-    // frame that it already shows, so a player that went back to zero by itself, following its reference time,
-    // never answers a seek to zero. The proof starts again from the frame that is shown now, by way of another.
-    bool restart()noexcept{
-        if(!bound_||failed_||issuing_||pumping_||receipt_||!prepare_issued_||!(inflight_||priming_))return false;
-        inflight_=priming_=initial_ready_=false;return true;
-    }
-    // Some players answer a seek back to zero as complete but show the next frame, one further with every seek.
-    // The answered frame then stands for the start of the song, and the player goes on when the song reaches it.
-    bool accept_ahead(int64_t most)noexcept{
-        if(!bound_||failed_||issuing_||pumping_||receipt_||!pause_allowed_||!(inflight_||priming_))return false;
-        const uint64_t begun=inflight_?request_start_:prime_start_;
-        if(frame_event_<=begun||seek_event_<=begun||drained_<events_)return false;
-        try{
-            State now{};
-            if(!state(now)||!usable(now)||now.frame!=event_frame_||now.frame<1||now.frame>most
-                ||!api_.reference_time(api_.context,identity_,static_cast<double>(now.frame)/clip_.rate))return false;
-            ahead_limit_=most;priming_=false;initial_ready_=true;
-            return accept_lead(now)==Result::ready;
-        }catch(...){return false;}
-    }
-    int64_t lead()const noexcept{return lead_;}
-    // Later in the song the same player may leave a step or a seek without an answer. The next request seeks.
-    bool again()noexcept{
-        if(!bound_||failed_||issuing_||pumping_||!receipt_||!ahead_limit_||!inflight_)return false;
-        inflight_=false;force_seek_=true;return true;
-    }
-    // What a request that never ends has received: 1 seek completed, 2 frame ready, 4 step instead of a seek,
-    // 8 drained. With the frame of the last event (0 = none) this names the missing receipt.
-    uint64_t received()const noexcept{
-        return (seek_event_>request_start_?1:0)|(frame_event_>request_start_?2:0)|(request_needs_seek_?0:4)|(drained_>=events_?8:0);
-    }
-    int64_t event_frame()const noexcept{return event_frame_;}
     bool on_prepared(const Identity&id)noexcept {
         if(!bound_||failed_||!prepare_issued_||!same(id,identity_)||!event())return false;
         prepared_event_=true;return true;
@@ -5209,9 +5165,6 @@ public:
             normalized=static_cast<double>(wanted)/clip_.rate;
         }
         else if(!idoly_mp4_video_frame::frame_for_normalized_time(normalized,clip_.rate,clip_.frames,&wanted))return Result::invalid;
-        if(lead_>=0){
-            if(wanted<lead_){wanted=lead_;normalized=static_cast<double>(wanted)/clip_.rate;}else lead_=-1;
-        }
         if(inflight_&&wanted!=wanted_)return fail(Result::invalid,"fresh_video_request_changed_while_waiting");
         try {
             const auto prepared=prepare();if(prepared!=Result::ready)return prepared;
@@ -5231,21 +5184,18 @@ public:
                 }
                 return publish(now);
             }
-            if(!inflight_&&ahead_of(now,wanted))return accept_lead(now);
             if(!inflight_){
                 wanted_=wanted;request_start_=events_;inflight_=issuing_=true;
-                const bool sequential=!force_seek_&&api_.can_step&&api_.step&&receipt_&&accepted_>=0&&wanted==accepted_+1
+                const bool sequential=api_.can_step&&api_.step&&receipt_&&accepted_>=0&&wanted==accepted_+1
                     &&now.frame==accepted_&&now.texture==accepted_texture_&&now.texture_native==accepted_native_
                     &&api_.can_step(api_.context,identity_);
-                request_needs_seek_=!sequential;force_seek_=false;
+                request_needs_seek_=!sequential;
                 bool issued=false;
                 try{issued=sequential?api_.step(api_.context,identity_):api_.set_frame(api_.context,identity_,wanted);}catch(...){issuing_=false;throw;}
                 issuing_=false;
                 if(!issued)return fail(Result::failed,"fresh_video_seek_issue_failed");
                 return fail(Result::waiting,"fresh_video_seek_wait");
             }
-            if(frame_event_>request_start_&&(!request_needs_seek_||(seek_event_>request_start_&&drained_>=seek_event_))
-                &&ahead_of(now,wanted))return accept_lead(now);
             if(frame_event_<=request_start_||(request_needs_seek_&&seek_event_<=request_start_)||drained_<frame_event_
                 ||(request_needs_seek_&&drained_<seek_event_)||event_frame_!=wanted||now.frame!=wanted)
                 return fail(Result::waiting,"fresh_video_seek_wait");
