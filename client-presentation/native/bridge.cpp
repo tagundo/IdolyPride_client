@@ -34095,7 +34095,9 @@ void mp4_observe_photography_presenter() {
 void mp4_unity_tick() {
     static bool observed=false;
     if(!observed){observed=true;idoly_mp4_runtime::diagnostic_event("unity_observation","original_callback_entered");}
+#ifdef IDOLY_DARWIN_BRIDGE
     rotation::release_hold();
+#endif
     if(mp4_prepare_runtime()){
         if(mp4_prepare_actor_types())(void)mp4_install_animation_root();
 #ifndef IDOLY_DARWIN_BRIDGE
