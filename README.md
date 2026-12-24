@@ -12,19 +12,16 @@
 
 메뉴를 콘솔·서버·계정·콘텐츠·그래픽으로 나누고, 긴 설명은 접힌 도움말로 옮겼습니다. 그래픽·촬영은 펼치며 검사·계정·공식 계정·모시코이·실험 설정은 접어 둡니다. 가로 화면의 상단을 줄여 첫 설정을 바로 누를 수 있고, 시작 때 번역 목록을 중복 준비하던 작업도 줄였습니다.
 
-**1차·2차·3차 복원 (다음 릴리즈에 포함할 개발 소스):** 일반 계정에서 메인 라이브 125개 영역과 데일리·하이스코어 라이브, VENUS 타워, 매니저 연수, 연습 유닛과 겨루는 VENUS 배틀, 이미지 트레이닝, 카드 성장과 레벨 어시스트, 액세서리, 미션·로그인 보너스, 레슨과 스케줄, 유니온 체크인과 스태프 육성, 사무소와 교류, 스토리, 홈 대화, 새 메시지, 선물함, 가챠, 상점·마켓·교환소, 급여, VENUS 랭크, 포토의 촬영·강화·판매, 외출, 굿즈 케이스, 일기를 쓸 수 있습니다. 감상 계정에서는 메시지 1,854편과 음성 전화 549통을 다시 볼 수 있고, 전화 404통에는 한국어 자막이 나옵니다. 돈과 유료 다이아는 쓰지 않습니다. 위 릴리즈 파일에는 아직 없으며 실제 기기 화면에서는 확인하지 않았습니다. **업데이트하기 전에 계정 ZIP을 내보내세요.** 쓰는 방법과 주의점: [3차 복원 안내](docs/restoration-round-3.md) · [2차 복원 안내](docs/restoration-round-2.md) · [1차 복원 안내](docs/restoration-round-1.md)
+**1차·2차·3차 복원:** 일반 계정에서 메인 라이브 125개 영역과 데일리·하이스코어 라이브, VENUS 타워, 매니저 연수, 연습 유닛과 겨루는 VENUS 배틀, 이미지 트레이닝, 카드 성장과 레벨 어시스트, 액세서리, 미션·로그인 보너스, 레슨과 스케줄, 유니온 체크인과 스태프 육성, 사무소와 교류, 스토리, 홈 대화, 새 메시지, 선물함, 가챠, 상점·마켓·교환소, 급여, VENUS 랭크, 포토의 촬영·강화·판매, 외출, 굿즈 케이스, 일기를 쓸 수 있습니다. 감상 계정에서는 메시지 1,854편과 음성 전화 549통을 다시 볼 수 있고, 전화 404통에는 한국어 자막이 나옵니다. 돈과 유료 다이아는 쓰지 않습니다. 위 릴리즈 파일에는 아직 없으며 실제 기기 화면에서는 확인하지 않았습니다. **업데이트하기 전에 계정 ZIP을 내보내세요.** 쓰는 방법과 주의점: [3차 복원 안내](docs/restoration-round-3.md) · [2차 복원 안내](docs/restoration-round-2.md) · [1차 복원 안내](docs/restoration-round-1.md)
 
 ## 앱으로 실행하기
 
 | 파일 | 용도 |
 | --- | --- |
-| [Android 서버 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Server-Android.apk) | Android ARM64·Android 9 이상 |
-| [Android 한국어 게임 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Client-Android-arm64-ko.apk) | 한국어 내장 데이터·폰트·글자 비율을 수정한 새 빌드 |
-| [Android 일본어 게임 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Client-Android-arm64-ja.apk) | 일본어 내장 데이터·폰트 |
-| [Android 영어 게임 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Client-Android-arm64-en.apk) | 영어 내장 데이터·폰트 |
-| [서버·게임 통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.11.17.2/IdolyPride-2026.11.17.2-Unified-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
+| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.23.3/IdolyPride-Unified-2026.12.23.3-prototype.apk) | Android 11 이상, ARM64 |
+| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.23.3/IdolyPride-Unified-2026.12.23.3-prototype-63880c91399a-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
 
-위 표는 2026.11.17.2입니다. **2026.12.23.3부터 Android도 서버와 게임이 함께 든 통합 APK 하나만 냅니다**(Android 11 이상). 새 버전은 [Releases](https://github.com/tagundo/IdolyPride_client/releases)에 있습니다. 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
+두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2026.12.23.3 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2026.12.23.3)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
 
 이전 버전의 Android는 서버 APK와 원하는 언어의 게임 APK **하나**를 설치합니다. KO/JA/EN 게임은 같은 앱 ID·서명을 사용하는 교체 업데이트입니다. 게임을 완전히 종료하고 원하는 언어판으로 교체한 뒤 서버의 게임 언어도 맞춰 **서버 시작 → 아이프라 실행**을 누릅니다.
 
