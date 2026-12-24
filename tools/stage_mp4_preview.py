@@ -78,6 +78,7 @@ def update_notes(source):
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
             "**2026.12.23.3에서 고친 것 (MP4 내보내기):**\n\n"
             "- iPhone, iPad, Mac의 `fresh_actor_collect_late_route_unrecognized`: IPA에서 캐릭터를 인정하지 않아 모든 곡이 실패하던 문제입니다.\n"
+            "- iPhone, iPad, Mac의 보관된 영상 목록이 늘 \"영상 목록을 불러오지 못했습니다\"로 나오던 문제도 고쳤습니다.\n"
             "- `fresh_scene_admission_timeout`: 화면 회전 대기를 켜 두어도(기본값) 내보내기가 시작됩니다.\n"
             "- `fresh_video_nonidentity_timing_unsupported`: 무대 영상이 노래보다 한두 프레임 먼저 끝나는 곡(サヨナラから始まる物語 등)도 내보냅니다.\n"
             "- 내보내는 동안 화면을 가로로 고정합니다. 기기를 돌려도, 게임이 장면을 다시 열어도 돌아가지 않습니다.\n\n"

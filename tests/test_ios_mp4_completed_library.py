@@ -7,6 +7,7 @@ from pathlib import Path
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 
@@ -93,6 +94,14 @@ def test_completed_policy_rejects_symlink_export_directory(file_policy,tmp_path)
     assert file_policy(alias)==(1,0,0)
 
 
+def test_no_comparison_is_sent_to_the_page_as_a_number():
+    """@(a<b) makes the number 0 or 1, and the page refused every list of saved videos for it."""
+    found=[(path.name,match[0]) for path in sorted([*NATIVE.glob("*.m"),*NATIVE.glob("*.mm")])
+           for match in re.finditer(r"@\((?!\((?:BOOL|bool)\))[^()\n]*(?:<|>|==|!=|&&|\|\||!)[^()\n]*\)",path.read_text())]
+    assert found==[]
+    assert '@"has_more":@((BOOL)(' in (NATIVE/"IdolyMP4Library.m").read_text()
+
+
 @pytest.fixture(scope="module")
 def library(tmp_path_factory):
     if platform.system()!="Darwin" or not shutil.which("xcrun"):
@@ -148,7 +157,8 @@ def broker(root, seed=1):
 def test_bookmark_precedes_capture_and_survives_publish_before_completion_poll(library,tmp_path):
     exports=broker(tmp_path)
     assert library(tmp_path,"bookmark",exports=str(exports))["ok"]
-    assert library(tmp_path,"status")["records"]==[]
+    empty=library(tmp_path,"status")
+    assert empty["records"]==[] and empty["has_more"] is False
     index=tmp_path/".idoly-mp4-completed/roots-v1.json"
     assert json.loads(index.read_text())["roots"]==[exports.parent.name]
     # The producer process may die immediately after final rename. No UI poll,

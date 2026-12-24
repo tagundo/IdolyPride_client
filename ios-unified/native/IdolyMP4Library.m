@@ -170,7 +170,8 @@ NSDictionary *IDMP4LibraryStatus(NSString *root,NSArray *jobs,NSString *queueExp
     NSUInteger start=offset,amount=start<records.count?MIN(IDMP4LibraryPage,records.count-start):0;NSMutableArray *visible=[NSMutableArray new];
     for(NSDictionary *record in (amount?[records subarrayWithRange:NSMakeRange(start,amount)]:@[])){
         NSMutableDictionary *row=[record mutableCopy];[row removeObjectForKey:@"_root"];[visible addObject:row];}
-    return @{@"schema":@1,@"available":@YES,@"records":visible,@"offset":@(start),@"total":@(records.count),@"has_more":@(start+amount<records.count)};
+    // A comparison is an int in C, and the page accepts only a real boolean.
+    return @{@"schema":@1,@"available":@YES,@"records":visible,@"offset":@(start),@"total":@(records.count),@"has_more":@((BOOL)(start+amount<records.count))};
 }
 NSURL *IDMP4LibraryFile(NSString *root,NSArray *jobs,NSString *queueExports,NSString *exportID,NSString **error) {
     *error=@"mp4_export_not_ready";IDMP4LibraryIndex *index=IDMP4LibraryLoad(root);if(!index)return nil;
