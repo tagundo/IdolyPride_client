@@ -34095,6 +34095,7 @@ void mp4_observe_photography_presenter() {
 void mp4_unity_tick() {
     static bool observed=false;
     if(!observed){observed=true;idoly_mp4_runtime::diagnostic_event("unity_observation","original_callback_entered");}
+    rotation::release_hold();
     if(mp4_prepare_runtime()){
         if(mp4_prepare_actor_types())(void)mp4_install_animation_root();
 #ifndef IDOLY_DARWIN_BRIDGE
@@ -55456,6 +55457,9 @@ void load_calls() {
     CALL(orientation_calls.set_orientation_async, orientation_set_async);
     orientation_calls.available=orientation_available; orientation_calls.wait_for_orientation=scene_waits_for_orientation;
     orientation_calls.game_thread=game_call;
+#ifdef IDOLY_DARWIN_BRIDGE
+    orientation_calls.hold_landscape=idoly_mp4_runtime::export_owns_scene; // On Android the activity holds its window.
+#endif
     orientation_calls.screen_width=screen_width; orientation_calls.screen_height=screen_height;
     rotation::configure(orientation_calls);
 #ifdef IDOLY_DARWIN_BRIDGE

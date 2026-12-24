@@ -24,6 +24,7 @@ struct Calls {
     int (*screen_height)(Method *) = nullptr;
     bool (*token_cancelled)(CancellationToken *, Method *) = nullptr;
     UniTask (*set_orientation_async)(int, Method *) = nullptr;
+    bool (*hold_landscape)() = nullptr;  // Optional: while true every transition ends in landscape.
 };
 inline Calls calls;
 inline Wait original_wait = nullptr;
@@ -100,7 +101,25 @@ inline UniTask wait_preview_hook(int description,bool preview,CancellationToken 
 
 // Public wrappers inline this state-machine startup. Hook its original unboxed
 // MoveNext, recording ONLY the initial -1 state, never each continuation.
+// Unboxed <InternalSetOrientationAsync>d__24 and ScreenOrientationControllerBase of both 6.1.1 clients.
+inline constexpr size_t move_controller=0x18, move_type=0x20, controller_type=0x48;
+inline constexpr int32_t fixed_landscape=3;
+inline int32_t held_type=0;  // What the game asked for last while the window was held.
+// An MP4 export closes and opens scenes behind its progress page; each asked for its own orientation.
+inline void *hold(void *self) {
+    int32_t type=0;
+    void *controller=nullptr;
+    if (!calls.hold_landscape || !calls.hold_landscape()) { held_type=0; return nullptr; }
+    ::memcpy(&type,static_cast<char *>(self)+move_type,sizeof type);
+    ::memcpy(&controller,static_cast<char *>(self)+move_controller,sizeof controller);
+    if (type<=0 || !controller) return nullptr;
+    held_type=type;
+    if (type==fixed_landscape) return nullptr;
+    ::memcpy(static_cast<char *>(self)+move_type,&fixed_landscape,sizeof fixed_landscape);
+    return controller;
+}
 inline void internal_move_hook(void *self,Method *method) {
+    void *controller=nullptr;
     if (self && active(true) && calls.frame_count) {
         int32_t state=0;
         ::memcpy(&state,self,sizeof state);
@@ -110,9 +129,20 @@ inline void internal_move_hook(void *self,Method *method) {
             begin_bypass=entry_selection_known ? entry_selection_bypass : !calls.wait_for_orientation();
             if (begin_bypass) begin_frame=static_cast<uint32_t>(calls.frame_count(nullptr));
             begin_seen=true;
+            controller=hold(self);
         }
     }
     original_internal_move(self,method);
+    // The first step has stored the type as the current one. The game reads that back when it leaves a
+    // scene, so it must find what it asked for.
+    if (controller) ::memcpy(static_cast<char *>(controller)+controller_type,&held_type,sizeof held_type);
+}
+// Unity's thread, every frame: the window takes the shape that the game asked for last.
+inline void release_hold() {
+    if (!held_type || !calls.hold_landscape || calls.hold_landscape() || !active()) return;
+    const int32_t type=held_type;
+    held_type=0;
+    if (type!=fixed_landscape) (void)calls.set_orientation_async(type,nullptr);
 }
 inline bool settled(void *self,Method *method,Predicate original) {
     // An install arriving during an already-running transition keeps its
