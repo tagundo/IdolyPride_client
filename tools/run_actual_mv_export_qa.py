@@ -618,6 +618,7 @@ FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
+GUEST_LOOKS_BEFORE_EXPORT = 4  # The shortest songs end within 96 s, and a closed MV has nothing to export.
 
 
 def load_fixture_boot():
@@ -1881,10 +1882,11 @@ class ActualRun:
 
     def look_at_guests(self):
         """Pictures over one playback, for a person to judge. They prove no export."""
-        for number in range(GUEST_LOOKS):
+        looks = GUEST_LOOKS if self.args.look_only else GUEST_LOOKS_BEFORE_EXPORT
+        for number in range(looks):
             self.device.screenshot(f"guest-look-{number:02}")
             time.sleep(GUEST_LOOK_SECONDS)
-        self.report["guest_looks"] = GUEST_LOOKS
+        self.report["guest_looks"] = looks
         self.record("guest_looks_taken")
 
     def grant_redroid_notification_permission(self):

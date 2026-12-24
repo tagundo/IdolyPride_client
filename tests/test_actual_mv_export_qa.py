@@ -2265,3 +2265,14 @@ def test_the_server_menu_goes_back_to_its_top_before_the_next_control(monkeypatc
     device.android, device.adb = tree, adb
     device.scroll_to_top()
     assert state["at"] == 0 and len(state["swipes"]) == 4 and all(start < end for start, end in state["swipes"])
+
+
+@pytest.mark.parametrize("look_only, looks", [(True, 20), (False, 4)])
+def test_the_pictures_before_an_export_leave_time_in_a_short_song(monkeypatch, look_only, looks):
+    slept, taken = [], []
+    monkeypatch.setattr(qa.time, "sleep", slept.append)
+    runner = qa.ActualRun.__new__(qa.ActualRun)
+    runner.args, runner.report, runner.record = SimpleNamespace(look_only=look_only), {}, lambda *_: None
+    runner.device = SimpleNamespace(screenshot=taken.append)
+    runner.look_at_guests()
+    assert len(taken) == runner.report["guest_looks"] == looks and (look_only or sum(slept) <= 20)
