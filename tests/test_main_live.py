@@ -4,15 +4,16 @@
 scores; the optional native tests use the actual calculator and masters.
 """
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import pytest
 
-from idoly_local import main_live_rules
+from idoly_local import live_opponents, main_live_rules
 from idoly_local.main_live import MainLives
 from idoly_local.rpc import RpcCode, RpcFailure
 from feature_kit import DAY, UNKNOWN, assert_reply_covers_changes
-from main_live_kit import (NOW, QUEST, QUESTS, START, call, change, current, dump, game, grow, performer, provider, restart,
-                           rewrite)
+from main_live_kit import (BATTLE, NOW, QUEST, QUESTS, START, call, change, current, dump, game, grow, performer, provider,
+                           restart, rewrite)
 
 
 def refused(game, code, identity="1", **values):
@@ -172,6 +173,65 @@ def test_two_cards_of_one_idol_raise_its_mastery_once_and_show_a_spare_idol(game
     assert list(after.user.questMainAreaLastClearCharacterIds) == shown
 
 
+def test_a_clear_brings_its_song_once_and_a_loss_none(game):
+    game.engine.score = 1
+    call(game)
+    assert not current(game).musics
+    game.engine.score = 5000
+    reply = call(game, "2")
+    assert [row.musicId for row in reply.commonResponse.updatedData.musics] == ["music-1"]
+    assert not call(game, "3").commonResponse.updatedData.musics and len(current(game).musics) == 1
+
+
+def test_a_song_alone_can_be_raised_as_by_a_training_stage(game):
+    """The same steps as in a clear, and nothing else of it: no quest, area, fans, counter or event."""
+    before, events = current(game), []
+
+    def change_(tx):
+        main_live_rules.raise_song(tx, "music-1", ["char-a", "char-b"], tx.response.reward)
+        events.extend(tx.events)
+    raw = game.kit.context.mutate(START, b"", change_)
+    reply, after = game.schema.response_type(START).FromString(raw), current(game)
+    assert_reply_covers_changes(before, after, reply)
+    assert [row.musicId for row in after.musics] == ["music-1"] and not events
+    assert [(row.characterId, row.masteryPoint) for row in after.characterMusics] == [("char-a", 1), ("char-b", 1)]
+    assert [(row.resourceType, row.amount) for row in reply.reward.musicMasteryRewards] == [(15, 10)] * 2
+    assert (after.quests, after.areas, after.characters, after.user) == (
+        before.quests, before.areas, before.characters, before.user)
+
+
+def test_any_live_can_be_a_battle(game):
+    """A quest that no master holds, against a unit of its own name; a battle has no clear score."""
+    quest = {**game.kit.context.catalog.ids("Quest")[QUEST], "id": "practice-1", "areaId": "", "clearScore": "0"}
+    rival = live_opponents.Rival(10, 5, live_opponents.rival(BATTLE).fans, live_opponents.rival(BATTLE).cards,
+                                 name="練習ユニット")
+    battle = main_live_rules.Live(quest, {"id": "", "type": 0, "questIds": []}, 0, 0, rival=rival)
+    assert main_live_rules.Live(quest, {}, 3000, 0).rival is None and battle.rival is rival
+
+    def play(tx):
+        _unit, result = main_live_rules.perform(game.kit.context, tx.snapshot, game.engine, battle, 1, 1)
+        tx.response.result.CopyFrom(result)
+    result = game.schema.response_type(START).FromString(game.kit.context.mutate(START, b"", play)).result
+    assert result.cleared and result.detailLogId == "practice-1"
+    assert [(user.name, user.isNpc) for user in result.userInfos] == [(current(game).user.name, False), ("練習ユニット", True)]
+
+
+def test_only_a_main_area_remembers_the_idols_of_its_last_clear(game):
+    context = game.kit.context
+    live = main_live_rules.resolve(context, QUEST)
+    tower = replace(live, area={**live.area, "type": 4})
+
+    def settle(live):
+        def clear(tx):
+            unit, result = main_live_rules.perform(context, tx.snapshot, game.engine, live, 1, 1)
+            main_live_rules.settle_clear(tx, live, unit, result)
+        context.mutate("/api.Quest/Start", b"", clear)
+        return list(current(game).user.questMainAreaLastClearCharacterIds)
+    assert settle(tower) == [] and current(game).user.managerExp
+    change(game, lambda snapshot: (snapshot.ClearField("quests"), snapshot.ClearField("areas")))
+    assert settle(live) == [f"char-{name}" for name in "abcde"]
+
+
 def test_an_exact_retry_is_the_stored_reply_and_a_new_identity_replays_without_rewards(game):
     first = call(game).SerializeToString()
     after = dump(game)
@@ -268,13 +328,14 @@ def test_missions_hear_about_the_clear_and_the_cards_that_it_levels(game, monkey
     monkeypatch.setattr(type(game.kit.context.features[-1]), "settle", lambda self, tx: seen.extend(
         (event.name, *event.values.values()) for event in tx.events))
     call(game)
-    assert seen == [("card_level_up", f"card-{name}-3", 1) for name in "abcde"] + [("live_clear", QUEST, 1)]
+    assert seen == [("gold_gain", 500), *(("card_level_up", f"card-{name}-3", 1) for name in "abcde"),
+                    ("live_clear", QUEST, 1, 5000, tuple(f"char-{name}" for name in "abcde"))]
 
 
 @pytest.mark.parametrize("values,code", [
     ({"questId": ""}, RpcCode.INVALID_ARGUMENT), ({"deckNumber": 0}, RpcCode.INVALID_ARGUMENT),
     ({"playCount": 0}, RpcCode.INVALID_ARGUMENT), ({"deckNumber": 9}, RpcCode.INVALID_ARGUMENT),
-    ({"questId": "other"}, RpcCode.UNIMPLEMENTED), ({"questId": "contest-1"}, RpcCode.UNIMPLEMENTED),
+    ({"questId": "other"}, RpcCode.UNIMPLEMENTED), ({"questId": "unknown-1"}, RpcCode.UNIMPLEMENTED),
     ({"questId": "qt-main-1-007-01"}, RpcCode.FAILED_PRECONDITION), ({"playCount": 2}, RpcCode.UNIMPLEMENTED),
     ({"isAuto": True}, RpcCode.UNIMPLEMENTED), ({"useDailyTicket": True}, RpcCode.UNIMPLEMENTED),
     ({"userBuddyDeckPositions": [{"cardId": "borrowed"}]}, RpcCode.UNIMPLEMENTED),

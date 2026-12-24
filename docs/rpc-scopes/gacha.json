@@ -1,6 +1,6 @@
 {
-  "/api.Gacha/Draw": "three ticket gachas, the 72-hour beginner gacha and six memorial gachas; free stones or tickets, local odds and most pools; no paid stones, points or guarantee; needs x-app-request-id",
+  "/api.Gacha/Draw": "three ticket gachas, the two for pieces of promotions and fan events with items, accessories and two cards, the 72-hour beginner gacha and six memorial gachas; free stones or tickets, local odds and most pools; no paid stones, points or guarantee; needs x-app-request-id",
   "/api.Gacha/History": "own draws of the last 30 days, up to 100 for each gacha type",
-  "/api.Gacha/List": "ticket gachas while their ticket is owned, the beginner gacha for 72 hours, the memorial gachas while the patched Condition pack is served",
-  "/api.Gacha/Probability": "the ten local gachas; local odds from the same table as the draw"
+  "/api.Gacha/List": "ticket gachas while their ticket is owned, the ones of promotions and fan events always, for the range of the manager level, the beginner gacha for 72 hours, the memorial gachas while the patched Condition pack is served",
+  "/api.Gacha/Probability": "the twelve local gachas; local odds from the same table as the draw"
 }

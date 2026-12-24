@@ -6,7 +6,7 @@ from pathlib import Path
 from google.protobuf.message import DecodeError
 from . import codec
 from .client_errors import ClientRefusal
-from .rpc import RpcCode
+from .rpc import RpcCode, RpcFailure
 from .state import State
 from .catalog import FixtureStore
 
@@ -16,6 +16,26 @@ LOG = logging.getLogger(__name__)
 # unbounded, so zeros would expose the official refund flow. A future window
 # keeps it inactive; shopInvalidStartDatetime=0 closes paid-shop entry.
 LOCAL_REFUND_DATETIME_MS = 4102444800000
+
+
+class _CapturedTraining:
+    """Gives Home the season of a private image training capture, if there is one that can be shown.
+
+    A capture fits one account with exactly its photos of that day. Home must open all the same when they have changed;
+    the training screen still says what is wrong. While dream_training.py runs, nobody looks at the capture.
+    """
+
+    def __init__(self, dream, training):
+        self._dream, self._training = dream, training
+
+    def home_info(self, snapshot):
+        if self._training is not None and self._training.enabled:
+            return None
+        try:
+            return self._dream.home_info(snapshot)
+        except (RpcFailure, ValueError):
+            LOG.warning("Home opens without the captured image training, which does not fit this account")
+            return None
 
 
 class Application:
@@ -80,6 +100,7 @@ class Application:
         from .profile_directory import ProfileDirectory
         from .card_level_missions import CardLevelMissions
         from .dream import Dream
+        from .dream_training import DreamTraining
         from .pvp import Pvp
         from .photo_shooting import PhotoShootings
         from .photo_names import PhotoNames
@@ -122,9 +143,10 @@ class Application:
         # support the first area and must remain exclusive to normal play.
         self.gameplay = Gameplay(schema, state, profile, master_dir,
                                  lessons=None if media_mode else self.lessons, stories=self.stories,
-                                 story_extra_fixture=self._story_extra_fixture, dream=self.dream)
-        # One catalog: the largest tables take tens of megabytes per copy.
-        self.gameplay.catalog = features.catalog
+                                 story_extra_fixture=self._story_extra_fixture,
+                                 dream=_CapturedTraining(self.dream, features.feature(DreamTraining)))
+        # One catalog: the largest tables take tens of megabytes per copy. And one parsed account for all of Home.Enter.
+        self.gameplay.catalog, self.gameplay._snapshot = features.catalog, features.glance
         self.profile_top = ProfileTop(schema, state, profile, self.gameplay.catalog)
         self.profile_directory = ProfileDirectory(schema, state, profile, self.gameplay.catalog,
                                                   self.profile_preferences)
@@ -165,7 +187,6 @@ class Application:
                 owned = [row for row in update.loves
                          if self.state.love_progress(self.profile, row.loveId) is not None]
                 if owned:
-                    from .rpc import RpcFailure
                     snapshot = self.state.snapshot(self.profile)
                     if snapshot is None or snapshot[1] != self.schema.fingerprint:
                         raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Local Love account snapshot is not ready")
@@ -247,7 +268,6 @@ class Application:
         if path == "/api.Master/GetVersion" and self.media_master_version is not None:
             return self.schema.response_type(path)(version=self.media_master_version).SerializeToString()
         if self.media_stories is not None:
-            from .rpc import RpcFailure
             try:
                 media_response = self.media_stories.handle(path, plain)
             except RpcFailure as failure:
@@ -268,7 +288,6 @@ class Application:
         # Media ownership is the dedicated database's live state. Captured
         # account responses must not shadow it or undo a media selection.
         if path.startswith("/api.Love/"):
-            from .rpc import RpcFailure
             try:
                 response = self.love.handle(path, plain)
             except RpcFailure as failure:
@@ -281,7 +300,6 @@ class Application:
         if response is not None:
             if path != "/api.Home/Enter":
                 return response
-            from .rpc import RpcFailure
             try:
                 return self._fill_love_home(response)
             except RpcFailure as failure:
@@ -295,7 +313,6 @@ class Application:
                 if schema_sha256 != self.schema.fingerprint:
                     context.abort(RpcCode.FAILED_PRECONDITION, "Profile snapshot uses a different schema; import it with the current schema")
                 return payload
-        from .rpc import RpcFailure
         request_ids = [value for key, value in context.invocation_metadata() if key == "x-app-request-id"]
         request_id = request_ids[0] if len(request_ids) == 1 else None
         try:

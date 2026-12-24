@@ -26,17 +26,27 @@ def check_records(document) -> None:
     if document.get("version") != 1 or type(replays) is not dict or type(units) is not dict:
         raise ValueError("unknown live records")
     for row in replays.values():
-        _check(row, deck=str, cards=list, time=int, score=int, rank=int, plus=int)
-        if (any(type(card) is not list or [type(value) for value in card] != [str, int, int, int]
-                       for card in row["cards"])):
-            raise ValueError("unknown live record")
-        State.live_request_id(row.get("request"))
+        check_run(row)
     for row in units.values():
         _check(row, quest=str, deck=str, positions=list, rank=int, plus=int)
         for position in row["positions"]:
             _check(position, photoIds=list, **dict.fromkeys(_EQUIPMENT, str))
             if len(row["positions"]) != 5 or any(type(identity) is not str for identity in position["photoIds"]):
                 raise ValueError("unknown live record")
+
+
+def check_run(row) -> None:
+    """Raise ValueError for a run that ``record`` did not write."""
+    check_unit(row)
+    _check(row, time=int, score=int, rank=int, plus=int)
+    State.live_request_id(row.get("request"))
+
+
+def check_unit(row) -> None:
+    """Raise ValueError for a row without the deck and the cards of a run."""
+    _check(row, deck=str, cards=list)
+    if any(type(card) is not list or [type(value) for value in card] != [str, int, int, int] for card in row["cards"]):
+        raise ValueError("unknown live record")
 
 
 def _check(row, **kinds):
@@ -47,6 +57,30 @@ def _check(row, **kinds):
 
 def _load(tx):
     return tx.load(RECORDS) or {"version": 1, "replays": {}, "units": {}}
+
+
+def write_cards(row: dict, cards) -> None:
+    for position, card in enumerate(row["cards"], 1):
+        cards.add(position=position, **dict(zip(_CARD, card)))
+
+
+def stored_reply(context, row: dict) -> bytes | None:
+    """The reply that a run names, or None when newer lives have replaced it."""
+    reply = context.state.main_live_attempt(context.profile, row["request"])
+    # The game may use an identity again once its reply is gone.
+    if reply is None or (reply["started_time"], reply["schema_sha256"]) != (row["time"], context.schema.fingerprint):
+        return None
+    return reply["response"]
+
+
+def write_result(context, request, reply: bytes | None, response) -> None:
+    """Send the player's own live again. A replay and the analysis, which only sets ``isDetail``, get the same."""
+    if reply is None or request.userId != context.read().userPublic.publicUserId:
+        raise ClientRefusal(RpcCode.NOT_FOUND, "Local live result is not kept", ClientError.LIVE_RESULT_NOT_FOUND)
+    live = context.schema.response_type(_START).FromString(reply)
+    response.result.CopyFrom(live.result)
+    wear_known_outfits(response.result, context.catalog)
+    response.rankPatterns.extend(live.rankPatterns)
 
 
 def record(tx, request_id: str) -> None:
@@ -78,9 +112,9 @@ def record_unit(tx, area: dict, quest: str, deck: str, positions, rank: tuple[in
 def wear_known_outfits(result, catalog) -> None:
     """Give an idol her usual outfit where the stored result names one that the game no longer has.
 
-    A guest or the double of an idol wears an outfit that exists only while the
-    server offers it (``guest_performers``), and the game cannot show a replay
-    without its row. The stored result keeps the name.
+    A guest wears an outfit that exists only while the server offers it
+    (``guest_performers``; version 2026.12.23.2 had more of them), and the game
+    cannot show a replay without its row. The stored result keeps the name.
     """
     costumes, hairs, idols = (catalog.ids(name) for name in ("Costume", "Hair", "Character"))
     for player in result.userInfos:
@@ -92,6 +126,11 @@ def wear_known_outfits(result, catalog) -> None:
             hair = costumes.get(identity, {}).get("defaultHairId")
             if hair in hairs:
                 card.displayCostumeId, card.displayHairId = identity, hair
+
+
+def latest(tx, quest: str) -> dict:
+    """The run that ``record`` has just named."""
+    return _load(tx)["replays"][quest]
 
 
 class LiveReplays(Feature):
@@ -118,11 +157,8 @@ class LiveReplays(Feature):
         """The record of a quest and its stored reply, or None when newer lives have replaced the reply."""
         document = self.context.document(RECORDS)
         row = document["replays"].get(quest) if document is not None else None
-        reply = self.context.state.main_live_attempt(self.context.profile, row["request"]) if row is not None else None
-        # The game may use an identity again once its reply is gone.
-        if reply is None or (reply["started_time"], reply["schema_sha256"]) != (row["time"], self.context.schema.fingerprint):
-            return None
-        return row, reply["response"]
+        reply = stored_reply(self.context, row) if row is not None else None
+        return (row, reply) if reply is not None else None
 
     def _list(self, request, response):
         found = self._stored(self._quest(request.questId))
@@ -132,18 +168,11 @@ class LiveReplays(Feature):
         clear = response.clears.add(
             score=row["score"], userName=snapshot.user.name, deckName=row["deck"], emblemId=snapshot.user.emblemId,
             userId=snapshot.userPublic.publicUserId, rankType=row["rank"], plus=row["plus"], isLiveResultDetailAvailable=True)
-        for position, card in enumerate(row["cards"], 1):
-            clear.cards.add(position=position, **dict(zip(_CARD, card)))
+        write_cards(row, clear.cards)
 
     def _result(self, request, response):
-        """The same result for the replay and for the analysis, which only sets ``isDetail``."""
         found = self._stored(self._quest(request.questId))
-        if found is None or request.userId != self.context.read().userPublic.publicUserId:
-            raise ClientRefusal(RpcCode.NOT_FOUND, "Local live result is not kept", ClientError.LIVE_RESULT_NOT_FOUND)
-        live = self.context.schema.response_type(_START).FromString(found[1])
-        response.result.CopyFrom(live.result)
-        wear_known_outfits(response.result, self.context.catalog)
-        response.rankPatterns.extend(live.rankPatterns)
+        write_result(self.context, request, found[1] if found is not None else None, response)
 
     def _log(self, request, response):
         """The game reports that the player opened the analysis of a live. There is nobody to report to."""

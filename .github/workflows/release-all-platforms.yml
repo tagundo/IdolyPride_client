@@ -22,7 +22,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   IDOLY_RELEASE_VERSION: '${{ inputs.release_version }}'
-  IDOLY_RELEASE_BUILD: '55'
+  IDOLY_RELEASE_BUILD: '56'
   IDOLY_OPTIMIZATION_BASELINE: '50e349f4db6db0d3122bdc09c3b06307145f814f'
 
 jobs:
@@ -185,8 +185,8 @@ jobs:
           PY
           uv run --locked python -B native-live-engine/scripts/build.py --target linux --go "$(command -v go)" \
             --cache "$RUNNER_TEMP/idoly-live-engine-cache" --output "$RUNNER_TEMP/idoly-live-engine"
-          # Every test file that reads one of these inputs, so that a new one joins by itself.
-          mapfile -t files < <(grep -lE 'IDOLY_(LATEST_SERVER_DATA|TEST_MASTER_DIR|LIVE_LIBRARY)' tests/test_*.py)
+          # Every test file that reads one of these inputs, also through activity_kit.py, so that a new one joins by itself.
+          mapfile -t files < <(grep -lE 'IDOLY_(LATEST_SERVER_DATA|TEST_MASTER_DIR|LIVE_LIBRARY)|activity_kit import .*Original' tests/test_*.py)
           uv run --locked --all-extras python -m pytest -q "${files[@]}" \
             --junitxml="$RUNNER_TEMP/idoly-portable/restored-contracts.xml" \
             | tee "$RUNNER_TEMP/idoly-portable/restored-contracts.txt"

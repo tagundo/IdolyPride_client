@@ -4,7 +4,8 @@ A performing stat is ``floor(base * (1000 + permil) / 1000) + flat``. The client
 adds up the same sources in DeckCard.UpdateParameter (0x51f08b0): accessories,
 photos, the live abilities of every owned card, the company bonus and the staff.
 The rule reproduced all 90 stats of three official lives; no trained staff,
-accessory boost or company bonus appears in them.
+accessory boost or company bonus appears in them. A ``Lent`` unit of the manager
+training knows only accessories and photos.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 
 from google.protobuf import message_factory
 
-from .live_assets import project_live_assets
+from .live_assets import project_live_assets, project_saved_deck_assets
 from .live_input import _LATEST_MASTER_VERSION, SCHEMA_SHA256, _chart, _identity, _master_message, _number
 from .public_cohort_support import require_master_cohort
 from .rpc import RpcCode, RpcFailure
@@ -47,28 +48,46 @@ def _usable_photos(position, owned):
     return position.photoIds[:None if card is None else max(0, card.photoEquipableCount)]
 
 
-def _within_photo_slots(snapshot, number):
-    """The snapshot, or a copy whose unit holds only the photos that count."""
-    owned = {row.cardId: row for row in snapshot.cards}
-    if all(len(_usable_photos(row, owned)) == len(row.photoIds) for row in snapshot.deckPositions if row.number == number):
+def _what_counts(snapshot, number, catalog):
+    """The snapshot, or a copy whose unit holds only the photos that count and hairs that exist.
+
+    Most units of a captured official account name a hair that no master holds. The
+    client then shows the usual one of the idol (0x51f2bd4), as the official replies do.
+    """
+    owned, hairs = {row.cardId: row for row in snapshot.cards}, catalog.ids("Hair", required=True)
+    if all(len(_usable_photos(row, owned)) == len(row.photoIds) and (not row.hairId or row.hairId in hairs)
+           for row in snapshot.deckPositions if row.number == number):
         return snapshot
     trial = type(snapshot)()
     trial.CopyFrom(snapshot)
     for row in trial.deckPositions:
         if row.number == number:
             del row.photoIds[len(_usable_photos(row, owned)):]
+            if row.hairId not in hairs:
+                row.hairId = ""
     return trial
 
 
 def deck_assets(schema, snapshot, request, catalog):
-    """Quest.ListAsset for one unit, with a different idol in every lane.
+    """Quest.ListAsset for one unit and a quest of the masters, with a different idol in every lane."""
+    return _looks(snapshot, request.deckNumber, catalog,
+                  lambda trial: project_live_assets(schema, trial, request, catalog))
+
+
+def unit_assets(schema, snapshot, number, catalog):
+    """The same looks without a quest, for a battle or a stage that no master holds."""
+    return _looks(snapshot, number, catalog, lambda trial: project_saved_deck_assets(schema, trial, number, catalog))
+
+
+def _looks(snapshot, number, catalog, project):
+    """What ``project`` shows of a unit, without two cards of one idol.
 
     Officially a second card of the same idol shows another owned idol. How that
     idol is chosen is not known. Local policy: the first idol in identity order
     that has a card and no place in the unit, dressed as outside a unit.
     """
-    snapshot = _within_photo_slots(snapshot, request.deckNumber)
-    result = project_live_assets(schema, snapshot, request, catalog)
+    snapshot = _what_counts(snapshot, number, catalog)
+    result = project(snapshot)
     shown = [row.characterId for row in result.characterAssets]
     repeated = [index for index, owner in enumerate(shown) if owner in shown[:index]]
     if not repeated:
@@ -82,22 +101,22 @@ def deck_assets(schema, snapshot, request, catalog):
         _fail("the unit repeats an idol and no other owned idol can take the place")
     trial = type(snapshot)()
     trial.CopyFrom(snapshot)
-    positions = sorted((row for row in trial.deckPositions if row.number == request.deckNumber),
-                       key=lambda row: row.position)
+    positions = sorted((row for row in trial.deckPositions if row.number == number), key=lambda row: row.position)
     for index, owner in zip(repeated, sorted(spares)):
         for name in ("costumeId", "hairId", "photoIds", "part1AccessoryId", "part2AccessoryId"):
             positions[index].ClearField(name)
         positions[index].cardId = spares[owner]
-    return project_live_assets(schema, trial, request, catalog)
+    return project(trial)
 
 
 @dataclass(frozen=True)
 class Unit:
-    """Engine input, the owned cards in lane order, and the idols on stage."""
+    """Engine input, the owned cards in lane order, the idols on stage and the technique to show for each."""
 
     prepared: dict
     cards: tuple
     shown: tuple[str, ...]
+    technique: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -106,6 +125,23 @@ class Opponent:
 
     user: object
     cards: tuple[dict, ...]
+
+
+@dataclass(frozen=True)
+class Lent:
+    """What a unit that the masters lend has beside the cards, photos and idols of its snapshot.
+
+    ``looks`` are api.LiveCharacterAssetInfo rows in lane order. ``additions`` maps
+    a lane to what its stats gain. ``skill_levels`` are the only learned levels of
+    the skills 1 to 3, and 0 is not learned. Without ``natural_criticals`` the
+    engine gets the technique 0, on which nothing but the critical rate depends;
+    the result then needs ``Unit.technique`` again.
+    """
+
+    looks: tuple
+    additions: dict[int, Counter]
+    skill_levels: tuple[int, ...]
+    natural_criticals: bool = True
 
 
 def _account_bonuses(context, snapshot):
@@ -233,6 +269,23 @@ def _quest_skills(catalog, quest):
     return skills
 
 
+def _add_advantage(catalog, quest, metadata):
+    """Raise the scores of the idols that a stage favours, for example those of one group in an EX tower.
+
+    Local policy: in a battle this counts for both sides, like the live bonus.
+    """
+    identity = quest.get("QuestCharacterAdvantageId")
+    if not identity:
+        return
+    row = catalog.ids("QuestCharacterAdvantage", required=True).get(identity)
+    if row is None:
+        _fail("the favoured idols of this quest are not in the master")
+    permil, idols = _number(row["advantagePermil"], "idol advantage", positive=True), set(row["characterIds"])
+    for facts in metadata:
+        if facts["character_id"] in idols:
+            facts["character_advantage_permil"] = permil
+
+
 def performing_stats(values, bonuses):
     """Stats on stage, from the values of ``CardProjector.project``."""
     return {name: values[name] * (1000 + bonuses[2 * number]) // 1000 + bonuses[2 * number - 1]
@@ -285,7 +338,16 @@ def _breakpoints(rows, name):
     return rows
 
 
-def _performer(context, snapshot, owned, position, look, account, photos):
+def _lend(values, master, additions, skill_levels):
+    """Card values of a lent unit. Its additions count before accessories and photos (0x548f95c, 0x548de1c)."""
+    values = {**values, **{name: values[name] + additions[name] for name in _PARAMETERS}}
+    for slot, level in enumerate(skill_levels, 1):
+        values["skillId" + str(slot)] = master.get("skillId" + str(slot), "") if level else ""
+        values["skillLevel" + str(slot)] = level
+    return values
+
+
+def _performer(context, snapshot, owned, position, look, account, photos, lent):
     """One card on stage as LiveDeckCard fields, and the scoring facts beside them."""
     catalog, assist = context.catalog, snapshot.user.cardSupportLevel
     card = type(owned)()
@@ -294,6 +356,8 @@ def _performer(context, snapshot, owned, position, look, account, photos):
     if context.cards.differences(card, assist):
         _fail("the stored values of a card in the unit do not match its growth")
     values, master = context.cards.project(card, assist), context.cards.master(card.cardId)
+    if lent is not None:
+        values = _lend(values, master, lent.additions[position.position], lent.skill_levels)
     # Scores and audience follow the card's own idol, also when another one shows.
     owner = master["characterId"]
     character = next(row for row in snapshot.characters if row.characterId == owner)
@@ -333,10 +397,15 @@ def _input_version(metadata):
     return 2 if any("bonuses" in row for row in metadata) else 1
 
 
-def prepare(context, snapshot, live, deck_number, seed, opponent: Opponent | None = None) -> Unit:
+def prepare(context, snapshot, live, deck_number, seed, opponent: Opponent | None = None, *,
+            lent: Lent | None = None) -> Unit:
     """Build the engine input from the open transaction; changes nothing.
 
-    The live bonus of the quest is added here, for the opponent as well.
+    The live bonus and the favoured idols of the quest are added here, for the
+    opponent as well. ``live`` needs only ``id``, ``quest`` and
+    ``reference_chart_id``, and its quest may be a row that no master holds.
+    With ``lent`` the snapshot is one that holds only the lent unit; no ability
+    of its cards then helps the unit.
     """
     schema, catalog = context.schema, context.catalog
     if schema.fingerprint != SCHEMA_SHA256 or catalog.version() != _LATEST_MASTER_VERSION:
@@ -347,12 +416,16 @@ def prepare(context, snapshot, live, deck_number, seed, opponent: Opponent | Non
         _fail("the server data is unapproved or changed")
     positions = sorted((row for row in snapshot.deckPositions if row.number == deck_number),
                        key=lambda row: row.position)
-    query = schema.request_type("/api.Quest/ListAsset")(questId=live.id, deckNumber=deck_number)
-    looks = deck_assets(schema, snapshot, query, catalog).characterAssets
-    owned, account = {row.cardId: row for row in snapshot.cards}, _account_bonuses(context, snapshot)
+    looks = unit_assets(schema, snapshot, deck_number, catalog).characterAssets if lent is None else lent.looks
+    owned = {row.cardId: row for row in snapshot.cards}
+    account = _account_bonuses(context, snapshot) if lent is None else Counter()
     photos = _photo_effects(context, snapshot, positions, _SCORE_LIVE if opponent is None else _BATTLE_LIVE)
-    unit = [_performer(context, snapshot, owned[position.cardId], position, look, account, photos[position.position])
+    unit = [_performer(context, snapshot, owned[position.cardId], position, look, account, photos[position.position], lent)
             for position, look in zip(positions, looks)]
+    technique = tuple(fields["technique"] for fields, _facts in unit)
+    if lent is not None and not lent.natural_criticals:
+        for fields, _facts in unit:
+            fields["technique"] = 0
     user = message_factory.GetMessageClass(schema.pool.FindMessageTypeByName("api.LiveUserInfo"))(
         index=1, userId=snapshot.userPublic.publicUserId, name=snapshot.user.name, emblemId=snapshot.user.emblemId,
         userDeck={"deckName": next(row.name for row in snapshot.decks if row.number == deck_number),
@@ -361,7 +434,8 @@ def prepare(context, snapshot, live, deck_number, seed, opponent: Opponent | Non
     if opponent is not None:
         users.append(type(user)())
         users[1].CopyFrom(opponent.user)
-        metadata.extend(opponent.cards)
+        metadata.extend(dict(row) for row in opponent.cards)
+    _add_advantage(catalog, live.quest, metadata)
     for skill in _quest_skills(catalog, live.quest):
         for row in users:
             row.userDeck.bonusSkills.add(**skill)
@@ -370,7 +444,7 @@ def prepare(context, snapshot, live, deck_number, seed, opponent: Opponent | Non
     return Unit({"input_version": _input_version(metadata), "seed": seed, "music_id": live.quest["musicId"],
                  "proto": _tables(schema, catalog, live, users, learned), "cards": metadata,
                  "schema_sha256": schema.fingerprint, "master_version": catalog.version()},
-                tuple(owned[row.cardId] for row in positions), tuple(row.characterId for row in looks))
+                tuple(owned[row.cardId] for row in positions), tuple(row.characterId for row in looks), technique)
 
 
 def _tables(schema, catalog, live, users, learned):

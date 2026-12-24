@@ -1,12 +1,18 @@
 """Engine input of a grown and equipped unit, against values worked out by hand."""
+from collections import Counter
+from dataclasses import replace
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from idoly_local import live_prepare, main_live_rules
 from idoly_local.live_input import MASTER_VERSION, SCHEMA_SHA256
+from idoly_local.restored_masters import MasterCatalog
 from idoly_local.rpc import RpcCode, RpcFailure
-from main_live_kit import QUEST, change, current, decode, game, grow, performer, rewrite
+from feature_kit import schema as real_schema
+from main_live_kit import QUEST, current, decode, game, grow, performer, rewrite
 
 STATS = ("vocal", "dance", "visual", "stamina", "mental", "technique")
 
@@ -78,6 +84,30 @@ def test_an_opponent_joins_with_its_own_lanes_facts_and_skills(game):
     assert users == [unit, rival] and len(battle.cards) == 5
     skills = {decode(game.schema, "master.Skill", raw).id for raw in battle.prepared["proto"]["Skill"]}
     assert extra in skills and len(skills) == len(alone["proto"]["Skill"]) + 1
+
+
+def test_a_lent_unit_has_its_own_looks_additions_and_skills_and_no_help_from_owned_cards(game):
+    grow(game, 30)
+    snapshot, context = current(game), game.kit.context
+    snapshot.staffs.add(parameterType=1, level=2)
+    equip(1, "ac-vocal")(snapshot)
+    snapshot.deckPositions[2].part1AccessoryId = "ac-both"
+    own = live_prepare.prepare(context, snapshot, main_live_rules.resolve(context, QUEST), 1, 7)
+    assert own.technique == (100,) * 5
+    looks = tuple(live_prepare.unit_assets(game.schema, snapshot, 1, context.catalog).characterAssets)
+    looks[0].costumeId = "cos-a-star"
+    lent = live_prepare.Lent(looks, {lane: Counter(vocal=lane, dance=100, technique=9) for lane in range(1, 6)}, (0, 2, 0))
+    for natural in (True, False):
+        unit = live_prepare.prepare(context, snapshot, main_live_rules.resolve(context, QUEST), 1, 7,
+                                    lent=replace(lent, natural_criticals=natural))
+        cards = performer(game.schema, unit.prepared).userDeck.cards
+        # Level 30: 1700 * 400 // 1000 = 680 vocal, times 1.1 for three stars = 748; the accessory adds 64.
+        assert [card.vocal for card in cards] == [813, 750, 751, 752, 753]
+        # An accessory with 55 permil and 101 dance raises the additions as well.
+        assert [card.dance for card in cards] == [698, 698, 698 * 1055 // 1000 + 101, 698, 698]
+        assert [card.technique for card in cards] == [109 if natural else 0] * 5 and unit.technique == (109,) * 5
+        assert {tuple((row.index, row.skillId, row.skillLevel) for row in card.skills) for card in cards} == {((2, "skill-2", 2),)}
+        assert cards[0].displayCostumeId == "cos-a-star" and not any("bonuses" in row for row in unit.prepared["cards"])
 
 
 def test_each_card_type_reaches_the_engine_as_the_attribute_that_skills_aim_at(game):
@@ -284,6 +314,32 @@ def test_photos_beyond_the_open_slots_of_a_card_stay_in_the_deck_but_do_not_coun
     assert len(shown.characterAssets) == 5 and len(snapshot.deckPositions[0].photoIds) == 3
 
 
+def test_a_hair_that_no_master_holds_shows_the_usual_one_as_in_the_client(game):
+    snapshot, catalog = current(game), game.kit.context.catalog
+    usual = live_prepare.unit_assets(game.schema, snapshot, 1, catalog)
+    snapshot.deckPositions[1].hairId = "00000000-0000-4000-8000-000000000000"
+    before = snapshot.SerializeToString()
+    assert live_prepare.unit_assets(game.schema, snapshot, 1, catalog) == usual and snapshot.SerializeToString() == before
+    snapshot.deckPositions[1].hairId = "hair-a-live"  # One of another idol is still refused.
+    with pytest.raises(RpcFailure, match="hair must resolve"):
+        live_prepare.unit_assets(game.schema, snapshot, 1, catalog)
+
+
+def test_every_unit_of_a_captured_official_account_can_go_on_stage():
+    masters, captures = os.environ.get("IDOLY_TEST_MASTER_DIR"), os.environ.get("IDOLY_OFFICIAL_USER_GET_DIR")
+    if not masters or not captures:
+        pytest.skip("Set IDOLY_TEST_MASTER_DIR and IDOLY_OFFICIAL_USER_GET_DIR to dress the units of official accounts")
+    catalog, units = MasterCatalog(Path(masters)), 0
+    for path in sorted(Path(captures).glob("*.bin")):
+        snapshot = real_schema().response_type("/api.User/Get").FromString(path.read_bytes())
+        for deck in snapshot.decks:
+            if sum(row.number == deck.number and bool(row.cardId) for row in snapshot.deckPositions) == 5:
+                looks = live_prepare.unit_assets(real_schema(), snapshot, deck.number, catalog).characterAssets
+                assert len({row.characterId for row in looks}) == 5 and all(row.hairId for row in looks)
+                units += 1
+    assert units
+
+
 @pytest.mark.parametrize("name", ("all", "gold", "fans", "mood", "any status", "no skill"))
 def test_a_photo_ability_without_a_known_effect_is_refused_unless_it_is_locked(game, album, name):
     refused(game, RpcCode.UNIMPLEMENTED, "photo ability in the unit is not supported", album({1: [{name: 5}]}))
@@ -323,6 +379,32 @@ def test_a_live_bonus_gives_the_stage_skill_to_both_sides(game, bonus):
     rival = type(own)(index=2, name="Rival")
     _prepared, users = bonus(live_prepare.Opponent(rival, ()))
     assert [len(user.userDeck.bonusSkills) for user in users] == [1, 1] and not rival.userDeck.bonusSkills
+
+
+def test_a_stage_that_no_master_holds_uses_the_same_unit_and_favours_its_idols_on_both_sides(game, bonus):
+    """VENUS battles and training stages bring their own quest row; an EX tower favours one group."""
+    game.rows["QuestCharacterAdvantage"] = [{"id": "group-a", "advantagePermil": 1250, "characterIds": ["char-a", "char-c"]}]
+    rewrite(game, "QuestCharacterAdvantage")
+    context, snapshot = game.kit.context, current(game)
+    row = {**context.catalog.ids("Quest")[QUEST], "id": "pvp-quest", "areaId": "", "QuestCharacterAdvantageId": "group-a"}
+    live = SimpleNamespace(id="pvp-quest", quest=row, reference_chart_id="chart-1-001")
+    rival = decode(game.schema, "api.LiveUserInfo", b"")
+    rival.index, rival.name = 2, "Rival"
+    facts = ({"index": 6, "character_id": "char-c"}, {"index": 7, "character_id": "char-x"})
+    prepared = live_prepare.prepare(context, snapshot, live, 1, 7, live_prepare.Opponent(rival, facts)).prepared
+    assert {card["index"]: card["character_advantage_permil"] for card in prepared["cards"]
+            if "character_advantage_permil" in card} == {1: 1250, 3: 1250, 6: 1250}
+    assert "character_advantage_permil" not in facts[0]  # The prepared rival is not changed.
+    looks = live_prepare.unit_assets(game.schema, snapshot, 1, context.catalog)
+    request = game.schema.request_type("/api.Quest/ListAsset")
+    assert looks == live_prepare.deck_assets(game.schema, snapshot, request(questId=QUEST, deckNumber=1), context.catalog)
+    for quest in ("", "pvp-quest"):  # The list itself still needs a quest of the masters.
+        with pytest.raises(RpcFailure) as failure:
+            live_prepare.deck_assets(game.schema, snapshot, request(questId=quest, deckNumber=1), context.catalog)
+        assert failure.value.code == RpcCode.INVALID_ARGUMENT
+    row["QuestCharacterAdvantageId"] = "missing"
+    with pytest.raises(RpcFailure, match="favoured idols"):
+        live_prepare.prepare(context, snapshot, live, 1, 7)
 
 
 @pytest.mark.parametrize("table,change,code", (

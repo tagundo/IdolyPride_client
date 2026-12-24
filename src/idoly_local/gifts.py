@@ -62,13 +62,16 @@ def _posted(resources, now_ms, limit_ms=0):
              "limit": limit_ms} for identity, row in zip(sorted(str(uuid4()) for _row in resources), resources)]
 
 
-def post(tx, resources, days):
-    """Send rewards of another feature to the box of an ordinary account, for this many days.
+def post(tx, resources, days=0, *, until_ms=None):
+    """Send rewards of another feature to the box of an ordinary account, for this many days or until this time.
 
-    ``Gifts.settle`` lights the badge at the end of the same transaction.
+    ``Gifts.settle`` lights the badge at the end of the same transaction. An older
+    app refuses a box with a resource kind that it does not know, so send only
+    kinds of the second round: no recipes, goods, story tickets or office points.
     """
     box = tx.load("gifts") or _empty()
-    tx.store("gifts", {**box, "list": box["list"] + _posted(resources, tx.now_ms, tx.now_ms + days * DAY_MS)})
+    limit = until_ms if until_ms is not None else tx.now_ms + days * DAY_MS
+    tx.store("gifts", {**box, "list": box["list"] + _posted(resources, tx.now_ms, limit)})
 
 
 def _shown(rows, request):

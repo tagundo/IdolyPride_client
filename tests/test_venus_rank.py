@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, schema
+from feature_kit import DAY, NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, quiet, schema
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.quest import Quest
 from idoly_local.rpc import RpcCode, RpcFailure
@@ -250,7 +250,8 @@ def test_the_media_account_has_no_rank(tmp_path):
     assert notice(kit) == ([], [])
 
 
-def test_the_tutorial_plays_once_when_area_five_opens_the_rank(tmp_path):
+def test_the_tutorial_plays_once_when_area_five_opens_the_rank(tmp_path, monkeypatch):
+    quiet(monkeypatch, VenusRank)
     level = [{"managerLevel": {"levelGte": 13, "levelLte": 0}}]
     kit = new_kit(tmp_path, extra={
         "Condition": [*tables()["Condition"], {"id": "cd-13", "settings": level}],

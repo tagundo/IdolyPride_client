@@ -1,5 +1,6 @@
 """The Korean refresh is bounded to text, keeps the frozen JP cohort and sorts."""
 from copy import deepcopy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,13 +10,13 @@ import zlib
 import pytest
 
 from tools import korean_server_data_pin as frozen
-from tools.prepare_korean_master_data import text_changes
+from tools.prepare_korean_master_data import text_changes, unpack_previous
 
 
 def test_checked_in_refresh_preserves_every_non_korean_member():
     pin = frozen.load_pin()
     original = frozen.latest().load_pin()["output"]
-    assert pin["source"]["revision"] == "11ecceb451833b81c614f666a3667be0d08e0281"
+    assert pin["source"]["revision"] == "cb85fac03cd697606620aa3711691fb02a168994"
     assert len(pin["source"]["files"]) == 90
     assert len(pin["semantic_proof"]["changed_source_files"]) == 14
     old = {row["path"]: row for row in original["members"]}
@@ -44,6 +45,33 @@ def test_checked_in_overlay_is_byte_pinned_and_has_only_allowed_members():
     assert all(frozen.allowed_overlay(row["path"]) for row in result["members"])
     assert {row["path"] for row in result["members"]} == (
         frozen.METADATA | set(frozen.load_pin()["preservation"]["added_paths"]))
+
+
+def test_an_installed_app_downloads_only_the_story_table_again():
+    """The digest is of the packs in 2026.11.21.4 to 2026.12.22.2. The game compares names and sizes only."""
+    packs = [row for row in frozen.load_pin()["overlay"]["members"] if row["path"].endswith(".db")]
+    story = [row for row in packs if row["path"].endswith("-Story.db")]
+    assert [row["bytes"] for row in story] == [1_085_440]
+    kept = [row for row in packs if row not in story]
+    assert len(kept) == 25 and hashlib.sha256(frozen.canonical(kept)).hexdigest() == (
+        "0f5f5633dfa9534e5320723cbb92692c66ec969d4d25ba10574e529cc9af7dbe")
+
+
+def test_a_previous_overlay_must_be_complete_and_hold_only_korean_packs(tmp_path):
+    overlay = tmp_path / "overlay.zip"
+    pack = frozen.PREFIX.replace("languages/ko/", "assets/master/") + "local-language-ko-" + "0" * 24 + "-Story.db"
+    def previous(names):
+        with ZipFile(overlay, "w") as archive:
+            for name in names:
+                archive.writestr(name, b"{}")
+        return unpack_previous(overlay, tmp_path / "previous")
+    folder = previous([*frozen.METADATA, pack])
+    assert (folder / "languages/ko/master-tag.json").is_file()
+    assert [path.name for path in (folder / "assets/master").iterdir()] == [Path(pack).name]
+    with pytest.raises(ValueError, match="korean_previous_overlay_invalid"):
+        previous([*sorted(frozen.METADATA)[1:], pack])
+    with pytest.raises(ValueError, match="korean_zip_member_invalid"):
+        previous([*frozen.METADATA, "data/original-master/assets/master/Story.db"])
 
 
 @pytest.mark.parametrize("name", ["../data/original-master/languages/ko/coverage.json",
@@ -154,7 +182,7 @@ def test_actual_frozen_application_reproduces_exact_final_payload(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["normal", "media"])
-def test_actual_new_card_and_all_costume_sort_variants_have_korean_text(tmp_path, mode):
+def test_actual_new_card_story_title_and_all_costume_sort_variants_have_korean_text(tmp_path, mode):
     path = os.environ.get("IDOLY_KOREAN_SERVER_DATA")
     if not path:
         pytest.skip("Set IDOLY_KOREAN_SERVER_DATA to the pinned refreshed ServerData.zip")
@@ -171,7 +199,7 @@ def test_actual_new_card_and_all_costume_sort_variants_have_korean_text(tmp_path
         tag = json.loads(archive.read(frozen.PREFIX + stem + "master-tag.json"))
         packs = {pack["type"]: pack for pack in tag["masterTagPacks"]}
         sort = json.loads(archive.read(frozen.PREFIX + stem + "master-sort.json"))
-        selected = [packs["Card"], packs["Costume"],
+        selected = [packs["Card"], packs["Story"], packs["Costume"],
                     *(variant["pack"] for variant in sort["variants"]["Costume"].values())]
         for pack in selected:
             target = pool / pack["fileName"]
@@ -182,6 +210,8 @@ def test_actual_new_card_and_all_costume_sort_variants_have_korean_text(tmp_path
     cards = {row["id"]: row for row in read_master_rows(schema, driver, pool, packs["Card"])}
     assert cards["card-mna-05-casl-04"]["name"] == "별바다로 이어지는 휴일"
     assert cards["card-mna-05-casl-04"]["obtainMessage"] == "…있잖아, 손 잡아도 돼?"
+    stories = {row["id"]: row for row in read_master_rows(schema, driver, pool, packs["Story"])}
+    assert stories["st-card-chn-05-goch-00-03"]["name"] == "래빗 \n하우스에서 \n열심히 해요"
     expected = {"cos-mna-casl-04": "외출 스타일", "cos-aoi-link-01": "리에루프레", "cos-chs-wedd-00": "스위트 브라이드"}
     for pack in [packs["Costume"], *(variant["pack"] for variant in sort["variants"]["Costume"].values())]:
         costumes = {row["id"]: row for row in read_master_rows(schema, driver, pool, pack)}

@@ -59,9 +59,10 @@ def test_daily_contest_tower_and_subtower_catalogs_share_real_master_order_and_n
     assert tower.area.areaId == "tower"
     tower_top = listing(catalog_game, "TowerTop")
     assert tower_top.towerArea.area.SerializeToString() == tower.area.SerializeToString()
-    assert tower_top.towerArea.currentTowerQuestId == ""
+    # A new account stands at the first floor. Without a name the live menu would show the last one (0x5755190).
+    assert tower_top.towerArea.currentTowerQuestId == "tower-1"
     assert [row.area.areaId for row in tower_top.subTowerAreas] == ["sub-a"]
-    assert not tower_top.subTowerAreas[0].currentTowerQuestId
+    assert tower_top.subTowerAreas[0].currentTowerQuestId == "sub-a-1"
     assert tower_top.hierarchyNotiInfo.currentDetailGradeId == "grade-1"
     assert "commonResponse" not in tower_top.DESCRIPTOR.fields_by_name
     for result in (daily, contest, tower):
@@ -81,7 +82,7 @@ def test_top_catalog_bytes_match_lists_without_changing_main_frontier(catalog_ga
         row.SerializeToString() for row in listing(catalog_game, "ListDaily").areas]
     assert result.towerArea.SerializeToString() == listing(catalog_game, "ListTower").area.SerializeToString()
     assert result.contestArea.SerializeToString() == listing(catalog_game, "ListContest").area.SerializeToString()
-    assert not result.currentTowerQuestId and not result.isTowerTopUnlocked and not result.isDailyPlayable
+    assert result.currentTowerQuestId == "tower-1" and not result.isTowerTopUnlocked and not result.isDailyPlayable
     assert result.mainAreaGroups[0].areas[0].quests[0].isPlayable
     assert not result.mainAreaGroups[0].areas[1].unlocked
 

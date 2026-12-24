@@ -25,13 +25,17 @@ PHOTO_LABEL_HOOKS = ('label_layout', 'photo_upload', 'photo_download_url', 'reso
 SAME_IDOL_HOOKS = ('same_idol_live_initialize', 'same_idol_tile_click', 'same_idol_place_reset', 'same_idol_sheet_button',
                    'same_idol_all_reset', 'same_idol_song', 'same_idol_row', 'same_idol_replace',
                    'same_idol_change', 'same_idol_actor')
+GUEST_HOOKS = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 'guest_panorama_list', 'guest_panorama_tile',
+                  'guest_panorama_voice')
 # What a step added besides its gateways: calls without a gateway, and sections.
-OTHER_ADDITIONS = {SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),
+OTHER_ADDITIONS = {GUEST_HOOKS: (('guest_',), ('guest_tiles',)),
+                   SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),
                    PHOTO_LABEL_HOOKS: (('label_',), ('korean_labels', 'photo_pictures', 'local_resource_reachability')),
                    PHONE_HOOKS: (('phone_',), ('phone_subtitles',))}
 # Every later addition, newest first: its trailing gateways, then the hook count
 # and the whole SHA-256 of the profile before it.
 PREDECESSORS = (
+    (GUEST_HOOKS, 192, 'f03f5ba1dd2e0534a108b0dd78450023a166edd4ff5986b6427f1e4df37310fd'),
     (SAME_IDOL_HOOKS, 182, '1374c50c962120b8590de6d27de2b9af65adfaa02fcf9cee0ddbafd37a0b5bda'),
     (PHOTO_LABEL_HOOKS, 178, '75bcb99569f6d85357abb55f59ec9408a5bee46d86436e9ae6bd462eb2c85c1d'),
     (PHONE_HOOKS, 175, '720032331d9300b003993d98d0fc1678ef309772072f0c33a9c8b4f493779dc7'),

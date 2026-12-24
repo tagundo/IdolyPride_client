@@ -7,7 +7,7 @@ from idoly_local import daily_live
 from idoly_local.client_errors import ClientError
 from idoly_local.live_replays import check_records
 from idoly_local.rpc import RpcCode, RpcFailure
-from feature_kit import DAY, assert_reply_covers_changes
+from feature_kit import DAY, assert_reply_covers_changes, quiet
 from main_live_kit import NOW, QUESTS, call, change, current, dump, game, performer, provider, restart, rewrite
 
 GOLD, FILM, SPECIAL = "daily-gold-1", "daily-film-1", "daily-special-1"
@@ -81,13 +81,17 @@ def test_several_plays_at_once_are_one_calculation_with_multiplied_rewards_and_c
     assert {(row.masteryPoint, row.masteryLevel) for row in after.characterMusics} == {(3, 2)}
     # Fans of three plays, 6 + 6 + 5 while they grow, no card experience and one reported row for each card.
     assert [(row.exp, row.funAmount, row.isExpTruncated) for row in reply.reward.rewardCards] == [(0, 17, False)] * 5
-    assert after.cards == before.cards and seen == [("live_clear", GOLD, 3)]
+    assert after.cards == before.cards and seen == [
+        *(("gold_gain", amount) for amount in (300, 150, 42)),
+        ("live_clear", GOLD, 3, 3000, tuple(f"char-{name}" for name in "abcde"))]
     assert_reply_covers_changes(before, after, reply)
     settled = dump(daily)
     assert call(daily, questId=GOLD, playCount=3) == reply and dump(daily) == settled
     refused(daily, RpcCode.INVALID_ARGUMENT, "already used", "1", questId=GOLD, playCount=2)
     clear = daily.kit.rpc("/api.Quest/ListLatestClear", questId=GOLD).clears[0]
     assert (clear.score, clear.rankType, clear.plus) == (3000, S_PLUS, 2)
+    restart(daily)  # Without the calculator, only the stored reply can answer.
+    assert call(daily, questId=GOLD, playCount=3) == reply and dump(daily) == settled
 
 
 @pytest.mark.parametrize("score,rank,plus,paid", (
@@ -321,15 +325,15 @@ def test_daily_lives_need_the_switch_and_stay_out_of_the_media_account(daily):
     off, before = daily.kit.application(), account(daily)
     reply = daily.kit.send(off, "/api.Quest/Top")
     assert not reply.isDailyPlayable and not any(row.isPlayable for row in listed(reply).values())
-    announced = [{kind for feature in app.features.context.features for kind in feature.announces}
-                 for app in (off, daily.app)]
-    assert announced == [set(), {8}], "The conversation about daily lives comes only while they can be played"
+    named = [app.features.context.feature(daily_live.DailyLives) for app in (off, daily.app)]
+    # The tutorial and the conversation about daily lives come only while they can be played.
+    assert [set(feature.tutorials) for feature in named] == [set(), {8}] and not named[1].announces
     assert daily.kit.send(off, "/api.Home/Enter").isDailyQuestPlayable is False
     restart(daily)
     assert daily.kit.routes.handle(BULK, b"", "1") is None
     daily.kit.media_mode = True
     daily.provider = provider(daily, daily.engine)
-    refused(daily, RpcCode.UNIMPLEMENTED, "only quests of the main areas", questId=GOLD)
+    refused(daily, RpcCode.UNIMPLEMENTED, "this kind of quest", questId=GOLD)
     refused(daily, RpcCode.UNIMPLEMENTED, "only one ordinary play", questId=GOLD, playCount=2)
     assert account(daily) == before
 
@@ -370,3 +374,20 @@ def test_the_ranks_of_a_stage_start_at_the_official_multiples():
     live = daily_live.DailyLive({"id": "x"}, {}, 88800, 0)
     # The three normal stages of one official account: 16.19, 5.59 and 4.29 times the clear score.
     assert [live.rank(score) for score in (1438082, 496727, 380952)] == [(S_PLUS, 15), (S_PLUS, 4), (S_PLUS, 3)]
+
+
+def test_the_tutorial_waits_for_the_player_and_stays_finished_where_it_was(daily, monkeypatch):
+    quiet(monkeypatch, daily_live.DailyLives)
+    steps = lambda: [row.step for row in current(daily).tutorials if row.tutorialType == 8]
+    call(daily, questId=GOLD)
+    area_5 = lambda snapshot: (snapshot.areas.add(areaId="area-main-005", clearQuestCount=1, lastClearedTime=NOW - DAY),
+                               snapshot.quests.add(questId="qt-main-1-005-01", lastClearedTime=NOW - DAY))
+    change(daily, area_5)
+    call(daily, "2", questId=GOLD)
+    assert steps() == []
+    # An account of an earlier version has it finished already. Without the switch, it is finished as before.
+    off = daily.kit.application()
+    daily.kit.send(off, "/api.Home/Login", "3")
+    assert steps() == [2]
+    call(daily, "4", questId=GOLD)
+    assert steps() == [2]

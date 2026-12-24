@@ -28,6 +28,9 @@ def failure_code(error):
         if error.errno == errno.ENOSPC:
             return "insufficient_space"
     if isinstance(error, ValueError):
+        # The payload installer measures the free space before it writes.
+        if error.args == ("public_payload_insufficient_space",):
+            return "insufficient_space"
         return "invalid_input"
     return "internal_error"
 

@@ -61,6 +61,7 @@
 #include "media_policy.hpp"
 #include "hangul_font.hpp"
 #include "phone_subtitles.hpp"
+#include "guest_tiles.hpp"
 #include "label_layout.hpp"
 #include "local_resource_policy.hpp"
 #include "photo_pictures.hpp"
@@ -1088,6 +1089,10 @@ void same_idol_show(void *model,int32_t place) {
     reinterpret_cast<Set>(image_base+entry)(model,place,nullptr);
 }
 void same_idol_click_hook(void *self,void *tile,Method *method) {
+    // The tiles of the guests also stand in the other tabs, which have nothing for them.
+    void *model=tile?same_idol::at<void *>(tile,same_idol::tile_model):nullptr;
+    if (model && idoly::presentation::guest_tiles::is_guest(same_idol::at<void *>(model,same_idol::model_character))
+        && !same_idol_session.live(self,same_idol_read)) return;
     const bool live=same_idol_enabled() && same_idol_session.adds(self,same_idol_read);
     if (live) same_idol_outfits.clear(); // Explicitly picking a cast starts a new set.
     same_idol::click(self,tile,live,
@@ -1154,6 +1159,211 @@ void poll_same_idol_pick() {
     if (answered || missed>=3) same_idol_session.on.store(answered && same_idol::allowed(reply),std::memory_order_release);
 }
 // END_SAME_IDOL_PICK_HOOKS
+void *(*mp4_array_new)(void*,uintptr_t);
+// BEGIN_GUEST_TILES_HOOKS
+// Satomi, Lemon, Lime and Kohei as tiles of the photography screen, see guest_tiles.hpp.
+namespace guests = idoly::presentation::guest_tiles;
+std::atomic<bool> guest_tiles_installed{false};
+struct GuestCalls {
+    static void *string(const char *text) { return phone_calls.string(text); }
+    static uint32_t retain(void *object) { return font_strong(object,false); }
+    static void *target(uint32_t handle) { return weak_get(handle); }
+    static void release(uint32_t handle) { weak_free(handle); }
+};
+guests::Aside<GuestCalls> guest_users;
+void *(*guest_find_original)(void *,void *,Method *);
+bool (*guest_try_get_original)(void *,void *,void **,Method *);
+bool (*guest_exists_original)(void *,void *,Method *);
+VoidMethod guest_after_update_original,guest_after_clear_original,guest_collection_original;
+void *guest_find(void *self,void *id,Method *method) {
+    void *user=guest_find_original(self,id,method);
+    return user?user:guest_users.get(guests::guest_of(id));
+}
+bool guest_try_get(void *self,void *id,void **out,Method *method) {
+    if (guest_try_get_original(self,id,out,method)) return true;
+    void *user=guest_users.get(guests::guest_of(id));
+    if (user && out) *out=user;
+    return user!=nullptr;
+}
+bool guest_exists(void *self,void *id,Method *method) {
+    return guest_exists_original(self,id,method) || guest_users.get(guests::guest_of(id));
+}
+void guest_after_update(void *self,Method *method) {
+    guest_after_update_original(self,method);
+    using Remove=bool (*)(void *,void *,Method *);
+    void *type=object_class(self);
+    const guests::Entry find=*guests::entry_of(type,guests::slot_find),remove=*guests::entry_of(type,guests::slot_remove);
+    guest_users.collect([&](void *id) { return guest_find_original(self,id,find.method); },
+        [&](void *user) { reinterpret_cast<Remove>(remove.code)(self,user,remove.method); });
+}
+void guest_after_clear(void *self,Method *method) { guest_users.clear();guest_after_clear_original(self,method); }
+// Only this one class is changed, and only while its table still holds the original method.
+void guest_replace_table(void *type) {
+    static bool done=false;
+#ifdef IDOLY_DARWIN_BRIDGE
+    const uintptr_t expected=image_base+pin::guest_collection_new.rva-guests::after_update_size;
+#else
+    const uintptr_t expected=image_base+guests::collection_new.rva-guests::after_update_size;
+#endif
+    if (done || reinterpret_cast<uintptr_t>(guests::entry_of(type,guests::slot_after_update)->code)!=expected) return;
+    done=true;
+    struct Row { size_t slot; void *replacement; void **original; } rows[]={
+        {guests::slot_find,reinterpret_cast<void *>(guest_find),reinterpret_cast<void **>(&guest_find_original)},
+        {guests::slot_try_get,reinterpret_cast<void *>(guest_try_get),reinterpret_cast<void **>(&guest_try_get_original)},
+        {guests::slot_exists,reinterpret_cast<void *>(guest_exists),reinterpret_cast<void **>(&guest_exists_original)},
+        {guests::slot_after_clear,reinterpret_cast<void *>(guest_after_clear),reinterpret_cast<void **>(&guest_after_clear_original)},
+        {guests::slot_after_update,reinterpret_cast<void *>(guest_after_update),reinterpret_cast<void **>(&guest_after_update_original)},
+    };
+    for (Row &row : rows) *row.original=guests::entry_of(type,row.slot)->code; // Each may be called by another.
+    for (Row &row : rows) __atomic_store_n(&guests::entry_of(type,row.slot)->code,row.replacement,__ATOMIC_RELEASE);
+}
+void guest_collection_hook(void *self,Method *method) {
+    guest_collection_original(self,method);
+    if (self) guest_replace_table(object_class(self));
+}
+// A text of the tile brings font and material; its copy stands on the tile itself.
+void *guest_name_tile(void *tile,void *text,void *name,const Vec2 &size,const Vec3 &position) {
+    void *parent=text && name?phone_calls.transform(tile,nullptr):nullptr;
+    void *copy=parent?phone_calls.clone(text,parent,false,nullptr):nullptr;
+    void *transform=copy?phone_calls.transform(copy,nullptr):nullptr;
+    if (!transform) return nullptr;
+    phone_calls.set_size(transform,&size,nullptr);phone_calls.set_position(transform,&position,nullptr);
+    phone_calls.set_wrap(copy,false,nullptr);
+    phone_calls.set_size_min(copy,18,nullptr);phone_calls.set_size_max(copy,44,nullptr);
+    phone_calls.set_auto_size(copy,true,nullptr);phone_calls.set_alpha(copy,1,nullptr);
+    phone_calls.set_text(copy,name,nullptr);
+    if (void *object=phone_calls.game_object(copy,nullptr)) phone_calls.set_active(object,true,nullptr);
+    return copy;
+}
+void (*guest_tile_original)(void *,void *,bool,uint32_t,Method *);
+void guest_tile_hook(void *self,void *character,bool numbered,uint32_t valid,Method *method) {
+    guest_tile_original(self,character,numbered,valid,method);
+    if (!self || !guests::is_guest(character) || !phone_overlay.ready()) return;
+    void *view=guests::at<void *>(self,guests::tile_view);
+    try {
+        if (view) guest_name_tile(self,guests::at<void *>(view,guests::view_text),
+                                  guests::at<void *>(character,guests::character_short_name),{170,60},{0,0,0});
+    }
+    catch (...) {} // A tile without its name still works.
+}
+bool (*guest_voice_original)(void *,Method *);
+bool guest_voice_hook(void *self,Method *method) {
+    if (self && !guests::at<void *>(self,guests::closure_voice)) return true; // Nobody speaks: do not wait.
+    return guest_voice_original(self,method);
+}
+bool (*guest_panorama_voice_original)(void *,Method *);
+bool guest_panorama_voice_hook(void *self,Method *method) {
+    if (self && !guests::at<void *>(self,guests::closure_voice)) return true;
+    return guest_panorama_voice_original(self,method);
+}
+// The sheet of 360 LIVE makes its tiles from an array of the owned characters. The four follow them.
+void *guest_with_owned(void *owned) {
+    using Character=void *(*)(void *,Method *);
+#ifdef IDOLY_DARWIN_BRIDGE
+    const uintptr_t entry=pin::guest_user_character.rva;
+#else
+    const uintptr_t entry=guests::user_character.rva;
+#endif
+    void *added[guests::count];
+    size_t more=0;
+    for (int i=0;i<guests::count;++i) {
+        void *user=guest_users.get(i);
+        void *character=user?reinterpret_cast<Character>(image_base+entry)(user,nullptr):nullptr;
+        if (character) added[more++]=character;
+    }
+    const size_t size=owned?static_cast<size_t>(guests::at<uint64_t>(owned,guests::array_length)):0;
+    if (!more || !size || size>256) return owned;
+    void *all=mp4_array_new(object_class(added[0]),size+more);
+    if (!all) return owned;
+    char *to=static_cast<char *>(all)+guests::array_first;
+    std::memcpy(to,static_cast<const char *>(owned)+guests::array_first,size*sizeof(void *));
+    std::memcpy(to+size*sizeof(void *),added,more*sizeof(void *));
+    return all;
+}
+void *(*guest_panorama_list_original)(void *,void *,Method *);
+void *guest_panorama_list_hook(void *self,void *characters,Method *method) {
+    return guest_panorama_list_original(self,guest_with_owned(characters),method);
+}
+// The number that this text is copied from stands in the lower right corner of a white tile: its pivot is
+// (1, 0) and its letters are white. The name goes to the middle, dark until the blue of a chosen tile is under it.
+void *guest_panorama_name(void *character,bool chosen) {
+    void *name=guests::at<void *>(character,guests::character_short_name);
+    const int32_t length=name?guests::at<int32_t>(name,guests::text_length):0;
+    if (length<=0 || length>24) return nullptr;
+    const auto *letters=reinterpret_cast<const char16_t *>(static_cast<const char *>(name)+guests::text_first);
+    char text[160];
+    int used=snprintf(text,sizeof(text),"<align=center><color=%s>",chosen?"#FFFFFF":"#1F2F7A");
+    for (int32_t i=0;i<length;++i) { // Korean, Japanese or Latin: never outside the first plane.
+        const unsigned c=letters[i];
+        if (c<0x80) text[used++]=static_cast<char>(c);
+        else {
+            if (c<0x800) text[used++]=static_cast<char>(0xc0|(c>>6));
+            else { text[used++]=static_cast<char>(0xe0|(c>>12)); text[used++]=static_cast<char>(0x80|((c>>6)&63)); }
+            text[used++]=static_cast<char>(0x80|(c&63));
+        }
+    }
+    text[used]=0;
+    return phone_calls.string(text);
+}
+// These tiles are used again for other characters while the list is scrolled.
+struct { Weak tile, label; } guest_labels[48];
+void (*guest_panorama_tile_original)(void *,void *,int32_t,bool,Method *);
+void guest_panorama_tile_hook(void *self,void *character,int32_t index,bool disabled,Method *method) {
+    guest_panorama_tile_original(self,character,index,disabled,method);
+    if (!self || !phone_overlay.ready()) return;
+    try {
+        auto *place=&guest_labels[0];
+        void *label=nullptr;
+        for (auto &row : guest_labels) {
+            void *tile=row.tile.get();
+            if (tile==self) { place=&row;label=row.label.get();break; }
+            if (!tile) place=&row;
+        }
+        void *old=label?phone_calls.game_object(label,nullptr):nullptr;
+        const bool guest=guests::is_guest(character);
+        if (old) phone_calls.set_active(old,guest,nullptr);
+        if (!guest) return;
+        void *name=guest_panorama_name(character,index>=0); // Without a place the index is -1.
+        if (!name) return;
+        if (old) phone_calls.set_text(label,name,nullptr);
+        else if (void *made=guest_name_tile(self,guests::at<void *>(self,guests::panorama_text),name,{116,60},{58,-30,0})) {
+            place->tile.set(self);place->label.set(made);
+        }
+    } catch (...) {}
+}
+#ifndef IDOLY_DARWIN_BRIDGE
+bool guest_tiles_install() {
+    for (const guests::Pin *pin : guests::pins)
+        if (std::memcmp(reinterpret_cast<void *>(image_base+pin->rva),pin->bytes,16)) return false;
+    struct Row { const guests::Pin *pin; void *replacement; void **original; void *stub; };
+    Row rows[]={
+        {&guests::voice_wait,reinterpret_cast<void *>(guest_voice_hook),reinterpret_cast<void **>(&guest_voice_original),nullptr},
+        {&guests::tile_new,reinterpret_cast<void *>(guest_tile_hook),reinterpret_cast<void **>(&guest_tile_original),nullptr},
+        {&guests::panorama_voice,reinterpret_cast<void *>(guest_panorama_voice_hook),reinterpret_cast<void **>(&guest_panorama_voice_original),nullptr},
+        {&guests::panorama_list,reinterpret_cast<void *>(guest_panorama_list_hook),reinterpret_cast<void **>(&guest_panorama_list_original),nullptr},
+        {&guests::panorama_tile,reinterpret_cast<void *>(guest_panorama_tile_hook),reinterpret_cast<void **>(&guest_panorama_tile_original),nullptr},
+        {&guests::collection_new,reinterpret_cast<void *>(guest_collection_hook),reinterpret_cast<void **>(&guest_collection_original),nullptr},
+    };
+    bool installed=true;
+    for (Row &row : rows) {
+        row.stub=shadowhook_hook_func_addr(reinterpret_cast<void *>(image_base+row.pin->rva),row.replacement,row.original);
+        if (!row.stub) { installed=false;break; }
+    }
+    for (Row &row : rows) if (!installed && row.stub) shadowhook_unhook(row.stub);
+    guest_tiles_installed.store(installed,std::memory_order_release);
+    return installed;
+}
+#endif
+// The server gives the four an account entry only after this request: without the
+// hooks above they would appear in every list of idols and could stop a song.
+void announce_guest_tiles() {
+    static unsigned rest=0;
+    if (!guest_tiles_installed.load(std::memory_order_acquire)) return;
+    if (rest) { --rest; return; }
+    char reply[65],response[4161];*reply=0;*response=0;
+    rest=exchange_http("GET","/client/guest-tiles",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1)?5:0;
+}
+// END_GUEST_TILES_HOOKS
 
 Weak quality_manager, main_controller;
 Weak controller_candidates[4];
@@ -1336,7 +1546,6 @@ constexpr const auto& mp4_photography_type_bindings=idoly_mp4_photography_replay
 #endif
 void *mp4_single_class=nullptr,*mp4_texture_class=nullptr;
 uint32_t mp4_audio_type_handle=0;
-void *(*mp4_array_new)(void*,uintptr_t);
 void *(*mp4_string_new)(const char*);
 void *(*mp4_type_get_object)(const void*);
 
@@ -2887,89 +3096,11 @@ bool mp4_hook_was_statically_verified(const mp4game::Binding &binding) {
 #ifdef IDOLY_DARWIN_BRIDGE
     // verify_static_image checked all patched entry branches and gateways before
     // load_calls. The independent typed profile must attest the SAME originals.
-    const pin::Entry *entry=nullptr;
-    if(binding.rva==pin::mp4_presenter_update.rva)entry=&pin::mp4_presenter_update;
-    else if(binding.rva==pin::mp4_player_initialize.rva)entry=&pin::mp4_player_initialize;
-    else if(binding.rva==pin::mp4_photography_initialize.rva)entry=&pin::mp4_photography_initialize;
-    else if(binding.rva==pin::mp4_photography_player_initialize.rva)entry=&pin::mp4_photography_player_initialize;
-    else if(binding.rva==pin::mp4_photography_end.rva)entry=&pin::mp4_photography_end;
-    else if(binding.rva==pin::mp4_capture_pass.rva)entry=&pin::mp4_capture_pass;
-    else if(binding.rva==pin::mp4_end_camera.rva)entry=&pin::mp4_end_camera;
-    else if(binding.rva==pin::mp4_graph_mode.rva)entry=&pin::mp4_graph_mode;
-    else if(binding.rva==pin::mp4_director_play.rva)entry=&pin::mp4_director_play;
-    else if(binding.rva==pin::mp4_timeline_play.rva)entry=&pin::mp4_timeline_play;
-    else if(binding.rva==pin::mp4_reset_actor_model.rva)entry=&pin::mp4_reset_actor_model;
-    else if(binding.rva==pin::mp4_brain_delta.rva)entry=&pin::mp4_brain_delta;
-    else if(binding.rva==pin::mp4_brain_update.rva)entry=&pin::mp4_brain_update;
-    else if(binding.rva==pin::mp4_shader_set.rva)entry=&pin::mp4_shader_set;
-    else if(binding.rva==pin::mp4_shader_reset.rva)entry=&pin::mp4_shader_reset;
-    else if(binding.rva==pin::mp4_actor_process.rva)entry=&pin::mp4_actor_process;
-    else if(binding.rva==pin::mp4_actor_burst.rva)entry=&pin::mp4_actor_burst;
-    else if(binding.rva==pin::mp4_core_camera.rva)entry=&pin::mp4_core_camera;
-    else if(binding.rva==pin::mp4_psyllium_execute.rva)entry=&pin::mp4_psyllium_execute;
-    else if(binding.rva==pin::mp4_particle_simulate.rva)entry=&pin::mp4_particle_simulate;
-    else if(binding.rva==pin::mp4_live_particle_simulate.rva)entry=&pin::mp4_live_particle_simulate;
-    else if(binding.rva==pin::mp4_presenter_end.rva)entry=&pin::mp4_presenter_end;
-    else if(binding.rva==pin::mp4_actor_update.rva)entry=&pin::mp4_actor_update;
-    else if(binding.rva==pin::mp4_actor_late.rva)entry=&pin::mp4_actor_late;
-    else if(binding.rva==pin::mp4_actor_eye_late.rva)entry=&pin::mp4_actor_eye_late;
-    else if(binding.rva==pin::mp4_actor_face_late.rva)entry=&pin::mp4_actor_face_late;
-    else if(binding.rva==pin::mp4_actor_foot_apply.rva)entry=&pin::mp4_actor_foot_apply;
-    else if(binding.rva==pin::mp4_actor_derived_late_ref.rva)entry=&pin::mp4_actor_derived_late_ref;
-    else if(binding.rva==pin::mp4_actor_derived_late_shared.rva)entry=&pin::mp4_actor_derived_late_shared;
-    else if(binding.rva==pin::mp4_particle_control_simulate.rva)entry=&pin::mp4_particle_control_simulate;
-    else if(binding.rva==pin::mp4_equipment_late.rva)entry=&pin::mp4_equipment_late;
-    else if(binding.rva==pin::mp4_photography_is_end.rva)entry=&pin::mp4_photography_is_end;
-    else if(binding.rva==pin::mp4_player_is_end.rva)entry=&pin::mp4_player_is_end;
-    else if(binding.rva==pin::mp4_render_stack.rva)entry=&pin::mp4_render_stack;
-    else if(binding.rva==pin::mp4_render_camera.rva)entry=&pin::mp4_render_camera;
-    else if(binding.rva==pin::mp4_vlb_draw.rva)entry=&pin::mp4_vlb_draw;
-    else if(binding.rva==pin::mp4_selected_renderer.rva)entry=&pin::mp4_selected_renderer;
-    else if(binding.rva==pin::mp4_volume_update.rva)entry=&pin::mp4_volume_update;
-    else if(binding.rva==pin::mp4_material_ctor_shader.rva)entry=&pin::mp4_material_ctor_shader;
-    else if(binding.rva==pin::mp4_render_library_ctor.rva)entry=&pin::mp4_render_library_ctor;
-    else if(binding.rva==pin::mp4_cine_apply.rva)entry=&pin::mp4_cine_apply;
-    else if(binding.rva==pin::mp4_cine_game_object_ctor.rva)entry=&pin::mp4_cine_game_object_ctor;
-    else if(binding.rva==pin::mp4_cine_volume_enable.rva)entry=&pin::mp4_cine_volume_enable;
-    else if(binding.rva==pin::mp4_context_submit.rva)entry=&pin::mp4_context_submit;
-    else if(binding.rva==pin::mp4_control_create.rva)entry=&pin::mp4_control_create;
-    else if(binding.rva==pin::mp4_animation_root_factory.rva)entry=&pin::mp4_animation_root_factory;
-    else if(binding.rva==pin::mp4_animation_clips_factory.rva)entry=&pin::mp4_animation_clips_factory;
-    else if(binding.rva==pin::mp4_animation_infinite_factory.rva)entry=&pin::mp4_animation_infinite_factory;
-    else if(binding.rva==pin::mp4_animation_clip_factory.rva)entry=&pin::mp4_animation_clip_factory;
-    else if(binding.rva==pin::mp4_animation_interval_add.rva)entry=&pin::mp4_animation_interval_add;
-    else if(binding.rva==pin::mp4_source_game_object_active.rva)entry=&pin::mp4_source_game_object_active;
-    else if(binding.rva==pin::mp4_camera_manual_render.rva)entry=&pin::mp4_camera_manual_render;
-    else if(binding.rva==pin::mp4_proflare_start.rva)entry=&pin::mp4_proflare_start;
-    else if(binding.rva==pin::mp4_proflare_enable.rva)entry=&pin::mp4_proflare_enable;
-    else if(binding.rva==pin::mp4_proflare_disable.rva)entry=&pin::mp4_proflare_disable;
-    else if(binding.rva==pin::mp4_proflare_try.rva)entry=&pin::mp4_proflare_try;
-    else if(binding.rva==pin::mp4_proflare_initialize.rva)entry=&pin::mp4_proflare_initialize;
-    else if(binding.rva==pin::mp4_proflare_batch_late.rva)entry=&pin::mp4_proflare_batch_late;
-    else if(binding.rva==pin::mp4_proflare_batch_disable.rva)entry=&pin::mp4_proflare_batch_disable;
-    else if(binding.rva==pin::mp4_source_timeline_factory.rva)entry=&pin::mp4_source_timeline_factory;
-    else if(binding.rva==pin::mp4_scene_shader_load.rva)entry=&pin::mp4_scene_shader_load;
-    else if(binding.rva==pin::mp4_scene_shader_loaded.rva)entry=&pin::mp4_scene_shader_loaded;
-    else if(binding.rva==pin::mp4_scene_shader_unloaded.rva)entry=&pin::mp4_scene_shader_unloaded;
-    else if(binding.rva==pin::mp4_scene_shader_bundle_unload.rva)entry=&pin::mp4_scene_shader_bundle_unload;
-    else if(binding.rva==pin::mp4_capture_request.rva)entry=&pin::mp4_capture_request;
-    else if(binding.rva==pin::mp4_capture_update.rva)entry=&pin::mp4_capture_update;
-    else if(binding.rva==pin::mp4_capture_wrapper_ctor.rva)entry=&pin::mp4_capture_wrapper_ctor;
-    else if(binding.rva==pin::mp4_capture_texture_ctor.rva)entry=&pin::mp4_capture_texture_ctor;
-    else if(binding.rva==pin::mp4_shader_memory_sync.rva)entry=&pin::mp4_shader_memory_sync;
-    else if(binding.rva==pin::mp4_shader_memory_async.rva)entry=&pin::mp4_shader_memory_async;
-    else if(binding.rva==pin::mp4_shader_file_async.rva)entry=&pin::mp4_shader_file_async;
-    else if(binding.rva==pin::mp4_shader_bundle_result.rva)entry=&pin::mp4_shader_bundle_result;
-    else if(binding.rva==pin::mp4_srp_add_precull.rva)entry=&pin::mp4_srp_add_precull;
-    else if(binding.rva==pin::mp4_srp_invoke_precull.rva)entry=&pin::mp4_srp_invoke_precull;
-    else if(binding.rva==pin::mp4_srp_begin_frame.rva)entry=&pin::mp4_srp_begin_frame;
-    else if(binding.rva==pin::mp4_mirror_late.rva)entry=&pin::mp4_mirror_late;
-    else if(binding.rva==pin::mp4_mirror_parameters.rva)entry=&pin::mp4_mirror_parameters;
-    else if(binding.rva==pin::mp4_mirror_destroy.rva)entry=&pin::mp4_mirror_destroy;
-    else if(binding.rva==pin::mp4_fog_enable.rva)entry=&pin::mp4_fog_enable;
-    else if(binding.rva==pin::mp4_fog_disable.rva)entry=&pin::mp4_fog_disable;
-    else if(binding.rva==pin::mp4_fog_late.rva)entry=&pin::mp4_fog_late;
-    return entry&&entry->gateway&&entry->slot&&!std::memcmp(entry->bytes,binding.prefix,16);
+    // Every patched entry counts, as every installed hook does on Android: a
+    // list by hand left out the video calls and stopped MP4 export on iOS.
+    for(const auto &entry:pin::all)if(entry.rva==binding.rva)
+        return entry.gateway&&entry.slot&&!std::memcmp(entry.bytes,binding.prefix,16);
+    return false;
 #else
     return mp4_managed_hook_verified(binding);
 #endif
@@ -3039,9 +3170,9 @@ void mp4_verify_original_calls() {
             ||binding.rva==mp4_replay_profile.out_game_param_type.rva||binding.rva==mp4_replay_profile.transition_param_type.rva;
         if(data){if(!descriptor(binding))mp4_replay_verified=false;}
         else {
-            const uintptr_t address=image_base+binding.rva;
-            if(address<image_base||!mp4_mapped(address,16,true)
-                    ||std::memcmp(reinterpret_cast<const void*>(address),binding.prefix,16)){
+            // iOS is patched before it starts, so the end of the presenter never has its original bytes there.
+            mp4game::Binding pin{};pin.rva=binding.rva;std::memcpy(pin.prefix,binding.prefix,16);
+            if(!mp4_prefix(pin)&&!mp4_hook_was_statically_verified(pin)){
                 (void)fail("original_mv_replay_code_prefix",binding.rva);mp4_replay_verified=false;
             }
         }
@@ -55511,7 +55642,7 @@ bool install_optional(Hook *hooks,size_t count) {
 // The packaged Java poller predates call subtitles and photo pictures, so this
 // library asks for both. The argument tells whether the subtitle hooks work.
 void *phone_poll(void *subtitles) {
-    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();pause_ms(2000); }
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();announce_guest_tiles();pause_ms(2000); }
 }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
@@ -55795,6 +55926,9 @@ void *install(void *) {
 #ifndef IDOLY_DARWIN_BRIDGE
     same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.
     mp4_bootstrap_note("same_idol_pick",same_idol_ready?"installed":"not_installed");
+    // Without a tap that repeats or ignores a tile the guests are not offered either.
+    const bool guests_ready=same_idol_ready && guest_tiles_install();
+    mp4_bootstrap_note("guest_tiles",guests_ready?"installed":"not_installed");
 #endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");

@@ -29,8 +29,8 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "tagundo/IdolyPride_client"
-GUIDE = "docs/restoration-round-2.md"  # The newest guide for owners; it links the older one.
-VERSION, BUILD, IPA_VERSION = "0.3.38", 55, "156.9117"
+GUIDE = "docs/restoration-round-3.md"  # The newest guide for owners; it links the older one.
+VERSION, BUILD, IPA_VERSION = "0.3.39", 56, "156.9117"
 RELEASE_VERSION, TAG = None, None
 RELEASE_NAMES = {}
 BASELINE = "50e349f4db6db0d3122bdc09c3b06307145f814f"
@@ -1107,7 +1107,7 @@ class GitHub:
 
 def release_title():
     require_release()
-    return "아이프라 로컬 " + RELEASE_VERSION + " · 1·2차 복원, 게스트와 같은 아이돌의 MV 출연"
+    return "아이프라 로컬 " + RELEASE_VERSION + " · 1~3차 복원: 라이브·스케줄·사무소·포토, 게스트와 같은 아이돌의 MV 출연"
 
 
 def release_scope_lines():
@@ -1149,37 +1149,41 @@ def release_scope_lines():
     ]
 
 
-def release_body(source, run, publication, artifacts, metrics, android_clients=(), companions=None):
+def release_body(source, run, artifacts, metrics, android_clients=(), companions=None):
     require_release()
     if companions is None:
         companions = [{**row, "source_name": row["name"], "name": release_name(row["name"])} for row in COMPANIONS]
     lines = ["# " + release_title(), "",
              "릴리즈 버전 " + RELEASE_VERSION + " · 서버 내부 버전 " + VERSION + " / build " + str(BUILD)
              + " · 통합 IPA 내부 빌드 " + IPA_VERSION, "",
-             "일반 계정에서 라이브, 카드 성장, 미션, 상점, 가챠, 새 메시지, 사진 저장 등을 할 수 있는 1차·2차 복원입니다. Android 서버·KO/JA/EN 게임 클라이언트와 통합 IPA, 총 5종을 새로 빌드합니다. Mac에서는 통합 IPA를 PlayCover로 사용합니다.", "",
+             "일반 계정에서 라이브, 카드 성장, 미션, 상점, 가챠, 새 메시지, 사진 저장, 스케줄, 유니온, 사무소 등을 할 수 있는 1차·2차·3차 복원입니다. Android 서버·KO/JA/EN 게임 클라이언트와 통합 IPA, 총 5종을 새로 빌드합니다. Mac에서는 통합 IPA를 PlayCover로 사용합니다.", "",
              "업데이트하기 전에", "",
              "- **지금 쓰는 앱의 유저 관리에서 계정 ZIP을 먼저 내보내세요.** ZIP 하나에는 계정 하나만 들어갑니다. 일반 계정과 감상 계정을 각각 내보냅니다.",
              "- **새 버전이 계정 자료를 한 번 열면 이전 앱으로 온전히 돌아갈 수 없습니다.** 공개판 2026.11.17.2를 포함해 2026.11.23.10까지의 앱에서는 계정 목록·내보내기·복원이 되지 않고, 새 버전에서 만든 ZIP도 가져올 수 없습니다. 게임도 메인 영역 1을 끝내지 않은 계정만 홈까지 열립니다. 자료가 손상되지는 않으며 새 버전을 다시 설치하면 이어집니다.",
-             "- 시험판 2026.12.22.1 이후의 통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요. 같은 앱 자리를 쓰므로 통합 앱이 사라지고 그 안의 계정을 볼 수 없습니다. 먼저 계정 ZIP을 내보내고 새 서버 앱에서 가져옵니다. 통합 IPA는 그대로 이어지지만 자동 사본을 만들지 않으므로 ZIP이 유일한 백업입니다. 사진이 든 새 ZIP은 그 시험판에서 가져올 수 없습니다.",
+             "- 시험판(2026.12.22.1부터)의 통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요. 같은 앱 자리를 쓰므로 통합 앱이 사라지고 그 안의 계정을 볼 수 없습니다. 먼저 계정 ZIP을 내보내고 새 서버 앱에서 가져옵니다. 통합 IPA는 그대로 이어지지만 자동 사본을 만들지 않으므로 ZIP이 유일한 백업입니다. 사진이 든 새 ZIP은 2026.12.22.1에서 가져올 수 없습니다. 굿즈 케이스를 저장했거나 직접 찍은 포토를 이미지 트레이닝의 소재로 쓰는 계정의 ZIP은 2026.12.22.2부터 2026.12.23.2까지에서도 가져올 수 없습니다.",
              "- 이전 앱의 유저 관리에서 오류가 나면 그 앱에서는 ZIP을 만들 수 없습니다. 감상 계정에서 외출을 한 번이라도 열었을 때 생기며 일반 계정도 내보낼 수 없습니다. 앱을 지우지 말고 업데이트한 뒤, 게임을 시작하기 전에 새 버전에서 바로 ZIP을 내보내세요.",
-             "- 자세한 순서, 게임에서 가는 곳, 공식과 다른 로컬 규칙, 아직 없는 기능은 [2차 복원 안내](https://github.com/" + REPO + "/blob/" + source + "/" + GUIDE + ")에 있습니다.", "",
+             "- 자세한 순서, 게임에서 가는 곳, 공식과 다른 로컬 규칙, 아직 없는 기능은 [3차 복원 안내](https://github.com/" + REPO + "/blob/" + source + "/" + GUIDE + ")에 있습니다.", "",
              "이번 변경 (대부분 일반 계정)", "",
              "- 카드 성장: 레벨(최대 Lv230), 재능 개화, 스킬·옐·잠재 강화와 재료 판매를 원본 비용과 상한으로 처리합니다. 레벨 어시스트와 계약 갱신, 액세서리 합성·강화·판매도 됩니다.",
              "- 메인·데일리 라이브: 영역 1~125의 라이브 939개(NPC 대결 24개 포함)를 저장한 유닛과 포토로 계산하고 첫 성공 보상과 팬을 저장합니다. 데일리 라이브와 일괄 플레이, 내 최근 클리어의 리플레이도 됩니다. 실험 기능이며 기본값은 꺼짐입니다. 점수와 상대의 세기는 로컬 규칙이라 공식 결과와 다릅니다.",
+             "- 같은 실험 기능으로 하이스코어 라이브 18곡, VENUS 타워와 EX 타워, 매니저 연수 1~15, 연습 유닛과 겨루는 VENUS 배틀, 이미지 트레이닝도 합니다.",
+             "- 스케줄: 프로모션, 팬 이벤트, 리프레시로 코인, 팬, 재료를 얻습니다. 공식 값이 남아 있지 않은 레벨은 로컬 값입니다.",
+             "- 유니온 체크인과 스태프 육성, 사무소 RANK와 교류, 외출, 포토 레포트, 굿즈 케이스를 엽니다. 유니온과 갤러리에 다른 매니저는 없습니다.",
+             "- 포토: 판매, 보유 한도 확장, 재설정, 품질 UP, 리터치, 스토리 촬영을 합니다. 포토는 원본처럼 기본 600장까지입니다. 한도에 이르면 촬영과 외출이 열리지 않으므로 팔거나 한도를 늘립니다. 판 포토의 사진은 되돌릴 수 없습니다.",
              "- 미션과 로그인 보너스: 일반·일일·주간·비기너 미션의 진행과 보상, 20일 주기와 스타트 대시 보너스를 받습니다.",
              "- 레슨·스토리·홈 대화·일기: 모든 메인 지역의 레슨 보상, 메인·유닛·카드 스토리, 아이돌의 첫 대화와 일기 445쪽을 엽니다.",
-             "- 선물함과 가챠: 신규 매니저 선물과 자동 칭호를 받습니다. 티켓 가챠 세 개, 신규 매니저 가챠, 기간이 끝난 메모리얼 가챠 여섯 개를 티켓이나 무료 다이아로 뽑습니다. 유료 다이아는 쓰지 않으며 확률은 로컬 값입니다.",
+             "- 선물함과 가챠: 신규 매니저 선물과 자동 칭호를 받습니다. 티켓 가챠 다섯 개, 신규 매니저 가챠, 기간이 끝난 메모리얼 가챠 여섯 개를 티켓이나 무료 다이아로 뽑습니다. 유료 다이아는 쓰지 않으며 확률은 로컬 값입니다.",
              "- 상점·마켓·교환소, 급여, VENUS 랭크를 무료 다이아와 게임 재화만으로 이용합니다. 다른 플레이어와의 순위는 없습니다.",
              "- 사진 저장: 촬영한 사진을 필름으로 포토에 저장하고 유닛에 장착합니다. 서버와 함께 새 게임 클라이언트를 설치해야 합니다. 사진은 계정 ZIP에 들어가며, 사진이 든 ZIP은 이전 버전에서 가져올 수 없습니다.",
-             "- 감상 계정: 칭호 1,265개, 메모리얼 포토 262장, 360 LIVE 16곡을 엽니다. 외출을 포함해 찍은 사진도 저장하며 필름은 줄지 않습니다.",
-             "- 게스트 출연: 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 아이돌의 의상으로 출연시킵니다. 게임에 있던 원본 모델을 쓰며 목소리는 바뀌지 않습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source + "/docs/guest-performers.md)에 있습니다.",
+             "- 감상 계정: 칭호 1,265개, 메모리얼 포토 262장, 360 LIVE 16곡을 엽니다. 외출을 포함해 찍은 사진도 저장하고 포토 판매와 스토리 촬영도 하며, 필름은 줄지 않습니다.",
+             "- 게스트 출연: 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 아이돌처럼 골라 출연시킵니다. 이름이 적힌 타일이 아이돌 목록 아래에 있고 360° LIVE에도 나옵니다. 새 게임 클라이언트가 필요합니다. 게임에 있던 원본 모델을 쓰며 목소리는 바뀌지 않습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source + "/docs/guest-performers.md)에 있습니다.",
              "- 감상 모드의 **아이돌 → 촬영 → 라이브**에서 같은 아이돌을 여러 번 눌러 배치하고, 곡 선택 화면의 **의상**에서 자리마다 다른 옷과 머리 모양을 고를 수 있습니다. 같은 출연진과 순서로 다시 재생할 때도 유지됩니다. 위쪽의 작은 캐릭터와 실제 의상이 다를 수 있으니 의상 창 아래쪽의 칸별 아이콘을 확인하세요. 새 게임 클라이언트가 필요하며 360° LIVE에는 적용되지 않습니다.",
              "- 한국어 라벨: 가챠 연출과 재능 개화 결과 등에서 한글만 밀려 보이던 글자의 위치를 고쳤습니다. 새 게임 클라이언트에 들어 있습니다.",
              "- 전화와 메시지: 감상 계정에서 대화 1,854편과 음성 전화 549통을 다시 볼 수 있습니다. 일반 계정에는 신뢰도·카드 스토리·지역 진행에 따라 새 대화가 도착하고, 끝낸 대화와 그 전화를 다시 엽니다. 음성은 처음 들을 때 인터넷에서 받습니다.",
              "- 전화 한국어 자막: 통합 IPA에서 게임 언어가 한국어일 때 전화 404통에 나옵니다. 이번 Android 서버 APK에는 자막 자료가 없습니다.",
              "- 서버 코드와 원본 데이터로 검사했습니다. 휴대전화·iPad·PlayCover의 실제 게임 화면에서는 아직 확인하지 않았습니다.",
              "- 생일 이벤트와 물고기 미니게임: 등록한 생일부터 7일 동안 아이돌 세 명의 생일 장면을 보고, 홈에서 언제든 미니게임을 합니다. 기간, 고르는 방법, 난이도는 공식 값이 남아 있지 않아 새로 정한 로컬 규칙입니다.",
-             "- 하이스코어 라이브, VENUS 타워·배틀, 유니온은 아직 없습니다.", "",
+             "- 다른 매니저와 겨루는 VENUS 리그와 유니온 라이브, 순위 보상, VENUS 레이스는 없습니다.", "",
              "포함된 자료와 기존 기능", "",
              *release_scope_lines(),
              "- 서버 설정에서 일반/감상용 계정의 생성·복제·다음 시작 계정 선택, ZIP 미리보기·가져오기·내보내기·복원점을 제공합니다. 계정의 9개 상태 테이블과 원본 프로토콜 바이트를 함께 보존하며, 교체는 대상 버전을 확인한 뒤 자동 복원점을 만듭니다. 다른 계정과 세션은 유지하고 교체 대상의 세션만 무효화합니다.",
@@ -1207,7 +1211,7 @@ def release_body(source, run, publication, artifacts, metrics, android_clients=(
               "검증 범위", "",
               "게시 파이프라인은 전체 코드 검사와 성능 검사, Android x86_64 에뮬레이터 서버 UI·암호화 통신, KO/JA/EN APK 패키징, Apple SDK 통합 IPA 빌드를 필수로 판정합니다. iOS는 같은 저장소의 KO→EN→JA→EN→KO 재실행, ZIP 왕복과 계정 9개 테이블의 보존·복원도 검사합니다.",
               "새 KO/JA/EN APK는 서명·16KiB 정렬·내장 UI 언어·폰트·멤버 목록의 패키징 검사를 포함합니다. 실제 Android ARM64 기기 및 이번 IPA의 PlayCover·iPhone·iPad 게임 재확인은 별도 대상입니다.",
-              "원본 Actions ZIP 전체 SHA-256과 새 서버 APK·통합 IPA 2파일의 LFS 전체 재다운로드 SHA-256을 확인합니다. KO/JA/EN 게임 APK 모두 현재 소스로 제작하며 한국어는 이전 배포본의 번역 문구만 가져옵니다. 공개 전 이 릴리즈의 5개 Assets를 각각 GitHub API에서 전체 다운로드해 SHA-256과 파일 목록을 확인해야 합니다.",
+              "원본 Actions ZIP 전체의 SHA-256을 확인합니다. KO/JA/EN 게임 APK 모두 현재 소스로 제작하며 한국어는 이전 배포본의 번역 문구만 가져옵니다. 공개 전 이 릴리즈의 5개 Assets를 각각 GitHub API에서 전체 다운로드해 SHA-256과 파일 목록을 확인해야 합니다.",
               "[Actions 검증](https://github.com/" + REPO + "/actions/runs/" + str(run) + ") · 서버·통합 IPA·KO/JA/EN APK 빌드 소스 " + source,
               "개별 Where 예외의 원인은 이번 배포의 해결 범위로 주장하지 않습니다."]
     if companions:
@@ -1215,9 +1219,6 @@ def release_body(source, run, publication, artifacts, metrics, android_clients=(
     for row in companions:
         lines.append("- " + row["name"] + " · 원래 파일 " + row["source_name"] + " · v" + row["version"] + " · 소스 " + row["source_commit"]
                      + " · 원래 게시 " + row["publication_commit"] + " · 이번 릴리즈에서 재제작하지 않았습니다.")
-    lines += ["", "새 서버 APK·통합 IPA 2파일의 불변 LFS 대체 주소:"]
-    for row in artifacts:
-        lines.append("- [" + row["name"] + "](https://github.com/" + REPO + "/raw/" + publication["commit"] + "/" + row["name"] + ")")
     lines += ["", "기존 서버 최적화 측정 범위를 유지합니다. 진단 수치는 합성 기록이 있는 상태 조회이며 전체 게임 FPS·기기 시작 시간 수치가 아닙니다.",
               "", "진단 조회 측정: " + json.dumps(metrics["diagnostics"], ensure_ascii=False, sort_keys=True),
               "", "공개 번역 자료 시작 검사: " + json.dumps(metrics["translation"], ensure_ascii=False, sort_keys=True),
@@ -1324,17 +1325,6 @@ def main(argv=None):
             verified_file(Path(row["path"]).parent, {key: row[key] for key in ("name", "bytes", "sha256")})
         binaries = stage_release_binaries(binaries, args.work/"release-platforms", guard)
         android_client_binaries = stage_release_binaries(android_client_binaries, args.work/"release-android-clients", guard)
-        manifest = {"schema": 1, "source_commit": args.source_commit, "artifacts": binaries,
-                    "release_version": RELEASE_VERSION, "server_version": VERSION, "ipa_version": IPA_VERSION,
-                    "validation": {"Actions_run": args.run_id, "all_qa_passed": True,
-                                   "Android_ARM64_physical": "NOT_TESTED", "PlayCover_and_iPhone_iPad": "NOT_TESTED"}}
-        manifest_path = args.work/"manifest.json"
-        write_json(manifest_path, manifest)
-        pre_readme = args.work/"README.md"
-        pre_readme.write_text("아이프라 로컬 " + RELEASE_VERSION + "\n\nSource: " + args.source_commit
-                              + "\nActions: https://github.com/" + REPO + "/actions/runs/" + str(args.run_id)
-                              + "\nTwo verified native binaries. Physical Android ARM64 and IPA gameplay retesting pending.\n",
-                              encoding="utf-8")
         state.update(all_qa_passed=True, whole_API_archive_digests_verified=True, performance=metrics,
                      artifacts=[{key: row[key] for key in ("name", "source_name", "bytes", "sha256")} for row in binaries],
                      android_clients=[{key: value for key, value in row.items() if key != "path"}
@@ -1344,24 +1334,9 @@ def main(argv=None):
                                   "reused_unchanged": True, "new_download_verification_this_release": False}
                                  for row in COMPANIONS])
         write_json(state_path, state)
-        # Before anything leaves the runner: a second attempt cannot reuse the branch of the downloads.
+        # Before anything leaves the runner. The files go to the release alone: their copies in Git LFS were refused
+        # on 2026-12-23, after a build that had passed everything, and every asset is read back in full anyway.
         metadata_files = copy_metadata(directories, args.output)
-        branch = "downloads/optimized-v" + RELEASE_VERSION + "-source-" + args.source_commit
-        publish_dir = args.work/"lfs-publication"
-        publish_dir.mkdir(mode=0o700)
-        publication = delivery.publish(manifest_path, pre_readme, branch, publish_dir, guard)
-        need(publication.get("branch") == branch and publication.get("source_commit") == args.source_commit
-             and is_sha(publication.get("commit"), 40), "lfs_publication_identity_differs")
-        receipts = publication.get("artifacts")
-        need(type(receipts) is list and len(receipts) == 2 and {row.get("name") for row in receipts} == {release_name(name) for name in (APK, IPA)},
-             "lfs_receipt_set_differs")
-        for row in state["artifacts"]:
-            matched = [item for item in receipts if item.get("name") == row["name"]]
-            need(len(matched) == 1 and matched[0].get("complete_download_verified") is True
-                 and all(type(matched[0].get(key)) is type(row[key]) and matched[0][key] == row[key]
-                         for key in ("name", "bytes", "sha256")),
-                 "full_remote_binary_sha256_not_verified")
-        write_json(args.output/"publication.json", publication)
         companion_directory = args.work/"companions"
         companion_directory.mkdir(mode=0o700)
         companion_binaries = []
@@ -1374,12 +1349,10 @@ def main(argv=None):
         state["all_companion_source_and_download_SHA256_verified"] = True
         write_json(args.output/"companion-provenance.json", {"schema": 1, "companions": state["companions"]})
         write_json(state_path, state)
-        body = release_body(args.source_commit, args.run_id, publication, state["artifacts"], metrics,
+        body = release_body(args.source_commit, args.run_id, state["artifacts"], metrics,
                             android_clients=state["android_clients"], companions=state["companions"])
         (args.output/"RELEASE.md").write_text(body, encoding="utf-8")
-        state.update(status="READY_TO_PUBLISH", branch=branch, publication_commit=publication["commit"],
-                     full_remote_download_SHA256_verified=True, report_files=metadata_files,
-                     resources=guard.report())
+        state.update(status="READY_TO_PUBLISH", report_files=metadata_files, resources=guard.report())
         write_json(state_path, state)
         # Reserve bounded room for only the final release identity and URLs.
         need(sum(path.stat().st_size for path in args.output.rglob("*") if path.is_file()) + 128*1024 <= MAX_PROOF,
@@ -1403,13 +1376,10 @@ def main(argv=None):
 
         release = github.publish(args.source_commit, body, binaries + android_client_binaries + companion_binaries, guard,
                                  save_assets=save_assets, before_promote=before_promote)
-        state.update(status="PASS_PUBLISHED", release_published=True, release=release,
-                     branch=branch, publication_commit=publication["commit"],
-                     full_remote_download_SHA256_verified=True, report_files=metadata_files,
+        state.update(status="PASS_PUBLISHED", release_published=True, release=release, report_files=metadata_files,
                      full_release_asset_API_SHA256_verified=True, release_assets_uploaded=True,
                      release_asset_receipts=github.asset_receipts, resources=guard.report())
         for row in state["artifacts"]:
-            row["immutable_download_url"] = "https://github.com/" + REPO + "/raw/" + publication["commit"] + "/" + row["name"]
             row["download_url"] = asset_download_url(row["name"])
         for row in state["companions"]:
             row["download_url"] = asset_download_url(row["name"])

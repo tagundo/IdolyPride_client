@@ -1,4 +1,5 @@
-"""Seven small main areas with a battle at the end, three daily areas, one saved unit and a scripted engine.
+"""Seven small main areas with a battle at the end, daily areas, towers, high-score songs, one saved unit and a
+scripted engine.
 
 Not a test module. ``game`` runs the real rules, preparation and settlement on
 hand-written masters; only the scores come from ``Calculator``.
@@ -23,6 +24,7 @@ QUEST = QUESTS[0]
 BATTLE = "qt-main-1-007-04"
 # In the form of live_opponents._UNITS: manager level 9 and card level 3.
 RIVAL = {"007-04": (9, 3, (30, 20, 10), (3, 3, 3, 3, 5), "b-3 c-3 d-3 e-3 a-5")}
+TOWER_RIVAL = {"qt-tower-006": RIVAL["007-04"]}
 AREA = "area-main-001"
 NOW = 1794234000000
 IDOLS = "abcde"
@@ -49,6 +51,20 @@ def _daily(area, number, **values):
             "rankAdditionalRewardId": "rd_auto;gold;;7", **values}
 
 
+def _song(name, order, **values):
+    """A song with clear score 1000 that pays 60 gold, 3 lesson pieces and sometimes an extra, and 50, 40 or 30 for S, A or B."""
+    return {**_quest(1, 1), "id": "contest-" + name, "areaId": "contest", "clearScore": "1000", "order": order,
+            "rewardManagerExp": 0, "rewardCardExp": 0, "clearRewardId": "reward-contest", "ticketAmount": 1,
+            "rankSRewardId": "rd_auto;gold;;50", "rankARewardId": "rd_auto;gold;;40", "rankBRewardId": "rd_auto;gold;;30",
+            "achievedRankRewards": [{"highRank": 1, "lowRank": 1, "rewardId": "rd_auto;stone;;1000"}], **values}
+
+
+def _floor(area, number, **values):
+    """A floor with clear score 1000 that pays 100 gold and ten VENUS points. The sixth one is a battle."""
+    return {**_quest(1, 1), "id": f"qt-{area}-{number:03}", "areaId": area, "clearScore": "0" if number == 6 else "1000",
+            "order": number, "rewardManagerExp": 20, "rewardCardExp": 0, "clearRewardId": "reward-floor", **values}
+
+
 def tables():
     """Master rows on top of ``feature_kit.masters``. Area 5 needs manager level 8."""
     pieces = {"resourceType": 1, "resourceId": "item-card_enhance"}
@@ -65,7 +81,7 @@ def tables():
     return {
         "Setting": [{**masters()["Setting"][0], "liveLightFanAmountWeightPermil": 50,
                      "liveMiddleFanAmountWeightPermil": 200, "liveHeavyFanAmountWeightPermil": 500,
-                     "liveMinimumGuaranteedAudienceAmount": 10, "questDailyTicketLimitUseCount": 100}],
+                     "liveMinimumGuaranteedAudienceAmount": 10, "questDailyTicketLimitUseCount": 100, "questContestTicketLimitUseCount": 100}],
         "CardLevel": [{"level": index + 1, "requiredExp": str(value)} for index, value in enumerate(
             (0, 40, 100, 180, 290, 440, 640, 900, 1250, 1720, 2490, 3590))]
         + [{"level": level, "requiredExp": str((level - 12) * 1000 + 3590)} for level in range(13, 121)],
@@ -105,27 +121,49 @@ def tables():
         "Area": [area(1, list(QUESTS))]
         + [area(number, [f"qt-main-1-{number:03}-01"], "cd-level-8" if number == 5 else "") for number in range(2, 7)]
         + [area(7, ["qt-main-1-007-01", BATTLE])]
-        + [{"id": "contest", "type": 2, "questIds": ["contest-1"]}]
+        + [{"id": "contest", "type": 2, "questIds": ["contest-1", "contest-2", "contest-3", "contest-over"]},
+           {"id": "nowhere", "type": 99, "questIds": ["unknown-1"]}]
         # The special area opens after area 1 until NOW + 2 days. The others open with area 1 and level 8.
         + [{"id": "daily-" + name, "type": 3, "order": order, "questIds": [f"daily-{name}-{number}" for number in stages],
             "dailyLimitCount": 5, "dailyTicketItemType": kind, "dailySpecialTicketItemId": special, "viewConditionId": shown,
             "unlockConditionId": shown} for name, order, stages, kind, special, shown in (
                 ("gold", 2, (1, 2, 3), 2001, "", ""), ("film", 3, (1,), 2003, "", ""),
-                ("special", 1, (1, 2), 0, "pass-special", "cd-special"))],
+                ("special", 1, (1, 2), 0, "pass-special", "cd-special"))]
+        # The tower opens after area 6. The tenth floor is still to come, and the first special tower is over.
+        + [{"id": identity, "type": kind, "order": order, "questIds": [f"qt-{identity}-{number:03}" for number in range(1, last + 1)],
+            "viewConditionId": shown, "unlockConditionId": opened} for identity, kind, order, last, shown, opened in (
+                ("tower", 4, 1, 10, "", ""), ("ex-tower-1", 5, 11, 2, "cd-floor-7", "cd-floor-7"),
+                ("ex-tower-2", 5, 10, 6, "cd-floor-7", "cd-floor-8"), ("ex-tower-over", 5, 1, 1, "cd-over", "cd-over"))],
         "Quest": [_quest(1, 1, clearScore="3000"), _quest(1, 2, clearScore="5400"), _quest(1, 3, clearScore="10000")]
         + [_quest(number, 1, unlockConditionId="cd-level-8" if number == 5 else "") for number in range(2, 8)]
-        + [{**_quest(7, 1), "id": BATTLE, "clearScore": "0"}] + [{"id": "contest-1", "areaId": "contest"}]
+        + [{**_quest(7, 1), "id": BATTLE, "clearScore": "0"}] + [{**_quest(1, 1), "id": "unknown-1", "areaId": "nowhere"}]
+        # Two songs show at once, the third one after a clear of the second.
+        + [_song("1", 2, unlockConditionId="cd-clear-area-main-001"), _song("2", 1, unlockConditionId="cd-clear-area-main-004"),
+           _song("3", 3, viewConditionId="cd-contest-2", unlockConditionId="cd-clear-area-main-004"),
+           _song("over", 0, viewConditionId="cd-over")]
         + [_daily("gold", 1, unlockConditionId="cd-clear-area-main-001"),
            _daily("gold", 2, viewConditionId="cd-gold-1", unlockConditionId="cd-level-8"),
            _daily("gold", 3, viewConditionId="cd-gold-2", unlockConditionId="cd-level-8"),
            _daily("film", 1, unlockConditionId="cd-level-8", clearRewardId="reward-films",
-                  rankCRewardId="rd_auto;gold;;5"), _daily("special", 1), _daily("special", 2)],
+                  rankCRewardId="rd_auto;gold;;5"), _daily("special", 1), _daily("special", 2)]
+        + [_floor("tower", number, viewConditionId="cd-later" if number == 10 else "") for number in range(1, 11)]
+        + [_floor("ex-tower-1", number, QuestCharacterAdvantageId="favour-a") for number in (1, 2)]
+        + [_floor("ex-tower-2", number, viewConditionId="cd-floor-8") for number in range(1, 7)] + [_floor("ex-tower-over", 1)],
+        "QuestCharacterAdvantage": [{"id": "favour-a", "advantagePermil": 1250, "characterIds": ["char-a"]}],
         "Item": masters()["Item"] + [{"id": identity, "type": kind, "value": 1, "salePrice": 0, "description": ""}
                                      for identity, kind in (("pass-gold", 2001), ("pass-film", 2003), ("pass-special", 2006),
-                                                            ("pass-older", 2006), ("film-1", 10), ("film-2", 10))],
+                                                            ("pass-older", 2006), ("film-1", 10), ("film-2", 10),
+                                                            ("pass-score", 2004), ("extra", 10))],
+        "QuestContestRankingSeason": [{"id": f"season-{number}", "startTime": str(start)}
+                                      for number, start in ((1, 1000), (2, NOW - 30 * DAY), (3, NOW + 30 * DAY))],
         "Condition": [
             {"id": "cd-special", "settings": [{"term": {"nowAfter": str(NOW - 1000), "nowBefore": str(NOW + 2 * DAY)},
                                                "satisfyCondition": {"conditionId": "cd-clear-area-main-001"}}]},
+            {"id": "cd-over", "settings": [{"term": {"nowAfter": "1", "nowBefore": str(NOW - DAY)}}]},
+            {"id": "cd-contest-2", "settings": [{"clearQuest": {"questId": "contest-2"}}]},
+            {"id": "cd-later", "settings": [{"term": {"nowAfter": str(NOW + 9 * DAY), "nowBefore": "0"}}]},
+            *({"id": f"cd-{name}", "settings": [{"clearQuest": {"questId": f"qt-tower-{number:03}"}}]}
+              for name, number in (("floor-7", 7), ("floor-8", 8), ("function_lock-quest-sub-tower", 7))),
             *({"id": f"cd-gold-{number}", "settings": [{"clearQuest": {"questId": f"daily-gold-{number}"}}]}
               for number in (1, 2)),
             {"id": "cd-level-8", "settings": [{"managerLevel": {"levelGte": 8, "levelLte": 0}}]},
@@ -141,6 +179,10 @@ def tables():
             {"resourceType": 3, "resourceId": "ac-vocal", "amount": 1}]}]
         + [{"id": f"reward-{number}", "resources": [{**pieces, "amount": number}]} for number in (2, 3, 4, 5, 7)]
         + [{"id": "reward-6", "resources": [{"resourceType": 22, "resourceId": "", "amount": 100}]},
+           {"id": "reward-floor", "resources": [{"resourceType": 22, "resourceId": "", "amount": 10},
+                                                {"resourceType": 8, "resourceId": "gold", "amount": 100}]},
+           {"id": "reward-contest", "resources": [{"resourceType": 8, "resourceId": "", "amount": 60}, {**pieces, "amount": 3},
+                                                  {"resourceType": 1, "resourceId": "extra", "amount": 0}]},
            {"id": "reward-films", "resources": [{"resourceType": 1, "resourceId": identity, "amount": 0}
                                                 for identity in ("film-1", "film-2")]}],
         "Music": [{"id": f"music-{number}", "comboAdvantageId": "combo"} for number in (1, 2, 3)],
@@ -223,6 +265,7 @@ def game(tmp_path, monkeypatch):
     """The account, its provider and everything around it that tests read or damage."""
     monkeypatch.setattr(live_prepare, "require_master_cohort", lambda *_: None)
     monkeypatch.setattr(live_opponents, "_UNITS", RIVAL)
+    monkeypatch.setattr(live_opponents, "_TOWER_UNITS", TOWER_RIVAL)
     kit = Kit(tmp_path, tables=tables(), edit=unit_account, now=NOW)
     kit.state.mutate_snapshot("player", kit.schema.fingerprint, lambda raw: raw, setting_info=b"opaque-settings")
     engine = Calculator(kit.schema)

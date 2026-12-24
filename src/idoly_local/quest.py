@@ -13,11 +13,11 @@ import time
 
 from google.protobuf.message import DecodeError
 
-from . import daily_live, live_opponents
+from . import contest_live, daily_live, live_opponents, tower_live
 from .conditions import Conditions
 from .gameplay import _Catalog
 from .live_prepare import deck_assets
-from .main_live_rules import access
+from .main_live_rules import access, enabled
 from .rpc import RpcCode, RpcFailure
 from .venus_rank import VenusRank
 
@@ -234,28 +234,27 @@ class Quest:
 
     @staticmethod
     def _tower_position(identities, area, area_progress, quest_progress):
-        # A catalog identity is not permission to enter a tower. Only derive
-        # its saved frontier when real progress exists, without persisting it.
+        # A catalog identity is not permission to enter a tower. A new account
+        # stands at the first floor, as officially. Nothing is persisted.
         saved = area_progress.get(area["id"])
         count = saved.clearQuestCount if saved is not None else 0
-        has_result = any(row is not None and row.lastClearedTime > 0
-                         for row in (quest_progress.get(key) for key in identities))
-        if not count and not has_result:
-            return ""
         for index, key in enumerate(identities):
             row = quest_progress.get(key)
             if index >= count and not (row is not None and row.lastClearedTime > 0):
                 return key
         return identities[-1]
 
-    def _contest_catalog(self, result, areas, quests, progress, rank_values, area_progress=None):
+    def _contest_catalog(self, result, areas, quests, progress, rank_values, area_progress, snapshot):
         # The original LiveTop post-await reader requires contestArea even
         # when battle entry is inactive (0x5759ce8..0x5759cf4).
         candidates = self._ordered_areas(areas, 2)
         if len(candidates) != 1:
             _invalid("Quest catalog needs one local contest area")
+        if enabled(self.features):
+            contest_live.write_menu(self.features, snapshot, self.features.now_ms(), result)
+            return
         self._inactive_area(result.contestArea, candidates[0], quests,
-                            area_progress or {}, progress, rank_values)
+                            area_progress, progress, rank_values)
 
     def _daily_lives(self, snapshot, result, areas):
         """The playable daily lives; True while a free play is left.
@@ -270,7 +269,7 @@ class Quest:
 
     def _other_top_catalogs(self, result, areas, quests, area_progress, quest_progress, snapshot):
         fields = result.DESCRIPTOR.fields_by_name
-        if daily_live.enabled(self.features):
+        if enabled(self.features):
             result.isDailyPlayable = self._daily_lives(snapshot, result, result.dailyAreas)
         elif "dailyAreas" in fields:
             rank_values = self._rank_values(fields["dailyAreas"].message_type)
@@ -282,14 +281,16 @@ class Quest:
         towers = self._ordered_areas(areas, 4)
         if len(towers) > 1:
             _invalid("Quest catalog has ambiguous main tower areas")
-        if towers and "towerArea" in fields:
+        if towers and enabled(self.features):
+            tower_live.write_menu(self.features, snapshot, self.features.now_ms(), result)
+        elif towers and "towerArea" in fields:
             area = towers[0]
             identities = self._inactive_area(result.towerArea, area, quests, area_progress,
                                              quest_progress, self._rank_values(result.towerArea))
             if "currentTowerQuestId" in fields:
                 result.currentTowerQuestId = self._tower_position(
                     identities, area, area_progress, quest_progress)
-        # isTowerTopUnlocked stays false: towers cannot be entered.
+            # isTowerTopUnlocked stays false: no tower can be entered without the live switch.
 
     def _read_catalog(self, path, snapshot):
         areas = self.catalog.ids("Area", required=True)
@@ -300,7 +301,7 @@ class Quest:
         result = self.schema.response_type(path)()
         if "commonResponse" in result.DESCRIPTOR.fields_by_name:
             result.commonResponse.SetInParent()
-        if path == _LIST_DAILY and daily_live.enabled(self.features):
+        if path == _LIST_DAILY and enabled(self.features):
             self._daily_lives(snapshot, result, result.areas)
             return result.SerializeToString()
         if path == _LIST_DAILY:
@@ -316,6 +317,16 @@ class Quest:
         candidates = self._ordered_areas(areas, area_type)
         if len(candidates) != 1:
             _invalid("Quest catalog needs one local " + ("contest" if area_type == 2 else "tower") + " area")
+        if enabled(self.features):
+            now_ms = self.features.now_ms()
+            if path == _LIST_CONTEST:
+                contest_live.write_list(self.features, snapshot, now_ms, result.area)
+            elif path == _LIST_TOWER:
+                tower_live.write_list(self.features, snapshot, now_ms, result.area)
+            else:
+                tower_live.write_all(self.features, snapshot, now_ms, result)
+                self._hierarchy(result.hierarchyNotiInfo, snapshot)
+            return result.SerializeToString()
         area = candidates[0]
         target = result.towerArea.area if path == _TOWER_TOP else result.area
         identities = self._inactive_area(target, area, quests, area_progress,
@@ -379,7 +390,7 @@ class Quest:
             group_field].message_type.fields_by_name["areas"].message_type.fields_by_name[
             "quests"].message_type.fields_by_name["rankType"].enum_type.values_by_number
         if path == _TOP:
-            self._contest_catalog(result, areas, quests, quest_progress, rank_values, area_progress)
+            self._contest_catalog(result, areas, quests, quest_progress, rank_values, area_progress, snapshot)
             self._other_top_catalogs(result, areas, quests, area_progress, quest_progress, snapshot)
         now_ms = self.features.now_ms() if self.features is not None else time.time_ns() // 1_000_000
         opened = access(self.catalog, Conditions(self.catalog), snapshot, now_ms)
@@ -405,4 +416,7 @@ class Quest:
                     rival = live_opponents.rival(quest["id"])
                     if rival is not None:
                         rival.write(info.opponentInfo)
+        if path == _TOP and self.features is not None:
+            for feature in self.features.features:
+                feature.fill_live_menu(result, snapshot)
         return result.SerializeToString()

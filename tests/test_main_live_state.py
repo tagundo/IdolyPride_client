@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from idoly_local.state import AttemptConflict, State
+from idoly_local.state import AttemptConflict, FeatureChange, LiveReceipt, State
 
 FP = 'test-schema'
 SHA = hashlib.sha256(b'request').hexdigest()
@@ -19,12 +19,14 @@ def state(tmp_path):
     return state
 
 
-def invoke(state, callback, identity='1', **overrides):
-    args = dict(profile='player', schema_sha256=FP, request_id=identity,
-                request_sha256=SHA, path='/api.Quest/Start', master_version='master',
-                ruleset='live-v5', callback=callback)
-    args.update(overrides)
-    return state.mutate_main_live_snapshot(**args)
+def invoke(state, callback, identity='1', *, profile='player', schema_sha256=FP, request_sha256=SHA,
+           path='/api.Quest/Start', master_version='master', ruleset='live-v5'):
+    """Settle one live. The callback gets the account and returns it with the reply, the seed and the time."""
+    def settle(view):
+        snapshot, response, seed, started_time = callback(view.snapshot)
+        return FeatureChange(response, snapshot=snapshot, seed=seed, started_time=started_time)
+    return state.mutate_feature(profile, schema_sha256, settle, receipt=LiveReceipt(
+        path, identity, request_sha256, master_version, ruleset))
 
 
 def dump(state):
@@ -101,7 +103,7 @@ def test_identity_requires_positive_canonical_uint64(state, identity):
     assert dump(state) == before
 
 
-@pytest.mark.parametrize('result', [None, (b'a', b'b'), (b'a', 'b', 1, 1),
+@pytest.mark.parametrize('result', [(b'a', 'b', 1, 1), ('a', b'b', 1, 1),
     (b'a', b'b', True, 1), (b'a', b'b', -1, 1), (b'a', b'b', 1 << 64, 1),
     (b'a', b'b', 1, 0), (b'a', b'b', 1, 1 << 63), (b'a', b'b', 1, True)])
 def test_invalid_callback_output_and_exception_leave_no_receipt(state, result):

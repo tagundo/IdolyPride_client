@@ -29,7 +29,7 @@ REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-mp4-preview.yml"
 CODEC_WORKFLOW = ".github/workflows/verify-mp4-codecs.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
-VERSION = "2026.12.23.2"
+VERSION = "2026.12.23.3"
 APK = "IdolyPride-Unified-" + VERSION + "-prototype.apk"
 APK_REPORT = APK.removesuffix(".apk") + ".provenance.json"
 VERIFICATION = "MP4-PREVIEW-VERIFICATION.json"
@@ -37,7 +37,7 @@ ANDROID_VERIFICATION = "ANDROID-MP4-PREVIEW-VERIFICATION.json"
 MIB = 1024 * 1024
 MAX_FILE = 768 * MIB
 CODEC_WAIT = 2400
-GUIDE = "docs/restoration-round-2.md"  # The newest guide for owners; it links the older one.
+GUIDE = "docs/restoration-round-3.md"  # The newest guide for owners; it links the older one.
 MP4_NATIVE = {"client-presentation/native/" + name for name in (
     "mp4_encoder_api.h", "mp4_android_encoder.hpp", "mp4_game_adapter.hpp", "mp4_game_bindings.hpp", "mp4_runtime.hpp",
     "mp4_session_api.h", "mp4_queue.hpp", "mp4_queue_runtime.hpp", "mp4_queue_cleanup.hpp", "mp4_selection_capture.hpp",
@@ -76,14 +76,18 @@ def update_notes(source):
     """What an owner must read before installing; the guide has the details."""
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
-            "**새로 추가:** 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 "
-            "출연시키고, 같은 아이돌을 여러 자리에 세울 수 있습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source
-            + "/docs/guest-performers.md)에 있습니다.\n\n"
-            "- **2026.12.22.1부터 2026.12.23.1까지에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
-            "사진이 든 계정 ZIP은 2026.12.22.1에서 가져올 수 없습니다.\n"
+            "**새로 추가:** 일반 계정에 VENUS 타워와 배틀, 하이스코어 라이브, 매니저 연수, 이미지 트레이닝, 스케줄, 유니온과 사무소, "
+            "외출, 포토 관리, 굿즈 케이스가 생겼습니다. 감상 계정의 3D MV에서는 사토미, 레몬, 라임, 코헤이를 아이돌처럼 고르고, 같은 아이돌을 여러 자리에 세우고 자리마다 다른 옷을 "
+            "입힐 수 있습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source
+            + "/docs/guest-performers.md)에 있습니다. IPA에서 3D MV를 열어도 MP4 내보내기가 준비되지 않던 문제를 고쳤습니다(기기에서는 아직 확인하지 않았습니다). 2026.12.23.2에서 아이돌에게 입혀 둔 네 사람의 의상과 메인 아이돌의 옷은 사라지므로, "
+            "MP4 내보내기 대기열에 그 옷이 든 항목은 업데이트하기 전에 끝내세요.\n\n"
+            "- **2026.12.22.2부터 2026.12.23.2까지에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
+            "굿즈 케이스를 저장했거나 직접 찍은 포토를 이미지 트레이닝의 소재로 쓰는 계정의 ZIP은 그 앱에서 가져올 수 없습니다. "
+            "포토는 이제 원본처럼 기본 600장까지입니다. 한도에 이르면 촬영과 외출이 열리지 않으므로 팔거나 한도를 늘리세요.\n"
+            "- **2026.12.22.1에서 올리면** 위와 같지만, 사진이 든 계정 ZIP은 모두 그 앱에서 가져올 수 없습니다.\n"
             "- **2026.11.23.10 이하에서 올리면** 이 버전이 한 번 연 데이터는 이전 앱에서 계정 목록, 내보내기, 가져오기, 복원을 할 수 없고, "
             "영역 1을 끝낸 계정은 이전 앱의 홈에 들어가지 못합니다. 내보내기에서 오류가 나면 안내의 2번을 따르세요.\n\n"
-            "새 기능, 켜는 방법, 로컬 규칙과 기기에서 확인할 것은 [2차 복원 안내](https://github.com/" + REPO
+            "새 기능, 켜는 방법, 로컬 규칙과 기기에서 확인할 것은 [3차 복원 안내](https://github.com/" + REPO
             + "/blob/" + source + "/" + GUIDE + ")에 있습니다. 라이브는 기본으로 꺼져 있습니다. "
             "휴대전화, iPad, PlayCover에서는 아직 확인하지 않았습니다.\n\n")
 
@@ -319,7 +323,7 @@ def ios_files(folder, source):
                 need(hashlib.file_digest(incoming, "sha256").hexdigest() == members[row.filename], "ipa_member_bytes_differ")
         app = "Payload/IDOLY PRIDE.app/"
         info = plistlib.loads(archive.read(app + "Info.plist"))
-        need(info.get("CFBundleVersion") == "2026.1223.2", "ipa_preview_version_differs")
+        need(info.get("CFBundleVersion") == "2026.1223.3", "ipa_preview_version_differs")
         need(members[app + "Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer"] == native["post_sign_binary_sha256"]
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")
@@ -726,10 +730,11 @@ def stage_from_producer(source, work, *, producer, android_only=False):
                 matches = [asset for asset in release["assets"] if asset["name"] == path.name]
             need(len(matches) == 1, "uploaded_asset_missing_or_duplicate")
             proof["verified_assets"].append(verify_asset(matches[0], path, work)); save()
+        korean = module("mp4_preview_notes_korean_pin", ROOT / "tools/korean_server_data_pin.py").REVISION[:7]
         body = (update_notes(source) + "Offline MP4 APK and IPA preview built from `" + source + "`.\n\n"
                 "Persistent MV export queue with reordering, retry and per-job saving. Android background rendering is experimental and off by default; iOS pauses and resumes when returning.\n\n"
                 "Export frame rate, codec, bitrate mode and output size are saved automatically. Bitrate supports a numeric recommendation and custom Mbps; width and height can be entered separately. Existing queue jobs keep the options captured when registered.\n\n"
-                "MV target discovery includes explicit-size and already-created targets; odd source sizes are normalized for the encoder. Paused Android MVs are revalidated after returning to the game. Korean ADV, display text and master translations retain the pinned 11ecceb source; untranslated event banners retain their originals.\n\n"
+                "MV target discovery includes explicit-size and already-created targets; odd source sizes are normalized for the encoder. Paused Android MVs are revalidated after returning to the game. Korean ADV, display text and master translations retain the pinned " + korean + " source; untranslated event banners retain their originals.\n\n"
                 "Both current-source codec jobs passed. The IPA also passed its five-process language/core Simulator checks.\n"
                 "Actual game MV rendering, device export fidelity and PlayCover execution remain unverified.\n\n"
                 "Every asset was downloaded in full and SHA-256 verified. See MP4-PREVIEW-VERIFICATION.json and SHA256SUMS.\n")

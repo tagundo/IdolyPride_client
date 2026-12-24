@@ -294,25 +294,48 @@ def acquire_payload_read_lease(data_dir):
         raise
 
 
-def _journal(root, identity, rows):
-    pending = root / PENDING
-    if os.path.lexists(pending):
-        _need(pending.is_dir() and not pending.is_symlink(), "public_payload_unsafe_path")
-        value = _metadata(pending / "journal.json")
-        _need(type(value) is dict and set(value) == {"schema", "identity", "members", "originals", "previous_state", "phase"})
-        _need(type(value["schema"]) is int and value["schema"] == 1)
-        _identity(value["identity"])
-        _rows(value["members"], include_manifest=True)
-        if value["previous_state"] is not None:
-            _validate_state(value["previous_state"])
-        _need(value["identity"] == identity and value["members"] == rows, "public_payload_pending_source_differs")
-        _need(value["phase"] in ("staging", "committing", "committed"))
-        _need(type(value["originals"]) is dict and set(value["originals"]) == {row["path"] for row in rows})
-        for old in value["originals"].values():
-            _need(old is None or type(old) is dict and set(old) == {"bytes", "sha256"}
-                  and type(old["bytes"]) is int and 0 <= old["bytes"] <= MAX_FILE
-                  and type(old["sha256"]) is str and SHA.fullmatch(old["sha256"]))
-        return pending, value
+def _pending_journal(pending):
+    if not os.path.lexists(pending):
+        return None
+    _need(pending.is_dir() and not pending.is_symlink(), "public_payload_unsafe_path")
+    value = _metadata(pending / "journal.json")
+    _need(type(value) is dict and set(value) == {"schema", "identity", "members", "originals", "previous_state", "phase"})
+    _need(type(value["schema"]) is int and value["schema"] == 1)
+    _identity(value["identity"])
+    rows = _rows(value["members"], include_manifest=True)
+    if value["previous_state"] is not None:
+        _validate_state(value["previous_state"])
+    _need(value["phase"] in ("staging", "committing", "committed"))
+    _need(type(value["originals"]) is dict and set(value["originals"]) == {row["path"] for row in rows})
+    for old in value["originals"].values():
+        _need(old is None or type(old) is dict and set(old) == {"bytes", "sha256"}
+              and type(old["bytes"]) is int and 0 <= old["bytes"] <= MAX_FILE
+              and type(old["sha256"]) is str and SHA.fullmatch(old["sha256"]))
+    return value
+
+
+def _only_staged(pending, journal):
+    """True while no installed file was moved: the durable phase changes before the first move."""
+    return journal["phase"] == "staging" and not os.path.lexists(pending / "originals")
+
+
+def _discard(root, pending):
+    # The staged copies go first, under a journal that stays valid. A crash here
+    # leaves a transaction that the next installation continues or discards.
+    if os.path.lexists(pending / "staged"):
+        shutil.rmtree(pending / "staged")
+        _sync_directory(pending)
+    emptied = root / (".public-payload-init-"+uuid.uuid4().hex)
+    os.replace(pending, emptied)
+    _sync_directory(root)
+    shutil.rmtree(emptied)
+
+
+def _enough_space(root, rows):
+    return shutil.disk_usage(root).free >= sum(row["bytes"] for row in rows)+4*MAX_META
+
+
+def _journal(root, pending, identity, rows):
     originals = {}
     for row in rows:
         target = _target(root, row["path"])
@@ -336,7 +359,7 @@ def _journal(root, identity, rows):
     finally:
         if initializing is not None and os.path.lexists(initializing):
             shutil.rmtree(initializing)
-    return pending, value
+    return value
 
 
 def _stage(archive, pending, rows):
@@ -462,16 +485,32 @@ def install_managed_payload(source, data_dir, *, expected_sha256, expected_bytes
             if not os.path.lexists(root / PENDING) and _installed(root, identity, rows):
                 return {"copied": 0, "preserved": len(rows)}
         with _Lease(root, exclusive=True):
-            if not os.path.lexists(root / PENDING) and _installed(root, identity, rows):
+            pending = root / PENDING
+            journal = _pending_journal(pending)
+            same = journal is not None and journal["identity"] == identity and journal["members"] == rows
+            # Staged copies alone must not keep another version out, nor use up
+            # the space that a new attempt needs.
+            if (journal is not None and _only_staged(pending, journal)
+                    and not (same and _enough_space(root, rows))):
+                _discard(root, pending)
+                journal = None
+            if journal is None and _installed(root, identity, rows):
                 return {"copied": 0, "preserved": len(rows)}
-            pending, journal = _journal(root, identity, rows)
-            if not _installed(root, identity, rows):
-                _need(shutil.disk_usage(root).free >= sum(row["bytes"] for row in rows)+4*MAX_META,
-                      "public_payload_insufficient_space")
-                _stage(archive, pending, rows)
+            _need(journal is None or same, "public_payload_pending_source_differs")
+            copied = 0
+            if journal is None or not _installed(root, identity, rows):
+                # Before the journal exists, so that without enough space the
+                # installed version still starts.
+                _need(_enough_space(root, rows), "public_payload_insufficient_space")
+                if journal is None:
+                    journal = _journal(root, pending, identity, rows)
+                try:
+                    _stage(archive, pending, rows)
+                except OSError as error:
+                    if error.errno == errno.ENOSPC and _only_staged(pending, journal):
+                        _discard(root, pending)
+                    raise
                 source_unchanged()
                 copied = _commit(root, pending, journal)
-            else:
-                copied = 0
             _finish(root, pending, journal)
             return {"copied": copied, "preserved": len(rows)-copied}

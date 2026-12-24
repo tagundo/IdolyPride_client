@@ -3,22 +3,28 @@
 The rules are read from the hash-verified master: 915 score lives and 24 battles
 against an NPC unit, 46 of them with a live bonus. A quest that needs any other
 rule is refused. ``access`` serves the quest lists and Quest.Start alike,
-so Quest.Start accepts every quest that a list calls playable. Daily lives share
-the calculation, the progress check and what every clear records.
+so Quest.Start accepts every quest that a list calls playable. The other kinds of
+lives share the calculation, the progress check and what every clear records.
+
+``main_live.py`` asks the module of every kind of live for the same names:
+``MODES``, ``resolve``, ``admit`` and ``settle_clear``.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from google.protobuf.message import DecodeError
 
 from . import gifts, live_opponents, live_prepare
 from .card_projection import grow_card
+from .character_projection import audience_candidates
 from .conditions import jst_day
 from .grants import HIERARCHY_POINT, MANAGER_EXP, Resource, write_results
 from .rpc import RpcCode, RpcFailure
 
+MODES = frozenset()  # What a request may ask for besides one ordinary play: isAuto, playCount or useDailyTicket.
 MASTERY_GIFT_DAYS = 14
+_MAIN_AREA = 1  # AreaType
 _HIGHLIGHT_SKIP = 2  # LiveSkipType Always: the scene still plays, unlike type 4.
 _I32 = (1 << 31) - 1
 # Local fan rule, see ``_new_fans``. One twentieth of the new fans become middle fans, as in official clears.
@@ -43,6 +49,11 @@ def _number(value):
     if not 0 <= result < 1 << 63:
         fail("invalid quest number in the master")
     return result
+
+
+def enabled(context) -> bool:
+    """Every kind but the main lives needs an ordinary account and the live switch. The gallery account has nothing to earn."""
+    return context is not None and context.live_engine is not None and not context.media_mode
 
 
 def _allowed(conditions, row, snapshot, now_ms):
@@ -98,7 +109,8 @@ class Live:
     area: dict
     clear_score: int
     manager_exp: int
-    rival = None  # Only a battle has one, and then no clear score.
+    # Only a battle has one, and then no clear score.
+    rival: live_opponents.Rival | None = field(default=None, kw_only=True)
 
     @property
     def id(self) -> str:
@@ -109,14 +121,17 @@ class Live:
         """The song's own first chart, which normalizes the beat score."""
         return "chart-" + self.quest["musicId"].removeprefix("music-") + "-001"
 
+    def rank(self, score: int) -> tuple[int, int]:
+        """The rank and the plus of a score. Lives that pay nothing for a rank have none."""
+        return 0, 0
+
 
 @dataclass(frozen=True)
 class MainLive(Live):
-    """A main quest. Its rewards are paid once."""
+    """A main quest or a floor of a tower. Its rewards are paid once."""
 
     card_exp: int
     rewards: tuple[Resource, ...]
-    rival: live_opponents.Rival | None
 
     @property
     def rank_patterns(self) -> tuple[tuple[int, int, int], ...]:
@@ -125,19 +140,31 @@ class MainLive(Live):
 
 
 def resolve(context, quest_id) -> MainLive:
-    """Read one supported quest, or refuse it before anything is calculated."""
+    """Read one main quest, or refuse it before anything is calculated."""
     quest = context.catalog.ids("Quest", required=True).get(quest_id)
     area = next((row for row in context.catalog.main_areas() if quest_id in row["questIds"]), None)
     if quest is None or area is None or quest.get("areaId") != area["id"]:
-        fail("only quests of the main areas are supported", RpcCode.UNIMPLEMENTED)
-    goal, rival = _number(quest.get("clearScore")), live_opponents.rival(quest_id)
-    if (bool(goal) == (rival is not None) or any(quest.get(name) for name in _UNRESTORED_QUEST_RULES)
-            or quest.get("liveSkipType") != _HIGHLIGHT_SKIP):
+        fail("this kind of quest is not supported", RpcCode.UNIMPLEMENTED)
+    return read_once(context, quest, area)
+
+
+def read_once(context, quest, area, restored=()) -> MainLive:
+    """A live that pays once, from its master rows. ``restored`` names rules that its area may use as well."""
+    goal, rival = _number(quest.get("clearScore")), live_opponents.rival(quest["id"])
+    if (bool(goal) == (rival is not None) or quest.get("liveSkipType") != _HIGHLIGHT_SKIP
+            or any(quest.get(name) for name in _UNRESTORED_QUEST_RULES if name not in restored)):
         fail("this quest uses a rule that is not restored", RpcCode.UNIMPLEMENTED)
     # Two official replies list the rewards by resource type, not in master order.
     rewards = sorted(context.grants.resources(quest.get("clearRewardId")), key=lambda row: row.kind)
     return MainLive(quest, area, goal, _number(quest.get("rewardManagerExp")), _number(quest.get("rewardCardExp")),
-                    tuple(rewards), rival)
+                    tuple(rewards), rival=rival)
+
+
+def admit(tx, live) -> tuple[Resource, ...]:
+    """Refuse a live that cannot start now; returns what a clear costs, which is nothing here."""
+    if live.id not in access(tx.context.catalog, tx.context.conditions, tx.snapshot, tx.now_ms).quests:
+        fail("this quest is not open yet")
+    return ()
 
 
 def _find(rows, name, identity):
@@ -149,8 +176,13 @@ def _find(rows, name, identity):
 
 def check_progress(snapshot, live, now_ms) -> None:
     """Refuse progress whose clear count, times and scores contradict each other."""
-    quests = [_find(snapshot.quests, "questId", identity) for identity in live.area["questIds"]]
-    area = _find(snapshot.areas, "areaId", live.area["id"])
+    known = dict.fromkeys(live.area["questIds"])  # A tower has 975 of them.
+    for row in snapshot.quests:
+        if row.questId in known:
+            if known[row.questId] is not None:
+                fail("the account has ambiguous questId rows")
+            known[row.questId] = row
+    quests, area = list(known.values()), _find(snapshot.areas, "areaId", live.area["id"])
     if (area.clearQuestCount if area is not None else 0) != sum(row is not None and row.lastClearedTime > 0
                                                                for row in quests):
         fail("the area clear count disagrees with its saved quests")
@@ -168,26 +200,31 @@ def perform(context, snapshot, engine, live, deck_number, seed):
     """Calculate one live with a saved unit; returns the unit and the checked result."""
     opponent = live_opponents.opponent(context, live.quest, live.rival) if live.rival is not None else None
     unit = live_prepare.prepare(context, snapshot, live, deck_number, seed, opponent)
-    raw = engine.simulate(unit.prepared)
+    sides = [(snapshot.userPublic.publicUserId, snapshot.user.name, [card.cardId for card in unit.cards])]
+    if opponent is not None:
+        sides.append(("", opponent.user.name, [row.cardId for row in opponent.user.userDeck.cards]))
+    return unit, calculate(context, engine, live, unit.prepared, sides)
+
+
+def calculate(context, engine, live, prepared, sides):
+    """Run the engine and check its result against the sides, each a user identity, a name and five cards."""
+    raw = engine.simulate(prepared)
     if not isinstance(raw, bytes) or not raw:
         fail("engine returned no protobuf result", RpcCode.INTERNAL)
     try:
         result = type(context.schema.response_type("/api.Quest/Start")().result).FromString(raw)
     except DecodeError:
         fail("engine returned malformed protobuf", RpcCode.INTERNAL)
-    sides = [(snapshot.userPublic.publicUserId, snapshot.user.name, [card.cardId for card in unit.cards])]
-    if opponent is not None:
-        sides.append(("", opponent.user.name, [row.cardId for row in opponent.user.userDeck.cards]))
     if len(result.userInfos) != len(sides) or not result.charts or not result.HasField("preChart"):
         fail("engine result has no complete player timeline", RpcCode.INTERNAL)
     scores = [_side_score(user, index, *side) for index, (user, side) in enumerate(zip(result.userInfos, sides), 1)]
     # Local policy: a tie is a loss, as in the engine.
-    won = scores[0] >= live.clear_score if opponent is None else scores[0] > scores[1]
+    won = scores[0] >= live.clear_score if len(sides) == 1 else scores[0] > scores[1]
     if result.cleared != won:
         fail("engine clear status or card scores are inconsistent", RpcCode.INTERNAL)
     # The client offers the analysis and logs its use under this name, also after a loss.
     result.detailLogId, result.isDisplayDetailAvailable = live.id, True
-    return unit, result
+    return result
 
 
 def _side_score(user, index, user_id, name, identities):
@@ -203,7 +240,7 @@ def _side_score(user, index, user_id, name, identities):
     return score
 
 
-def settle_clear(tx, live, unit, result) -> None:
+def settle_clear(tx, live, unit, result, cost=()) -> None:
     """Record one clear and pay the first one. ``check_progress`` has accepted this account."""
     saved = _find(tx.snapshot.quests, "questId", live.id)
     first = saved is None or not saved.lastClearedTime
@@ -216,9 +253,9 @@ def settle_clear(tx, live, unit, result) -> None:
 
 
 def record_clear(tx, live, cards, result, reward, plays=1) -> None:
-    """What every clear does: fans, song mastery, the counters, the best score and the event.
+    """What every clear does: fans, the song and its mastery, the counters, the best score and the event.
 
-    ``plays`` is above one for a daily live that was played several times at once.
+    ``plays`` is above one for a daily or high-score live that was played several times at once.
     An official account counted each of these plays for the area, the quest, the
     mastery and the missions, although only one score was saved.
     """
@@ -231,18 +268,19 @@ def record_clear(tx, live, cards, result, reward, plays=1) -> None:
     fans = _raise_fans(tx, _number(live.quest.get("maxCapacity")), audience, owners, plays)
     for card, owner in zip(cards, owners):
         reward.rewardCards.add(cardId=card.cardId, funAmount=fans[owner])
-    _raise_mastery(tx, live.quest["musicId"], owners, reward, plays)
+    raise_song(tx, live.quest["musicId"], owners, reward, plays)
     area.clearQuestCount += not quest.lastClearedTime
     for row in (quest, area):
         same_day = row.lastClearedTime and jst_day(row.lastClearedTime) == jst_day(tx.now_ms)
         row.dailyClearCount = (row.dailyClearCount if same_day else 0) + plays
         row.lastClearedTime = tx.now_ms
     if player.userResult.score > quest.highestScore:
-        # The saved rank stays zero, also for daily lives; the lists derive it from the score.
+        # The saved rank stays zero for every kind of live; the lists derive it from the score.
         quest.highestScore, quest.highestScoreTime = player.userResult.score, tx.now_ms
         quest.highestScoreRank = 0
     tx.touch(quest, area)
-    tx.emit("live_clear", quest_id=live.id, count=plays)
+    tx.emit("live_clear", quest_id=live.id, count=plays, score=player.userResult.score,
+            character_ids=tuple(dict.fromkeys(owners)))
 
 
 def _grade(tx):
@@ -269,13 +307,10 @@ def _raise_fans(tx, capacity, audience, owners, plays):
     Two cards of one idol bring them once, as in three official clears. Local policy:
     how many they are, and that every play of any live brings fans.
     """
-    setting, rows = tx.context.catalog.setting(), {row.characterId: row for row in tx.snapshot.characters}
-    weights = {name + "FanAmount": _number(setting.get("live" + name.capitalize() + "FanAmountWeightPermil"))
-               for name in ("light", "middle", "heavy")}
-    minimum, gains = _number(setting.get("liveMinimumGuaranteedAudienceAmount")), {}
+    setting, rows, gains = tx.context.catalog.setting(), {row.characterId: row for row in tx.snapshot.characters}, {}
     for owner in dict.fromkeys(owners):
         row = rows[owner]
-        total = sum(getattr(row, name) for name in weights)
+        total = row.lightFanAmount + row.middleFanAmount + row.heavyFanAmount
         gains[owner] = middle = 0
         for _play in range(plays):
             gain = _new_fans(total + gains[owner], capacity, audience)
@@ -284,9 +319,8 @@ def _raise_fans(tx, capacity, audience, owners, plays):
         if gains[owner]:
             row.lightFanAmount += gains[owner] - middle
             row.middleFanAmount += middle
-            # As the client counts them (0x46b0dd0). The media account already has more than its fans bring.
-            candidates = sum(getattr(row, name) * weight // 1000 for name, weight in weights.items())
-            row.audienceCandidateAmount = max(row.audienceCandidateAmount, candidates, minimum)
+            # The media account already has more than its fans bring.
+            row.audienceCandidateAmount = max(row.audienceCandidateAmount, audience_candidates(setting, row))
             tx.touch(row)
     return gains
 
@@ -308,8 +342,9 @@ def _pay_first_clear(tx, live, cards, shown):
                   tx.response.reward.clearRewards)
     if points:
         change.newDetailGradeId = _grade(tx)
-    del user.questMainAreaLastClearCharacterIds[:]
-    user.questMainAreaLastClearCharacterIds.extend(shown)
+    if live.area["type"] == _MAIN_AREA:  # The live menu shows these idols on the main area, not on a tower.
+        del user.questMainAreaLastClearCharacterIds[:]
+        user.questMainAreaLastClearCharacterIds.extend(shown)
     tx.touch(user)
     for card in cards:
         context.cards.normalize_starter(card)
@@ -322,6 +357,18 @@ def _pay_first_clear(tx, live, cards, shown):
 
 def _mastery_level(levels, points):
     return max(row["level"] for row in levels if row["requiredMasteryPoint"] <= points)
+
+
+def raise_song(tx, music_id, owners, reward, plays=1) -> None:
+    """What a won live does to its song, and all that a won training stage does.
+
+    The account gets the song: an official one owns exactly the songs of its
+    clears, and a screen that skips a live warns about a first play while the song is
+    missing (0x5440160). Then the mastery of the idols ``owners`` rises.
+    """
+    if all(row.musicId != music_id for row in tx.snapshot.musics):
+        tx.touch(tx.snapshot.musics.add(musicId=music_id))
+    _raise_mastery(tx, music_id, owners, reward, plays)
 
 
 def _raise_mastery(tx, music_id, owners, reward, plays):

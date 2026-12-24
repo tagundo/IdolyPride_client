@@ -4,8 +4,8 @@ Sources, see docs/shops.md for what each of them proves:
 - Shop rows come from one public official reply, without the names it had lost.
 - The booths are the standing ones of vertesan/solis-server (AGPL-3.0, commit
   9b67c06939403d7035e1795745f791340a775868, exchange.yaml, SHA-256 90ff29fd5034...),
-  whose own source is not stated. NOTICE has the attribution. Rewards that
-  grants.py cannot pay (photos, photo recipes, photo story tickets) are left out.
+  whose own source is not stated. NOTICE has the attribution. Photos, which
+  grants.py cannot pay, are left out.
 - The market is a local policy between four known points: two official replies at
   manager levels 38 and 40, and the two price tiers of the same project.
 """
@@ -15,14 +15,9 @@ from typing import NamedTuple
 
 from .grants import GOLD, ITEM, PVP_MEDAL, STONE
 from .periods import Period
+from .runtime_facts import Text
 
 DAY, MONTH, NEVER = Period.DAY, Period.MONTH, Period.NEVER
-
-
-class Text(NamedTuple):
-    ja: str
-    ko: str
-    en: str
 
 
 class ShopItem(NamedTuple):
@@ -48,6 +43,7 @@ class Exchange(NamedTuple):
     period: Period = NEVER
     view: str = ""  # Condition to see it,
     unlock: str = ""  # and condition to buy it, whose text the client shows until then.
+    image: str = ""  # Shown instead of the picture of the reward.
 
 
 class Booth(NamedTuple):
@@ -130,11 +126,14 @@ def accessory_rarity(level: int) -> int:
     return int(low + (high - low) * share)
 
 
-def market_stock(level: int, accessories) -> list[tuple[int, int, int, tuple[str, ...]]]:
+def market_stock(level: int, accessories, battles=False) -> list[tuple[int, int, int, tuple[str, ...]]]:
     """(slot, currency, full price, possible rewards) of one stock for a manager level.
 
     ``accessories`` returns the identities of a rarity. The slots and the levels
     30, 40 and 56 at which some of them start follow the original condition names.
+    ``battles`` says that the account can play VENUS battles: only then is there a
+    pass for them, a local policy. The project offers it in its upper tier alone,
+    in turn with three skip watches at the price of slot 8, which are left out.
     """
     rarity = accessory_rarity(level)
     offered = tuple(f"rd_auto;accessory;{identity};1" for identity in accessories(rarity))
@@ -144,6 +143,8 @@ def market_stock(level: int, accessories) -> list[tuple[int, int, int, tuple[str
         rows.append((2, GOLD, _between(_POWDER_PRICE, level),
                      (f"rd_auto;item;item-card_skill;{_between(_POWDER, level)}",)))
     rows += [(slot, GOLD, price, offered) for slot in (3, 4, 5, 6)]
+    if battles:
+        rows.append((7, STONE, 120, ("rd_auto;item;item-pvp_ticket;1",)))
     rows.append((8, STONE, 50, ("rd_auto;item;item-act_promotion_shorten;1",)))
     if level >= 40:
         rows.append((9, STONE, 100, tuple(f"rd_auto;item;item-daily_quest_ticket_0{kind};1" for kind in (1, 2))))
@@ -197,6 +198,13 @@ BOOTHS = (
                   28:ai-05-tact-00 35:ski-05-waso-00 1:ngs-05-flow-00 2:szk-05-chna-00 9:smr-05-mizg-01""",
                       100, 1, owned=True),
               Exchange("exchange-rarity_exp_medal-21-1228-item-27", "item;item-gacha_ticket_piece-r5;10", 1))),
+    Booth("exchange-photo-ink-basic-03",
+          Text("虹のレタッチインク交換", "무지갯빛 리터치 잉크 교환소", "Rainbow Retouch Ink Exchange"),
+          "photo-ink-basic-03", "photo-ink-basic-03", ITEM, "item-photo_ink-basic-03", 131, "487EFF", "6D98FF", NEVER,
+          "cd-exchange-photo_ink-basic-03", "", tuple(
+              Exchange(f"exchange-photo-ink-basic-03-{number:02}", f"photo_recipe;photo-recipe-5-rare-3-{recipe:03};1",
+                       2, 1, MONTH, "cd-clear-area-main-040", "", "img_item_thumb_photo-recipe-exchange-r5-125-145")
+              for number, recipe in enumerate((*range(1, 10), *range(19, 25), *range(34, 37)), 1))),
     Booth("exchange-pvp_medal", Text("VENUSメダル交換", "VENUS 메달 교환소", "VENUS Medal Exchange"),
           "pvpmedal", "medal_venus", PVP_MEDAL, "", 120, "C39DFD", "B889FC", MONTH, "", _PVP, tuple(
               Exchange("exchange-pvp_medal-item-" + number, "item;item-" + item, price, limit, MONTH, *level)
@@ -229,6 +237,8 @@ BOOTHS = (
               _tour(63, "item;item-accessory_limit_break-01;1", 1000, 2, view=_LIMIT_BREAK),
               _tour(3, "item;item-card_ability;20", 250, 20, view=_LEVEL + "110"),
               _tour(4, "item;item-gacha_ticket_piece;10", 100, 15),
+              _tour(112, "activate_photo_shooting_story_ticket;;1", 100, 1,
+                    view="cd-function_lock-photo-shooting-story-exchange"),
               _tour(9, "item;item-photo_shooting-08;1", 300, 3, view=_LEVEL + "170"),
               _tour(40, "item;item-act_refresh_shorten;1", 100, 5),
               *(_tour(number, f"accessory;ac-1-{name};1", price, 1, view=_LEVEL + "140")
@@ -280,6 +290,8 @@ BOOTHS = (
           Text("プレミアムフォトメダル交換", "프리미엄 포토 메달 교환소", "Premium Photo Medal Exchange"),
           "photomedal", "medal_photo", ITEM, "item-photo-medal", 300, "A0B4C1", "526072", NEVER,
           "cd-exchange-photo-medal-22-0624", "", (
+              *(Exchange(f"exchange-photo-medal-item-{recipe + 4}",
+                         f"photo_recipe;photo-recipe-exchange-5-{recipe};1", 2, 1) for recipe in (1, 2, 3)),
               Exchange("exchange-photo-medal-item-48", "item;item-photo_shooting-09-25-0318;1", 1, 1, MONTH,
                        "cd-time-exchange-photo-medal-25-0318-open"),
               Exchange("exchange-photo-medal-item-2", "item;item-photo_enhance;30", 1))),

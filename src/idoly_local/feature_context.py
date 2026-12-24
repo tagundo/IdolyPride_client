@@ -7,16 +7,18 @@ docs/feature-foundation.md for the rules that every feature follows.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 import hashlib
+import threading
 from types import MappingProxyType
 import time
+from typing import NamedTuple
 
 from google.protobuf.message import DecodeError
 
 from .card_projection import CardProjector
-from .conditions import Conditions, jst_day, jst_week
+from .conditions import Conditions, jst_day
 from .grants import Grants
 from .restored_masters import MasterCatalog
 from .rpc import RpcCode, RpcFailure
@@ -26,18 +28,44 @@ from .state import AttemptConflict, FeatureChange, LiveReceipt, Receipt, State, 
 _USER = "/api.User/Get"
 
 # Actions that missions count and that the snapshot alone cannot show later.
-# Names ending in _id hold identities, every other field a positive count.
-# Login days, manager level, card level reached, main clears, lifetime gold,
-# accessory rarity and reliability are read from the snapshot in ``settle``.
+# A field ending in _id holds an identity and one ending in _ids a tuple of
+# identities, which may be empty. Every other field is a positive count; only a
+# score may be zero. Login days, manager level, card level reached, main clears,
+# lifetime gold, accessory rarity and reliability are read from the snapshot in ``settle``.
 EVENTS = MappingProxyType({
     "card_level_up": ("card_id", "levels"),
     "card_rarity_up": ("card_id", "levels"),
     "skill_level_up": ("card_id", "levels"),
-    "live_clear": ("quest_id", "count"),
+    # A won live with its score and the idols of the unit. Never for a training stage, whose quest is a main live.
+    "live_clear": ("quest_id", "count", "score", "character_ids"),
     # Missions show the rows that count these only while a feature names them in ``emits``.
     "accessory_fusion": ("count",),
-    "photo_shoot": ("count",),
+    "photo_shoot": ("count", "character_ids"),  # The idols that every one of these photos shows.
+    "photo_reroll": ("count",),
+    "photo_level_up": ("count",),
+    "photo_retouch": ("count",),
+    "item_used": ("item_id", "count"),  # Only for items that a mission names, the recycle film.
+    "pvp_play": ("count", "score", "character_ids"),  # Every battle, also a lost one.
+    "pvp_win": ("count",),
+    "fan_event_start": ("character_ids",),
+    "refresh_start": ("character_ids",),
+    # A finished refresh, promotion or fan event. The photo report asks activity_common for its place.
+    "job_finish": ("job_id", "level", "character_ids"),
+    "gold_gain": ("count",),  # From grants, for every coin that a reward brings.
+    "guild_check_in": ("count",),
+    "staff_train": ("count",),
+    "company_present": ("character_id", "count"),
+    "dream_generate": ("count",),
+    "dream_clear": ("count", "level"),  # The hardest of the cleared stages.
 })
+
+
+def _valid(key, value) -> bool:
+    if key.endswith("_ids"):
+        return type(value) is tuple and all(type(entry) is str and entry for entry in value)
+    if key.endswith("_id"):
+        return type(value) is str and bool(value)
+    return type(value) is int and value >= (0 if key == "score" else 1)
 
 
 @dataclass(frozen=True)
@@ -57,9 +85,12 @@ class Login:
     def first_today(self) -> bool:
         return self.previous_ms <= 0 or jst_day(self.previous_ms) < jst_day(self.now_ms)
 
-    @property
-    def first_this_week(self) -> bool:
-        return self.previous_ms <= 0 or jst_week(self.previous_ms) < jst_week(self.now_ms)
+
+class MissionPeriod(NamedTuple):
+    """An event mission group that a feature runs. Its missions begin again when ``start_ms`` rises."""
+
+    start_ms: int
+    unlocked: bool
 
 
 class Feature:
@@ -70,21 +101,31 @@ class Feature:
     ``documents`` maps each feature document this class owns to a function that
     raises ValueError for a document this version cannot read. It runs whenever
     the document is loaded, stored or imported with an account archive.
-    ``home_snapshot`` is False when ``fill_home`` does not use the snapshot.
     ``emits`` names the later events of EVENTS that this feature really sends.
     ``tutorials`` names the TutorialType numbers that this feature can play to
     the end; tutorial_gates finishes the others. It is read for every action, so
     it may be a property. ``announces`` names in the same way a function that
     works although its tutorial stays finished, so that its notice still comes.
+    ``answers`` names condition kinds, or conditions with an empty setting, that
+    ``answer`` decides. ``areas`` names the AreaType numbers whose quests this
+    feature opens, and ``office`` marks the one that shows the office missions:
+    without them the missions about these quests and of the office stay hidden.
+    ``mission_events`` names the EventMission rows that ``mission_period`` runs.
+    ``pictures`` maps a document to a function that yields the picture ids of
+    photos kept in it, so that an account archive takes them along.
     """
 
     media = False
-    home_snapshot = True
     observes: frozenset[str] = frozenset()
     emits: frozenset[str] = frozenset()
     tutorials: frozenset[int] = frozenset()
     announces: frozenset[int] = frozenset()
     documents: Mapping[str, Callable[[dict], None]] = MappingProxyType({})
+    pictures: Mapping[str, Callable[[dict], Iterable[str]]] = MappingProxyType({})
+    answers: frozenset[str] = frozenset()
+    areas: frozenset[int] = frozenset()
+    office = False
+    mission_events: frozenset[str] = frozenset()
 
     def __init__(self, context: FeatureContext):
         self.context = context
@@ -95,6 +136,20 @@ class Feature:
 
     def fill_home(self, home, snapshot) -> None:
         """Add this feature's fields to a Home.Enter reply. Must not write state."""
+
+    def fill_live_menu(self, top, snapshot) -> None:
+        """Replace this feature's part of a Quest.Top reply. Must not write state."""
+
+    def answer(self, name: str, snapshot, now_ms: int) -> bool | None:
+        """Decide a condition from ``answers``; None while it cannot be known.
+
+        Ask ``context.load`` for a document: it also sees what the running action has stored.
+        """
+        return None
+
+    def mission_period(self, event: str, snapshot, now_ms: int) -> MissionPeriod | None:
+        """The current period of an event from ``mission_events``, or None while it is closed."""
+        return None
 
     def on_login(self, tx: FeatureTransaction, login: Login) -> None:
         """Join the Home.Login transaction, before ``settle`` runs."""
@@ -117,6 +172,25 @@ def check_document(features, name: str, document: dict) -> None:
             feature.documents[name](document)
 
 
+def kept_pictures(features, load) -> set[str]:
+    """Picture ids of the photos that feature documents keep outside ``User.Get``.
+
+    ``load(name)`` reads a document. One that this version cannot read is passed
+    over: its account can still be exported, only without those pictures.
+    """
+    found = set()
+    for feature in features:
+        for name, identities in feature.pictures.items():
+            try:
+                document = load(name)
+                if document is not None:
+                    check_document(features, name, document)
+                    found.update(identities(document))
+            except (ValueError, RpcFailure):
+                continue
+    return found
+
+
 class FeatureTransaction:
     """The open transaction handed to ``change``, ``on_login`` and ``settle``."""
 
@@ -128,6 +202,7 @@ class FeatureTransaction:
         self.settings: bytes | None = None
         self.seed: int | None = None
         self.events: list[Event] = []
+        self.counted = 0  # How many of ``events`` missions have counted; they may settle more than once.
         self._view = view
         self._lesson = None
         self._documents = {}
@@ -182,12 +257,11 @@ class FeatureTransaction:
         if name not in EVENTS or set(values) != set(EVENTS[name]):
             raise TypeError("Unknown feature event or fields: " + name)
         for key, value in values.items():
-            valid = type(value) is str and value if key.endswith("_id") else type(value) is int and value > 0
-            if not valid:
+            if not _valid(key, value):
                 raise TypeError("Invalid feature event value: " + key)
         self.events.append(Event(name, MappingProxyType(dict(values))))
 
-    def _commit(self, before) -> FeatureChange:
+    def _commit(self, before: bytes) -> FeatureChange:
         if "commonResponse" in self.response.DESCRIPTOR.fields_by_name:
             common = self.response.commonResponse
             common.SetInParent()
@@ -197,7 +271,7 @@ class FeatureTransaction:
             if self._deleted:
                 common.deletedData.SetInParent()
                 _append(common.deletedData, self._deleted)
-        after = self.snapshot.SerializeToString()
+        after = self.context.written = self.snapshot.SerializeToString()
         return FeatureChange(
             self.response.SerializeToString(), snapshot=after if after != before else None, lesson=self._lesson,
             settings=self.settings, features=self._documents, seed=self.seed,
@@ -227,10 +301,29 @@ class FeatureContext:
         self.runtime = runtime if runtime is not None else RuntimeFacts()
         self.now_ms = clock if clock is not None else lambda: time.time_ns() // 1_000_000
         self.catalog = MasterCatalog(master_dir)
-        self.conditions = Conditions(self.catalog)
+        self.conditions = Conditions(self.catalog, self._answering)
         self.cards = CardProjector(self.catalog)
         self.grants = Grants(schema, self.catalog, self.cards)
         self.features: tuple[Feature, ...] = ()
+        self._open = threading.local()  # The transaction that this thread runs now.
+        self.written: bytes | None = None  # The last account in the order of fields that this process writes.
+
+    def _answering(self, name: str) -> Feature | None:
+        return next((feature for feature in self.features if name in feature.answers), None)
+
+    def feature(self, kind: type[Feature]) -> Feature | None:
+        """The feature of this class, or None where it does not run."""
+        return next((feature for feature in self.features if isinstance(feature, kind)), None)
+
+    @property
+    def running(self) -> FeatureTransaction | None:
+        """The transaction that this thread runs now, or None."""
+        return getattr(self._open, "tx", None)
+
+    def load(self, name: str) -> dict | None:
+        """A feature document as the running action sees it, or as saved outside of one."""
+        tx = self.running
+        return self.document(name) if tx is None else tx.load(name)
 
     def parse(self, raw: bytes):
         """Parse a User.Get snapshot, refusing one without user state."""
@@ -249,12 +342,31 @@ class FeatureContext:
         except DecodeError:
             raise RpcFailure(RpcCode.INVALID_ARGUMENT, "Malformed local request") from None
 
-    def read(self):
-        """Return the current snapshot for a reply that changes nothing."""
+    def _saved(self) -> bytes:
         saved = self.state.snapshot(self.profile)
         if saved is None or saved[1] != self.schema.fingerprint:
             raise RpcFailure(RpcCode.FAILED_PRECONDITION, "Local profile has no snapshot for this schema")
-        return self.parse(saved[0])
+        return saved[0]
+
+    def read(self):
+        """Return the current snapshot for a reply that changes nothing."""
+        return self.parse(self._saved())
+
+    def glance(self, raw: bytes | None = None):
+        """The same as ``read``, but several parts of one Home.Enter share the object, so nobody may edit it.
+
+        Parsing takes longest of all with the pure-Python protobuf of the phone apps, and Gameplay, the lesson clock
+        and the features all need the account.
+        """
+        raw, held = self._saved() if raw is None else raw, getattr(self._open, "glance", None)
+        if held is None or held[0] != raw:
+            held = self._open.glance = raw, self.parse(raw)
+        return held[1]
+
+    def forget(self) -> None:
+        """Let go of the account that this thread has looked at last."""
+        self._open.glance = None
+        self.conditions.forget()
 
     def document(self, feature: str) -> dict | None:
         """Read a feature document for a reply that changes nothing."""
@@ -299,10 +411,17 @@ class FeatureContext:
 
         def run(view):
             tx = FeatureTransaction(self, path, request, self.schema.response_type(path)(), view)
-            before = tx.snapshot.SerializeToString()
-            change(tx)
-            for feature in self.features:
-                feature.settle(tx)
+            # An account from elsewhere may hold its fields in another order, which an action without a change must keep.
+            # Our own bytes come out the same again, so they need no second slow serialization.
+            before = view.snapshot if view.snapshot == self.written else tx.snapshot.SerializeToString()
+            self._open.tx = tx
+            try:
+                change(tx)
+                for feature in self.features:
+                    feature.settle(tx)
+            finally:
+                self._open.tx = None
+                self.forget()
             return tx._commit(before)
 
         try:

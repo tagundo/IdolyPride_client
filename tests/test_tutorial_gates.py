@@ -88,6 +88,6 @@ def test_every_gate_has_its_lock_tutorial_and_area_in_the_original_master():
     snapshot.user.managerLevel = 100
     look("Lv100")
     assert opened == {2: {2, 46, 48}, 3: {4}, 4: {6}, 5: {8, 12}, 6: {9, 16}, 7: {3}, 8: {10, 19}, 9: {5}, 11: {7},
-                      12: {11, 42}, 13: {41, 44}, "Lv100": {33}}
+                      12: {11, 42}, 13: {41, 44, 50}, "Lv100": {33}}
     assert seen == {gate.tutorial for gate in GATES} and len(GATES) == len(seen)
     assert all(gate.enough <= last[gate.tutorial] for gate in GATES)

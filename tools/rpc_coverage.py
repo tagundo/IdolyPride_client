@@ -144,10 +144,19 @@ def applications(schema, master_dir, directory):
     yield build("media", media_mode=True, experimental_main_live=True, live_engine=object())
 
 
+def missing_from_outside(refusal) -> str | None:
+    """The status of a route that is refused until something outside the game is supplied."""
+    return next((name for text, name in REFUSALS.items() if text in refusal), None)
+
+
 def status(path, method, answers) -> tuple[str, str]:
     """Return default_status and module; ``answers`` maps an account to its probe."""
     if method.client_streaming or method.server_streaming:
         return "unsupported_streaming", ""
+    module, refusal = answers["ordinary"].get(path, ("", ""))
+    restored, reason = answers.get("live", {}).get(path, ("", ""))
+    if restored not in ("", module) and missing_from_outside(refusal) and not missing_from_outside(reason):
+        return "default_off_experiment", restored  # Playable with the live switch; without it only a capture helps.
     for account, unavailable in (("live", "default_off_experiment"), ("dream", "needs_private_capture"),
                                  ("media", "media_account_only")):
         if path in answers["ordinary"] or path not in answers.get(account, {}):
@@ -155,10 +164,9 @@ def status(path, method, answers) -> tuple[str, str]:
         return unavailable, "" if account == "media" else answers[account][path][0]
     if path not in answers["ordinary"]:
         return "unsupported_by_default", ""
-    module, refusal = answers["ordinary"][path]
     if path in NEVER_SUCCEEDS:
         return "recognized_but_unavailable", module
-    return next((name for text, name in REFUSALS.items() if text in refusal), "restricted_local_handler"), module
+    return missing_from_outside(refusal) or "restricted_local_handler", module
 
 
 def read(path=TABLE) -> dict[str, dict[str, str]]:

@@ -9,7 +9,7 @@ from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.periods import jst_time
 from idoly_local.rpc import RpcCode
-from idoly_local.salary import check_salary
+from idoly_local.salary import Salaries, check_salary
 from idoly_local.state import State
 
 LOGIN, LIST, PAY = "/api.Home/Login", "/api.Salary/GetPayslip", "/api.Salary/Pay"
@@ -242,14 +242,20 @@ def test_an_open_office_also_receives_half_of_every_part_rounded_down(tmp_path):
         snapshot.areas.add(areaId="area-main-002", clearQuestCount=1)
         snapshot.company.salaryPoint = 7
     kit = new_kit(tmp_path, edit=office)
+    month = kit.context.feature(Salaries).office_points
+    assert month() == 0
     at(kit, NOON)
+    points = 5 // 2 + 51 // 2 + 61 // 2 + 71 // 2 + 81 // 2
+    assert month() == points
     kit.now, before = PAYDAY, kit.snapshot()
     reply = kit.rpc(PAY, **JANUARY)
-    points = 5 // 2 + 51 // 2 + 61 // 2 + 71 // 2 + 81 // 2
     assert (reply.payslip.archiveCompanyPoint, reply.payslip.archiveCompanyPointCoefficientPermil) == (points, 500)
     assert kit.snapshot().company.salaryPoint == 7 + points == reply.commonResponse.updatedData.company.salaryPoint
     assert_reply_covers_changes(before, kit.snapshot(), reply)
     assert kit.rpc(PAY, **JANUARY) == reply and kit.snapshot().company.salaryPoint == 7 + points
+    assert month() == points  # The month is the same until it ends.
+    kit.now = LAST_DAY + DAY
+    assert month() == 0
 
 
 def test_a_full_balance_takes_what_fits_and_does_not_block_home(tmp_path):

@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, schema
+from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters, quiet, schema
 from idoly_local.card_projection import grow_card
-from idoly_local.feature_context import Feature
+from idoly_local.feature_context import EVENTS, Feature, MissionPeriod
 from idoly_local.feature_routes import FeatureRoutes
-from idoly_local.grants import KINDS
+from idoly_local.grants import COMPANY_POINT, GOLD, KINDS, Resource
 from idoly_local.missions import Missions, check_missions
 from idoly_local.rpc import RpcCode, RpcFailure
 from idoly_local.state import State
@@ -86,6 +86,12 @@ def tables(*extra):
              "missionIds": ["ms-other-event"]}]}
 
 
+@pytest.fixture(autouse=True)
+def no_other_topic(monkeypatch):
+    """Which missions are listed depends on what the features name; a test that needs one names it."""
+    quiet(monkeypatch)
+
+
 def new_kit(tmp_path, edit=None, extra=(), **options):
     return Kit(tmp_path, tables=tables(*extra), edit=edit, **options)
 
@@ -106,6 +112,10 @@ def act(kit, *events):
 
 def cards(count, card="card-a-3"):
     return "card_level_up", {"card_id": card, "levels": count}
+
+
+def live(count=1, quest="q-1", score=1, idols=("char-a",)):
+    return "live_clear", {"quest_id": quest, "count": count, "score": score, "character_ids": idols}
 
 
 def state(source, identity):
@@ -154,7 +164,7 @@ def test_a_repeated_list_changes_nothing(kit):
 def test_an_action_moves_its_missions_through_every_status(kit):
     kit.rpc(LOGIN)
     before = kit.snapshot()
-    reply = act(kit, cards(1), cards(1, "card-b-3"), ("live_clear", {"quest_id": "q-1", "count": 1}))
+    reply = act(kit, cards(1), cards(1, "card-b-3"), live())
     sent = {row.missionId: (row.currentThreshold, row.progress, row.statusType)
             for row in reply.commonResponse.updatedData.missions}
     assert sent == {"ms-d1-cards": (1, 1, CLEAR), "ms-w1-cards": (3, 2, PROGRESS), "ms-d1-lives": (1, 1, CLEAR),
@@ -287,7 +297,7 @@ def test_a_clock_moved_backwards_restarts_nothing(kit):
 
 def test_claims_pay_one_merged_reward_and_move_the_gold_mission_in_the_same_reply(kit):
     kit.rpc(LOGIN)
-    act(kit, cards(1), ("live_clear", {"quest_id": "q-1", "count": 2}))
+    act(kit, cards(1), live(2))
     before = kit.snapshot()
     kit.now += HOUR
     reply = receive(kit, "ms-d1-cards", "ms-d1-lives")
@@ -299,6 +309,32 @@ def test_claims_pay_one_merged_reward_and_move_the_gold_mission_in_the_same_repl
     assert sent.points[0].amount == 200 and sent.totalCount.pointGoldAmount == 200
     assert saved(kit, "ms-d1-clears") == (3, 2, PROGRESS), "a claim is not another clear"
     assert_reply_covers_changes(before, kit.snapshot(), reply)
+
+
+def test_a_claim_of_a_shown_reward_judges_the_missions_once(kit, monkeypatch):
+    judged, settle = [], Missions.settle
+    monkeypatch.setattr(Missions, "settle", lambda self, tx: (judged.append(tx.path), settle(self, tx)))
+    act(kit, cards(1), live())
+    del judged[:]
+    receive(kit, "ms-d1-cards", "ms-d1-lives")
+    assert judged == [RECEIVE] and kit.snapshot().totalCount.pointGoldAmount == 200
+    kit.refused(RpcCode.FAILED_PRECONDITION, receive, kit, "ms-d1-cards", request_id="2")  # Nothing waits any more.
+    assert judged == [RECEIVE] * 2
+
+
+def test_a_claim_judges_first_when_no_row_shows_the_reward_yet(kit):
+    """An older handler has changed the account since the last action, so only the claim itself finds the mission done."""
+    kit.context.note("missions", lambda saved: {"version": 1, "day": 0, "dailyLevel": 0, "week": 0, "weeklyLevel": 0,
+                                                "profileSet": True})
+    assert all(row.missionId != "ms-n-profile" for row in kit.snapshot().missions)
+    receive(kit, "ms-n-profile")
+    assert saved(kit, "ms-n-profile")[2] == RECEIVED
+
+
+def test_yesterdays_reward_cannot_be_claimed_today(kit):
+    act(kit, cards(1))
+    kit.now = MIDNIGHT
+    kit.refused(RpcCode.FAILED_PRECONDITION, receive, kit, "ms-d1-cards")
 
 
 def test_one_claim_pays_one_tier_and_shows_the_next(kit):
@@ -355,9 +391,9 @@ def test_a_reward_that_does_not_fit_stays_unclaimed_while_the_others_are_paid(tm
     def edit(snapshot):
         snapshot.points.add(pointType=1, amount=999_850)
     kit = new_kit(tmp_path, edit, extra=[
-        mission("ms-n-unpayable", NORMAL, 13, [(1, "rd_auto;photo_recipe;recipe-1;1")]),
+        mission("ms-n-unpayable", NORMAL, 13, [(1, "rd_auto;photo_all_in_one;phot-1;1")]),
         mission("ms-n-unresolved", NORMAL, 13, [(1, "rd-nowhere")])])
-    act(kit, cards(1), ("live_clear", {"quest_id": "q-1", "count": 1}))
+    act(kit, cards(1), live())
     kit.refused(RpcCode.UNIMPLEMENTED, receive, kit, "ms-n-unpayable")
     before = kit.snapshot()
     reply = receive(kit, "ms-n-unpayable", "ms-d1-cards", "ms-d1-lives", "ms-n-unresolved", "ms-n-login")
@@ -508,11 +544,156 @@ def test_later_events_show_and_move_their_missions_only_when_a_feature_sends_the
     def shoot(tx):
         tx.snapshot.totalCount.photoShootCount += 3
         tx.touch(tx.snapshot.totalCount, tx.snapshot.photos.add(photoId="p", level=40))
-        tx.emit("photo_shoot", count=3)
+        tx.emit("photo_shoot", count=3, character_ids=("char-a",))
     before = kit.snapshot()
     assert_reply_covers_changes(before, kit.snapshot(), kit.mutate(shoot))
     assert saved(kit, "ms-d1-shoot") == (2, 2, CLEAR) and saved(kit, "ms-n-shoot") == (3, 3, CLEAR)
     assert saved(kit, "ms-n-quality") == (30, 40, CLEAR)
+
+
+CATEGORIES = "companyEnjoyCharacterMissionCategoryType", "companyTrustMissionCategoryType"
+
+
+def bond(identity, idol, category, kind, tiers, **values):
+    """A mission of the office that belongs to one idol."""
+    return mission(identity, NORMAL, kind, tiers, companyEnjoyCharacterId=idol, targets=(idol,),
+                   **{CATEGORIES[0]: category}, **values)
+
+
+def office_kit(tmp_path, *others, edit=None, extra=()):
+    stone = "rd_auto;stone;;5"
+    rows = [mission("ms-o-lives", NORMAL, 7, [(2, stone)], **{CATEGORIES[1]: 1}),
+            mission("ms-o-gold", NORMAL, 35, [(100, stone), (150, stone)], view="cd-area-1", **{CATEGORIES[1]: 4}),
+            mission("ms-o-main", NORMAL, 82, [(1, stone), (3, stone)], **{CATEGORIES[1]: 1}),
+            mission("ms-o-film", NORMAL, 62, [(5, stone)], targets=("film",), **{CATEGORIES[1]: 3}),
+            bond("ms-o-a-live", "char-a", 3, 66, [(3, stone)]), bond("ms-o-new-live", "char-new", 3, 66, [(1, stone)]),
+            bond("ms-o-a-photo", "char-a", 1, 68, [(1, stone)]), bond("ms-o-a-present", "char-a", 1, 2301, [(1, stone)]),
+            bond("ms-o-a-levels", "char-a", 2, 77, [(5, stone)]), bond("ms-o-b-stars", "char-b", 2, 78, [(3, stone)]),
+            bond("ms-o-a-contest", "char-a", 3, 80, [(50, stone)]), *extra]
+
+    class Office(Feature):
+        office, areas, emits = True, frozenset({2, 3}), frozenset({"photo_shoot", "item_used", "company_present"})
+    kit = new_kit(tmp_path, edit=edit, extra=rows)
+    kit.context.features = tuple(kind(kit.context) for kind in (Missions, Office, *others))
+    return kit
+
+
+def office(kit, idol="", category=1, path="/api.Company/Top"):
+    """What a screen of the office shows of one category, after it has settled."""
+    found = kit.schema.response_type(LIST)().userMissions
+
+    def change(tx):
+        missions = tx.context.feature(Missions)
+        missions.settle(tx)
+        missions.fill_office(tx, idol, category, found)
+    kit.mutate(change, path=path)
+    return {row.missionId: (row.currentThreshold, row.progress, row.statusType) for row in found}
+
+
+def test_office_missions_sleep_until_a_feature_runs_the_office(tmp_path):
+    kit = office_kit(tmp_path)
+    assert not {row.missionId for row in listed(kit)} & {"ms-o-main", "ms-company", "ms-o-a-levels"}
+    assert office(kit) == {"ms-o-lives": (2, 0, PROGRESS), "ms-o-main": (1, 0, PROGRESS)}
+    assert office(kit, "char-a", 2) == {"ms-o-a-levels": (5, 1, PROGRESS)}
+    assert office(kit, "char-b", 2) == {"ms-o-b-stars": (3, 3, CLEAR)}  # The starting stars.
+    assert set(office(kit, "char-a", 1)) == {"ms-o-a-photo", "ms-o-a-present"} and office(kit, category=3) != {}
+    without = office_kit(tmp_path / "without")
+    without.context.features = (Missions(without.context),)
+    act(without, live(3))
+    assert office(without) == {} and not [row for row in without.snapshot().missions if row.missionId.startswith("ms-o-")]
+    without.refused(RpcCode.INVALID_ARGUMENT, receive, without, "ms-o-b-stars")
+
+
+def test_office_missions_count_events_at_once_and_read_the_account_on_their_own_screens(tmp_path):
+    kit = office_kit(tmp_path, edit=lambda snapshot: snapshot.areas.add(areaId="area-main-001", clearQuestCount=2))
+    kit.context.catalog.rows("Area").append({"id": "area-daily", "type": 3, "questIds": ["q-day"]})
+    kit.context.catalog.rows("Area").append({"id": "area-contest", "type": 2, "questIds": ["q-high"]})
+    kit.context.catalog.rows("Quest").extend([{"id": "q-day", "areaId": "area-daily"}, {"id": "q-high", "areaId": "area-contest"}])
+
+    def play(tx):
+        for name, values in (live(2, "q-day", 90, ("char-a", "char-new")), live(1, "q-high", 40), live(1, "q-gone", 99)):
+            tx.emit(name, **values)
+        tx.emit("photo_shoot", count=2, character_ids=("char-b",))
+        tx.emit("item_used", item_id="film", count=4)
+        tx.emit("item_used", item_id="other", count=9)
+        tx.emit("company_present", character_id="char-a", count=1)
+        tx.context.grants.grant(tx, [Resource(GOLD, "", 120)])
+        tx.touch(tx.snapshot.quests.add(questId="q-1", lastClearedTime=1))
+    kit.mutate(play)
+    rows = {row.missionId: (row.progress, row.statusType) for row in kit.snapshot().missions if row.missionId.startswith("ms-o-")}
+    # An idol that the account does not have has no missions, and the snapshot waits for the office.
+    assert rows == {"ms-o-lives": (2, CLEAR), "ms-o-gold": (120, CLEAR), "ms-o-film": (4, PROGRESS),
+                    "ms-o-a-live": (3, CLEAR), "ms-o-a-present": (1, CLEAR), "ms-o-a-contest": (40, PROGRESS)}
+    assert office(kit)["ms-o-main"] == (1, 1, CLEAR)
+    act(kit, live(1, "q-high", 30), live(1, "q-high", 45))
+    assert saved(kit, "ms-o-a-contest") == (50, 45, PROGRESS)  # The best score, not their sum.
+
+
+def test_office_missions_are_claimed_like_the_others_and_an_event_counts_once(tmp_path):
+    kit = office_kit(tmp_path, edit=lambda snapshot: snapshot.areas.add(areaId="area-main-001", clearQuestCount=2))
+    kit.mutate(lambda tx: tx.context.grants.grant(tx, [Resource(GOLD, "", 100)]))
+    before = kit.snapshot()
+    reply = receive(kit, "ms-o-gold", "ms-o-b-stars")
+    assert_reply_covers_changes(before, kit.snapshot(), reply)
+    assert [row.amountI64 for row in reply.results] == [10]
+    assert saved(kit, "ms-o-gold") == (150, 100, PROGRESS) and saved(kit, "ms-o-b-stars") == (3, 3, RECEIVED)
+
+    def twice(tx):
+        tx.context.grants.grant(tx, [Resource(GOLD, "", 10)])
+        tx.context.feature(Missions).settle(tx)  # A screen settles by itself, and the transaction does again.
+    kit.mutate(twice)
+    assert saved(kit, "ms-o-gold") == (150, 110, PROGRESS)
+
+
+def test_a_feature_runs_an_event_whose_missions_begin_again_with_every_period(tmp_path):
+    start = [NOON - DAY]
+
+    class Season(Feature):
+        mission_events, emits = frozenset({"event-season"}), frozenset({"dream_clear", "dream_generate"})
+        answers = frozenset({"cd-grade"})
+
+        def mission_period(self, event, snapshot, now_ms):
+            assert event == "event-season"
+            return MissionPeriod(start[0], True) if start else None
+
+        def answer(self, name, snapshot, now_ms):
+            document = self.context.load("season")
+            return document is not None and document["grade"] > 0
+    rows = [mission("ms-s-clears", NORMAL, 1603, [(1, "rd_auto;stone;;1"), (5, "rd_auto;stone;;1")], view="cd-ended", event="event-season"),
+            mission("ms-s-level", NORMAL, 1606, [(20, "rd_auto;stone;;1")], view="cd-ended", event="event-season"),
+            mission("ms-s-grade", NORMAL, 4, [(1, "rd_auto;stone;;1")], view="cd-ended", event="event-season", targets=("cd-grade",)),
+            mission("ms-n-level", NORMAL, 1605, [(20, "rd_auto;stone;;1")]),
+            mission("ms-n-grade", NORMAL, 4, [(1, "rd_auto;stone;;1")], targets=("cd-grade",))]
+    kit = new_kit(tmp_path, extra=rows)
+    kit.context.catalog.rows("EventMission").append(
+        {"id": "event-season", "order": 1, "viewConditionId": "cd-ended", "unlockConditionId": "cd-ended",
+         "missionIds": ["ms-s-clears", "ms-s-level", "ms-s-grade"]})
+    kit.context.catalog.rows("Condition").append({"id": "cd-grade", "settings": [{}]})
+    kit.context.features = tuple(kind(kit.context) for kind in (Missions, Season))
+
+    def shown():
+        info = kit.rpc(EVENT, eventMissionId="event-season").info
+        assert (info.id, info.unlocked) == ("event-season", True)
+        return {row.missionId: (row.currentThreshold, row.progress, row.statusType) for row in info.userMissions}
+
+    def clear(tx):
+        tx.store("season", {"grade": 1})
+        tx.emit("dream_clear", count=3, level=30)
+        tx.emit("dream_clear", count=1, level=10)
+    assert shown() == {"ms-s-clears": (1, 0, PROGRESS), "ms-s-level": (20, 0, PROGRESS), "ms-s-grade": (1, 0, PROGRESS)}
+    kit.mutate(clear)  # The grade is stored by the same action.
+    assert shown() == {"ms-s-clears": (1, 4, CLEAR), "ms-s-level": (20, 20, CLEAR), "ms-s-grade": (1, 1, CLEAR)}
+    assert saved(kit, "ms-n-level") == (20, 20, CLEAR) and saved(kit, "ms-n-grade") == (1, 1, CLEAR)
+    assert not [row for row in listed(kit) if row.missionId.startswith("ms-s-")]
+    receive(kit, "ms-s-clears")
+    start[0] = kit.now = NOON + DAY
+    kit.mutate(lambda tx: tx.store("season", {"grade": 0}))
+    assert shown() == {"ms-s-clears": (1, 0, PROGRESS), "ms-s-level": (20, 0, PROGRESS), "ms-s-grade": (1, 0, PROGRESS)}
+    assert saved(kit, "ms-n-level") == (20, 20, CLEAR)
+    start.clear()
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, EVENT, eventMissionId="event-season")
+    act(kit, ("dream_clear", {"count": 1, "level": 1}))
+    assert saved(kit, "ms-s-clears") == (1, 0, PROGRESS)
 
 
 def test_the_media_account_keeps_its_own_list(tmp_path):
@@ -563,3 +744,26 @@ def test_original_masters_pay_every_reward_and_continue_official_accounts(tmp_pa
                    if row.missionId.startswith("event-") and row.missionId in kept)
         ready = [row.missionId for row in shown.values() if row.statusType in (CLEAR, NOT_RECEIVED)]
         assert not ready or rpc(RECEIVE, "1", missionIds=ready).results
+
+
+def test_every_original_office_mission_can_be_paid_and_the_office_wakes_all_that_can_move(tmp_path):
+    masters_dir = os.environ.get("IDOLY_TEST_MASTER_DIR")
+    if not masters_dir:
+        pytest.skip("IDOLY_TEST_MASTER_DIR is needed for the original missions")
+
+    class Everything(Feature):
+        office, areas, emits = True, frozenset({2, 3, 4, 5}), frozenset(EVENTS)
+    routes = FeatureRoutes(schema(), None, "unused", Path(masters_dir))
+    context = routes.context
+    context.features = (Missions(context), Everything(context))
+    index = context.features[0]._index
+    rows = [mission for mission in index.missions.values() if mission.office is not None]
+    assert len(rows) == 2736 and all(category in range(1, 5) for _idol, category in {row.office for row in rows})
+    # Only the unit power, whose formula is lost, and union lives cannot move here.
+    assert {row.kind for row in rows if row.id not in index.supported} == {27, 10}
+    for row in rows:
+        for reward in row.rewards.values():
+            (entry,) = context.grants.resources(reward)
+            context.grants._check(entry)
+            assert entry.kind == COMPANY_POINT and (row.office[0].removeprefix("char-") or "trust") == entry.id.rsplit("-", 1)[1]
+    assert not [row.id for row in index.listed if row.kind in (6, 22, 23, 25, 26, 39, 45, 46, 47, 1605) and row.id not in index.supported]

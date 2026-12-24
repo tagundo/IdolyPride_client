@@ -6,6 +6,7 @@ data/master-json without breaking every existing install. This tool decodes the
 same pinned public archive and writes one Python data module instead. Rows keep
 their original order and every protobuf field. Tables with a FILTER ship only
 part of their rows; the provenance file records the filter and both row counts.
+A grouped table keeps every row, but writes the values that a group shares once.
 
 Needs the master extra (SQLCipher). No network, game process or account is used.
 """
@@ -35,12 +36,18 @@ MAX_MEMBER = 16 * 1024**2
 WIDTH = 100
 
 TABLES = (
-    "AccessoryEnhancement", "ActivityAbility", "CardDuplicateExp", "CardDuplicateReward", "CardEvolution",
-    "CardEvolutionLevel", "CardEvolutionLevelRelease", "CardRank", "CardSupportRelease", "CompanySalarySetting",
-    "FunctionLock", "Gacha", "GachaButton", "HierarchyDivisionReward", "HierarchyReward", "LiveAbility", "LiveBonus",
-    "LiveBonusGroup", "LoginBonus", "LoginBonusText", "MusicMasteryLevel", "MusicMasteryReward",
-    "MusicMasteryRewardSet", "PhotoAbility", "PhotoAbilitySet", "PhotoAbilityTarget", "PhotoAllInOne",
-    "PhotoExpressionStagePosition", "PhotoFacial", "PhotoRarityLevel", "Salary", "StaffLevel", "Telephone",
+    "AccessoryEnhancement", "ActivityAbility", "ActivityFanEvent", "ActivityPerformance", "ActivityPromotion",
+    "ActivityRefresh", "CardDuplicateExp", "CardDuplicateReward", "CardEvolution", "CardEvolutionLevel",
+    "CardEvolutionLevelRelease", "CardRank", "CardSupportRelease", "CompanyEnjoyObtainPointItemSetting",
+    "CompanyPoint", "CompanySalarySetting", "Exercise", "ExerciseAccessoryGroup", "ExerciseCardGroup",
+    "ExerciseCostume", "ExerciseDeck", "ExercisePhotoGroup", "ExerciseUser", "FunctionLock", "Gacha", "GachaButton",
+    "Guild", "HierarchyDivisionReward", "HierarchyReward", "LiveAbility", "LiveBonus", "LiveBonusGroup", "LoginBonus",
+    "LoginBonusText", "MusicMasteryLevel", "MusicMasteryReward", "MusicMasteryRewardSet", "PhotoAbility",
+    "PhotoAbilitySet", "PhotoAbilityTarget", "PhotoAllInOne", "PhotoExpressionStagePosition", "PhotoFacial",
+    "PhotoRarityLevel", "PhotoRecipe", "PhotoRecipeAbilitySet", "PhotoRetouchEnhance", "QuestCharacterAdvantage",
+    "QuestContestRankingSeason", "Salary", "ShowcaseFrame", "ShowcaseHashtag", "ShowcaseMusic", "ShowcaseSetting",
+    "ShowcaseToy", "StaffLevel", "StaffLevelLimitBreakRank", "StaffTrainingReset", "StaffTrainingResetGroup",
+    "Telephone", "TotalStaffEnhanceAdvantage",
 )
 TICKET_GACHAS = ("gacha-item-21-0624-03-ticket-piece", "gacha-item-21-0624-04-ticket-r5-piece",
                  "gacha-ticket-21-0816-01-r5")
@@ -49,10 +56,16 @@ TICKET_GACHAS = ("gacha-item-21-0624-03-ticket-piece", "gacha-item-21-0624-04-ti
 STONE_GACHAS = ("gacha-beginner-21-1126", "gacha-birthday-26-1030-01", "gacha-fes-26-1030-01",
                 "gacha-limited-26-1030-01", "gacha-limited-26-1030-02", "gacha-link-26-1030-01",
                 "gacha-normal-26-1030-01")
-GACHAS = (*TICKET_GACHAS, *STONE_GACHAS)
+# For the pieces of promotions and fan events, one banner for each range of manager levels, all without an end.
+WORK_GACHAS = tuple(f"gacha-item-activity-{kind}-01-mlv-{level}-24-0701"
+                    for kind in ("fan", "promotion") for level in (1, 70, 130, 180))
+GACHAS = (*TICKET_GACHAS, *STONE_GACHAS, *WORK_GACHAS)
+_RECIPE_SETS, _RECIPE_COLUMNS = "pab-set-recipe-", ("id", "photoAbilitySetId", "order")
 FILTERS = {"Gacha": {"field": "id", "values": GACHAS}, "GachaButton": {"field": "gachaId", "values": GACHAS},
-           # Sets that only a photo recipe names. Recipes are neither shipped nor restored.
-           "PhotoAbilitySet": {"field": "id", "excluded_prefix": "pab-set-recipe-"}}
+           # The sets that only a photo recipe names are a table of their own, so that no draw can meet them.
+           "PhotoAbilitySet": {"field": "id", "excluded_prefix": _RECIPE_SETS},
+           "PhotoRecipeAbilitySet": {"source": "PhotoAbilitySet", "field": "id", "prefix": _RECIPE_SETS},
+           "PhotoRecipe": {"grouped": _RECIPE_COLUMNS}}
 
 
 def need(value, code):
@@ -69,17 +82,37 @@ def canonical(rows):
                       allow_nan=False).encode("utf-8")
 
 
+def grouped(rows, columns):
+    """One row for each group of equal values, which holds the ``columns`` that differ as lists."""
+    groups = {}
+    for row in rows:
+        shared = {name: value for name, value in row.items() if name not in columns}
+        group = groups.setdefault(canonical(shared), {**shared, **{name: [] for name in columns}})
+        for name in columns:
+            group[name].append(row[name])
+    return list(groups.values())
+
+
 def select(table, rows):
     rule = FILTERS.get(table)
     if rule is None:
         return rows
+    if "grouped" in rule:
+        return grouped(rows, rule["grouped"])
     field = rule["field"]
     if "values" in rule:
         kept = [row for row in rows if row.get(field) in rule["values"]]
         need({row[field] for row in kept} == set(rule["values"]), "restored_filter_rows_missing: " + table)
+    elif "prefix" in rule:
+        kept = [row for row in rows if row[field].startswith(rule["prefix"])]
     else:
         kept = [row for row in rows if not row[field].startswith(rule["excluded_prefix"])]
     return kept
+
+
+def pack_name(table):
+    """The original table that a table of this module comes from."""
+    return FILTERS.get(table, {}).get("source", table)
 
 
 def decode(server_data):
@@ -111,9 +144,9 @@ def decode(server_data):
              and member("data/master-json/!version.txt").decode().strip() == MASTER_VERSION,
              "restored_master_version_differs")
         found = {pack["type"]: pack for pack in tag["masterTagPacks"]}
-        need(len(found) == len(tag["masterTagPacks"]) and set(TABLES) <= set(found), "restored_pack_missing")
+        need(len(found) == len(tag["masterTagPacks"]) and set(map(pack_name, TABLES)) <= set(found), "restored_pack_missing")
         for table in TABLES:
-            pack = found[table]
+            pack = found[pack_name(table)]
             need(Path(pack["fileName"]).name == pack["fileName"], "restored_pack_name_invalid")
             raw = member(base + "assets/master/" + pack["fileName"])
             (work / pack["fileName"]).write_bytes(raw)

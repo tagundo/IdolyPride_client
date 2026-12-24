@@ -532,38 +532,6 @@ class State:
                 self._store_reply(db, profile, schema_sha256, receipt, change)
         return change.response
 
-    def mutate_main_live_snapshot(self, profile: str, schema_sha256: str, request_id: str,
-                                  request_sha256: str, path: str, master_version: str,
-                                  ruleset: str, callback) -> bytes:
-        """Settle a live and its complete retry response in one write transaction.
-
-        The callback runs only on a cache miss and returns
-        ``(snapshot_bytes, response_bytes, uint64_seed, unix_milliseconds)``.
-        It owns all protobuf, engine and reward validation. A cache hit returns
-        the original response even if later actions changed the snapshot or the
-        ruleset name. Only the newest receipts are kept, and an explicit
-        snapshot import clears them.
-        """
-        self.live_request_id(request_id)
-        if (not isinstance(request_sha256, str)
-                or re.fullmatch(r"[0-9a-f]{64}", request_sha256) is None):
-            raise ValueError("Live request SHA256 is required")
-        if any(not isinstance(value, str) or not value
-               for value in (schema_sha256, path, master_version, ruleset)) or not callable(callback):
-            raise ValueError("Live attempt context and callback are required")
-
-        def settle(view):
-            result = callback(view.snapshot)
-            if not isinstance(result, tuple) or len(result) != 4:
-                raise ValueError("Live mutation must return snapshot, response, seed and time")
-            snapshot, response, seed, started_time = result
-            if type(snapshot) is not bytes:
-                raise ValueError("Invalid live mutation receipt")
-            return FeatureChange(response, snapshot=snapshot, seed=seed, started_time=started_time)
-
-        return self.mutate_feature(profile, schema_sha256, settle, receipt=LiveReceipt(
-            path, request_id, request_sha256, master_version, ruleset))
-
     def mutate_preference_snapshot(self, profile: str, schema_sha256: str, request_id: str,
                                    request_sha256: str, path: str, callback) -> bytes:
         """Commit a toggle and its retry response in the same transaction.

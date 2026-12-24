@@ -211,9 +211,11 @@ def _fans(expected, updated, result, positions, tables):
 
 
 def _mastery(expected, updated, answer, positions, tables):
-    """One point for every idol of the unit, and a gift of ten stones for each level it reaches."""
+    """The song, one point for every idol of the unit, and a gift of ten stones for each level it reaches."""
     owners = {row["id"]: row["characterId"] for row in tables["Card"]}
     music = tables["quest"]["musicId"]
+    if all(row.musicId != music for row in expected.musics):
+        updated.musics.add().CopyFrom(expected.musics.add(musicId=music))
     levels = lambda points: max(row["level"] for row in tables["MusicMasteryLevel"] if row["requiredMasteryPoint"] <= points)
     for owner in dict.fromkeys(owners[row.cardId] for row in positions):
         saved = [row for row in expected.characterMusics if (row.characterId, row.musicId) == (owner, music)]

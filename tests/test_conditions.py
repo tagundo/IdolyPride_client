@@ -13,7 +13,7 @@ from idoly_local.rpc import RpcFailure
 AREAS = [{"id": "area", "questIds": ["q-1", "q-2"]}, {"id": "empty", "questIds": []}]
 
 
-def rule(*settings, **others):
+def rule(*settings, owner=lambda name: None, **others):
     """Conditions over ``root``; other keyword rows can be referenced by name."""
     catalog = MasterCatalog(None)
     catalog.loaded["Condition"] = [{"id": "root", "settings": list(settings)}] + [
@@ -21,7 +21,9 @@ def rule(*settings, **others):
     catalog.loaded["Area"] = AREAS
     catalog.loaded["HierarchyDetailGrade"] = [{"id": name, "requiredHierarchyPoint": points}
                                               for name, points in (("top", "900"), ("mid", "300"), ("low", "0"))]
-    return Conditions(catalog)
+    catalog.loaded["CompanyEnjoyCharacterLevel"] = [{"levelKey": level, "requiredPoint": str(points)}
+                                                    for level, points in ((1, 0), (2, 100), (3, 250))]
+    return Conditions(catalog, owner)
 
 
 @pytest.fixture
@@ -30,10 +32,13 @@ def user():
     snapshot.user.managerLevel, snapshot.user.gameStartTime = 20, NOON - DAY
     snapshot.totalCount.loginCount = 4
     snapshot.characters.add(characterId="char", lightFanAmount=90, middleFanAmount=9, heavyFanAmount=1,
-                            reliability=30, activityLevel=5)
+                            reliability=30, activityLevel=5, companyEnjoyPoint=100)
     snapshot.cards.add(cardId="card", rarity=5)
     snapshot.user.tutorialClearedTime, snapshot.user.highestSalary = NOON - 72 * HOUR, 5000
     snapshot.totalCount.photoShootCount, snapshot.hierarchy.bestDetailGradeId = 30, "mid"
+    counts, best = snapshot.totalCount, snapshot.activityFanEventProgress
+    counts.staffTrainCount, counts.activityFanEventCount, counts.activityRefreshCount = 100, 50, 3
+    counts.activityPromotionMinutes, best.bestScoreRankType, best.bestScoreRankPlus = 59, 6, 1
     snapshot.tutorials.add(tutorialType=2, step=1)
     snapshot.costumes.add(costumeId="costume")
     snapshot.emblems.add(emblemId="title")
@@ -97,6 +102,16 @@ def user():
     ("hierarchyDetailGradeId", {"hierarchyDetailGradeId": "top"}, False),
     ("highestSalary", {"highestSalaryGte": "5000"}, True), ("highestSalary", {"highestSalaryGte": "5001"}, False),
     ("photoShootTotalCount", {"countGte": 30}, True), ("photoShootTotalCount", {"countGte": 31}, False),
+    ("staffTrainTotalCount", {"countGte": 100}, True), ("staffTrainTotalCount", {"countGte": 101}, False),
+    ("activityFanEventTotalCount", {"countGte": 50}, True), ("activityFanEventTotalCount", {"countGte": 51}, False),
+    ("activityRefreshTotalCount", {"countGte": 3}, True), ("activityRefreshTotalCount", {"countGte": 4}, False),
+    ("activityPromotionTotalHours", {"hoursGte": 0}, True), ("activityPromotionTotalHours", {"hoursGte": 1}, False),
+    ("activityFanEventBestScoreRank", {"rankType": 6, "plus": 1}, True),
+    ("activityFanEventBestScoreRank", {"rankType": 5, "plus": 9}, True),
+    ("activityFanEventBestScoreRank", {"rankType": 6, "plus": 2}, False),
+    ("companyEnjoyCharacterLevelGte", {"characterId": "char", "levelGte": 2}, True),
+    ("companyEnjoyCharacterLevelGte", {"characterId": "char", "levelGte": 3}, False),
+    ("companyEnjoyCharacterLevelGte", {"characterId": "x", "levelGte": 1}, False),
 ])
 def test_each_supported_kind_and_its_negation(user, kind, value, expected):
     conditions = rule({kind: value}, negated=[{"notSatisfyCondition": {"conditionId": "root"}}])
@@ -140,6 +155,24 @@ def test_unknown_kinds_and_empty_settings_never_satisfy_even_when_negated(user):
     assert conditions.unsupported("root") == ("pvpOpen",) and conditions.unsupported("empty") == ("empty",)
     # A known answer decides the row whatever the unknown part would say.
     assert conditions.satisfied("mixed", user, NOON) and conditions.satisfied("reopened", user, NOON)
+
+
+@pytest.mark.parametrize("answer", [True, False, None])
+def test_a_feature_answers_what_the_original_server_decided(user, answer):
+    """Whether a season is open and the rows with one empty setting; None says that even the feature cannot know."""
+    class Season:
+        def answer(self, name, snapshot, now_ms):
+            assert (name, snapshot, now_ms) in (("pvpOpen", user, NOON), ("grade", user, NOON))
+            return answer
+    season = Season()
+    conditions = rule({"pvpOpen": {"isPvpOpen": True}}, grade=[{}], other=[{}], closed=[{"pvpOpen": {"isPvpOpen": False}}],
+                      no_season=[{"notSatisfyCondition": {"conditionId": "root"}}],
+                      no_grade=[{"notSatisfyCondition": {"conditionId": "grade"}}],
+                      owner=lambda name: season if name in ("pvpOpen", "grade") else None)
+    for name, expected in (("root", True), ("grade", True), ("closed", False), ("no_season", False), ("no_grade", False)):
+        assert conditions.satisfied(name, user, NOON) is (answer is not None and answer is expected), name
+        assert conditions.unsupported(name) == ()
+    assert not conditions.satisfied("other", user, NOON) and conditions.unsupported("other") == ("empty",)
 
 
 def test_first_hours_need_a_finished_opening_tutorial_and_grades_a_known_one(user):
@@ -198,3 +231,40 @@ def test_no_original_condition_raises():
         satisfied = {identity for identity in rows if conditions.satisfied(identity, snapshot, NOON)}
         assert satisfied and not satisfied & before_1970
     assert not any(conditions.unsupported(identity) for identity in before_1970)
+
+
+def test_rows_that_change_between_two_questions_are_seen(user):
+    """Judging one account again and again uses an index of its rows, which must never be older than the rows."""
+    conditions = rule({"clearMission": {"missionId": "b", "threshold": "1"}},
+                      first=[{"clearMission": {"missionId": "a", "threshold": "1"}}])
+    held = lambda name, snapshot=user: conditions.satisfied(name, snapshot, NOON)
+    for identity in ("a", "x", "y"):
+        user.missions.add(missionId=identity, progress=1)
+    assert held("first") and not held("root")
+    del user.missions[-1]
+    user.missions.add(missionId="b", progress=1)  # As many rows as before.
+    assert held("root") and held("first")
+    row = next(row for row in user.missions if row.missionId == "a")
+    row.progress = 0
+    assert not held("first")
+    user.missions.remove(row)
+    assert not held("first") and held("root")
+    user.missions.add(missionId="a", progress=1)
+    user.missions.add(missionId="a", progress=0)  # The first of two rows counts, as it always did.
+    assert held("first")
+    other = type(user)()
+    assert not held("root", other) and held("root")
+    del user.missions[:]
+    assert not held("root")
+
+
+@pytest.mark.parametrize("progress, open_", [(0, False), (1, False), (49, False), (50, True), (75, True)])
+def test_a_step_that_the_mission_does_not_have_means_its_first_one(user, progress, open_):
+    """The ladders of the office: "1" of a mission that begins at 50 million."""
+    conditions = rule({"clearMission": {"missionId": "ladder", "threshold": "1"}},
+                      stated=[{"clearMission": {"missionId": "ladder", "threshold": "75"}}])
+    conditions.catalog.loaded["Mission"] = [{"id": "ladder", "progresses": [{"threshold": "75"}, {"threshold": "50"}]}]
+    assert not conditions.satisfied("root", user, NOON)
+    user.missions.add(missionId="ladder", currentThreshold=50, progress=progress, statusType=1)
+    assert conditions.satisfied("root", user, NOON) is open_
+    assert conditions.satisfied("stated", user, NOON) is (progress >= 75)

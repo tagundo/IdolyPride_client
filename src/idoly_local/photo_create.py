@@ -9,6 +9,10 @@ until the game client has shown that it can save pictures.
 The masters give the abilities, their values and the qualities that a film
 states; captured accounts give names, places and the idol's reliability. The
 other odds are local rules, see docs/photo-saving.md.
+
+Story photos, outings and the goods case answer their own requests and use the
+same three steps: ``open_scene``, ``create_photos`` and, for a preview,
+``save_preview``. The daily report asks ``check_album`` and draws with ``traits``.
 """
 from __future__ import annotations
 
@@ -19,13 +23,16 @@ from typing import NamedTuple
 from uuid import uuid4
 
 from . import grants
+from .client_errors import ClientError, ClientRefusal
 from .feature_context import Feature
 from .media_panorama import MediaPanorama, prepare_media_panorama
 from .media_scenes import prepare_media_scenes
 from .panorama_rules import UNLOCK_CONDITION as PANORAMA_CONDITION
+from .photo_rules import ability_value
 from .photo_shooting import RESERVED_IMAGE_COUNT, PhotoSceneAccess, PhotoShootings, reserve_photo_image_ids
-from .photo_store import MAX_PICTURES, SHOOTING_RESERVE, THUMBNAIL, USER_IMAGE, names, picture_names, picture_urls
+from .photo_store import MAX_PICTURES, SHOOTING_RESERVE, THUMBNAIL, USER_IMAGE, album, names, picture_urls
 from .rpc import RpcCode, RpcFailure
+from .runtime_facts import Text
 
 _LIST, _PANORAMA_LIST = "/api.Photo/ListShooting", "/api.PhotoPanorama/List"
 _CHECK, _CREATE = "/api.Photo/CheckShooting", "/api.Photo/CreateShootings"
@@ -33,11 +40,10 @@ _POSE_CHECK, _POSE_CREATE = "/api.Photo/CheckExpressionShooting", "/api.Photo/Cr
 _PANORAMA_CHECK, _PANORAMA_CREATE = "/api.PhotoPanorama/CheckShooting", "/api.PhotoPanorama/CreateShootings"
 _OUTING_CHECK, _OUTING_CREATE = "/api.Photo/CheckExcursionShooting", "/api.Photo/CreateExcursionShootings"
 _TUTORIAL_CREATE = "/api.Tutorial/CreateShooting"
-_LISTS = frozenset((_LIST, _PANORAMA_LIST))
 _CREATES = frozenset((_CREATE, _POSE_CREATE, _PANORAMA_CREATE, _OUTING_CREATE, _TUTORIAL_CREATE))
 _SCENES = frozenset((_CHECK, _POSE_CHECK, _PANORAMA_CHECK, _CREATE, _POSE_CREATE, _PANORAMA_CREATE))
-# The media account lists its open scenes elsewhere. Outings exist only there.
-_ROUTES = {False: _SCENES | _LISTS | {_TUTORIAL_CREATE}, True: _SCENES | {_OUTING_CHECK, _OUTING_CREATE}}
+# The media account lists its open scenes elsewhere. outings.py answers the outings of the ordinary one.
+_ROUTES = {False: _SCENES | {_LIST, _PANORAMA_LIST, _TUTORIAL_CREATE}, True: _SCENES | {_OUTING_CHECK, _OUTING_CREATE}}
 # FunctionLock types of the photo, pose and 360 LIVE scenes.
 _LOCKS = {_CHECK: 16, _CREATE: 16, _TUTORIAL_CREATE: 16, _POSE_CHECK: 47, _POSE_CREATE: 47,
           _PANORAMA_CHECK: 49, _PANORAMA_CREATE: 49}
@@ -65,10 +71,36 @@ STATED_QUALITY = {
 QUALITIES = {1: (10, 25), 2: (20, 40), 3: (35, 60), 4: (60, 100), 5: (90, 120), 6: (105, 130), 7: (115, 140),
              8: (125, 150), 9: (135, 160)}
 RARITY_WEIGHTS = {1: 50, 2: 25, 3: 15, 4: 7, 5: 3}
+# The official server put photos over the limit into the gift box. The one here cannot hold them, so an album
+# at its limit opens no scene. Photos of a scene that has begun are kept, and a larger album stays as it is.
+_FULL = Text("フォトの所持数が上限に達しています。フォトを売却するか、所持数の上限を増やしてください。",
+             "포토 보유 수가 한도에 도달했습니다. 포토를 판매하거나 보유 한도를 늘려 주세요.",
+             "Your album is full. Sell photos or raise its limit.")
+_TOO_LARGE = Text("フォトの画像がアカウントのバックアップ(ZIP)に入る大きさの上限に近づいています。フォトを売却してください。",
+                  "포토 이미지가 계정 백업(ZIP)에 담을 수 있는 크기에 거의 찼습니다. 포토를 판매해 주세요.",
+                  "The pictures of your photos are about to outgrow an account backup (ZIP). Sell some photos.")
 
 
 def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
     raise RpcFailure(code, "Local photo: " + reason)
+
+
+def refuse(context, text: Text, reason: str, code=RpcCode.FAILED_PRECONDITION):
+    """Refuse what the game offers although it cannot be done: it shows the text and returns to Home (0x4771bc4).
+
+    The action "continue" would not do: the game then enters the scene (0x59b902c), or reports a sale that did
+    not happen (0x594ec94).
+    """
+    raise ClientRefusal(code, "Local photo: " + reason, ClientError.CONDITION_INVALID,
+                        message=context.runtime.text(text))
+
+
+def album_limit(context, user) -> int | None:
+    """How many photos the album may have, as the game shows it (0x47991a8), or None where no master says it."""
+    setting = context.catalog.setting()
+    if "photoDefaultLimit" not in setting:
+        return None
+    return setting["photoDefaultLimit"] + setting["photoLimitExtendAmount"] * user.photoLimitExtendedCount
 
 
 def check_photos(document) -> None:
@@ -79,15 +111,28 @@ def check_photos(document) -> None:
 
 
 class Shot(NamedTuple):
+    """One uploaded picture that becomes a photo, as the request names it."""
+
     image: str
     film: str  # Empty for the tutorial, whose request names none.
-    idol: str  # The idol who takes most of the picture; empty when nobody is in it.
+    idol: str  # The idol who takes most of the picture. Empty means the first of the cast, if there is one.
 
 
 class Scene(NamedTuple):
+    """What the photos of one request share."""
+
     place: str
     event: str
-    cast: tuple[str, ...]
+    cast: tuple[str, ...]  # The idols who are in every picture, for the missions about them.
+
+
+def _shots(request, path) -> list[Shot]:
+    if path == _TUTORIAL_CREATE:
+        return [Shot(request.photoImageId, "", request.mainCharacterId)]
+    if path == _OUTING_CREATE:
+        return [Shot(row.photoImageId, row.itemId, request.characterId) for row in request.createExcursionShootingParams]
+    rows = request.createExpressionShootingParams if path == _POSE_CREATE else request.createShootingParams
+    return [Shot(row.photoImageId, row.itemId, row.mainCharacterId) for row in rows]
 
 
 class PhotoCreation(Feature):
@@ -117,8 +162,9 @@ class PhotoCreation(Feature):
         return pictures if self._complete and pictures is not None and pictures.ready else None
 
     @property
-    def home_snapshot(self):
-        return not self.context.media_mode
+    def can_save(self) -> bool:
+        """Whether the game client can save pictures. Without that no photo can be made, whatever it costs."""
+        return self._pictures is not None
 
     @property
     def tutorials(self):
@@ -136,28 +182,92 @@ class PhotoCreation(Feature):
     # Requests.
 
     def handle(self, path, plain, request_id):
-        media = self.context.media_mode
-        if path not in _ROUTES[media] or path not in self.context.schema.methods:
+        if path not in _ROUTES[self.context.media_mode] or path not in self.context.schema.methods:
             return None
+        if path in _CREATES:
+            return self.create_photos(path, plain, request_id, lambda request: _shots(request, path), self._scene)
+        if path == _PANORAMA_LIST:  # Opens no scene, so it needs no ids.
+            return self.context.mutate(path, plain, self._list) if self._pictures is not None else None
+        if path == _LIST:
+            return self.open_scene(path, plain, self._list, shooting=False)
+        return self.open_scene(path, plain, self._scene)
+
+    # What every feature with photos shares. All three answer None while the game client cannot save pictures.
+
+    def open_scene(self, path, plain, check, *, shooting=True) -> bytes | None:
+        """Answer the request before a scene with the ids of its next pictures.
+
+        ``check(tx)`` refuses a scene that is not open and fills the reply. With
+        ``shooting=False`` it is only a page that must know the ids, as the list
+        of scenes and the first page of the goods case: a full album opens it.
+        """
         pictures = self._pictures
         if pictures is None:
             return None
-        try:
-            slot = pictures.folder.slot()
-        except (OSError, ValueError):
-            _fail("the picture storage is unavailable")
-        with pictures.lock:
-            if path not in _CREATES:
-                def change(tx):
-                    self._list(tx) if path in _LISTS else self._scene(tx)
-                    self._prepare(tx, pictures, slot)
+        slot = self._slot(pictures)
 
-                return self.context.mutate(path, plain, change)
-            reply = self.context.mutate(path, plain, lambda tx: self._create(tx, pictures, slot),
+        def change(tx):
+            check(tx)
+            if shooting:
+                self.check_album(tx, RESERVED_IMAGE_COUNT)
+                self._room(tx, pictures, RESERVED_IMAGE_COUNT, SHOOTING_RESERVE)
+            self._reserve(tx, pictures, slot)
+            if self.context.media_mode:
+                self._stock(tx)
+
+        with pictures.lock:
+            return self.context.mutate(path, plain, change)
+
+    def create_photos(self, path, plain, request_id, shots, scene) -> bytes | None:
+        """Turn uploads into photos of the album, each for its film.
+
+        ``shots(request)`` lists the Shot rows of the request. ``scene(tx)``
+        checks it as ``check`` did before the scene, also the films it does not
+        allow, and names the Scene. The reply needs ``photos``.
+        """
+        pictures = self._pictures
+        if pictures is None:
+            return None
+        slot = self._slot(pictures)
+        with pictures.lock:
+            reply = self.context.mutate(path, plain, lambda tx: self._create(tx, pictures, slot, shots, scene),
                                         request_id=request_id, receipt=True)
             # Also for the stored reply of a repeated request: the first try may have ended before this.
-            pictures.finish(self._shots(self.context.request(path, plain), path, images_only=True))
+            pictures.finish([shot.image for shot in shots(self.context.request(path, plain))])
         return reply
+
+    def save_preview(self, path, plain, request_id, image, change) -> bytes | None:
+        """Save something whose preview the game has uploaded, as a goods case.
+
+        ``image(request)`` is the reserved id of a first preview, or empty when
+        the picture under the old id was replaced. ``change(tx)`` puts the id into
+        ``thumbnailAssetId``, which makes it one of the pictures of the account.
+        """
+        pictures = self._pictures
+        if pictures is None:
+            return None
+        slot = self._slot(pictures)
+        images = [identity] if (identity := image(self.context.request(path, plain))) else []
+
+        def run(tx):
+            if images:
+                self._arrived(tx, pictures, images)
+                self._room(tx, pictures, 0, 0, images)
+            change(tx)
+            if images:
+                self._used(tx, pictures, slot, images)
+
+        with pictures.lock:
+            reply = self.context.mutate(path, plain, run, request_id=request_id, receipt=True)
+            pictures.finish(images)
+        return reply
+
+    @staticmethod
+    def _slot(pictures) -> str:
+        try:
+            return pictures.folder.slot()
+        except (OSError, ValueError):
+            _fail("the picture storage is unavailable")
 
     def fill_home(self, home, snapshot):
         """The pose screen reads its scenes from here, as in the official Home reply."""
@@ -217,6 +327,7 @@ class PhotoCreation(Feature):
     def _list(self, tx):
         if tx.path == _LIST:
             self._shootings._list(tx.response, self._access(tx.snapshot, tx.now_ms))
+            self._poses(tx)
             if self._unlocked(tx, _LOCKS[_CHECK]) and not self._finished(tx, _TUTORIAL):
                 self._visits += 1
             return
@@ -227,9 +338,7 @@ class PhotoCreation(Feature):
                                    order=scene.order, isUnlocked=unlocked, unlockConditionId=PANORAMA_CONDITION)
 
     def _unlocked(self, tx, lock):
-        rows = self.context.catalog.rows("FunctionLock", required=True)
-        condition = next((row["unlockConditionId"] for row in rows if row["type"] == lock), None)
-        return condition is not None and self.context.conditions.satisfied(condition, tx.snapshot, tx.now_ms)
+        return self.context.conditions.function_open(lock, tx.snapshot, tx.now_ms)
 
     def _named(self, table, identity):
         return self.context.catalog.ids(table, required=True)[identity]["name"].replace("\n", "")
@@ -239,6 +348,10 @@ class PhotoCreation(Feature):
         request, path, snapshot = tx.request, tx.path, tx.snapshot
         if not self.context.media_mode and not self._unlocked(tx, _LOCKS[path]):
             _fail("this kind of shooting is not open yet")
+        if path == _TUTORIAL_CREATE:
+            setting = self.context.catalog.setting()
+            return Scene(self._named("PhotoQuestStage", setting["tutorialPhotoShootingStageId"]), "ライブ",
+                         tuple(setting["tutorialPhotoShootingCharacterIds"]))
         cast = tuple(getattr(request, "characterIds", ()))
         if path in (_CHECK, _CREATE):
             activity = self._shootings._scene(request, self._access(snapshot, tx.now_ms))
@@ -273,28 +386,47 @@ class PhotoCreation(Feature):
         return any(row.tutorialType == kind and row.step >= 1 for row in tx.snapshot.tutorials)
 
     @staticmethod
-    def _room(tx, pictures, shots, size, images=()):
-        """Refuse photos that the album, or a ZIP of this account, could not hold any more.
+    def check_album(tx, photos):
+        """Refuse so many new photos once the album has reached its limit; returns what is in it.
 
-        An album that no ZIP can hold would end every further backup, and no route here deletes a photo.
+        For whoever adds photos without a picture of the player, as the daily report. The others are checked here.
         """
-        photos = tx.snapshot.photos
-        if len(photos) + shots > MAX_PHOTOS:
-            _fail("the album is full", RpcCode.RESOURCE_EXHAUSTED)
-        wanted = picture_names(photos).union(*map(names, images))
-        if pictures.folder.size(wanted) + size > MAX_PICTURES:
-            _fail("the pictures would no longer fit into an account ZIP", RpcCode.RESOURCE_EXHAUSTED)
+        limit = album_limit(tx.context, tx.snapshot.user)
+        if limit is not None and len(tx.snapshot.photos) >= limit:
+            refuse(tx.context, _FULL, "the album has reached its limit", RpcCode.RESOURCE_EXHAUSTED)
+        return PhotoCreation._owned(tx, photos)
 
-    def _prepare(self, tx, pictures, slot):
-        """What the client must hold before it opens a scene."""
-        if tx.path not in _LISTS:
-            self._room(tx, pictures, RESERVED_IMAGE_COUNT, SHOOTING_RESERVE)
-        if tx.path != _PANORAMA_LIST:
-            self._reserve(tx, pictures, slot)
-        if self.context.media_mode:
-            self._stock(tx)
-        elif tx.path == _LIST:
-            self._poses(tx)
+    @staticmethod
+    def _owned(tx, photos):
+        """The pictures of the account. So many new photos must still fit into the list of an account ZIP."""
+        owned = album(tx.snapshot, tx.load)
+        if len(tx.snapshot.photos) + len(owned.kept) + photos > MAX_PHOTOS:
+            refuse(tx.context, _FULL, "the album is full", RpcCode.RESOURCE_EXHAUSTED)
+        return owned
+
+    def _room(self, tx, pictures, shots, size, images=()):
+        """Refuse photos that a ZIP of this account could not hold any more, because no backup could be made then."""
+        wanted = self._owned(tx, shots).names.union(*map(names, images))
+        if pictures.folder.size(wanted) + size > MAX_PICTURES:
+            refuse(tx.context, _TOO_LARGE, "the pictures would no longer fit into an account ZIP",
+                   RpcCode.RESOURCE_EXHAUSTED)
+
+    @staticmethod
+    def _arrived(tx, pictures, images):
+        """Refuse pictures that the account did not reserve or the game has not uploaded."""
+        reserved = set(tx.snapshot.user.nextPhotoImageIds)
+        if any(image not in reserved for image in images):
+            _fail("a shot does not use a reserved picture id")
+        if not all(pictures.complete(image) for image in images):
+            _fail("a picture has not been uploaded")
+
+    def _used(self, tx, pictures, slot, images):
+        """These ids belong to something now, so the next uploads get others."""
+        user = tx.snapshot.user
+        remaining = [identity for identity in user.nextPhotoImageIds if identity not in images]
+        del user.nextPhotoImageIds[:]
+        user.nextPhotoImageIds.extend(remaining)
+        self._reserve(tx, pictures, slot)
 
     def _reserve(self, tx, pictures, slot):
         """Fill the ids of the next uploads and send them.
@@ -349,42 +481,21 @@ class PhotoCreation(Feature):
 
     # Photos.
 
-    @staticmethod
-    def _shots(request, path, *, images_only=False):
-        if path == _TUTORIAL_CREATE:
-            shots = [Shot(request.photoImageId, "", request.mainCharacterId)]
-        elif path == _OUTING_CREATE:
-            shots = [Shot(row.photoImageId, row.itemId, request.characterId)
-                     for row in request.createExcursionShootingParams]
-        else:
-            rows = request.createExpressionShootingParams if path == _POSE_CREATE else request.createShootingParams
-            shots = [Shot(row.photoImageId, row.itemId, row.mainCharacterId) for row in rows]
-        return [shot.image for shot in shots] if images_only else shots
-
-    def _create(self, tx, pictures, slot):
+    def _create(self, tx, pictures, slot, shots, scene):
         snapshot, media, catalog = tx.snapshot, self.context.media_mode, self.context.catalog
         tutorial = tx.path == _TUTORIAL_CREATE
-        shots = self._shots(tx.request, tx.path)
+        shots = shots(tx.request)
         images = [shot.image for shot in shots]
         if not 0 < len(shots) <= RESERVED_IMAGE_COUNT or len(set(images)) != len(images):
             _fail("one to twenty different shots are required", RpcCode.INVALID_ARGUMENT)
-        reserved = list(snapshot.user.nextPhotoImageIds)
-        if any(image not in reserved for image in images):
-            _fail("a shot does not use a reserved picture id")
-        if not all(pictures.complete(image) for image in images):
-            _fail("a picture has not been uploaded")
+        self._arrived(tx, pictures, images)
         self._room(tx, pictures, len(shots), 0, images)
+        scene = scene(tx)
         if tutorial:
-            if not self._unlocked(tx, _LOCKS[tx.path]):
-                _fail("this kind of shooting is not open yet")
-            setting = catalog.setting()
-            film = setting["tutorialPhotoShootingItemId"]
-            shots = [shot._replace(film=film) for shot in shots]
-            scene = Scene(self._named("PhotoQuestStage", setting["tutorialPhotoShootingStageId"]), "ライブ",
-                          tuple(setting["tutorialPhotoShootingCharacterIds"]))
-        else:
-            scene = self._scene(tx)
+            shots = [shot._replace(film=catalog.setting()["tutorialPhotoShootingItemId"]) for shot in shots]
         shots = [shot._replace(idol=shot.idol or next(iter(scene.cast), "")) for shot in shots]
+        # A guest (guest_performers) is no idol of the account: her photo belongs to nobody, as that of a movie.
+        shots = [shot._replace(idol="") if "-guest-" in shot.idol else shot for shot in shots]
         films, idols = catalog.ids("Item", required=True), catalog.ids("Character", required=True)
         if any(shot.idol and shot.idol not in idols for shot in shots):
             _fail("unknown idol", RpcCode.INVALID_ARGUMENT)
@@ -404,17 +515,14 @@ class PhotoCreation(Feature):
                 focusCharacterId=shot.idol, **traits)
             tx.touch(photo)
             (tx.response.photo if tutorial else tx.response.photos.add()).CopyFrom(photo)
-        remaining = [identity for identity in reserved if identity not in images]
-        del snapshot.user.nextPhotoImageIds[:]
-        snapshot.user.nextPhotoImageIds.extend(remaining)
-        self._reserve(tx, pictures, slot)
+        self._used(tx, pictures, slot, images)
         snapshot.totalCount.photoShootCount += len(shots)
         tx.touch(snapshot.totalCount)
         if tutorial:
             self._finish_tutorial(tx)
         else:
             self._trust(tx, Counter(shot.idol for shot in shots))
-        tx.emit("photo_shoot", count=len(shots))
+        tx.emit("photo_shoot", count=len(shots), character_ids=tuple(dict.fromkeys(filter(None, scene.cast))))
 
     @staticmethod
     def _finish_tutorial(tx):
@@ -434,37 +542,53 @@ class PhotoCreation(Feature):
                 tx.touch(row)
 
     def _draw(self, film, idol, snapshot, now_ms):
-        """Rarity, quality and abilities of one new photo."""
-        catalog, only_idol = self.context.catalog, film.get("isPhotoShootingCharacterOnly") is True
+        """Rarity, quality and abilities of a photo from this film."""
         if film["id"] in STATED_QUALITY:
             rarity, level = 5, STATED_QUALITY[film["id"]]
         else:
             rarity, = self.rng.choices(list(RARITY_WEIGHTS), RARITY_WEIGHTS.values())
             level = self._quality(film, snapshot.user.managerLevel)
-        prefix = "pab-set-sk-phot-" + idol.removeprefix("char-") + "-idol-"
-        sets = [row for row in catalog.rows("PhotoAbilitySet", required=True)
-                if row["photoRarity"] == rarity and row["limited"] is only_idol
-                and (not only_idol or row["id"].startswith(prefix))]
+        return self.traits(snapshot, now_ms, rarity, level, idol,
+                           only_idol=film.get("isPhotoShootingCharacterOnly") is True)
+
+    def traits(self, snapshot, now_ms, rarity, level, idol="", *, only_idol=False) -> dict:
+        """The fields of a UserPhoto that are drawn: one ability set of this rarity, with the values of this quality.
+
+        ``only_idol`` draws from the sets of idol photos, which only that idol can wear.
+        """
+        sets = self.idol_sets(rarity, idol) if only_idol else self.common_sets(rarity)
         if not sets:
-            _fail("this film has no photo for the idol")
-        masters = catalog.ids("PhotoAbility", required=True)
-        abilities = []
-        for identity in self.rng.choice(sets)["photoAbilityIds"]:
+            _fail("no photo of this kind has abilities for the idol")
+        return {"rarity": rarity, "level": level, "characterIds": [idol] if only_idol else [],
+                "abilities": self.abilities(snapshot, now_ms, self.rng.choice(sets), level)}
+
+    def common_sets(self, rarity) -> list[dict]:
+        """The ability sets that every photo of this rarity can have."""
+        return [row for row in self.context.catalog.rows("PhotoAbilitySet", required=True)
+                if row["photoRarity"] == rarity and not row["limited"]]
+
+    def idol_sets(self, rarity, idol) -> list[dict]:
+        """The sets of the photos that only this idol can wear."""
+        prefix = "pab-set-sk-phot-" + idol.removeprefix("char-") + "-idol-"
+        return [row for row in self.context.catalog.rows("PhotoAbilitySet", required=True)
+                if row["photoRarity"] == rarity and row["limited"] and idol and row["id"].startswith(prefix)]
+
+    def abilities(self, snapshot, now_ms, chosen, level) -> list[dict]:
+        """The abilities of a set at this quality, each with a grade of its own."""
+        catalog = self.context.catalog
+        masters, result = catalog.ids("PhotoAbility", required=True), []
+        for identity in chosen["photoAbilityIds"]:
             master = masters[identity]
-            value = next((row["value"] for row in master["photoAbilityLevels"] if row["level"] == level), None)
-            if value is None:
-                _fail("an ability has no value for this quality")
-            grade = self.rng.choice(master["photoAbilityGrades"])
-            ability = {"photoAbilityId": identity, "grade": grade["grade"], "isAvailable": True,
-                       "effectValue": int(value) * grade["bonusPermil"] // 1000 + grade["bonusValue"]}
-            if only_idol and master["abilityType"] == _PASSIVE_SKILL:
+            grade = self.rng.choice(master["photoAbilityGrades"])["grade"]
+            ability = {"photoAbilityId": identity, "grade": grade, "isAvailable": True,
+                       "effectValue": ability_value(master, level, grade)}
+            if chosen["limited"] and master["abilityType"] == _PASSIVE_SKILL:
                 mission = catalog.ids("Mission", required=True)[_IDOL_MISSION]
                 ability["missionId"] = _IDOL_MISSION
                 ability["isAvailable"] = all(self.context.conditions.satisfied(target, snapshot, now_ms)
                                              for target in mission["targetIds"])
-            abilities.append(ability)
-        return {"rarity": rarity, "level": level, "abilities": abilities,
-                "characterIds": [idol] if only_idol else []}  # Only this idol can wear an idol photo.
+            result.append(ability)
+        return result
 
     def _quality(self, film, manager_level):
         if film["type"] == _LEVEL_FILM:

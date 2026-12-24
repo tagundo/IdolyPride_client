@@ -24,8 +24,7 @@ def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
 
 def function_open(tx, lock: int) -> bool:
     """True when the original FunctionLock of this type is open for the account."""
-    rows = [row for row in tx.context.catalog.rows("FunctionLock", required=True) if row["type"] == lock]
-    return len(rows) == 1 and tx.context.conditions.satisfied(rows[0]["unlockConditionId"], tx.snapshot, tx.now_ms)
+    return tx.context.conditions.function_open(lock, tx.snapshot, tx.now_ms)
 
 
 class CardGrowth(Feature):

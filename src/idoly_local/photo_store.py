@@ -4,12 +4,15 @@ The game client uploads each shot as a JPEG and a thumbnail named ``<id>_t``
 before it asks for the photo, and reads both back by the same names. The
 account decides what a name means: an id of ``user.nextPhotoImageIds`` waits for
 its photo, and the ``assetId`` of a photo is final, because the game caches a
-picture by its address. See docs/photo-saving.md.
+picture by its address. The preview of a goods case keeps its id, and every later
+save of the case uploads another picture under it. The files of a sold photo go
+as soon as nothing shows them and no restore point needs them. See docs/photo-saving.md.
 """
 from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +21,7 @@ import sqlite3
 import stat
 import threading
 import time
+from typing import NamedTuple
 
 ROUTE = "/client/photo-images"
 ADDRESS = "http://127.0.0.1:8080" + ROUTE  # The one address that the game client accepts for a picture.
@@ -44,10 +48,31 @@ def names(identity: str) -> tuple[str, str]:
     return identity, identity + THUMBNAIL
 
 
-def picture_names(photos) -> set[str]:
-    """The names of all pictures that belong to these photos of an account."""
-    taken = {photo.assetId for photo in photos if photo.imageType == USER_IMAGE}
-    return {name for identity in taken for name in names(identity) if valid_name(name)}
+class Album(NamedTuple):
+    """The picture ids of one account."""
+
+    photos: frozenset[str]  # Of the photos in ``User.Get``,
+    kept: frozenset[str]  # of photos that a feature document holds,
+    cases: frozenset[str]  # and of the goods cases, whose pictures are replaced.
+
+    @property
+    def names(self) -> set[str]:
+        """The names of all files that belong to the account."""
+        return {name for identity in self.photos | self.kept | self.cases for name in names(identity) if valid_name(name)}
+
+
+def album(snapshot, load) -> Album:
+    """What an account shows and keeps; ``load(name)`` reads one of its feature documents."""
+    photos = frozenset(photo.assetId for photo in snapshot.photos if photo.imageType == USER_IMAGE and photo.assetId)
+    rows = snapshot.showcases if "showcases" in snapshot.DESCRIPTOR.fields_by_name else ()
+    kept = _kept(load) - photos
+    return Album(photos, kept, frozenset(row.thumbnailAssetId for row in rows if row.thumbnailAssetId) - photos - kept)
+
+
+def _kept(load) -> frozenset[str]:
+    from .feature_context import kept_pictures  # Both modules use this one.
+    from .feature_routes import FEATURES
+    return frozenset(kept_pictures(FEATURES, load))
 
 
 def limit(name: str) -> int:
@@ -88,6 +113,7 @@ class PictureFolder:
         photo-images/<normal or media>/<sha256 of the profile>/<name>.jpg  a picture of a photo; never changed
                                                       .../incoming/<name>.jpg  an upload that waits for its photo
                                                       .../slot  an identity, renewed when another account moves in
+                                                      .../sold  ids of sold photos whose files may still be here
     """
 
     def __init__(self, root, media_mode: bool, profile: str):
@@ -119,6 +145,11 @@ class PictureFolder:
         """Store an upload. It replaces an earlier one, never the picture of a photo."""
         self._write(self.incoming / (name + ".jpg"), raw)
 
+    def replace(self, name: str, raw: bytes) -> None:
+        """Store another preview of a goods case at its final place."""
+        (self.incoming / (name + ".jpg")).unlink(missing_ok=True)
+        self._write(self.path / (name + ".jpg"), raw)
+
     @staticmethod
     def _regular(path):
         try:
@@ -148,15 +179,18 @@ class PictureFolder:
         """How many bytes the pictures with these names take, as far as they are on this device."""
         return sum(path.stat().st_size for path in map(self.find, wanted) if path is not None)
 
-    def finish(self, identities) -> None:
-        """Move the uploads of these photos to their final place; safe to repeat."""
+    def finish(self, identities, cases=frozenset()) -> None:
+        """Move the uploads of these photos to their final place; safe to repeat.
+
+        Only the preview of a goods case, one of ``cases``, may replace a file that is there.
+        """
         moved = False
         for identity in identities:
             for name in names(identity):
                 waiting = self.incoming / (name + ".jpg")
                 if not self._regular(waiting):
                     continue
-                if self.saved(name) is not None:
+                if self.saved(name) is not None and identity not in cases:
                     waiting.unlink()
                 else:
                     os.replace(waiting, self.path / waiting.name)
@@ -176,6 +210,27 @@ class PictureFolder:
             pass
         finally:
             os.close(descriptor)
+
+    def sold(self) -> set[str]:
+        """The ids that ``mark_sold`` has noted and nobody has dealt with."""
+        path = self.path / "sold"
+        try:
+            noted = json.loads(path.read_bytes()) if self._regular(path) else []
+        except (OSError, ValueError):
+            return set()
+        return {identity for identity in noted if valid_name(identity)} if type(noted) is list else set()
+
+    def mark_sold(self, identities) -> None:
+        """Note the ids before their photos go, so that an interrupted sale is finished at the next start."""
+        self._write(self.path / "sold", json.dumps(sorted(self.sold() | set(identities))).encode("ascii"))
+
+    def drop(self, wanted) -> None:
+        """Remove the files with these names for good, and then the note of ``mark_sold``."""
+        for name in wanted:
+            (self.path / (name + ".jpg")).unlink(missing_ok=True)
+            (self.incoming / (name + ".jpg")).unlink(missing_ok=True)
+        self._sync()
+        (self.path / "sold").unlink(missing_ok=True)
 
     def waiting(self) -> list[tuple[str, Path]]:
         """Names and files of all uploads; an empty name marks the rest of a broken write."""
@@ -203,15 +258,17 @@ class PictureFolder:
 
 
 def field_numbers(schema) -> tuple[int, ...] | None:
-    """Where ``User.Get`` keeps the picture ids, or None for a schema without them."""
+    """Where ``User.Get`` keeps the picture ids, or None for a schema without them; the last two may be 0."""
     fields = schema.response_type(_USER).DESCRIPTOR.fields_by_name
     if "photos" not in fields or "user" not in fields:
         return None
     user, photo = (fields[name].message_type.fields_by_name for name in ("user", "photos"))
     if "nextPhotoImageIds" not in user or not {"assetId", "imageType"} <= set(photo.keys()):
         return None
+    cases = fields["showcases"] if "showcases" in fields else None
     return (fields["user"].number, user["nextPhotoImageIds"].number, fields["photos"].number,
-            photo["assetId"].number, photo["imageType"].number)
+            photo["assetId"].number, photo["imageType"].number,
+            *((cases.number, cases.message_type.fields_by_name["thumbnailAssetId"].number) if cases is not None else (0, 0)))
 
 
 def _fields(raw):
@@ -253,6 +310,35 @@ def _fields(raw):
         raise ValueError("photo_account_malformed")
 
 
+def picture_ids(numbers, raw) -> tuple[set[str], set[str], set[str]]:
+    """Reserved ids, pictures of photos and previews of goods cases in a serialized ``User.Get``.
+
+    Read from the wire with ``field_numbers``: the pure-Python protobuf of the phone apps needs too
+    long for a whole account between two uploads, or for each of many restore points.
+    """
+    user, reserved_ids, photos, asset, kind, showcases, thumbnail = numbers
+    reserved, taken, cases = set(), set(), set()
+    for number, value in _fields(raw):
+        if number == user:
+            reserved |= {entry.decode("utf-8") for key, entry in _fields(value) if key == reserved_ids}
+        elif number == photos:
+            photo = dict(_fields(value))
+            if photo.get(kind) == USER_IMAGE and photo.get(asset):
+                taken.add(photo[asset].decode("utf-8"))
+        elif number == showcases:
+            cases |= {entry.decode("utf-8") for key, entry in _fields(value) if key == thumbnail and entry}
+    return reserved, taken, cases
+
+
+def stored_names(schema, raw, load) -> set[str]:
+    """The names of all files that belong to an account, as ``Album.names``, of its serialized ``User.Get``."""
+    numbers = field_numbers(schema)
+    if numbers is None:
+        return set()
+    _reserved, photos, cases = picture_ids(numbers, raw)
+    return Album(photos, _kept(load), cases).names
+
+
 class PictureFiles:
     """What the asset server receives and serves, and what ``photo_create`` needs to know.
 
@@ -263,6 +349,9 @@ class PictureFiles:
     def __init__(self, root, state, schema, profile, media_mode=False, *, log=None):
         self.folder = PictureFolder(root, media_mode, profile)
         self.lock = threading.RLock()
+        self._root, self._mode = root, "media" if media_mode else "normal"
+        self._sold: set[str] = set()  # As the note on the disk, which a full disk may refuse.
+        self._restorable = {}  # What each restore point needs; one never changes.
         self.asked = False  # The running game client has both photo hooks.
         self._state, self._schema, self._profile = state, schema, profile
         self._log = log if log is not None else lambda message: None
@@ -296,11 +385,7 @@ class PictureFiles:
         return self.asked or (self.folder.base / "client-can-save").is_file()
 
     def _account(self):
-        """The reserved ids and the pictures of the account's photos.
-
-        Read from the wire: the pure-Python protobuf of the phone apps needs too
-        long for a whole account between two uploads.
-        """
+        """The reserved ids, the final pictures and the previews of goods cases."""
         try:
             saved = self._state.snapshot(self._profile)
         except sqlite3.Error:  # For example a full disk. The upload still needs an answer.
@@ -309,16 +394,9 @@ class PictureFiles:
             raise ValueError("photo_account_unavailable")
         raw = saved[0]
         if self._seen is None or self._seen[0] != raw:
-            user, reserved_ids, photos, asset, kind = self._numbers
-            reserved, used = set(), set()
-            for number, value in _fields(raw):
-                if number == user:
-                    reserved |= {entry.decode("utf-8") for key, entry in _fields(value) if key == reserved_ids}
-                elif number == photos:
-                    photo = dict(_fields(value))
-                    if photo.get(kind) == USER_IMAGE and photo.get(asset):
-                        used.add(photo[asset].decode("utf-8"))
-            self._seen = raw, frozenset(reserved - used), frozenset(used)
+            reserved, used, cases = picture_ids(self._numbers, raw)
+            used |= _kept(lambda name: self._state.feature_state(self._profile, name, self._schema.fingerprint))
+            self._seen = raw, frozenset(reserved - used - cases), frozenset(used), frozenset(cases - used)
         return self._seen[1:]
 
     @staticmethod
@@ -332,10 +410,10 @@ class PictureFiles:
         """Store one upload and return the HTTP status and a small answer."""
         with self.lock:
             try:
-                reserved, used = self._account()
+                reserved, used, cases = self._account()
             except (ValueError, UnicodeError):
                 return 503, {"error": "photo_account_unavailable"}
-            identity = self._identity(name, reserved | used)
+            identity = self._identity(name, reserved | used | cases)
             if identity is None:
                 return 404, {"error": "photo_image_unknown"}
             try:
@@ -343,7 +421,9 @@ class PictureFiles:
             except ValueError:
                 return 400, {"error": "photo_image_broken"}
             try:
-                if identity in used or self.folder.saved(name) is not None:
+                if identity in cases:
+                    self.folder.replace(name, raw)
+                elif identity in used or self.folder.saved(name) is not None:
                     if self.folder.read(name) != raw:
                         return 409, {"error": "photo_image_exists"}
                 else:
@@ -362,10 +442,10 @@ class PictureFiles:
         path = self.folder.saved(name)
         if path is None and self.folder.find(name) is not None:
             try:
-                used = self._account()[1]
+                _reserved, used, cases = self._account()
             except (ValueError, UnicodeError):
                 return None
-            path = self.folder.find(name) if self._identity(name, used) is not None else None
+            path = self.folder.find(name) if self._identity(name, used | cases) is not None else None
         return path
 
     # The account.
@@ -381,21 +461,54 @@ class PictureFiles:
         except OSError:
             self._log("Photo pictures stay in the upload folder until the next start")
 
+    def selling(self, identities) -> None:
+        """Call before the photos with these pictures leave the account, and ``drop_sold`` after that."""
+        if not identities:
+            return
+        self._sold.update(identities)
+        try:
+            self.folder.mark_sold(identities)
+        except (OSError, ValueError):
+            self._log("Pictures of sold photos could not be noted")
+
+    def drop_sold(self) -> None:
+        """Remove the pictures of sold photos that nothing shows and no restore point needs.
+
+        A restore point carries no pictures, so those of its photos stay. While
+        an account is exported, copied or replaced, everything stays until the next sale or
+        start. A sale that failed has left its photos in the account.
+        """
+        with self.lock:
+            sold = self._sold | self.folder.sold()
+            if not sold:
+                return
+            from .account_manager import AccountManager  # That module uses this one.
+            try:
+                manager = AccountManager(self._root, schema=self._schema)
+                with manager.restorable_pictures(self._mode, self._profile, self._restorable) as needed:
+                    reserved, used, cases = self._account()
+                    shown = {name for identity in reserved | used | cases for name in names(identity)}
+                    self.folder.drop({name for identity in sold for name in names(identity)} - shown - needed)
+                self._sold.clear()
+            except (OSError, ValueError, sqlite3.Error):
+                self._log("Pictures of sold photos stay for now: an account is being copied, or cannot be read")
+
     def clean(self) -> None:
-        """Finish interrupted moves and drop uploads that never became a photo.
+        """Finish interrupted moves and sales, and drop uploads that never became a photo.
 
         A failed save leaves uploads behind. Their ids stay reserved and the next
         save replaces them, so only a day later nothing can want them any more.
         """
+        self.drop_sold()
         uploads = self.folder.waiting()
         if not uploads:
             return
         with self.lock:
-            reserved, used = self._account()
+            reserved, used, cases = self._account()
             oldest = time.time() - _DAY_SECONDS
             for name, path in uploads:
-                identity = self._identity(name, reserved | used) if name else None
-                if identity in used:
+                identity = self._identity(name, reserved | used | cases) if name else None
+                if identity in used or identity in cases:  # Never over a preview: an import may have ended early.
                     self.folder.finish([identity])
                 elif identity is None or path.lstat().st_mtime < oldest:
                     path.unlink(missing_ok=True)

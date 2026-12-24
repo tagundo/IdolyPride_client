@@ -1930,7 +1930,7 @@ struct ServerView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("메인 라이브 실험 기능 사용", isOn: $model.experimentalMainLive)
                         .disabled(model.running || model.busy || model.canStop)
-                    Text("메인 라이브 영역 1~125(NPC 대결 포함)와 일반 계정의 데일리 라이브를 지원합니다. 하이스코어 라이브와 VENUS 타워는 아직 지원하지 않습니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.")
+                    Text("메인 라이브 영역 1~125(NPC 대결 포함)를 지원하고, 일반 계정에서는 데일리 라이브, 하이스코어 라이브, VENUS 타워, 매니저 연수 1~15, 연습 유닛과 겨루는 VENUS 배틀과 이미지 트레이닝도 지원합니다. 점수는 로컬 계산 규칙을 사용하며 공식 서버와 다를 수 있습니다. 기본값은 꺼짐입니다.")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("없는 게임 리소스 내려받기", isOn: $model.downloadMissingResources)
                         .disabled(model.running || model.busy || model.canStop)

@@ -1,10 +1,16 @@
 {
   "/api.Quest/GetLatestClearLiveResult": "the stored result of the player's own latest clear while it is among the newest 32 lives; error 3019 for everything else",
+  "/api.Quest/GetRankingLiveResult": "with the live switch: the stored result of the player's best run of a high-score song while it is among the newest 32 lives; error 3019 for everything else",
+  "/api.Quest/ListContest": "with the live switch: the visible high-score songs, their locks, best scores and ranks; without it a locked list with saved results; no expired special songs",
+  "/api.Quest/ListContestRanking": "with the live switch: only the player, with the best run made here; no other managers and no placement rewards",
   "/api.Quest/ListDaily": "with the live switch: the visible daily areas, free plays and units for bulk play; without it a locked list with saved results; no expired special areas",
   "/api.Quest/ListLatestClear": "the player's own latest clear while its result is still kept; no other managers",
   "/api.Quest/ListMain": "saved progress and original conditions of all 125 areas, with the opponents of the 24 battles; the list does not know the live switch",
+  "/api.Quest/ListTower": "with the live switch: the VENUS Tower in pages of five floors, the current floor and the opponents of battles; without it a locked list with saved results",
+  "/api.Quest/ListTowerRanking": "with the live switch: only the player, with the unit of the highest floor cleared here; no other managers",
   "/api.Quest/OutputLiveResultDetailLog": "acknowledged for a known quest; the view log goes nowhere",
-  "/api.Quest/Start": "main live switch, off by default; all main lives with 24 NPC battles, and the daily lives with free plays and passes; a saved unit; local live-v6 scores, opponent strength, fan gain and film draw; no high-score or tower lives, auto play or borrowed idols; needs x-app-request-id",
+  "/api.Quest/Start": "main live switch, off by default; all main lives with 24 NPC battles, the daily lives with free plays and passes, the current floor of the VENUS Tower and of the EX towers 001 to 006 with autoplay, and 18 high-score songs with passes; a saved unit; local live-v6 scores, opponent strength, fan gain, high-score ranks and draws; no borrowed idols; needs x-app-request-id",
   "/api.Quest/StartBulkDaily": "main live switch, off by default; every free play of today with the unit of the last ordinary clear, one calculation for each area; never uses passes; needs x-app-request-id",
-  "/api.Quest/Top": "main areas as in Quest/ListMain and daily areas as in Quest/ListDaily; high-score and tower parts are locked; no VENUS season"
+  "/api.Quest/Top": "main areas as in Quest/ListMain and daily areas as in Quest/ListDaily; the tower as in Quest/ListTower and the high-score songs as in Quest/ListContest; the local VENUS season of Pvp/Top; without the live switch only the season of a preserved private capture",
+  "/api.Quest/TowerTop": "with the live switch: the VENUS Tower and the visible EX towers; without it locked lists with saved results; no expired special towers"
 }

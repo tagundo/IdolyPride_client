@@ -47,7 +47,7 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 
 `Auth.Login`은 요청을 protobuf로 검증한 뒤 Firebase ID token을 사용하지 않고 `local-` 접두사의 임의 토큰을 발급합니다. SQLite에는 토큰의 SHA-256과 프로필·만료 시각만 저장하며 만료는 발급 후 30일입니다. 동일 프로필의 `serverUserId`·`publicUserId`는 재시작 후에도 유지됩니다.
 
-`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장과 액세서리, 미션, 선물함, 가챠, 상점·마켓·교환소, 급여와 VENUS 랭크, 레슨, 스토리 읽기, 메시지와 전화, 사진 저장, 기본 꺼짐인 메인·데일리 라이브를 처리합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
+`new-profile`은 이름·레벨 1·로컬 식별자의 최소 `User.Get` snapshot을 생성합니다. `import-profile`은 기존 `User.Get`의 protobuf 바이트와 스키마 지문을 보존하며, 응답에 public identity가 있으면 함께 유지합니다. 인증 정보는 가져오지 않습니다. 배포 앱은 별도의 마스터 기반 초기 캐릭터·카드·아이템·기본 편성을 준비합니다. 홈·설정·초기 튜토리얼·덱, 카드 성장과 액세서리, 미션, 선물함, 가챠, 상점·마켓·교환소, 급여와 VENUS 랭크, 레슨과 스케줄, 유니온·스태프·사무소, 스토리 읽기, 메시지와 전화, 포토의 촬영·저장·강화·판매, 외출, 포토 레포트, 굿즈 케이스를 처리합니다. 메인·데일리·하이스코어 라이브, VENUS 타워와 배틀, 매니저 연수, 이미지 트레이닝은 기본으로 꺼져 있는 스위치 하나를 켜야 합니다. 세부 범위는 [게임 상태 구현 범위](gameplay-status.md)를 참고합니다.
 
 보호된 RPC는 metadata의 `x-auth-token`을 요구합니다. 서버 프로세스는 `--profile`로 지정한 단일 프로필을 처리하고 다른 프로필의 세션을 거부합니다. 기본 응답과 오류는 다음과 같습니다.
 
@@ -64,15 +64,20 @@ AES 키는 공개 구현의 고정 seed에 대한 MD5, IV는 `seed + key materia
 | `Profile.UpdateName` | fixture 우선; 없으면 이름만 원자적으로 저장하고 `commonResponse.updatedData.user` 반환; UTF-16 1–10단위·로컬 한 줄 입력 정책, 공식 금칙어 제외 |
 | `Profile.UpdateMessage` | fixture 우선; 없으면 기존 `profile.message`만 원자적으로 저장하고 `commonResponse.updatedData.profile` 반환; UTF-16 1–60단위·공백만인 입력과 탭 거부, 공식 금칙어·보상 제외 |
 | `Profile.UpdateFavoriteCharacters` | fixture 우선; 없으면 기존 프로필의 보유·마스터 유효 캐릭터를 순서대로 저장; 빈 선택은 해제, 전체 profile delta 반환; 소유·중복 검증은 로컬 정책, 보상 없음 |
-| `Mission.List/Receive/Event`, `LoginBonus.List/Receive` | fixture 우선; 없으면 일반 계정의 미션 목록·수령, 비기너 미션, 로그인 보너스 세 개. 감상 계정은 저장된 미션 행의 읽기 전용 목록만 |
+| `Mission.List/Receive/Event`, `LoginBonus.List/Receive` | fixture 우선; 없으면 일반 계정의 미션 목록·수령, 비기너 미션과 이미지 트레이닝의 시즌 미션, 로그인 보너스 세 개. 감상 계정은 저장된 미션 행의 읽기 전용 목록만 |
 | `Card.Enhance` 등 성장 요청 열 개, `Accessory.*`, `Item.Sell` | fixture 우선; 없으면 카드·액세서리·재료·스토리·미션을 한 트랜잭션에 저장. 감상 계정은 `Card.Enhance`만 |
-| `Gift.List/Receive/ListHistory`, `Gacha.List/Draw/History/Probability` | fixture 우선; 없으면 일반 계정의 선물함과 [가챠 열 개](gift-and-ticket-gacha.md#가챠). 감상 계정은 빈 선물함만 |
-| `Shop.List/ListItem/Purchase`, `Market.*`, `Exchange.List/Execute`, `Salary.*`, `Hierarchy.*` | fixture 우선; 없으면 일반 계정의 [상점·마켓·교환소](shops.md)와 [급여·VENUS 랭크](salary-and-venus-rank.md). 유료 스톤은 쓰지 않음. 감상 계정은 `UNIMPLEMENTED` |
-| `Photo.*Shooting(s)`, `PhotoPanorama.*`, `Tutorial.CreateShooting` | fixture 우선; 없으면 [사진 저장](photo-saving.md). 두 그림이 먼저 [사진 경로](#사진-파일-전달)로 올라와 있어야 함 |
+| `Gift.List/Receive/ListHistory`, `Gacha.List/Draw/History/Probability` | fixture 우선; 없으면 일반 계정의 선물함과 [가챠 열두 개](gift-and-ticket-gacha.md#가챠). 감상 계정은 빈 선물함만 |
+| `Shop.List/ListItem/Purchase`, `Market.*`, `Exchange.List/Execute`, `Salary.*`, `Hierarchy.*` | fixture 우선; 없으면 일반 계정의 [상점·마켓·교환소](shops.md), [굿즈 카탈로그](goods-case.md), [급여·VENUS 랭크](salary-and-venus-rank.md). 유료 스톤은 쓰지 않음. 감상 계정은 `UNIMPLEMENTED` |
+| `Photo.*Shooting(s)`, `PhotoPanorama.*`, `Tutorial.CreateShooting` | fixture 우선; 없으면 [사진 저장](photo-saving.md)과 [외출](outings-and-report.md) 촬영. 두 그림이 먼저 [사진 경로](#사진-파일-전달)로 올라와 있어야 함 |
+| `Photo.Delete`, `Photo.Enhance/Reroll/Retouch/SaleRecipe/ExtendLimit` | fixture 우선; 없으면 [포토 판매와 강화](photo-saving.md#포토-판매). 감상 계정은 `Photo.Delete`만 |
+| `Showcase.*`, `Excursion.*`, `Photo.Report` | fixture 우선; 없으면 [굿즈 케이스](goods-case.md), [외출과 포토 레포트](outings-and-report.md). `Showcase.Like/Display`는 거절. 감상 계정은 `Excursion.*`만 |
 | `Activity.ReceiveLessonReward/PromoteLesson` | fixture 우선; 없으면 모든 메인 지역의 레슨 보상과 2시간 단축. 감상 계정은 거절 |
+| `Activity.*`의 리프레시·프로모션·팬 이벤트, `Tutorial.ReceivePromotionReward/StartFanEvent` | fixture 우선; 없으면 일반 계정의 [스케줄](jobs.md). 감상 계정은 `UNIMPLEMENTED` |
+| `Guild.List/Join/Top`, `Staff.*`, `Company.*` | fixture 우선; 없으면 일반 계정의 [유니온 체크인·스태프 육성·사무소](union-and-office.md). 유니온 라이브(`Gvg.*`)는 `UNIMPLEMENTED`. 감상 계정은 사무소의 [읽기 전용 화면](company-support.md)만 |
 | `Story.Read/ReadEvent/ReadExtra/ReleaseEpisode`, `Home.ReadTalk`, `Diary.GetInfos/Read` | fixture 우선; 없으면 [스토리](story-read-support.md)·[홈 대화](home-talk-support.md)·[일기](diary-support.md)의 지원 범위 |
 | `Message.*`, `Telephone.*` | fixture 우선; 없으면 튜토리얼의 사쿠라 메시지, 도착한 새 대화, 끝낸 대화와 그 전화. 도착하지 않은 대화와 전화는 `FAILED_PRECONDITION`, 모르는 전화와 대화에 맞지 않는 답은 `INVALID_ARGUMENT`. [규칙](messages-and-calls.md) |
-| `Quest.Start`, `Quest.StartBulkDaily` | 메인 라이브 실험 기능을 켠 경우에만 계산·정산; 꺼져 있으면 `UNIMPLEMENTED` |
+| `Quest.Start`, `Quest.StartBulkDaily`, 타워와 하이스코어의 랭킹 | [메인 라이브 실험 기능](first-live-support.md)을 켠 경우에만 계산·정산; 꺼져 있으면 `UNIMPLEMENTED` |
+| `Exercise.*`, `Notice.Get`, `Pvp.*`, `Dream.*` | 같은 기능을 켠 일반 계정의 [매니저 연수](manager-training.md), [VENUS 배틀](venus-support.md), [이미지 트레이닝](image-training.md). 꺼져 있으면 `Exercise.*`와 `Notice.Get`은 `UNIMPLEMENTED`이고, `Pvp.*`와 `Dream.*`의 조회만 [개인 보존 자료](event-preservation.md)가 있을 때 응답 |
 | `Quest.ListLatestClear/GetLatestClearLiveResult` | 저장한 내 최근 결과; 없으면 빈 목록과 클라이언트 오류 3019 |
 | 그 밖의 알려진 RPC | fixture 또는 구현이 없으면 `UNIMPLEMENTED` |
 | 알 수 없는 RPC 경로 | `UNIMPLEMENTED` |
@@ -87,17 +92,21 @@ fixture 저장은 protobuf 문법 검증을 거치지만 게임 규칙·아이�
 
 ### 재시도와 `x-app-request-id`
 
-요청 내용만으로 재전송을 구분할 수 없는 동작은 클라이언트가 보내는 `x-app-request-id`가 꼭 하나 있어야 합니다. 다음 28개가 여기에 속합니다.
+요청 내용만으로 재전송을 구분할 수 없는 동작은 클라이언트가 보내는 `x-app-request-id`가 꼭 하나 있어야 합니다. 다음 72개가 여기에 속합니다. `tests/test_rpc_coverage.py`가 이 표를 실제 서버와 비교합니다.
 
 | 서비스 | 요청 |
 | --- | --- |
-| 라이브 | `Quest.Start`, `Quest.StartBulkDaily` |
-| 수령·추첨 | `Mission.Receive`, `LoginBonus.Receive`, `Gift.Receive`, `Hierarchy.ReceiveRewards`, `Hierarchy.ReceiveDivisionRewards`, `Gacha.Draw` |
+| 라이브 | `Quest.Start`, `Quest.StartBulkDaily`, `Exercise.Start`, `Pvp.Start`, `Dream.GenerateArea`, `Dream.StartQuest`, `Dream.SkipQuest`, `Dream.ResetArea` |
+| 수령·추첨 | `Mission.Receive`, `LoginBonus.Receive`, `Gift.Receive`, `Hierarchy.ReceiveRewards`, `Hierarchy.ReceiveDivisionRewards`, `Gacha.Draw`, `Birthday.ReceiveReward`, `FishHeaven.FinishMiniGame` |
 | 구매·판매 | `Shop.Purchase`, `Market.Purchase`, `Market.Reset`, `Exchange.Execute`, `Item.Sell`, `Accessory.Sell` |
 | 육성 | `Card.SkillEnhance`, `Card.LiveAbilityEnhance`, `Card.ActivityAbilityEnhance`, `Card.ReleaseSupport`, `Card.RemoveSupport`, `Card.Reset`, `Accessory.Enhance`, `Accessory.LimitBreak` |
-| 그 밖 | `Activity.PromoteLesson`, `Photo.SwitchLock`, `Photo.CreateShootings`, `Photo.CreateExpressionShootings`, `PhotoPanorama.CreateShootings`, `Tutorial.CreateShooting` |
+| 레슨·스케줄 | `Activity.PromoteLesson`, `Activity.StartRefresh`, `Activity.UseRefreshItem`, `Activity.FinishRefresh`, `Activity.StartPromotion`, `Activity.UsePromotionItem`, `Activity.ReceivePromotionReward`, `Activity.FinishPromotion`, `Activity.StartFanEvent`, `Activity.SaveFanEvent`, `Activity.FinishFanEvent`, `Tutorial.ReceivePromotionReward` |
+| 스태프·사무소 | `Staff.Train`, `Staff.LevelLimitBreak`, `Staff.Reset`, `Company.ReceiveGradeRewards`, `Company.ReceiveTrustLevelRewards`, `Company.ReceiveEnjoyCharacterLevelRewards`, `Company.BulkReceiveMission`, `Company.BulkReceiveEnjoy`, `Company.BulkReceiveEnjoyCharacterLevelRewards`, `Company.UseEnjoyObtainPointItem`, `Story.ReadCharacterCompanyEnjoyStory` |
+| 촬영 | `Photo.CreateShootings`, `Photo.CreateExpressionShootings`, `Photo.CreateExcursionShootings`, `Photo.CreateStoryEpisodeShootings`, `Photo.CreateCardStoryShootings`, `PhotoPanorama.CreateShootings`, `Showcase.CreatePhoto`, `Tutorial.CreateShooting` |
+| 포토 관리 | `Photo.SwitchLock`, `Photo.Delete`, `Photo.Enhance`, `Photo.Reroll`, `Photo.Retouch`, `Photo.SaleRecipe`, `Photo.ExtendLimit`, `Photo.ActivateStoryEpisodeShooting`, `Photo.Report` |
+| 그 밖 | `Excursion.Finish`, `Showcase.Save` |
 
-감상 계정에서만 응답하는 `Photo.CreateExcursionShootings`도 같습니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개, 라이브는 32개를 보관합니다. 레벨업·재능 개화·잠재 강화·어시스트 설정·급여 지급처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다. `Message.Finish`는 ID가 있으면 처음 응답을 그대로 돌려주고, 없으면 이미 끝낸 대화를 바꾸지 않고 확인해 줍니다. `Home.Login`도 ID가 있으면 처음 응답을 그대로 돌려줍니다. 하루 첫 로그인만 0으로 돌아간 데일리 횟수를 알려 주고, 클라이언트는 그 횟수를 스스로 세기 때문입니다.
+감상 계정의 `Excursion.Finish`에는 없어도 됩니다. 같은 ID와 같은 본문을 다시 보내면 저장한 응답을 그대로 돌려주고 두 번 지급하지 않습니다. 같은 ID에 다른 본문을 보내면 거절합니다. 응답은 계정마다 최근 256개를 보관합니다. `Quest.Start`, `Exercise.Start`, `Pvp.Start`, `Dream.StartQuest`는 따로 32개를 함께 씁니다. 레벨업·재능 개화·잠재 강화·어시스트 설정·급여 지급처럼 목표가 들어 있는 요청은 ID 없이도 안전하게 반복할 수 있습니다. `Message.Finish`는 ID가 있으면 처음 응답을 그대로 돌려주고, 없으면 이미 끝낸 대화를 바꾸지 않고 확인해 줍니다. `Home.Login`도 ID가 있으면 처음 응답을 그대로 돌려줍니다. 하루 첫 로그인만 0으로 돌아간 데일리 횟수를 알려 주고, 클라이언트는 그 횟수를 스스로 세기 때문입니다. 유니온 체크인인 `Guild.Top`도 같습니다. ID가 없어도 메달은 하루 한 번만 지급합니다.
 
 ### 전화 자막 전달
 

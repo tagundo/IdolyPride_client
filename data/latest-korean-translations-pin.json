@@ -1,10 +1,10 @@
 {
   "adv_count": 3114,
   "archive": {
-    "bytes": 160873732,
-    "prefix": "ipr-translation-data-ko-11ecceb451833b81c614f666a3667be0d08e0281/local-files/",
-    "sha256": "9a52f6a05c460f7fd22146ebd5076a20b43c7a992edf9143e5ab70c3a7eb95ea",
-    "url": "https://codeload.github.com/CyleAR/ipr-translation-data-ko/zip/11ecceb451833b81c614f666a3667be0d08e0281"
+    "bytes": 160873699,
+    "prefix": "ipr-translation-data-ko-cb85fac03cd697606620aa3711691fb02a168994/local-files/",
+    "sha256": "ccce339f498d56d973367318b38443a27a7e4c4841dff7a6d240510e5301590b",
+    "url": "https://codeload.github.com/CyleAR/ipr-translation-data-ko/zip/cb85fac03cd697606620aa3711691fb02a168994"
   },
   "platforms": {
     "android": {
@@ -19,11 +19,11 @@
         "sha256": "51dcb276625e9e669f43715cb69d92ef2cffadf1e7ecc7a3b4130f3db42c2ead"
       },
       "output": {
-        "bytes": 126137273,
-        "manifest_sha256": "79c7cf7170fa7c4a85b39a767b5d3524e9d50ebd19d90858a8b5879255685860",
-        "sha256": "e67e968c722ca8c7282532e737deb73402892351d8f92bd4a0bb6e7c837a472f"
+        "bytes": 126137247,
+        "manifest_sha256": "3c1fb0a9ae816b4e62e2190128c729259bea2785df938d602bee8941ed1fed62",
+        "sha256": "f736c2a9705d1be2f0b33da387cc42106b1ab678b5931a7f8b1bceefe083a036"
       },
-      "revision": 1099
+      "revision": 1100
     },
     "ios": {
       "base": {
@@ -37,11 +37,11 @@
         "sha256": "2696d17d4f6ba5c6deac43f6b16ab9e04a594d327699d7c9ffee8f673ea2edf3"
       },
       "output": {
-        "bytes": 126145241,
-        "manifest_sha256": "4a9c2f9b981b4d7e8649f7a9f50f5caa2adc7e9377db7a3f8212d88b9009dbe0",
-        "sha256": "1a624592a0092565076cecb72c7450d1c04b6ca0fc9ef4437fff2e04cfb73f6a"
+        "bytes": 126145227,
+        "manifest_sha256": "5fd244560dd7fa2017d961a0a800b0b23dda5f3ce2ba3a1d2e5979e428b458a3",
+        "sha256": "adb2d1299a7ddd91fcb9660316fdd40621325546bd0b707f720b394ae5a1a426"
       },
-      "revision": 1171
+      "revision": 1172
     }
   },
   "schema": 1,
@@ -49,7 +49,7 @@
     "data_terms": "NOASSERTION",
     "license_note": "No root LICENSE or attribution document exists in this pinned upstream data repository; no additional license is asserted.",
     "repository": "https://github.com/CyleAR/ipr-translation-data-ko",
-    "revision": "11ecceb451833b81c614f666a3667be0d08e0281"
+    "revision": "cb85fac03cd697606620aa3711691fb02a168994"
   },
-  "version": "ko-2026.11.16-11ecceb451833"
+  "version": "ko-2026.11.23-cb85fac03cd69"
 }

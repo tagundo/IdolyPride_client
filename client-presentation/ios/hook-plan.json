@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "f03f5ba1dd2e0534a108b0dd78450023a166edd4ff5986b6427f1e4df37310fd",
+  "profile_sha256": "cb6a086363d2ca5c8fb684cc0ea13fb39fec9e469f0ac71562faba603798deaf",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -198,7 +198,13 @@
     "same_idol_row",
     "same_idol_replace",
     "same_idol_change",
-    "same_idol_actor"
+    "same_idol_actor",
+    "guest_collection_new",
+    "guest_tile_new",
+    "guest_voice_wait",
+    "guest_panorama_list",
+    "guest_panorama_tile",
+    "guest_panorama_voice"
   ],
   "entries": {
     "q_set": {
@@ -2180,7 +2186,67 @@
       "patched_entry": "1f618f15",
       "gateway_hex": "30a0009010c23a9110fedfc8500000b400021fd6f44fbea9dc9e7016",
       "registration_pointer_slot": 170332024
+    },
+    "guest_collection_new": {
+      "rva": 31309940,
+      "original16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "gateway": 158898256,
+      "slot": 179887800,
+      "original_callable": 158898276,
+      "patched_entry": "f7b5e615",
+      "gateway_hex": "30a0009010e23a9110fedfc8500000b400021fd6f657bda9044a1916",
+      "registration_pointer_slot": 170449344
+    },
+    "guest_tile_new": {
+      "rva": 54105444,
+      "original16": "f85fbca9f65701a9f44f02a9fd7b03a9",
+      "gateway": 158898288,
+      "slot": 179887808,
+      "original_callable": 158898308,
+      "patched_entry": "c3c08f15",
+      "gateway_hex": "30a0009010023b9110fedfc8500000b400021fd6f85fbca9383f7016",
+      "registration_pointer_slot": 170328704
+    },
+    "guest_voice_wait": {
+      "rva": 54203384,
+      "original16": "fd7bbfa9fd030091000c40f9c00000b4",
+      "gateway": 158898320,
+      "slot": 179887816,
+      "original_callable": 158898340,
+      "patched_entry": "26618f15",
+      "gateway_hex": "30a0009010223b9110fedfc8500000b400021fd6fd7bbfa9d59e7016",
+      "registration_pointer_slot": 170332032
+    },
+    "guest_panorama_list": {
+      "rva": 53506204,
+      "original16": "f85fbca9f65701a9f44f02a9fd7b03a9",
+      "gateway": 158898352,
+      "slot": 179887824,
+      "original_callable": 158898372,
+      "patched_entry": "050a9215",
+      "gateway_hex": "30a0009010423b9110fedfc8500000b400021fd6f85fbca9f6f56d16",
+      "registration_pointer_slot": 170311000
+    },
+    "guest_panorama_tile": {
+      "rva": 53504012,
+      "original16": "f85fbca9f65701a9f44f02a9fd7b03a9",
+      "gateway": 158898384,
+      "slot": 179887832,
+      "original_callable": 158898404,
+      "patched_entry": "310c9215",
+      "gateway_hex": "30a0009010623b9110fedfc8500000b400021fd6f85fbca9caf36d16",
+      "registration_pointer_slot": 170311976
+    },
+    "guest_panorama_voice": {
+      "rva": 53550496,
+      "original16": "fd7bbfa9fd030091000c40f9c00000b4",
+      "gateway": 158898416,
+      "slot": 179887840,
+      "original_callable": 158898436,
+      "patched_entry": "d4de9115",
+      "gateway_hex": "30a0009010823b9110fedfc8500000b400021fd6fd7bbfa927216e16",
+      "registration_pointer_slot": 170312840
     }
   },
-  "profile_header_sha256": "ed56944405b7109e4cda7e8deb0f60b2f1ca39e44ba024ecc1b0a8d283e1cb45"
+  "profile_header_sha256": "52b9481478dc7694d808dd8a9ab7c7c8d2ada26f89259b9175a42f69eae5a7a6"
 }

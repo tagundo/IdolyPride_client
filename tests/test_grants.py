@@ -251,8 +251,93 @@ def test_candidates_without_an_amount_bring_one_piece_each_time(tmp_path):
         with pytest.raises(RpcFailure) as failure:
             rules.roll(identity, times)
         assert failure.value.code == code
-    with pytest.raises(RpcFailure):
-        rules.resources("films")  # Only the feature that means it may pay a candidate.
+    for identity in ("films", "mixed"):
+        with pytest.raises(RpcFailure):
+            rules.resources(identity)  # Only the feature that means it may pay a candidate.
+
+
+def test_a_feature_may_state_how_often_a_candidate_comes_besides_the_fixed_part(tmp_path):
+    def entry(identity, amount, kind=1):
+        return {"resourceType": kind, "resourceId": identity, "amount": amount}
+    rewards = [{"id": "contest", "resources": [entry("item-card_skill", 3), entry("item-week", 0), entry("gold", "20", 8)]},
+               {"id": "films", "resources": [entry("item-week", 0), entry("item-card_skill", 0)]}]
+    rules = Kit(tmp_path, tables={"Reward": rewards}).context.grants
+    fixed = (Resource(1, "item-card_skill", 3), Resource(8, "", 20))  # The tower names its coins.
+    assert rules.split("contest") == (fixed, (Resource(1, "item-week", 1),))
+    assert rules.roll("contest", 2, chance=0) == (Resource(1, "item-card_skill", 6), Resource(8, "", 40))
+    assert rules.roll("contest", chance=1000) == (*fixed, Resource(1, "item-week", 1))
+    pieces = rules.roll("contest", 1000, random.Random(1), chance=100)[-1]
+    assert pieces.id == "item-week" and 70 < pieces.amount < 130
+    assert rules.roll("films", 5, chance=0) == ()
+    assert rules.roll("rd_auto;gold;;5", 2, chance=1000) == (Resource(8, "", 10),)
+
+
+def office(tmp_path, edit=None, **tables):
+    idols = [{**row, "characterGroupId": "group"} for row in masters()["Character"]]
+    idols[4]["type"], idols[5]["characterGroupId"] = 2, "character_group_6"
+    setting = {**masters()["Setting"][0], "PhotoRecipeLimit": "4", "liveMinimumGuaranteedAudienceAmount": 10,
+               "liveLightFanAmountWeightPermil": 50, "liveMiddleFanAmountWeightPermil": 200, "liveHeavyFanAmountWeightPermil": 500}
+    return Kit(tmp_path, edit=edit, tables={
+        "Character": idols, "Setting": [setting],
+        "CharacterActivityLevel": [{"level": level, "maxStamina": 700 + 100 * level, "requiredExp": required}
+                                   for level, required in ((1, 0), (2, 50), (3, 400))],
+        "CompanyEnjoyCharacterLevel": [
+            {"levelKey": level, "requiredPoint": str(points), "bonusParameterType": kind, "bonusParameterUpPermil": permil}
+            for level, points, kind, permil in ((1, 0, 0, 0), (2, 10, 5, 20), (3, 40, 1, 30), (4, 100, 5, 40))], **tables})
+
+
+def bonus(row):
+    assert [info.bonusParameterType for info in row.companyBonusParameterInfos] == [1, 2, 3, 4, 5, 6]
+    return {info.bonusParameterType: info.bonusParameterUpPermil for info in row.companyBonusParameterInfos
+            if info.bonusParameterUpPermil}
+
+
+def test_office_points_raise_the_bond_bonus_of_the_idol_and_of_the_memories(tmp_path):
+    kit = office(tmp_path, CompanyPoint=[
+        {"id": "company_grade_point-" + name} for name in ("trust", "salaly", "enjoy-a", "enjoy-new")])
+    reply, saved = give(kit, Resource(31, "company_grade_point-enjoy-a", 100), Resource(31, "company_grade_point-trust", 7),
+                        Resource(31, "company_grade_point-salaly", 3))
+    assert shown(reply.rewardResults)[0] == (31, "company_grade_point-enjoy-a", 0, 100, 100, False)
+    assert (saved.company.enjoyPoint, saved.company.trustPoint, saved.company.salaryPoint) == (100, 7, 3)
+    idols = {row.characterId: row for row in saved.characters}
+    assert idols["char-a"].companyEnjoyPoint == 100 and bonus(idols["char-a"]) == {5: 60, 1: 30}
+    assert bonus(idols["char-b"]) == {} and bonus(idols["char-e"]) == {5: 20}  # 25 points on average.
+    # An idol that joins without points lowers the average, and is not needed for the points of others.
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(31, "company_grade_point-enjoy-new", 5))
+    _reply, saved = give(kit, Resource(31, "company_grade_point-enjoy-a", 1), Resource(4, "char-new", 1))
+    idols = {row.characterId: row for row in saved.characters}
+    assert bonus(idols["char-new"]) == {} and bonus(idols["char-e"]) == {5: 20} and bonus(idols["char-a"]) == {5: 60, 1: 30}
+
+
+def test_the_last_idols_join_with_the_average_of_the_ordinary_ones(tmp_path):
+    def edit(snapshot):
+        for number, row in enumerate(snapshot.characters):  # The fifth one is a memory and does not count.
+            row.activityExp, row.lightFanAmount, row.heavyFanAmount = 101 * number, 1001, 41
+            row.middleFanAmount = 7 * number
+    kit = office(tmp_path, edit)
+    _reply, saved = give(kit, Resource(4, "char-new", 1))
+    row = saved.characters[-1]
+    assert (row.activityExp, row.activityLevel, row.activityStamina) == (151, 2, 900)
+    assert (row.lightFanAmount, row.middleFanAmount, row.heavyFanAmount) == (1001, 10, 41)
+    assert row.audienceCandidateAmount == 50 + 2 + 20 and row.favoriteCostumeId == "cos-new-day"
+
+
+def test_recipes_goods_and_story_tickets_are_counted_up_to_their_own_limits(tmp_path):
+    kit = office(tmp_path)
+    recipe, other, toy = "photo-recipe-5-rare-3-001", "photo-recipe-3-1-0001", "toy-goods-alphabet_alphabet-00-000"
+    reply, saved = give(kit, Resource(27, recipe, 3), Resource(32, toy, 9999), Resource(33, "music-hsm-001", 1),
+                        Resource(29, "", 2))
+    assert shown(reply.rewardResults) == [(27, recipe, 0, 3, 3, True), (32, toy, 0, 9999, 9999, True),
+                                          (33, "music-hsm-001", 0, 1, 1, True), (29, "", 0, 2, 2, False)]
+    assert saved.showcaseMusics[0].showcaseMusicId == "music-hsm-001" and saved.points[0].pointType == 7
+    # All recipes together count, as the help says that the rest goes elsewhere.
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(27, other, 2))
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(27, other, 1), Resource(27, "photo-recipe-3-1-0002", 1))
+    kit.refused(RpcCode.FAILED_PRECONDITION, give, kit, Resource(32, toy, 2))
+    _reply, saved = give(kit, Resource(27, other, 1), Resource(32, toy, 1))
+    assert [row.amount for row in saved.photoRecipes] == [3, 1] and saved.showcaseToys[0].amount == 10000
+    kit.mutate(lambda tx: tx.context.grants.consume(tx, [Resource(29, "", 2)]))
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.mutate, lambda tx: tx.context.grants.consume(tx, [Resource(29, "", 1)]))
 
 
 def test_a_truncated_grant_pays_up_to_each_limit_and_says_so(tmp_path):
@@ -277,7 +362,8 @@ def test_a_truncated_grant_pays_up_to_each_limit_and_says_so(tmp_path):
 
 
 @pytest.mark.parametrize("code,resources", [
-    (RpcCode.UNIMPLEMENTED, [Resource(31, "", 1)]), (RpcCode.UNIMPLEMENTED, [Resource(16, "", 1)]),
+    (RpcCode.UNIMPLEMENTED, [Resource(7, "", 1)]), (RpcCode.UNIMPLEMENTED, [Resource(16, "", 1)]),
+    (RpcCode.FAILED_PRECONDITION, [Resource(31, "", 1)]), (RpcCode.FAILED_PRECONDITION, [Resource(27, "photo-recipe-none", 1)]),
     (RpcCode.UNIMPLEMENTED, [Resource(1, "item-dated", 1)]),
     (RpcCode.FAILED_PRECONDITION, [Resource(1, "item-none", 1)]),
     (RpcCode.FAILED_PRECONDITION, [Resource(2, "card-none", 1)]),
@@ -364,6 +450,18 @@ def test_every_kind_of_point_can_be_a_cost(tmp_path):
                     lambda tx, kind=kind: tx.context.grants.consume(tx, [Resource(kind, "", 21)]))
 
 
+def test_a_cut_reward_shares_the_limit_of_recipes_too(tmp_path):
+    kit = office(tmp_path)
+    give(kit, Resource(27, "photo-recipe-3-1-0001", 1))
+
+    def change(tx):
+        write_results(tx.context.grants.grant(tx, [Resource(27, f"photo-recipe-3-1-{number:04}", 2) for number in (2, 3, 4)],
+                                              truncate=True), tx.response.rewardResults)
+    reply = kit.mutate(change, path=DRAW)
+    assert [(row.amountI64, row.isTruncate) for row in reply.rewardResults] == [(2, False), (1, True), (0, True)]
+    assert sum(row.amount for row in kit.snapshot().photoRecipes) == 4
+
+
 def test_a_cost_with_alternatives_is_not_guessed(tmp_path):
     choice = {"resourceType": 1, "resourceIds": ["a", "b"], "amount": 1, "subResourceIds": []}
     kit = Kit(tmp_path, tables={"Consumption": [{"id": "con-choice", "resources": [choice]}]})
@@ -375,4 +473,4 @@ def test_a_cost_with_alternatives_is_not_guessed(tmp_path):
 def test_equal_resources_merge_in_first_seen_order():
     rows = [Resource(8, "", 1), Resource(1, "a", 2), Resource(8, "", 3), Resource(1, "b", 1)]
     assert merged(rows) == [Resource(8, "", 4), Resource(1, "a", 2), Resource(1, "b", 1)]
-    assert grants.KINDS.isdisjoint({0, 6, 7, 12, 13, 16, 21, 23, 25, 27, 29, 30, 31, 32, 33, 999})
+    assert grants.KINDS.isdisjoint({0, 6, 7, 12, 13, 16, 21, 23, 25, 30, 999})

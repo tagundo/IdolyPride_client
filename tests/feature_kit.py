@@ -10,9 +10,10 @@ import json
 
 import pytest
 
-from idoly_local import codec
+from idoly_local import codec, feature_routes
 from idoly_local.application import Application
 from idoly_local.catalog import FixtureStore
+from idoly_local.feature_context import Feature
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.restored_master_data import MASTER_VERSION
 from idoly_local.rpc import RpcCode, RpcFailure
@@ -121,6 +122,18 @@ def masters() -> dict[str, list]:
         "Condition": [{"id": "cd-fans", "settings": [{"fanAmount": {"characterId": "char-a", "amountGte": "100"}}]}],
         "Mission": [], "EventMission": [], "HomeTalk": [],
     }
+
+
+def quiet(monkeypatch, *keep):
+    """Only the features of ``keep`` name tutorials, notices, events, areas, answers and the office.
+
+    Other topics change these attributes. A test about what the server does with
+    them says here which ones it needs, so that no other feature can break it.
+    """
+    for kind in feature_routes.FEATURES:
+        if kind not in keep:
+            for name in ("tutorials", "announces", "emits", "areas", "answers", "mission_events", "office"):
+                monkeypatch.setattr(kind, name, getattr(Feature, name))
 
 
 class Kit:

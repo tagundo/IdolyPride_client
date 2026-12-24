@@ -18,7 +18,7 @@ from packaging_common import *
 HERE = Path(__file__).resolve().parent
 MAX_FILES = 8192
 # Bounds of one project's own Python sources: a runaway import shows up here, not in the app.
-MAX_PROJECT_MODULES, MAX_PROJECT_BYTES = 160, 10 * 1024**2
+MAX_PROJECT_MODULES, MAX_PROJECT_BYTES = 192, 10 * 1024**2
 FORBIDDEN = {'cli','server','collect','event_capture','official_session','profiles','firebase_archive','ios_patch','ios_presentation','font_assets','client_patch','native_bootstrap','android_package'}
 STRIP_STDLIB = {'test','tests','idlelib','turtledemo','ensurepip','venv','pydoc_data','tkinter','__pycache__','site-packages','_pyrepl'}
 

@@ -4,9 +4,14 @@ A Condition holds alternative settings; every entry inside one setting must
 hold. A kind that is not implemented here, an empty setting and an unknown
 identity have no known answer. They never satisfy a condition, not even when a
 row negates them, and ``unsupported`` reports them.
+
+The original server decided some of them itself: whether a VENUS season is open,
+and the rows whose only setting is empty. A feature that knows the answer names
+the kind or the identity in ``Feature.answers``.
 """
 from __future__ import annotations
 
+from .character_projection import bond_level
 from .rpc import RpcCode, RpcFailure
 
 HOUR_MS = 3_600_000
@@ -47,8 +52,34 @@ def _integer(value, *, signed=False):
     return result
 
 
-def _find(rows, field, identity):
-    return next((row for row in rows if getattr(row, field) == identity), None)
+class _SavedRows:
+    """Finds rows of one snapshot by their identity.
+
+    One action judges hundreds of conditions about missions, quests and stories, and searching the rows for each took
+    more time than everything else about missions. An index belongs to a list of a certain length and last row, and what
+    it finds is looked at again, so rows that the action adds or removes meanwhile are seen as well.
+    """
+
+    def __init__(self, snapshot):
+        self.snapshot, self._indexes = snapshot, {}
+
+    def find(self, collection, field, identity):
+        rows = getattr(self.snapshot, collection)
+        if not rows:
+            return None
+        count, last, places = self._indexes.get(collection, (0, None, None))
+        if count == len(rows) and rows[-1] is last:
+            place = places.get(identity)
+            if place is None:
+                return None
+            if getattr(rows[place], field) == identity:
+                return rows[place]
+        places = {}
+        for place, row in enumerate(rows):
+            places.setdefault(getattr(row, field), place)
+        self._indexes[collection] = len(rows), rows[-1], places
+        place = places.get(identity)
+        return None if place is None else rows[place]
 
 
 def _between(value, low, high):
@@ -57,10 +88,29 @@ def _between(value, low, high):
 
 
 class Conditions:
-    """Answers are exact for the kinds listed in ``KINDS`` and unknown otherwise."""
+    """Answers are exact for the kinds listed in ``KINDS`` and unknown otherwise.
 
-    def __init__(self, catalog):
-        self.catalog = catalog
+    ``owner(name)`` returns the feature that answers a kind or an identity, or None.
+    """
+
+    def __init__(self, catalog, owner=lambda name: None):
+        self.catalog, self._owner, self._rows = catalog, owner, None
+
+    def forget(self):
+        """Let go of the last snapshot. It would stay in memory until the next question."""
+        self._rows = None
+
+    def _find(self, snapshot, collection, field, identity):
+        rows = self._rows
+        if rows is None or rows.snapshot is not snapshot:
+            rows = self._rows = _SavedRows(snapshot)
+        return rows.find(collection, field, identity)
+
+    def _ask(self, name, snapshot, now_ms):
+        """What a feature says about something that no master decides; None while nobody knows."""
+        owner = self._owner(name)
+        answer = owner.answer(name, snapshot, now_ms) if owner is not None else None
+        return answer if answer is None else bool(answer)
 
     def satisfied(self, condition_id: str, snapshot, now_ms: int, *, manager_level: int | None = None) -> bool:
         """True when the condition is known to hold. An empty identity always holds.
@@ -70,6 +120,13 @@ class Conditions:
         """
         level = snapshot.user.managerLevel if manager_level is None else manager_level
         return self._condition(condition_id, snapshot, now_ms, level, ()) is True
+
+    def function_open(self, kind: int, snapshot, now_ms: int) -> bool:
+        """True when the original FunctionLock of this type is open. Older server data without the table opens none."""
+        if not self.catalog.available("FunctionLock"):
+            return False
+        locks = [row["unlockConditionId"] for row in self.catalog.rows("FunctionLock") if row["type"] == kind]
+        return len(locks) == 1 and self.satisfied(locks[0], snapshot, now_ms)
 
     def unsupported(self, condition_id: str) -> tuple[str, ...]:
         """Sorted reasons why some part of a condition can never be satisfied."""
@@ -83,11 +140,13 @@ class Conditions:
             if settings is None:
                 found.add("missing:" + identity)
                 continue
+            if not any(settings) and self._owner(identity) is not None:
+                continue
             for setting in settings:
                 if not setting:
                     found.add("empty")
                 for kind, value in setting.items():
-                    if kind not in self.KINDS:
+                    if kind not in self.KINDS or kind in self._ASKED and self._owner(kind) is None:
                         found.add(kind)
                     elif kind in ("satisfyCondition", "notSatisfyCondition"):
                         pending.append(value["conditionId"])
@@ -112,6 +171,8 @@ class Conditions:
             return None
         if identity in parents:
             _fail("a condition refers to itself")
+        if not any(settings):
+            return self._ask(identity, snapshot, now_ms)
         return _any([self._setting(setting, snapshot, now_ms, level, (*parents, identity)) for setting in settings])
 
     def _setting(self, setting, snapshot, now_ms, level, parents):
@@ -150,21 +211,27 @@ class Conditions:
         area = self.catalog.ids("Area", required=True).get(value["areaId"])
         if area is None:
             return None
-        saved = _find(snapshot.areas, "areaId", value["areaId"])
+        saved = self._find(snapshot, "areas", "areaId", value["areaId"])
         return bool(area["questIds"]) and saved is not None and saved.clearQuestCount >= len(area["questIds"])
 
     def _clear_quest(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.quests, "questId", value["questId"])
+        saved = self._find(snapshot, "quests", "questId", value["questId"])
         return saved is not None and saved.lastClearedTime > 0
 
     def _clear_mission(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.missions, "missionId", value["missionId"])
+        saved = self._find(snapshot, "missions", "missionId", value["missionId"])
         threshold = _integer(value["threshold"])
         if saved is None:
             return False
         # A later tier may already be in progress, so a stated tier is judged by
         # progress. Without one, the tier now shown must be cleared.
-        return saved.progress >= threshold if threshold else saved.statusType in _CLEARED
+        if not threshold:
+            return saved.statusType in _CLEARED
+        # 1,500 conditions of the office ask for 1 of a mission that has no such tier. The game then takes any saved row
+        # as enough (0x502d69c), which would open ladders of 38 missions for each idol with one live, and make every
+        # action of the account slower. Local policy: they mean the first tier, so the next step opens after this one.
+        tiers = self.catalog.ids("Mission").get(value["missionId"], {}).get("progresses", ())
+        return saved.progress >= max(threshold, min((_integer(tier["threshold"]) for tier in tiers), default=0))
 
     def _item_amount(self, value, snapshot, now_ms, level, parents):
         owned = sum(row.amount for row in snapshot.items if row.itemId == value["itemId"]
@@ -172,30 +239,30 @@ class Conditions:
         return owned >= _integer(value["amountGte"])
 
     def _obtain_character(self, value, snapshot, now_ms, level, parents):
-        return _find(snapshot.characters, "characterId", value["characterId"]) is not None
+        return self._find(snapshot, "characters", "characterId", value["characterId"]) is not None
 
     def _obtain_card(self, value, snapshot, now_ms, level, parents):
-        return _find(snapshot.cards, "cardId", value["cardId"]) is not None
+        return self._find(snapshot, "cards", "cardId", value["cardId"]) is not None
 
     def _read_story(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.stories, "storyId", value["storyId"])
+        saved = self._find(snapshot, "stories", "storyId", value["storyId"])
         return saved is not None and saved.statusType == _READ
 
     def _finished_message(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.messages, "messageId", value["messageId"])
+        saved = self._find(snapshot, "messages", "messageId", value["messageId"])
         return saved is not None and saved.messageStatusType == _FINISHED
 
     def _fans(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.characters, "characterId", value["characterId"])
+        saved = self._find(snapshot, "characters", "characterId", value["characterId"])
         return saved is not None and (saved.lightFanAmount + saved.middleFanAmount
                                       + saved.heavyFanAmount) >= _integer(value["amountGte"])
 
     def _reliability(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.characters, "characterId", value["characterId"])
+        saved = self._find(snapshot, "characters", "characterId", value["characterId"])
         return saved is not None and saved.reliability >= _integer(value["reliabilityGte"])
 
     def _activity_level(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.characters, "characterId", value["characterId"])
+        saved = self._find(snapshot, "characters", "characterId", value["characterId"])
         return saved is not None and _between(saved.activityLevel, _integer(value["levelGte"]),
                                               _integer(value["levelLte"]))
 
@@ -205,17 +272,17 @@ class Conditions:
         return started > 0 and started <= now_ms <= started + _integer(value["hoursLte"]) * HOUR_MS
 
     def _tutorial_step(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.tutorials, "tutorialType", value["tutorialType"])
+        saved = self._find(snapshot, "tutorials", "tutorialType", value["tutorialType"])
         return saved is not None and _between(saved.step, _integer(value["stepGte"]), _integer(value["stepLte"]))
 
     def _obtain_costume(self, value, snapshot, now_ms, level, parents):
-        return _find(snapshot.costumes, "costumeId", value["costumeId"]) is not None
+        return self._find(snapshot, "costumes", "costumeId", value["costumeId"]) is not None
 
     def _obtain_emblem(self, value, snapshot, now_ms, level, parents):
-        return _find(snapshot.emblems, "emblemId", value["emblemId"]) is not None
+        return self._find(snapshot, "emblems", "emblemId", value["emblemId"]) is not None
 
     def _card_rarity(self, value, snapshot, now_ms, level, parents):
-        saved = _find(snapshot.cards, "cardId", value["cardId"])
+        saved = self._find(snapshot, "cards", "cardId", value["cardId"])
         return saved is not None and _between(saved.rarity, _integer(value["rarityGte"]), _integer(value["rarityLte"]))
 
     def _hierarchy_grade(self, value, snapshot, now_ms, level, parents):
@@ -232,6 +299,32 @@ class Conditions:
 
     def _photo_count(self, value, snapshot, now_ms, level, parents):
         return snapshot.totalCount.photoShootCount >= _integer(value["countGte"])
+
+    def _pvp_open(self, value, snapshot, now_ms, level, parents):
+        answer = self._ask("pvpOpen", snapshot, now_ms)
+        return None if answer is None else answer is value["isPvpOpen"]
+
+    def _fan_event_rank(self, value, snapshot, now_ms, level, parents):
+        """The best rank of any fan event is this one or a higher one (0x502f2b8)."""
+        best = snapshot.activityFanEventProgress
+        return (best.bestScoreRankType, best.bestScoreRankPlus) >= (_integer(value["rankType"]), _integer(value["plus"]))
+
+    def _fan_event_count(self, value, snapshot, now_ms, level, parents):
+        return snapshot.totalCount.activityFanEventCount >= _integer(value["countGte"])
+
+    def _promotion_hours(self, value, snapshot, now_ms, level, parents):
+        """The client divides the counted minutes by 60 (0x502f3d0)."""
+        return snapshot.totalCount.activityPromotionMinutes >= 60 * _integer(value["hoursGte"])
+
+    def _refresh_count(self, value, snapshot, now_ms, level, parents):
+        return snapshot.totalCount.activityRefreshCount >= _integer(value["countGte"])
+
+    def _staff_count(self, value, snapshot, now_ms, level, parents):
+        return snapshot.totalCount.staffTrainCount >= _integer(value["countGte"])
+
+    def _bond_level(self, value, snapshot, now_ms, level, parents):
+        saved = self._find(snapshot, "characters", "characterId", value["characterId"])
+        return saved is not None and bond_level(self.catalog, saved.companyEnjoyPoint) >= _integer(value["levelGte"])
 
     def _satisfy(self, value, snapshot, now_ms, level, parents):
         return self._condition(value["conditionId"], snapshot, now_ms, level, parents)
@@ -253,10 +346,14 @@ class Conditions:
         "fanAmount": _fans, "reliability": _reliability, "activityLevel": _activity_level,
         "startHours": _start_hours, "tutorialStep": _tutorial_step, "obtainCostume": _obtain_costume,
         "obtainEmblem": _obtain_emblem, "cardRarity": _card_rarity, "hierarchyDetailGradeId": _hierarchy_grade,
-        "highestSalary": _highest_salary, "photoShootTotalCount": _photo_count,
+        "highestSalary": _highest_salary, "photoShootTotalCount": _photo_count, "pvpOpen": _pvp_open,
+        "activityFanEventBestScoreRank": _fan_event_rank, "activityFanEventTotalCount": _fan_event_count,
+        "activityPromotionTotalHours": _promotion_hours, "activityRefreshTotalCount": _refresh_count,
+        "staffTrainTotalCount": _staff_count, "companyEnjoyCharacterLevelGte": _bond_level,
         "satisfyCondition": _satisfy, "notSatisfyCondition": _not_satisfy,
         "satisfyConditions": _satisfy_all, "notSatisfyConditions": _satisfy_none,
     }
+    _ASKED = frozenset(("pvpOpen",))  # Known only while a feature answers them.
 
 
 def _all(answers):

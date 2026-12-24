@@ -11,10 +11,11 @@ import pytest
 from feature_kit import NOON, UNKNOWN, Kit, assert_reply_covers_changes, masters, schema
 from photo_kit import jpeg, photo_kit, pictures, upload
 
-from idoly_local import account_manager, photo_create
+from idoly_local import account_manager, feature_routes, photo_create
 from idoly_local.account_manager import AccountError, AccountManager
+from idoly_local.feature_context import Feature
 from idoly_local.feature_routes import FeatureRoutes
-from idoly_local.photo_create import MAX_PHOTOS, QUALITIES, RARITY_WEIGHTS, STATED_QUALITY, PhotoCreation
+from idoly_local.photo_create import MAX_PHOTOS, QUALITIES, RARITY_WEIGHTS, STATED_QUALITY, PhotoCreation, Scene, Shot
 from idoly_local.photo_store import SHOOTING_RESERVE
 from idoly_local.restored_master_data import MASTER_VERSION
 from idoly_local.restored_masters import MasterCatalog
@@ -562,7 +563,120 @@ def test_the_media_account_never_runs_out_of_film(tmp_path, monkeypatch):
     assert photo == after.photos[0] and after.items[0].amount == 99
     assert kit.routes.handle(LIST, b"", "1") is None and kit.routes.handle(TUTORIAL, b"", "1") is None
     assert pictures(kit).folder.path.parent.name == "media"
-    assert not creation(kit).home_snapshot
+
+
+# The same steps for the photos of other features, here with the requests of the goods case.
+
+CASE_TOP, CASE_CHECK, CASE_CREATE, CASE_SAVE = ("/api.Showcase/" + name for name in (
+    "Top", "CheckShooting", "CreatePhoto", "Save"))
+
+
+class Cases(Feature):
+    """As little as a feature needs to photograph its own scene and to keep a preview."""
+
+    def handle(self, path, plain, request_id):
+        photos = self.context.feature(PhotoCreation)
+        if path == CASE_TOP:
+            return photos.open_scene(path, plain, lambda tx: tx.response.showcaseInfos.add(number=1), shooting=False)
+        if path == CASE_CHECK:
+            return photos.open_scene(path, plain, self._scene)
+        if path == CASE_CREATE:
+            return photos.create_photos(path, plain, request_id, lambda request: [
+                Shot(row.assetId, row.itemId, row.mainCharacterId) for row in request.createPhotoParams], self._scene)
+        if path == CASE_SAVE:
+            return photos.save_preview(path, plain, request_id, lambda request: request.assetId, self._save)
+        return None
+
+    @staticmethod
+    def _scene(tx):
+        if tx.request.number != 1:
+            raise RpcFailure(RpcCode.INVALID_ARGUMENT, "there is no such case")
+        return Scene("ケース1", "グッズ", ("char-b",))
+
+    @staticmethod
+    def _save(tx):
+        row = next((row for row in tx.snapshot.showcases if row.number == tx.request.number), None)
+        if row is None:
+            row = tx.snapshot.showcases.add(number=tx.request.number)
+        row.thumbnailAssetId = tx.request.assetId or row.thumbnailAssetId
+        if not row.thumbnailAssetId:
+            raise RpcFailure(RpcCode.INVALID_ARGUMENT, "a new case needs a preview")
+        tx.touch(row)
+
+
+@pytest.fixture
+def cases(tmp_path, monkeypatch):
+    monkeypatch.setattr(feature_routes, "FEATURES", tuple(
+        Cases if kind.__name__ == "Showcases" else kind for kind in feature_routes.FEATURES))
+    return photo_kit(tmp_path / "server", tables=tables(), edit=films)
+
+
+def test_another_feature_photographs_its_own_scene(cases, monkeypatch):
+    images = reserve(cases, CASE_CHECK, number=1)
+    assert len(images) == 20
+    upload(cases, *images[:2])
+    request = {"number": 1, "createPhotoParams": [{"assetId": images[0], "itemId": FILM, "mainCharacterId": "char-a"},
+                                                  {"assetId": images[1], "itemId": SECOND}]}
+    cases.refused(RpcCode.INVALID_ARGUMENT, cases.rpc, CASE_CREATE, request_id="1", **{**request, "number": 2})
+    before = cases.snapshot()
+    reply = cases.rpc(CASE_CREATE, request_id="1", **request)
+    after = cases.snapshot()
+    assert_reply_covers_changes(before, after, reply)
+    assert list(reply.photos) == list(after.photos[1:]) and len(reply.photos) == 2
+    assert [(row.assetId, row.placeName, row.eventName, row.focusCharacterId) for row in reply.photos] == [
+        (images[0], "ケース1", "グッズ", "char-a"), (images[1], "ケース1", "グッズ", "char-b")]
+    amounts = {row.itemId: row.amount for row in after.items}
+    assert (amounts[FILM], amounts[SECOND]) == (29, 4) and after.totalCount.photoShootCount == 2
+    assert next(row for row in after.missions if row.missionId == "ms-daily-photo").progress == 2
+    folder = cases.runtime.photo_pictures.folder
+    assert all(folder.saved(image) for image in images[:2]) and not folder.waiting()
+    # A lost reply is repeated, and a full album opens the page but not the scene.
+    assert cases.rpc(CASE_CREATE, request_id="1", **request) == reply and cases.snapshot() == after
+    monkeypatch.setattr(photo_create, "MAX_PHOTOS", 3)
+    cases.refused(RpcCode.RESOURCE_EXHAUSTED, cases.rpc, CASE_CHECK, number=1)
+    page = cases.rpc(CASE_TOP)
+    assert page.showcaseInfos[0].number == 1 and len(page.commonResponse.updatedData.user.nextPhotoImageIds) == 20
+    cases.mutate(lambda tx: creation(cases).check_album(tx, 0) and None)
+    cases.refused(RpcCode.RESOURCE_EXHAUSTED, cases.mutate, lambda tx: creation(cases).check_album(tx, 1))
+
+
+def test_a_preview_takes_one_reserved_id_and_keeps_it(cases):
+    first, second = cases.rpc(CASE_TOP).commonResponse.updatedData.user.nextPhotoImageIds[:2]
+    folder = cases.runtime.photo_pictures.folder
+    cases.refused(RpcCode.FAILED_PRECONDITION, cases.rpc, CASE_SAVE, request_id="1", number=1, assetId=first)
+    cases.refused(RpcCode.FAILED_PRECONDITION, cases.rpc, CASE_SAVE, request_id="1", number=1, assetId="of-nobody")
+    cases.refused(RpcCode.INVALID_ARGUMENT, cases.rpc, CASE_SAVE, request_id="1", number=1)
+    upload(cases, first)
+    before = cases.snapshot()
+    reply = cases.rpc(CASE_SAVE, request_id="1", number=1, assetId=first)
+    after = cases.snapshot()
+    assert_reply_covers_changes(before, after, reply)
+    assert after.showcases[0].thumbnailAssetId == first and folder.saved(first) and not folder.waiting()
+    reserved = list(after.user.nextPhotoImageIds)
+    assert len(reserved) == 20 and first not in reserved and reserved[0] == second
+    assert len(after.photos) == len(before.photos) and after.items == before.items
+    assert cases.rpc(CASE_SAVE, request_id="1", number=1, assetId=first) == reply and cases.snapshot() == after
+    # The next save uploads under the same id and names none.
+    upload(cases, first, fill=b"z")
+    cases.rpc(CASE_SAVE, request_id="2", number=1)
+    assert cases.snapshot() == after and folder.read(first) == jpeg(fill=b"z")
+
+
+def test_no_feature_photographs_until_the_client_can_save(tmp_path, monkeypatch):
+    monkeypatch.setattr(feature_routes, "FEATURES", (*feature_routes.FEATURES, Cases))
+    kit = photo_kit(tmp_path, tables=tables(), asked=False)
+    before = kit.dump()
+    for path in (CASE_TOP, CASE_CHECK, CASE_CREATE, CASE_SAVE):
+        assert kit.context.feature(Cases).handle(path, b"", "1") is None
+    assert kit.dump() == before
+
+
+def test_a_photo_of_a_stated_rarity_and_quality_is_drawn_like_a_shot(kit):
+    drawn = creation(kit).traits(kit.snapshot(), NOON, 4, 35)
+    assert (drawn["rarity"], drawn["level"], len(drawn["abilities"]), drawn["characterIds"]) == (4, 35, 4, [])
+    masters_ = kit.context.catalog.ids("PhotoAbility")
+    assert all(row["effectValue"] == photo_create.ability_value(masters_[row["photoAbilityId"]], 35, row["grade"])
+               for row in drawn["abilities"])
 
 
 # Rules of a new photo.
@@ -759,7 +873,7 @@ def test_the_original_scenes_save_photos(tmp_path, media):
                 photoMusicId="music-hsm-003", **cast) == ("日本伝統館", "360°LIVE")
     outing = "/api.Photo/CreateExcursionShootings"
     if not media:
-        assert routes.handle(outing, b"", "99") is None
+        assert routes.context.feature(PhotoCreation).handle(outing, b"", "99") is None
         return
     owned = schema().response_type("/api.User/Get").FromString(state.snapshot("player")[0])
     costume = next(row.costumeId for row in owned.costumes if row.costumeId.startswith("cos-ktn-mizg"))

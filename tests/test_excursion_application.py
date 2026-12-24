@@ -65,9 +65,10 @@ def test_outing_calls_require_authentication_before_any_session_or_snapshot_writ
 
 
 def test_ordinary_profile_does_not_gain_gallery_outing_behaviour(game):
+    """outings.py answers the ordinary account. These masters lack the function lock that it asks for, so it refuses."""
     token, _ = game[1].login("ordinary")
     before = dump(game)
     with pytest.raises(RpcFailure) as error:
         invoke(game, app(game, media=False), _LIST, {"characterId": "char-a"}, token=token)
-    assert error.value.code == RpcCode.UNIMPLEMENTED
+    assert error.value.code == RpcCode.FAILED_PRECONDITION and "the original tables" in str(error.value)
     assert dump(game) == before

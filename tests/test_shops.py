@@ -27,6 +27,7 @@ PRESENT, PACK = (row.id for row in catalog.SHOP_ITEMS)
 PIECE = "item-gacha_ticket_piece"
 IDLE, SPIRIT, TOUR, VENUS = "exchange-idle_medal", "exchange-acc-limit-001", "exchange-mini-tour_medal-22-0408", \
     "exchange-pvp_medal"
+INK = "exchange-photo-ink-basic-03"
 KINDS = ("1-dance", "1-visual", "1-vocal", "2-mental", "2-stamina", "2-technique")
 EVENT_CARD = "card-szk-02-mizg-01"  # The first card of the event booth.
 
@@ -55,7 +56,8 @@ def tables(*missing):
             for item, amount in zip(catalog.SHOP_ITEMS[1].contents, (3, 2, 2))]}]
     rows["Consumption"].append({"id": "con-stone-500", "resources": [
         {"resourceType": 15, "amount": 500, "resourceIds": [], "subResourceIds": []}]})
-    rows["Setting"][0].update(itemLimit="99999999999", goldLimit="99999999999", accessoryLimit="99999999")
+    rows["Setting"][0].update(itemLimit="99999999999", goldLimit="99999999999", accessoryLimit="99999999",
+                              PhotoRecipeLimit="400")
     settings = {line.view: {"term": {"nowAfter": "1", "nowBefore": "0"}} for line in lines if line.view}
     settings |= {booth.view: {"term": {"nowAfter": "1", "nowBefore": "0"}} for booth in catalog.BOOTHS if booth.view}
     settings |= {name: {"managerLevel": {"levelGte": int(name.rpartition("-")[2]), "levelLte": 0}}
@@ -270,6 +272,23 @@ def test_the_stock_repeats_both_official_levels(level, pieces, powder, rarity, p
     assert rows[8] == (15, 50, ("rd_auto;item;item-act_promotion_shorten;1",))
 
 
+@pytest.mark.parametrize("opened", [(), ("cd-clear-area-main-011",), ("cd-is_pvp_open",),
+                                    ("cd-clear-area-main-011", "cd-is_pvp_open")])
+def test_a_battle_pass_is_sold_while_the_account_can_battle(tmp_path, opened):
+    rows = tables()
+    rows["Item"].append({**rows["Item"][0], "id": "item-pvp_ticket", "description": "有効期限：入手後180日"})
+    rows["Condition"] += [{"id": name, "settings": [{"managerLevel": {"levelGte": 1, "levelLte": 0}}]} for name in opened]
+    kit = loaded(Kit(tmp_path, tables=rows, edit=lambda snapshot: setattr(snapshot.balance, "freeBalance", 1_000)))
+    slots = {row.number % 100: row for row in market(kit).marketItems}
+    assert (7 in slots) is (len(opened) == 2)
+    if 7 in slots:
+        assert (slots[7].consumptionResourceType, slots[7].baseAmount, slots[7].rewardId) == (
+            15, 120, "rd_auto;item;item-pvp_ticket;1")
+        kit.rpc(MARKET_BUY, request_id="1", number=slots[7].number)
+        ticket, = (row for row in kit.snapshot().items if row.itemId == "item-pvp_ticket")
+        assert ticket.amount == 1 and ticket.expiredTime > NOON + 179 * DAY and kit.snapshot().balance.freeBalance == 880
+
+
 def test_prices_and_amounts_only_grow_with_the_level():
     stocks = [catalog.market_stock(level, accessories) for level in range(1, 231)]
     assert [len(rows) for rows in (stocks[0], stocks[29], stocks[39], stocks[55])] == [6, 7, 8, 9]
@@ -469,7 +488,7 @@ def clear_second_area(snapshot):
 def test_booths_appear_with_their_conditions(tmp_path):
     kit = rich(tmp_path / "new")
     standing = {IDLE, TOUR, "exchange-gacha_point", "exchange-friend-medal-23-0926", "exchange-photo-medal",
-                "exchange-rarity_exp_medal-21-1228"}
+                "exchange-rarity_exp_medal-21-1228", INK}
     assert set(booths(kit)) == standing
     kit = rich(tmp_path / "later", edit=clear_second_area, items={"item-exchange-acc-limit-001": 1})
     rows = booths(kit)
@@ -602,6 +621,35 @@ def test_bloom_points_need_the_card_and_end_with_its_last_star(tmp_path):
     assert line not in {row.id for row in reply.booth.exchanges} and reply.afterExchangeItem.id == line
 
 
+def test_rainbow_ink_buys_each_recipe_once_a_month(tmp_path):
+    kit = rich(tmp_path, items={"item-photo_ink-basic-03": 5})
+    booth = booths(kit)[INK]
+    assert (booth.iconAssetId, booth.resetTimingType, len(booth.exchanges)) == ("photo-ink-basic-03", Period.NEVER, 18)
+    line = booth.exchanges[9]
+    assert (line.rewardId, line.requiredResourceAmount, line.leftCount, line.resetTimingType) == (
+        "rd_auto;photo_recipe;photo-recipe-5-rare-3-019;1", 2, 1, Period.MONTH)
+    assert line.assetId == "img_item_thumb_photo-recipe-exchange-r5-125-145" and not line.name
+    before = kit.snapshot()
+    reply = kit.rpc(EXCHANGE, request_id="1", exchangeId=line.id, count=1)
+    assert_reply_covers_changes(before, kit.snapshot(), reply)
+    assert [(row.photoRecipeId, row.amount) for row in kit.snapshot().photoRecipes] == [("photo-recipe-5-rare-3-019", 1)]
+    assert reply.results[0].resourceType == 27 and owned(kit, "item-photo_ink-basic-03") == 3
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, EXCHANGE, request_id="2", exchangeId=line.id, count=1)
+    assert kit.context.catalog._recipes is not None
+    kit.reopen()
+    booths(kit)
+    assert kit.context.catalog._recipes is None, "The list and Home do not read 10,248 recipes"
+
+
+def test_event_medals_buy_one_story_ticket_a_month(tmp_path):
+    kit = rich(tmp_path, items={"item-mini-tour_medal-tour-21-0721": 500})
+    line = next(row for row in booths(kit)[TOUR].exchanges if "story_ticket" in row.rewardId)
+    reply = kit.rpc(EXCHANGE, request_id="1", exchangeId=line.id, count=1)
+    assert [(row.pointType, row.amount) for row in kit.snapshot().points] == [(1, 10_000_000), (7, 1)]
+    assert (reply.results[0].resourceType, reply.afterExchangeItem.leftCount) == (29, 0)
+    kit.refused(RpcCode.FAILED_PRECONDITION, kit.rpc, EXCHANGE, request_id="2", exchangeId=line.id, count=1)
+
+
 def test_a_booth_hides_what_the_masters_do_not_know(tmp_path):
     kit = rich(tmp_path / "line", missing=["item-photo_enhance"])
     assert [row.order for row in booths(kit)[IDLE].exchanges] == [1, 2] and "exchange-photo-medal" in booths(kit)
@@ -613,12 +661,13 @@ def test_a_booth_hides_what_the_masters_do_not_know(tmp_path):
 
 def test_every_row_has_its_own_identity_and_place():
     lines = [line for booth in catalog.BOOTHS for line in booth.exchanges]
-    assert len({line.id for line in lines}) == len(lines) == 148
-    assert len({booth.id for booth in catalog.BOOTHS}) == len({booth.order for booth in catalog.BOOTHS}) == 9
+    assert len({line.id for line in lines}) == len(lines) == 170
+    assert len({booth.id for booth in catalog.BOOTHS}) == len({booth.order for booth in catalog.BOOTHS}) == 10
     assert all((line.period == Period.NEVER) or line.limit for line in lines)
     # Money, paid stones and everything that grants.py cannot pay stay out.
     assert {line.reward.split(";")[0] for line in lines} == {
-        "item", "accessory", "card_rarity_exp", "photo_pose", "gold"}
+        "item", "accessory", "card_rarity_exp", "photo_pose", "gold", "photo_recipe",
+        "activate_photo_shooting_story_ticket"}
     assert {booth.kind for booth in catalog.BOOTHS} == {1, 9}
 
 
@@ -640,6 +689,10 @@ def test_the_original_masters_know_every_row_and_condition(originals):
             assert name in known, name
             unknown[booth.id] += bool(conditions.unsupported(name))
     assert +unknown == {TOUR: 14}  # The poses, whose original condition is empty; see ExchangeBooths._unlocked.
+    # shops.py does not look up a recipe, because reading all of them would slow every Home.
+    recipes = [line.reward.split(";")[1] for booth in catalog.BOOTHS for line in booth.exchanges
+               if line.reward.startswith("photo_recipe")]
+    assert len(recipes) == 21 and all(masters.photo_recipe(recipe) for recipe in recipes)
     for row in catalog.SHOP_ITEMS:
         assert tuple(identity for _kind, identity, _amount in masters.rewards()[row.reward]) == row.contents
         assert not row.consumption or [entry["resourceType"] for entry in masters.ids("Consumption")[

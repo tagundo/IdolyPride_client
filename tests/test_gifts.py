@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from feature_kit import DAY, HOUR, NOON, UNKNOWN, USER, Kit, assert_reply_covers_changes, masters
+from idoly_local import gifts
 from idoly_local.feature_routes import FeatureRoutes
 from idoly_local.gifts import HISTORY_KEPT, check_gifts
+from idoly_local.grants import Resource
 from idoly_local.rpc import RpcCode
 from idoly_local.state import State
 
@@ -213,6 +215,15 @@ def test_a_claim_is_paid_once_and_its_retry_repeats_the_reply(tmp_path):
     kit.refused(RpcCode.INVALID_ARGUMENT, kit.routes.handle, RECEIVE, b"\xff", "3")
     assert UNKNOWN in kit.state.snapshot("player")[0]
     assert not kit.schema.response_type(USER).FromString(kit.state.snapshot("other")[0]).balance.freeBalance
+
+
+def test_another_feature_may_give_a_gift_days_or_an_exact_end(tmp_path):
+    kit = Kit(tmp_path)
+    end = NOON + 5 * HOUR + 999
+    kit.mutate(lambda tx: (gifts.post(tx, [Resource(15, "", 1)], 2), gifts.post(tx, [Resource(15, "", 2)], until_ms=end)))
+    assert {row.amount: row.limitTime for row in kit.rpc(LIST).gifts} == {1: NOON + 2 * DAY, 2: end}
+    kit.now = end
+    assert [row.amount for row in kit.rpc(LIST).gifts] == [1]
 
 
 def test_the_history_keeps_the_newest_claims(tmp_path):

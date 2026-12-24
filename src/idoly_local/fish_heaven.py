@@ -92,7 +92,6 @@ def _rank(best) -> int:
 class FishHeaven(Feature):
     """Keeps the player's best score; the ranking holds the player alone."""
 
-    home_snapshot = False
     documents = {_DOCUMENT: check_fish_heaven}
 
     @property

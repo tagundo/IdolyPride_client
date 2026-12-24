@@ -22,6 +22,7 @@ from . import phone_subtitles, photo_store
 # Asked by the Android presentation library: may a further tap on a chosen idol
 # of the 3D MV selection add her to another place (docs/guest-performers.md).
 SAME_IDOL_PICK_ROUTE = "/client/same-idol-pick"
+GUEST_TILES_ROUTE = "/client/guest-tiles"
 
 _LOG = logging.getLogger(__name__)
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)\Z")
@@ -258,6 +259,17 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                     self._body(200, b'{"enabled":true}' if self.server.same_idol_pick is True else b'{"enabled":false}',
                                "application/json")
                 return
+            if unquote(urlsplit(self.path).path).startswith(GUEST_TILES_ROUTE):
+                # A client that asks can show the guests, so the account offers them from now on.
+                if self.path != GUEST_TILES_ROUTE:
+                    self._json(404, {"error": "not_found"})
+                elif not self._loopback():
+                    self._json(403, {"error": "loopback_required"})
+                else:
+                    if self.server.guest_tiles is not None:
+                        self.server.guest_tiles.set()
+                    self._json(200, {"enabled": self.server.guest_tiles is not None})
+                return
             if unquote(urlsplit(self.path).path).startswith(phone_subtitles.ROUTE):
                 subtitles = self.server.phone_subtitles
                 if subtitles is None or not subtitles.accepts(self.path):
@@ -318,7 +330,7 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
         def do_HEAD(self):
             from . import resource_routes
             if resource_routes.handles(self.path) or unquote(urlsplit(self.path).path).startswith(
-                    ("/client/media", "/client/wardrobe", SAME_IDOL_PICK_ROUTE, phone_subtitles.ROUTE, photo_store.ROUTE)):
+                    ("/client/media", "/client/wardrobe", SAME_IDOL_PICK_ROUTE, GUEST_TILES_ROUTE, phone_subtitles.ROUTE, photo_store.ROUTE)):
                 self._json(404, {"error": "not_found"})
                 return
             if _render_probe_route(self.path):
@@ -576,5 +588,6 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
     server.resource_library = resource_library
     server.phone_subtitles = None
     server.same_idol_pick = False
+    server.guest_tiles = None  # Set by a client that can show the guests, see guest_performers.
     server.photo_pictures = None
     return server

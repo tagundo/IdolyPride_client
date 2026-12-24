@@ -614,18 +614,9 @@ FIXTURE_SERVER_TIMEOUT, FIXTURE_RPC_TIMEOUT = 300, 60
 # its card-level mission delta check).
 FIXTURE_TABLES = ("Setting.json", "CardLevel.json", "Message.json", "Mission.json")
 FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
-# QA ONLY: the three original singers of Bittersweet Echo, dressed as three guests.
-GUEST_CASTS = {
-    "own": {"char-kor": "stm-idol-02", "char-kan": "lmn-idol-00", "char-mhk": "lim-idol-00"},
-    # The three women in stage outfits of fran, kana and miho.
-    "borrowed": {"char-kor": ("cos-kor-idol-00", "stm-base-00"), "char-kan": ("cos-kan-idol-00", "lmn-base-00"),
-                 "char-mhk": ("cos-mhk-idol-00", "lim-base-00")},
-    "kohei": {"char-kor": "koh-casl-00", "char-kan": "koh-schl-00", "char-mhk": "stm-casl-00"},
-    # Three times Kotono, the first favourite of a new account, in three of her outfits.
-    "doubles": {idol: (f"cos-{idol[5:]}-guest-ktn-{outfit}", f"ktn-{outfit}")
-                for idol, outfit in (("char-kor", "idol-00"), ("char-kan", "xmas-00"), ("char-mhk", "idol-02"))},
-    # Nobody is dressed: the same tile is touched several times on the selection screen itself.
-    "picked": {}}
+# QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
+# The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
+GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 
 
@@ -732,6 +723,12 @@ CAST_PLACE_PATH = re.compile(r"PhotographyLivePage/.*/PhotographySelectedCharact
 # it stands on the screen. The checkbox on and off must leave nobody behind; Decide needs all five places.
 SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 3 + (
     ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
+# The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
+GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
+PANORAMA_LABEL, PANORAMA_CELL_PATH = r"360.*LIVE|LIVE.*360", re.compile(r"/PanoramaCharacterThumbnail\(Clone\)")
+# The title and the song page before the sheet with the members, then that sheet itself (prefabs of 6.1.1).
+PANORAMA_NEXT = re.compile(r"/PanoramaTitleScreen\(Clone\)/.*/TitleTouchArea$|/PanoramaMusicSelectScreen\(Clone\)/.*/LargeFloatingActionButton(/Base/TouchArea)?$")
+PANORAMA_EXECUTE = re.compile(r"/PanoramaCharacterSelectSheet\(Clone\)/.*/Actions/Execute(/TextButtonNormal)?$")
 MUSIC_CELL_PATH = re.compile(r"Music[A-Za-z]*(List|Cell)")
 STAGE_CELL_PATH = re.compile(r"Stage[A-Za-z]*(List|Cell)")
 SONG_SWIPE_LIMIT = 40
@@ -1196,8 +1193,9 @@ class ActualRun:
         so it is touched at most twice, 15 s apart, and only while no Decide
         is visible.
         """
-        if getattr(self.args, "guest_cast", None) == "picked":
-            return self.same_idol_decide()
+        steps = {"picked": SAME_IDOL_STEPS, "own": GUEST_TILE_STEPS}.get(getattr(self.args, "guest_cast", None))
+        if steps:
+            return self.same_idol_decide(steps)
         touches = []
         def attempt():
             snap = self.route_snapshot()
@@ -1217,8 +1215,23 @@ class ActualRun:
             return None
         self.wait(attempt, 120, "photography_live_decide_unavailable")
 
-    def same_idol_decide(self):
-        """Photography Live page: SAME_IDOL_STEPS, then Decide. A picture follows every touch."""
+    def guest_tile(self, snap, name):
+        """The tile that shows this name, once it stands free above the footer; the list is scrolled to it."""
+        cells = [b for b in self.ui.buttons(snap) if IDOL_CELL_PATH.search(b["path"])]
+        for node in snap["nodes"]:
+            box = node.get("bounds")
+            if node.get("text") != name or "/PhotographyCharacterCell(Clone)/" not in str(node.get("path")) or not box:
+                continue
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            found = [b for b in cells if b["bounds"][0] <= x <= b["bounds"][2] and b["bounds"][1] <= y <= b["bounds"][3]]
+            if len(found) == 1 and y < snap["screen"]["height"] * 0.88:
+                return found
+        if cells:
+            self.unity_list_swipe(snap, cells, 1)
+        return []
+
+    def same_idol_decide(self, steps=SAME_IDOL_STEPS):
+        """Photography Live page: these steps, then Decide. A picture follows every touch."""
         time.sleep(25)  # The client asks the server for the switch every ten seconds.
         state = {"touches": 0, "at": 0.0}
         def attempt():
@@ -1227,10 +1240,12 @@ class ActualRun:
                 return None
             if state["touches"]:
                 self.device.screenshot(f"same-idol-touch-{state['touches']}")
-            if state["touches"] < len(SAME_IDOL_STEPS):
-                kind, index = SAME_IDOL_STEPS[state["touches"]]
+            if state["touches"] < len(steps):
+                kind, index = steps[state["touches"]]
                 if kind == "members":
                     found = [node for node in (original_member_label(self.ui, snap),) if node is not None]
+                elif kind == "guest":
+                    found, index = self.guest_tile(snap, index), 0
                 else:
                     path = IDOL_CELL_PATH if kind == "tile" else CAST_PLACE_PATH
                     found = sorted((b for b in self.ui.buttons(snap) if path.search(b["path"])),
@@ -1246,6 +1261,89 @@ class ActualRun:
                 return None
             return True if self.route_touch(snap, decide, "qa_mv_live_members_decided", {"label": decide["label"]}) else None
         self.wait(attempt, 420, "same_idol_decide_unavailable")
+
+    def keep_page(self, name, snap, seen):
+        """A picture and the control tree of every page that differs from the one before."""
+        now = [(b["path"], b["label"]) for b in self.ui.buttons(snap)]
+        if seen and seen[-1] == now:
+            return
+        seen.append(now)
+        (self.proof / f"{name}-{len(seen):02}.json").write_text(json.dumps(snap, ensure_ascii=False))
+        self.device.screenshot(f"{name}-{len(seen):02}")
+
+    def dress_guest(self):
+        """The costume sheet of the song page: the middle place, Satomi, gets the casual clothes."""
+        steps = [("open", lambda path: path.endswith("/SelectArea/CostumeButton"), 0),
+                 ("place", lambda path: "/CostumeSheet(" in path and "/CellsRoot/CostumeConfirmCell" in path, 2),
+                 ("outfit", lambda path: "/CostumeInfiniteSnapListCell(" in path and "/CostumeThumbnail/" in path, 1),
+                 ("apply", lambda path: "/CostumeChangeSheet(" in path and "/Actions/Execute/" in path, 0)]
+        state, seen = {"done": 0, "at": 0.0}, []
+        def attempt():
+            snap = self.route_snapshot()
+            if snap is None or time.monotonic() - state["at"] < 8:
+                return None
+            self.keep_page("costume", snap, seen)
+            if state["done"] == len(steps):
+                return True
+            name, wanted, index = steps[state["done"]]
+            found = sorted((b for b in self.ui.buttons(snap) if wanted(b["path"])), key=lambda b: b["bounds"][0])
+            if index < len(found) and self.route_touch(snap, found[index], "qa_mv_costume_" + name, {"path": found[index]["path"]}):
+                state.update(done=state["done"] + 1, at=time.monotonic())
+            return None
+        self.wait(attempt, 240, "guest_costume_step_unavailable")
+        self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(6)
+
+    def open_panorama(self):
+        """360 LIVE from the Idols page: the four guests, then idols until the song has its members, then watch."""
+        state, seen = {"picked": 0, "at": 0.0, "decided": False}, []
+        names = [name for _, name in GUEST_TILE_STEPS[:4]]
+        def attempt():
+            snap = self.route_snapshot()
+            if snap is None or time.monotonic() - state["at"] < 8:
+                return None
+            self.keep_page("panorama", snap, seen)
+            buttons = self.ui.buttons(snap)
+            def touch(node, role, detail):
+                if node is not None and self.route_touch(snap, node, role, detail):
+                    state["at"] = time.monotonic()
+                    return True
+                return False
+            view = choose_route_button(self.ui, snap, VIEW_LABEL, VIEW_NAME, prefer=OVERLAY_PATH)
+            if view is not None:
+                return touch(view, "qa_mv_view", {"label": view["label"]}) or None
+            tiles = sorted((b for b in buttons if PANORAMA_CELL_PATH.search(b["path"])),
+                           key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
+            if tiles and state["picked"] < len(names):
+                name = names[state["picked"]]
+                named = [b for b in tiles if name in b["label"] and b["bounds"][3] < snap["screen"]["height"] * 0.95]
+                if not named:
+                    self.unity_list_swipe(snap, tiles, 1)
+                    state["at"] = time.monotonic()
+                elif touch(named[0], "qa_mv_panorama_guest", {"name": name}):
+                    state["picked"] += 1
+                return None
+            if not tiles:
+                ahead = next((b for b in buttons if PANORAMA_NEXT.search(b["path"])), None)
+                touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
+                return None
+            execute = next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None)
+            if execute is not None and not state["decided"]:
+                state["decided"] = touch(execute, "qa_mv_panorama_decided", {"members": state["picked"]})
+            else:  # The song has more members than there are guests.
+                state["decided"] = False
+                idols = [b for b in tiles if not any(name in b["label"] for name in names)]
+                index = state["picked"] - len(names)
+                if index < len(idols) and touch(idols[index], "qa_mv_panorama_idol", {"index": index}):
+                    state["picked"] += 1
+            return None
+        self.route(PANORAMA_LABEL, r"Panorama", arrived=lambda snap: not any(b["path"].endswith(IDOLS_PHOTOGRAPHY) for b in self.ui.buttons(snap)))
+        self.wait(attempt, 420, "panorama_step_unavailable")
+        for _ in range(18):  # The scene loads its models; there is no observer for it.
+            snap = self.explorer._snapshot()
+            if snap.get("ok") is True and not self.handle_dialog(snap):
+                self.tap_to_start(snap)
+            time.sleep(5)
 
     def select_song(self):
         """Touch the requested song in the Live photography song list.
@@ -1786,6 +1884,7 @@ class ActualRun:
         return granted
 
     def open_mv(self):
+        cast = getattr(getattr(self, "args", None), "guest_cast", None)
         touched = []
         def idols():
             snap = self.explorer._snapshot()
@@ -1803,6 +1902,8 @@ class ActualRun:
                 self.record("route_idols", {"touch": len(touched)})
             return None
         self.wait(idols, 600, "home_character_page_control_unavailable")
+        if cast == "panorama":
+            return self.open_panorama()
         self.route(r"撮影\s*[・·･]\s*鑑賞|촬영\s*[・·･]\s*감상|Shooting.*Viewing|Photography", r"^(Photography|PhotoButton)$",
                    arrived=lambda snap: any(PHOTOGRAPHY_TABS in b["path"] for b in self.ui.buttons(snap)))
         # Only the Photography screen's own tab: on a slow guest the previous
@@ -1814,6 +1915,8 @@ class ActualRun:
         # selection, not a song list).
         self.live_members_decide()
         self.select_song()
+        if cast == "own":
+            self.dress_guest()
         self.live_song_decide_and_view()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         def scene_ready():
@@ -2354,6 +2457,7 @@ def main():
     need(not args.guest_cast or args.viewing_mode and args.descriptor_set is not None
          and args.descriptor_set.is_file(), "guest_cast_needs_viewing_mode_and_descriptor_set")
     need(args.guest_cast or not args.look_only, "look_only_needs_guest_cast")
+    need(args.guest_cast != "panorama" or args.look_only, "panorama_has_no_export")
     if args.prepare_completed_opening:
         need(args.descriptor_set is not None and args.descriptor_set.is_file() and args.master_dir is not None
              and all((args.master_dir / name).is_file() for name in FIXTURE_TABLES), "profile_fixture_inputs_required")

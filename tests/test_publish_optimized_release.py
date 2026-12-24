@@ -222,7 +222,7 @@ def test_all_reports_of_a_real_build_fit_and_are_checked_before_the_first_upload
     source = Path(publisher.__file__).read_text(encoding="utf-8")
     main = source[source.index("def main("):]
     assert main.count("copy_metadata(") == 1
-    assert main.index("copy_metadata(") < main.index("delivery.publish(") < main.index("github.publish(")
+    assert main.index("copy_metadata(") < main.index("github.publish(") and "delivery.publish(" not in main
 
 
 class TinyGuard:
@@ -419,7 +419,7 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     monkeypatch.setattr(publisher.LATEST_SERVER_DATA, "load_pin", lambda: {"upgrade_proof": scope_proof()})
     artifacts = [{"name": publisher.release_name(name), "source_name": name, "bytes": 1, "sha256": HASH}
                  for name in (publisher.APK, publisher.IPA)]
-    body = publisher.release_body(SOURCE, RUN, {"commit": "c"*40}, artifacts,
+    body = publisher.release_body(SOURCE, RUN, artifacts,
                                   {"diagnostics": {}, "translation": {}},
                                   android_clients=[{"name": publisher.release_name(name), "source_name": name, "bytes": 1, "sha256": HASH}
                                                    for name in publisher.ANDROID_LANGUAGE_CLIENTS.values()])
@@ -431,7 +431,7 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     for name in publisher.EXPECTED_RELEASE_ASSETS:
         assert publisher.asset_download_url(name) in body
     assert body.count("/releases/download/"+publisher.TAG+"/") == len(publisher.EXPECTED_RELEASE_ASSETS)
-    assert body.count("/raw/"+"c"*40+"/") == 2
+    assert "/raw/" not in body and "LFS" not in body  # The copies in Git LFS were refused; the assets are the only place.
     assert "한국어 Android 게임 · 글자 비율을 수정한 새 빌드" in body
     assert "KO/JA/EN 게임 APK 모두 현재 소스로 제작" in body
     assert "파일을 그대로 재사용" not in body and "v0.3.31" not in body
@@ -440,9 +440,10 @@ def test_release_body_uses_five_current_assets_and_describes_settings_changes(mo
     assert export < one_way < body.index("이번 변경") < body.index("| 파일 |")
     assert "새 버전에서 만든 ZIP도 가져올 수 없습니다" in body and "메인 영역 1을 끝내지 않은 계정만" in body
     assert "일반 계정과 감상 계정을 각각 내보냅니다" in body and "게임을 시작하기 전에 새 버전에서 바로 ZIP" in body
-    assert "[2차 복원 안내](https://github.com/" + publisher.REPO + "/blob/" + SOURCE + "/" + publisher.GUIDE + ")" in body
+    assert "[3차 복원 안내](https://github.com/" + publisher.REPO + "/blob/" + SOURCE + "/" + publisher.GUIDE + ")" in body
     guides = (publisher.ROOT / "docs").glob("restoration-round-*.md")
     assert publisher.ROOT / publisher.GUIDE == max(guides, key=lambda path: int(path.stem.rsplit("-", 1)[1]))
+    assert body.index("굿즈 케이스를 저장했거나") < body.index("이번 변경"), "Which ZIPs an older preview refuses"
     # The separate game clients replace the unified preview, which holds the accounts of its owner.
     assert body.index("통합 Android 앱 위에 이번 게임 APK를 설치하지 마세요") < body.index("이번 변경")
     for name in ("카드 성장", "영역 1~125의 라이브 939개", "데일리 라이브", "미션", "로그인 보너스", "레슨", "티켓 가챠",

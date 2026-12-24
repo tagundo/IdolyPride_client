@@ -22,6 +22,7 @@ _BOOTHS, _EXCHANGE = "/api.Exchange/List", "/api.Exchange/Execute"
 _SLOTS = 100  # A market number is the number of the stock times this, plus the slot.
 _MOST_AT_ONCE = 9_999  # The slider of the exchange sheet ends here.
 _RESET = "reset"
+_BATTLES = "cd-clear-area-main-011", "cd-is_pvp_open"  # Original conditions: VENUS battles can be played now.
 # The market screen reacts to its two errors only when the reply also says to go on, with a text to show. It then
 # reloads by itself at noon and midnight, but not when only the reply of a reset was lost.
 _STALE = catalog.Text("商品が入れ替わりました。表示が変わらない場合は、マーケットを開き直してください。",
@@ -31,11 +32,6 @@ _STALE = catalog.Text("商品が入れ替わりました。表示が変わらな
 
 def _fail(reason, code=RpcCode.FAILED_PRECONDITION):
     raise RpcFailure(code, "Local shop: " + reason)
-
-
-def _text(context, text):
-    """The text in the language of the served game texts."""
-    return getattr(text, context.runtime.language)
 
 
 def _counters(document):
@@ -77,7 +73,6 @@ class Shops(Feature):
     """The present of the day and one pack for free stones. The page also needs the tile of the closed shop."""
 
     documents = {"shops": _check_limits}
-    home_snapshot = False
 
     def handle(self, path, plain, request_id):
         if path not in (_SHOP_LIST, _SHOP_ITEMS, _SHOP_BUY) or not self.context.catalog.available("Item", "Reward"):
@@ -90,7 +85,7 @@ class Shops(Feature):
         response.commonResponse.SetInParent()
         if path == _SHOP_LIST:
             for identity, kind, name, order, (color, background), thumbnail in catalog.SHOPS:
-                response.shops.add(id=identity, type=kind, name=_text(self.context, name), order=order,
+                response.shops.add(id=identity, type=kind, name=self.context.runtime.text(name), order=order,
                                    colorCode=color, backgroundColorCode=background, thumbnailAssetId=thumbnail,
                                    resetTimingType=Period.NEVER)
         elif request.shopId != catalog.SHOP:
@@ -121,7 +116,7 @@ class Shops(Feature):
         color, background = catalog.SHOP_COLORS
         for row in self._items():
             # A sold-out row stays in the list, as in the official one.
-            target.add(id=row.id, name=_text(self.context, row.name), description=_text(self.context, row.description),
+            target.add(id=row.id, name=self.context.runtime.text(row.name), description=self.context.runtime.text(row.description),
                        consumptionId=row.consumption, rewardId=row.reward, thumbnailAssetId=row.thumbnail,
                        purchaseLimit=row.limit, leftCount=_left(counters, row, now_ms), order=row.order,
                        resetTimingType=row.period, nextResetTime=next_start(row.period, now_ms), unlocked=True,
@@ -197,7 +192,8 @@ class CoinMarket(Feature):
     def _restock(self, tx, market):
         items, known = [], self.context.catalog.ids("Item")
         sale = jst_date(tx.now_ms)[2] in catalog.DISCOUNT_DAYS
-        for slot, kind, price, rewards in catalog.market_stock(tx.snapshot.user.managerLevel, self._accessories):
+        battles = all(self.context.conditions.satisfied(name, tx.snapshot, tx.now_ms) for name in _BATTLES)
+        for slot, kind, price, rewards in catalog.market_stock(tx.snapshot.user.managerLevel, self._accessories, battles):
             rewards = [reward for reward in rewards if reward.split(";")[1] != "item" or reward.split(";")[2] in known]
             if rewards:
                 items.append({"slot": slot, "kind": kind, "price": price, "reward": self.rng.choice(rewards),
@@ -219,7 +215,7 @@ class CoinMarket(Feature):
 
     def _expired(self, error, details):
         raise ClientRefusal(RpcCode.FAILED_PRECONDITION, "Local market: " + details, error, action="continue_toast",
-                            message=_text(self.context, _STALE))
+                            message=self.context.runtime.text(_STALE))
 
     def _buy(self, tx):
         market = tx.load("market")
@@ -253,6 +249,7 @@ class ExchangeBooths(Feature):
 
     documents = {"exchange": _check_limits}
     _TABLES = {"item": "Item", "accessory": "Accessory", "card_rarity_exp": "Card", "photo_pose": "PhotoPose"}
+    _NAMELESS = ("gold", "activate_photo_shooting_story_ticket")
 
     def handle(self, path, plain, request_id):
         if path not in (_BOOTHS, _EXCHANGE) or not self._available():
@@ -291,7 +288,10 @@ class ExchangeBooths(Feature):
                 yield order, row
 
     def _known(self, kind, identity):
-        return kind == "gold" or identity in self.context.catalog.ids(self._TABLES[kind])
+        catalog = self.context.catalog
+        if kind == "photo_recipe":  # Reading the recipes for every Home would cost 2 MB; a test knows them all.
+            return catalog.available("PhotoRecipe")
+        return kind in self._NAMELESS or identity in catalog.ids(self._TABLES[kind])
 
     def _line(self, target, order, row, snapshot, counters, now_ms):
         """Without a name and a text the client shows those of the reward, in its own language."""
@@ -300,7 +300,7 @@ class ExchangeBooths(Feature):
         target.leftCount = _left(counters, row, now_ms)
         target.resetTimingType, target.nextResetTime = row.period, next_start(row.period, now_ms)
         target.unlocked = self._unlocked(row, snapshot, now_ms)
-        target.viewConditionId, target.unlockConditionId = row.view, row.unlock
+        target.viewConditionId, target.unlockConditionId, target.assetId = row.view, row.unlock, row.image
 
     def _unlocked(self, row, snapshot, now_ms):
         kind, identity, _amount = row.reward.split(";")
@@ -310,7 +310,7 @@ class ExchangeBooths(Feature):
         return self._holds(row.unlock, snapshot, now_ms)
 
     def _show(self, target, booth, rows, snapshot, counters, now_ms):
-        target.id, target.name, target.order = booth.id, _text(self.context, booth.name), booth.order
+        target.id, target.name, target.order = booth.id, self.context.runtime.text(booth.name), booth.order
         target.bannerAssetId, target.iconAssetId = booth.banner, booth.icon
         target.requiredResourceType, target.requiredResourceId = booth.kind, booth.resource
         target.resetTimingType, target.nextResetTime = booth.period, next_start(booth.period, now_ms)

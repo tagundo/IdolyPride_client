@@ -5,7 +5,7 @@ import math
 FIELD = "actual_os_api_resource_configuration"
 AUTHORITY = "Android public LocaleManager and WindowManager shell APIs"
 SDK = 34
-VERSION = "0.3.38"
+VERSION = "0.3.39"
 LANGUAGES = ("en", "ja", "ko")
 READBACKS = {
     "en": ("IDOLY PRIDE Server", "Start server", "Stop server"),

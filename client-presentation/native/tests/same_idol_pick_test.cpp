@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include "../same_idol_pick.hpp"
+#include "../guest_tiles.hpp"
 #include <cstdlib>
 #include <initializer_list>
 

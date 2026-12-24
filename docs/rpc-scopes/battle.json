@@ -1,0 +1,7 @@
+{
+  "/api.Pvp/Top": "main live switch, off by default; a local season of ten days without a closed day, three practice units marked as NPCs, no other managers, no season reward; without the switch only a preserved private capture of the same account is shown",
+  "/api.Pvp/ListOpponent": "main live switch, off by default; the same three practice units as Pvp/Top, the 6.1.1 client never asks; without the switch only a preserved private capture of the same account is shown",
+  "/api.Pvp/ListAsset": "main live switch, off by default; the looks of a saved unit and of a practice unit in its default live outfits; error 3002 after a new draw; without the switch only a preserved private capture of the same account is shown",
+  "/api.Pvp/ListRanking": "main live switch, off by default; the player alone, from the first battle of a season on; error 3020 for another season",
+  "/api.Pvp/Start": "main live switch, off by default; a saved unit against a practice unit with local live-v6 scores; three free battles a day, then three for a battle pass each; local rate of the season, 50 VENUS medals, song mastery for a win; no profiles, fans, experience or VENUS points; needs x-app-request-id"
+}

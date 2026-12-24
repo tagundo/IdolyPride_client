@@ -71,7 +71,7 @@ on:
         required: true
         default: original
         type: choice
-        options: [original, guests, guests-look-only, borrowed-outfits-look-only, kohei-look-only, doubles-look-only, picked-look-only]
+        options: [original, guests, guests-look-only, picked-look-only, panorama-look-only]
 
 permissions:
   contents: read
@@ -623,13 +623,9 @@ jobs:
             guests) SETUP+=(--guest-cast own --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             guests-look-only) SETUP+=(--guest-cast own --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
-            borrowed-outfits-look-only) SETUP+=(--guest-cast borrowed --look-only
-              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
-            kohei-look-only) SETUP+=(--guest-cast kohei --look-only
-              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
-            doubles-look-only) SETUP+=(--guest-cast doubles --look-only
-              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             picked-look-only) SETUP+=(--guest-cast picked --look-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            panorama-look-only) SETUP+=(--guest-cast panorama --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             *) echo "::error::unknown cast $CAST"; exit 2 ;;
           esac

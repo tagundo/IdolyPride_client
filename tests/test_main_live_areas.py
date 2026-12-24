@@ -5,8 +5,12 @@ import hashlib
 import pytest
 
 from idoly_local import live_opponents
+from idoly_local.accessories import Accessories
+from idoly_local.feature_context import Feature
 from idoly_local.rpc import RpcCode, RpcFailure
-from feature_kit import assert_reply_covers_changes
+from idoly_local.state import FeatureChange, LiveReceipt
+from idoly_local.venus_rank import VenusRank
+from feature_kit import assert_reply_covers_changes, quiet
 from main_live_kit import BATTLE, NOW, QUESTS, START, call, change, current, dump, game, restart, rewrite
 
 ROUTE = [*QUESTS, *(f"qt-main-1-{number:03}-01" for number in range(2, 8)), BATTLE]
@@ -65,7 +69,8 @@ def test_area_five_opens_at_its_manager_level_and_area_six_raises_the_venus_grad
     assert call(game, "9", questId=ROUTE[8]).result.cleared
 
 
-def test_functions_that_open_unrestored_get_finished_tutorials_with_the_clear(game):
+def test_functions_that_open_unrestored_get_finished_tutorials_with_the_clear(game, monkeypatch):
+    quiet(monkeypatch, Accessories, VenusRank)  # The others are as if nobody had restored them.
     # Accessory fusion, 16, plays its own. The VENUS rank finishes 12 here only because this master lacks its tables.
     expected = {3: {}, 4: {2: 1, 46: 1, 48: 1}, 5: {4: 1}, 6: {6: 2}, 7: {8: 2, 12: 1}, 8: {9: 2}}
     game.engine.score, seen = 20000, {}
@@ -82,7 +87,9 @@ def test_functions_that_open_unrestored_get_finished_tutorials_with_the_clear(ga
     assert not call(game, "20", questId=ROUTE[7]).commonResponse.updatedData.tutorials
 
 
-def test_accounts_that_are_already_past_an_area_are_repaired_by_their_next_action(game):
+def test_accounts_that_are_already_past_an_area_are_repaired_by_their_next_action(game, monkeypatch):
+    quiet(monkeypatch)
+
     def imported(snapshot):
         for number, count in ((1, 3), (2, 1), (3, 1), (4, 1)):
             snapshot.areas.add(areaId=f"area-main-{number:03}", clearQuestCount=count, lastClearedTime=1)
@@ -162,9 +169,10 @@ def test_a_reply_that_an_older_version_stored_is_returned_without_reading_it(gam
     request = game.schema.request_type(START)(questId=QUESTS[0], deckNumber=1, playCount=1,
                                               buddyDeckName="Saved unit").SerializeToString()
     expected = game.schema.response_type(START)(questId=QUESTS[0], highestScore=4321).SerializeToString() + b"\x80\x4b\x7b"
-    game.state.mutate_main_live_snapshot("player", game.schema.fingerprint, "99", hashlib.sha256(request).hexdigest(),
-                                         START, game.kit.context.catalog.version(), "live-v5",
-                                         lambda raw: (raw, expected, 123456, NOW))
+    game.state.mutate_feature("player", game.schema.fingerprint,
+                              lambda view: FeatureChange(expected, seed=123456, started_time=NOW),
+                              receipt=LiveReceipt(START, "99", hashlib.sha256(request).hexdigest(),
+                                                  game.kit.context.catalog.version(), "live-v5"))
     before = dump(game)
     assert game.provider.handle(START, request, "99") == expected
     assert dump(game) == before and not game.engine.calls
@@ -208,6 +216,22 @@ def test_the_quest_lists_start_at_the_area_with_the_next_uncleared_quest(game):
     for number in (9, 10):
         call(game, str(number), questId=ROUTE[number - 1])
     assert offered(game, app) == ROUTE  # Everything is cleared.
+
+
+def test_a_feature_replaces_its_own_part_of_the_live_menu(game):
+    app = game.kit.application(experimental_main_live=True, live_engine=game.engine)
+    plain = game.kit.send(app, "/api.Quest/Top")
+
+    class Tower(Feature):
+        def fill_live_menu(self, top, snapshot):
+            assert snapshot.user.name == "Local manager"
+            top.currentTowerQuestId, top.isTowerTopUnlocked = "floor", True
+            top.pvpInfo.latestPvpSeason.endTime = 5
+    context = app.features.context
+    context.features = (*context.features, Tower(context))
+    top = game.kit.send(app, "/api.Quest/Top")
+    assert (top.currentTowerQuestId, top.isTowerTopUnlocked, top.pvpInfo.latestPvpSeason.endTime) == ("floor", True, 5)
+    assert top.mainAreaGroups == plain.mainAreaGroups and not plain.isTowerTopUnlocked
 
 
 def test_the_live_badge_shows_while_an_offered_quest_waits_for_its_first_clear(game):

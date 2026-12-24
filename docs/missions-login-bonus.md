@@ -7,10 +7,10 @@
 | `Home.Login` | 날짜가 바뀐 첫 로그인에서 로그인 일수·미션 초기화·로그인 보너스를 한 트랜잭션으로 저장 |
 | `Mission.List` | 지금 열려 있는 일반·일일·주간 미션과 실제 진행도 |
 | `Mission.Receive` | 달성한 미션의 보상 지급. 여러 개를 한 번에 받을 수 있음 |
-| `Mission.Event` | `event-beginner-mission` 14단계만 지원. 다른 묶음은 `UNIMPLEMENTED` |
+| `Mission.Event` | `event-beginner-mission` 14단계와 [이미지 트레이닝](image-training.md)의 시즌 미션. 다른 묶음은 `UNIMPLEMENTED` |
 | `LoginBonus.List/Receive` | 20일 주기 1개와 스타트 대시 2개 |
 
-`Home.Enter`에는 비기너 미션 입구(`eventInfo.eventMissionInfos`, 순서 900)를 더합니다. 코드는 [missions.py](../src/idoly_local/missions.py)와 [login_bonus.py](../src/idoly_local/login_bonus.py)입니다.
+`Home.Enter`에는 비기너 미션 입구(`eventInfo.eventMissionInfos`, 순서 900)를 더합니다. 코드는 [missions.py](../src/idoly_local/missions.py), 진행도 표인 [mission_progress.py](../src/idoly_local/mission_progress.py), [login_bonus.py](../src/idoly_local/login_bonus.py)입니다. 사무소 미션과 시즌 미션도 같은 표로 계산하지만, 그 화면을 복원한 기능이 켜기 전까지는 쌓이지 않습니다.
 
 ## 미션 목록
 
@@ -59,10 +59,11 @@
 
 ## 아직 할 수 없는 것
 
-- 포토 리롤, 하이스코어 라이브, VENUS 배틀, 유니온, 스태프, 명함 교환, 게시판, SNS, 데이터 연동, 이미지 트레이닝, 업무 레벨 미션은 해당 기능을 복원하기 전까지 진행되지 않습니다. 유닛 파워는 서버 계산식이 없습니다.
+- 명함 교환, 게시판, SNS, 데이터 연동 미션은 다른 플레이어나 외부 서비스가 필요해 진행되지 않습니다. 유닛 파워는 서버 계산식이 없습니다.
+- 하이스코어 라이브, VENUS 배틀, 타워, 데일리 라이브, 이미지 트레이닝 미션은 [라이브 실험 기능](first-live-support.md)을 켰을 때만 나옵니다. VENUS 시즌이 늘 열려 있으므로 매니저 레벨 50부터의 일일 미션에는 하이스코어 라이브 대신 VENUS 배틀이 나옵니다.
 - 촬영 미션과 액세서리 합성 미션은 처음부터 보이지만 기능이 열린 뒤에 진행됩니다. 촬영은 영역 2를 지나야 하고 사진을 저장할 수 있는 새 게임 클라이언트가 필요합니다([사진 저장](photo-saving.md)). 합성은 영역 6을 지나야 합니다([액세서리](accessories.md)).
-- 일일 미션을 정해진 수만큼 달성하는 보너스는 매니저 레벨 59까지만 받을 수 있습니다. 레벨 60부터는 5개가 필요하지만 레벨 업, 라이브, 합성, 촬영 네 개만 진행할 수 있기 때문입니다. 촬영을 쓰지 않으면 레벨 20~49에서만 받을 수 있습니다. 주간 보너스는 모든 레벨 구간에서 받을 수 있습니다.
-- 비기너 미션 외의 이벤트 미션 묶음, 공식 서버의 한정 로그인 보너스, `Mission.URLTransition`은 지원하지 않습니다.
+- 일일 미션을 정해진 수만큼 달성하는 보너스는 [라이브 실험 기능](first-live-support.md)을 켜면 모든 레벨에서 받을 수 있습니다. 레벨 60부터는 레벨 업, 라이브, VENUS 배틀, 합성, 촬영, 유니온 체크인 여섯 개 중 5개가 필요합니다.
+- 비기너와 이미지 트레이닝 외의 이벤트 미션 묶음, 공식 서버의 한정 로그인 보너스, `Mission.URLTransition`은 지원하지 않습니다.
 
 ## 저장 위치
 

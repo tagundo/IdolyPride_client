@@ -4,6 +4,10 @@
 Use the locked project environment: uv run --locked --extra master python ...
 Raw SQLCipher compilations have random salts. Only applying this frozen overlay
 has an exact output identity; the compiler proves deterministic semantic rows.
+
+A pack is named after its rows. A refresh of an earlier refresh therefore takes
+--previous-overlay, the overlay of the last release: rows that did not change keep
+the encrypted bytes that installed apps already have under that name.
 """
 from __future__ import annotations
 
@@ -54,7 +58,16 @@ def text_changes(before, after):
     return changed
 
 
-def compile_refresh(base, source_archive, work, output, overlay, pin_path):
+def unpack_previous(previous_overlay, folder):
+    """The last frozen overlay as reuse candidates, never as a trusted input."""
+    with ZipFile(previous_overlay) as archive:
+        names = {row["path"] for row in frozen.archive_rows(archive, overlay=True)}
+        frozen.need(frozen.METADATA <= names, "korean_previous_overlay_invalid")
+        archive.extractall(folder)
+    return folder / "data/original-master"
+
+
+def compile_refresh(base, source_archive, work, output, overlay, pin_path, previous_overlay=None):
     from idoly_local.schema import Schema
     from idoly_local.master_build import _sqlcipher_driver
     from idoly_local.master_translation_build import (
@@ -73,6 +86,8 @@ def compile_refresh(base, source_archive, work, output, overlay, pin_path):
         archive.extractall(public)
     data = public / "data"
     pool = data / "original-master/assets/master"
+    previous = (data / "original-master" if previous_overlay is None
+                else unpack_previous(previous_overlay, work / "previous"))
     schema = Schema.from_descriptor_set(data / "protocol/idolypride-6.1.1.pb")
     driver, cipher = _sqlcipher_driver()
     translations = work / "masterTrans"
@@ -110,18 +125,23 @@ def compile_refresh(base, source_archive, work, output, overlay, pin_path):
             else:
                 shutil.copyfile(path, target)
                 generated["data/original-master/assets/master/" + path.name] = target
-    previous_normal = load(data / "original-master/languages/ko/master-tag.json")
+    previous_normal = load(previous / "languages/ko/master-tag.json")
     for mode in ("normal", "media"):
         stem = "" if mode == "normal" else "media-"
         base_tag = load(data / "original-master" / (stem + "master-tag.json"))
         base_packs = {pack["type"]: pack for pack in base_tag["masterTagPacks"]}
-        old_tag = load(data / "original-master/languages/ko" / (stem + "master-tag.json"))
+        old_tag = load(previous / "languages/ko" / (stem + "master-tag.json"))
         # Prior packs are only candidates. The builder validates expected row
         # identity and re-reads every candidate before retaining its exact bytes.
         reuse = work / ("reuse-" + mode)
         (reuse / "assets/master").mkdir(parents=True)
-        for path in pool.iterdir():
-            (reuse / "assets/master" / path.name).hardlink_to(path)
+        for folder in dict.fromkeys((pool, previous / "assets/master")):
+            for path in folder.iterdir():
+                candidate = reuse / "assets/master" / path.name
+                if candidate.exists():
+                    frozen.need(frozen.file_pin(candidate) == frozen.file_pin(path), "korean_previous_pack_collision")
+                else:
+                    candidate.hardlink_to(path)
         if mode == "media":
             normal = load(work / "language-normal/master-tag.json")
             old_normal = {pack["type"]: pack for pack in previous_normal["masterTagPacks"]}
@@ -163,16 +183,19 @@ def compile_refresh(base, source_archive, work, output, overlay, pin_path):
         sort = build_sort_master_overlays(schema, tag, rows, sorts, language="ko", source=mode)
         # Retain existing sort pack bytes when their semantic identity is the
         # same, after verifying old encrypted rows against the new expectation.
-        old_sort = load(data / "original-master/languages/ko" / (stem + "master-sort.json"))
+        old_sort = load(previous / "languages/ko" / (stem + "master-sort.json"))
         for table, choices in sort["variants"].items():
             for choice, variant in choices.items():
                 expected = sort_rows(table, rows[table], choice, music_rows=rows["Music"])
                 prior = old_sort["variants"][table][choice]
                 if prior["pack"]["fileName"] == variant["pack"]["fileName"]:
-                    frozen.need(read_master_rows(schema, driver, pool, prior["pack"]) == expected,
+                    frozen.need(read_master_rows(schema, driver, reuse / "assets/master", prior["pack"]) == expected,
                                 "korean_prior_sort_readback_differs")
                     variant.update(deepcopy(prior))
-                    (sorts / "assets/master" / variant["pack"]["fileName"]).unlink()
+                    name = variant["pack"]["fileName"]
+                    (sorts / "assets/master" / name).unlink()
+                    if not (pool / name).exists():
+                        shutil.copyfile(reuse / "assets/master" / name, sorts / "assets/master" / name)
                 readback = read_master_rows(schema, driver, [pool, sorts / "assets/master"], variant["pack"])
                 frozen.need(readback == expected, "korean_sort_readback_differs")
                 frozen.need([{k: v for k, v in row.items() if k != "order"} for row in readback]
@@ -222,8 +245,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("base", "source-archive", "work", "output", "overlay", "pin"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--previous-overlay", type=Path, help="korean-master-overlay.zip of the last release")
     args = parser.parse_args()
-    pin = compile_refresh(args.base, args.source_archive, args.work, args.output, args.overlay, args.pin)
+    pin = compile_refresh(args.base, args.source_archive, args.work, args.output, args.overlay, args.pin,
+                          args.previous_overlay)
     print(json.dumps({"status": "PASS", "output": pin["output"]["sha256"], "overlay_bytes": pin["overlay"]["bytes"],
                       "added_packs": len(pin["preservation"]["added_paths"]), "source_revision": frozen.REVISION}))
 
