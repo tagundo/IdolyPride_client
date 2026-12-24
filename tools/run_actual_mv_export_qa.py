@@ -1363,21 +1363,37 @@ class ActualRun:
             time.sleep(5)
 
     def select_song(self):
-        """Touch the requested song in the Live photography song list.
+        """Choose the requested song. A video of it can stand under the same name; only the 3D MV has stages."""
+        for again in (False, True):
+            self.touch_song(again)
+            try:
+                return self.wait(self.stages_shown, 20, "song_without_stages")
+            except Rejected:
+                self.record("qa_mv_video_song_passed_over")
+        raise Rejected("only_a_video_of_the_requested_song")
+
+    def stages_shown(self):
+        snap = self.route_snapshot()
+        return snap is not None and any("PhotographyTopScreen" not in b["path"] and STAGE_CELL_PATH.search(b["path"])
+                                        for b in self.ui.buttons(snap)) or None
+
+    def touch_song(self, again=False):
+        """Touch the requested song in the Live photography song list; `again` passes over the one shown now.
 
         The list is scrolled along its observed axis; at an unchanged end it
         reverses once. Every song label seen is reported.
         """
         pattern = re.escape(self.args.song_label)
         seen = self.report.setdefault("photography_song_labels_seen", [])
-        state = {"swipes": 0, "direction": 1, "reversals": 0, "last": None, "list_seen_at": None}
+        state = {"swipes": 0, "direction": 1, "reversals": 0, "last": None, "list_seen_at": None, "passed": not again}
         def attempt():
             snap = self.route_snapshot()
             if snap is None:
                 return None
             candidates = [b for b in self.ui.buttons(snap) if "PhotographyTopScreen" not in b["path"]]
             found = [b for b in candidates if re.search(pattern, b["label"], re.I)]
-            if len(found) == 1:
+            state["passed"] = state["passed"] or bool(candidates and not found)
+            if len(found) == 1 and state["passed"]:
                 return True if self.route_touch(snap, found[0], "qa_mv_song",
                                                 {"label": found[0]["label"], "swipes": state["swipes"]}) else None
             cells = [b for b in candidates if MUSIC_CELL_PATH.search(b["path"]) and b["label"]]

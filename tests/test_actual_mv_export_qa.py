@@ -1775,6 +1775,7 @@ def test_song_is_found_by_scrolling_the_observed_list(monkeypatch):
     run = route_run(lambda: song_list(pages[state["page"]]), monkeypatch)
     swipes = []
     run.unity_list_swipe = lambda snap, cells, direction: swipes.append(direction) or state.update(page=1)
+    run.stages_shown = lambda: True
     run.select_song()
     assert swipes == [1] and run.taps == [("qa_mv_song", "Bittersweet Echo")]
     assert run.journal[-1]["observation"]["swipes"] == 1
@@ -1788,6 +1789,23 @@ def test_missing_song_reverses_once_at_the_list_end_then_fails(monkeypatch):
     with pytest.raises(qa.Rejected, match="requested_song_not_in_photography_list"):
         run.select_song()
     assert swipes == [1, -1] and run.taps == []
+
+
+def test_a_video_of_the_same_name_is_passed_over(monkeypatch):
+    pages = [["Song A", "Bittersweet Echo"], ["Song B", "Song C"], ["Song C", "Bittersweet Echo"]]
+    state = {"page": 0}
+
+    def snapshot():
+        shown = song_list(pages[state["page"]])
+        if state["page"] == 2 and len(run.taps) == 2:
+            shown["nodes"] += labelled_button(LIVE_SCREEN + "/StageList/Viewport/Content/LivePhotographyStageListCell(Clone)",
+                                              (20, 700, 260, 800), "Stage 1", iid=900)
+        return shown
+    run = route_run(snapshot, monkeypatch)
+    run.unity_list_swipe = lambda snap, cells, direction: state.update(page=min(2, state["page"] + 1))
+    run.select_song()
+    assert state["page"] == 2 and [role for role, _ in run.taps] == ["qa_mv_song", "qa_mv_song"]
+    assert "qa_mv_video_song_passed_over" in [entry["phase"] for entry in run.journal]
 
 
 def confirm_sheet():
