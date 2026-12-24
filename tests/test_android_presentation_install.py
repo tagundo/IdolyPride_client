@@ -80,7 +80,7 @@ CASES = ['normal', 'native_source', 'fixed_source', 'animation_source', 'managed
          'subset_source', 'primary_image', 'primary_hook', 'primary_receipt', 'selection_hook',
          'base_ready', 'shadow_init', 'missing_image']
 CASES += ['phone_hook', 'phone_unready', 'photo_upload_hook', 'photo_url_hook', 'photo_unready',
-          'label_hook', 'label_unready', 'no_extra_hook', 'same_idol_hook', 'guest_hook']
+          'label_hook', 'label_unready', 'no_extra_hook', 'same_idol_hook', 'guest_hook', 'panorama_hook']
 CASES += ['first_failure_none', 'first_failure_preserved', 'first_failure_bounded']
 CASES += ['director_' + str(index) for index in range(7)]
 CASES += ['source_' + stage + '_' + str(index) for stage in ('before', 'after') for index in range(24)]
