@@ -30,7 +30,7 @@ bool configured_ok=true,prepare_ok=true,publish_ok=true,throw_pump=false,throw_s
 bool pending_prepare=false,pending_seek=false,wrong_event=false,mutate=false;
 int configurations=0,prepares=0,seeks=0,steps=0,pumps=0,published=0,pauses=0;
 bool can_step_=true,pending_step=false;
-bool never_back=false; // Bang Bang: a seek back is answered as complete, but shows the next frame.
+bool mute=false;int64_t too_far=0;bool never_back=false; // Bang Bang: a seek back is answered as complete, but shows the next frame.
 bool silent_zero=false;int64_t shown=-1; // Unity: no FrameReady for the frame that is already shown.
 bool initial_texture=true;
 bool original_pending=false;int original_delay=0;int64_t original_frame=-1;
@@ -47,8 +47,9 @@ bool pump(void*,const fv::Identity&){
  if(never_back){
   ++pumps;
   if(pending_seek){
+   if(mute){pending_seek=pending_step=false;return true;}
    if(!pending_step)scope.on_seek_completed(id);
-   shown=state.frame=!pending_step&&pending_frame<=shown?shown+1:pending_frame;
+   shown=state.frame=(!pending_step&&pending_frame<=shown?shown+1:pending_frame)+too_far;too_far=0;
    pending_seek=pending_step=false;scope.on_frame_ready(id,shown);}
   return true;
  }
@@ -117,7 +118,17 @@ int main(int argc,char**argv){assert(argc==2);std::string s=argv[1];auto calls=a
   for(double t:{0.,1./60,1./30,2./30})assert(scope.request(t)==fv::Result::ready&&scope.accepted_frame()==2);
   assert(seeks==asked&&steps==0&&std::fabs(reference-2./30)<.001); // It waits for the song, without another seek.
   for(int f=3;f<20;++f)assert(ready(f/30.)==fv::Result::ready&&scope.accepted_frame()==f&&scope.lead()==-1);
-  assert(seeks==asked&&steps==17);return 0;
+  assert(seeks==asked&&steps==17);
+  // A step that goes too far is kept until the song is there, and one without an answer becomes a seek.
+  too_far=2;assert(ready(20/30.)==fv::Result::ready&&scope.accepted_frame()==22&&scope.lead()==22);
+  for(int f=21;f<23;++f)assert(scope.request(f/30.)==fv::Result::ready&&scope.accepted_frame()==22);
+  assert(!scope.again()&&ready(23/30.)==fv::Result::ready&&scope.accepted_frame()==23);
+  mute=true;assert(ready(24/30.)==fv::Result::waiting&&scope.inflight());mute=false;
+  const int before=steps;assert(scope.again()&&!scope.again());
+  assert(ready(24/30.)==fv::Result::ready&&steps==before&&seeks==asked+1&&scope.accepted_frame()==24);
+  // One that moved on by itself is met where it is, but never from further away than half a second.
+  shown=state.frame=27;scope.on_frame_ready(id,27);assert(ready(25/30.)==fv::Result::ready&&scope.lead()==27);
+  shown=state.frame=50;scope.on_frame_ready(id,50);assert(ready(28/30.)==fv::Result::waiting);return 0;
  }
  if(s=="native_not_returned"){drained=false;assert(scope.prepare()==fv::Result::failed&&published==0);return 0;}
  if(s=="native_throws"){throw_pump=true;assert(scope.prepare()==fv::Result::failed&&published==0);return 0;}
@@ -270,6 +281,11 @@ def test_prepared_video_whose_first_frame_stalls_is_dropped_only_at_time_zero():
     later = frames.index("}else if(r==mp4freshvideo::Result::waiting&&e.ahead){")
     assert frames.index("e.frames.accept_ahead(") < frames.index("e.frames.restart()") < later
     # Later in the song only such a player may lose its screen: it may not go back for a repeated clip either.
-    assert later < frames.index('"dropped_seek_stalled_later"') and frames.count("e.dropped=true") == 3
+    assert later < frames.index("e.frames.again()") and later < frames.index('"dropped_seek_stalled_later"') and frames.count("e.dropped=true") == 3
+    # The whole export ends when a picture is not captured within 5 s; the screen has to go before that.
+    limit = int(re.search(r"mp4_fresh_video_ahead_drop_after_ms=(\d+);", bridge)[1])
+    runtime = (ROOT / "client-presentation/native/mp4_runtime.hpp").read_text()
+    capture = int(re.search(r"milliseconds\(\)-job\.activity>(\d+)\)\s*terminal\(\"selected_camera_capture_timeout", runtime)[1])
+    assert limit + 1500 <= capture
     assert 'if(r==mp4freshvideo::Result::waiting&&seconds<=0){' in frames and '"dropped_seek_stalled"' in frames
     assert "now-e.prewarm_wait_started>=mp4_fresh_video_seek_drop_after_ms" in frames
