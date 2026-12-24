@@ -2395,7 +2395,7 @@ def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch
 
     def snapshot():
         nodes = {"song": [("/Header/CostumeButton", 453)],
-                 "sheet": [(f"/CostumeSheet(Clone)/CellsRoot/CostumeConfirmCell ({i})/Button", 20 + 100 * i) for i in range(5)],
+                 "sheet": [(f"/CostumeSheet(Clone)/CellsRoot/CostumeConfirmCell ({i})/Button", 20 + 100 * i) for i in range(5)] + [("/CostumeSheet(Clone)/Header/Title", 30)],
                  "change": [(f"/CostumeChangeSheet(Clone)/CostumeInfiniteSnapListCell({i})/CostumeThumbnail/Button", 20 + 100 * i) for i in range(4)]
                  + [("/CostumeChangeSheet(Clone)/Actions/Execute/TextButtonNormal", 300)]}[page["at"]]
         return {**live_page(decide=False), "nodes": [ui_node("button", path, (x, 500, x + 60, 560), iid=700 + i) for i, (path, x) in enumerate(nodes)]}
@@ -2414,11 +2414,15 @@ def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch
     run.explorer._tap, run.proof = tap, tmp_path
     closes = []
 
-    def adb(*command):
-        closes.append(command[2])
-        if len(closes) == 3:  # Two of them were lost as well.
+    def close(way):
+        closes.append(way)
+        if len(closes) == 3:  # BACK does nothing in 360 LIVE, and the flick was lost.
             page["at"] = "song"
+
+    def adb(*command):
+        close(command[2])
+    run.unity_swipe = lambda snap, a, b, milliseconds: close((a[1] < b[1], milliseconds))
     run.device = SimpleNamespace(screenshot=lambda name: None, adb=adb)
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     run.dress_guest(outfit_touches=3)
-    assert page["at"] == "song" and "ListCell(1)" in page["worn"] and closes == ["keyevent", "swipe", "keyevent"]
+    assert page["at"] == "song" and "ListCell(1)" in page["worn"] and closes == ["keyevent", (True, 250), (True, 900)]

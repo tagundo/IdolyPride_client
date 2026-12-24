@@ -1326,10 +1326,13 @@ class ActualRun:
                 return None
             if not any("/CostumeSheet(" in b["path"] for b in self.ui.buttons(snap)):
                 return True
-            if closes["count"] % 2 == 0:
+            title = next((node["bounds"] for node in snap["nodes"] if "/CostumeSheet(" in node.get("path", "")
+                          and node["path"].endswith("/Header/Title") and node.get("bounds")), None)
+            if closes["count"] % 3 == 0 or title is None:
                 self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
-            else:  # The sheet also closes by a touch above it. A longer touch survives a slow frame.
-                self.device.adb("shell", "input", "swipe", "540", "500", "540", "500", "180")
+            else:  # In 360 LIVE the original sheet has no other way: it is flicked or dragged down by its head.
+                x = snap["screen"]["width"] / 2
+                self.unity_swipe(snap, (x, title[1] - 8), (x, snap["screen"]["height"] - 20), 250 if closes["count"] % 3 == 1 else 900)
             closes.update(count=closes["count"] + 1, at=time.monotonic())
             self.record("qa_mv_costume_close", {"count": closes["count"]})
             return None
@@ -1540,6 +1543,11 @@ class ActualRun:
             a, b = (cx, top + (bottom - top) * 0.8), (cx, top + (bottom - top) * 0.2)
         if direction < 0:
             a, b = b, a
+        self.unity_swipe(snap, a, b, 600)
+        self.record("qa_mv_song_list_swipe", {"horizontal": horizontal, "direction": direction})
+
+    def unity_swipe(self, snap, a, b, milliseconds):
+        """From one place of the observed screen to another."""
         raw = self.device.adb("exec-out", "screencap", "-p", binary=True)
         need(raw[:8] == b"\x89PNG\r\n\x1a\n", "display_capture_unavailable")
         size = struct.unpack_from(">II", raw, 16)
@@ -1553,8 +1561,7 @@ class ActualRun:
         except ValueError:
             raise Rejected("photography_list_swipe_unmapped") from None
         self.device.adb("shell", "input", "touchscreen", "swipe", str(points[0][0]), str(points[0][1]),
-                        str(points[1][0]), str(points[1][1]), "600")
-        self.record("qa_mv_song_list_swipe", {"horizontal": horizontal, "direction": direction})
+                        str(points[1][0]), str(points[1][1]), str(milliseconds))
 
     def handle_dialog(self, snap):
         # The game's own first-start Terms of Service sheet: its agree checkbox is
