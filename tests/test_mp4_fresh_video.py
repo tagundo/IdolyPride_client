@@ -30,6 +30,7 @@ bool configured_ok=true,prepare_ok=true,publish_ok=true,throw_pump=false,throw_s
 bool pending_prepare=false,pending_seek=false,wrong_event=false,mutate=false;
 int configurations=0,prepares=0,seeks=0,steps=0,pumps=0,published=0,pauses=0;
 bool can_step_=true,pending_step=false;
+bool never_back=false; // Bang Bang: a seek back is answered as complete, but shows the next frame.
 bool silent_zero=false;int64_t shown=-1; // Unity: no FrameReady for the frame that is already shown.
 bool initial_texture=true;
 bool original_pending=false;int original_delay=0;int64_t original_frame=-1;
@@ -43,6 +44,14 @@ bool pause(void*,const fv::Identity&){++pauses;state.paused=state.prepared;state
 bool ref(void*,const fv::Identity&,double t){reference=t;return true;}
 bool set(void*,const fv::Identity&,int64_t frame){++seeks;pending_seek=true;pending_frame=frame;state.frame=frame;if(throw_set)throw std::runtime_error("original set_frame");return true;}
 bool pump(void*,const fv::Identity&){
+ if(never_back){
+  ++pumps;
+  if(pending_seek){
+   if(!pending_step)scope.on_seek_completed(id);
+   shown=state.frame=!pending_step&&pending_frame<=shown?shown+1:pending_frame;
+   pending_seek=pending_step=false;scope.on_frame_ready(id,shown);}
+  return true;
+ }
  if(silent_zero){
   ++pumps;
   if(pending_seek){pending_seek=false;scope.on_seek_completed(id);state.frame=pending_frame;if(shown!=pending_frame)scope.on_frame_ready(id,pending_frame);shown=pending_frame;}
@@ -72,7 +81,7 @@ int main(int argc,char**argv){assert(argc==2);std::string s=argv[1];auto calls=a
  if(s=="initial_no_event"||s=="one_frame_unproven")initial_event=false;
  if(s=="prepared_without_texture"){initial_texture=false;initial_event=false;}
  if(s=="one_frame_unproven")clip.frames=1;
- if(s=="step"||s=="step_unsupported"){calls.can_step=can_step;calls.step=step;can_step_=s=="step";}
+ if(s=="step"||s=="step_unsupported"||s=="player_never_goes_back"){calls.can_step=can_step;calls.step=step;can_step_=s!="step_unsupported";}
  assert(scope.bind(calls,id,clip));assert(!scope.bind(calls,id,clip));
  if(s=="configure_failed"){configured_ok=false;assert(scope.prepare()==fv::Result::failed&&configurations==1);return 0;}
  if(s=="prepare_failed"){prepare_ok=false;assert(scope.prepare()==fv::Result::failed&&prepares==1);return 0;}
@@ -95,6 +104,20 @@ int main(int argc,char**argv){assert(argc==2);std::string s=argv[1];auto calls=a
   assert(scope.restart()&&!scope.restart());
   assert(ready(0)==fv::Result::ready&&scope.accepted_frame()==0&&published==1&&scope.event_frame()==0);
   assert(!scope.restart()&&ready(1.0/30)==fv::Result::ready&&scope.accepted_frame()==1);return 0;
+ }
+ if(s=="player_never_goes_back"){
+  // The trace of the real game: every request for frame 0 was answered with 2, 3, 4 and so on.
+  adopt_prepared=never_back=true;state.prepared=true;state.frame=shown=0;assert(!scope.accept_ahead(15));
+  auto result=scope.prepare();for(int i=0;i<4&&result==fv::Result::waiting;++i)result=scope.prepare();
+  assert(result==fv::Result::ready&&shown==1&&!scope.accept_ahead(15)); // Nothing is asked for yet.
+  assert(ready(0)==fv::Result::waiting&&scope.received()==11&&scope.event_frame()==2&&published==0);
+  assert(!scope.accept_ahead(1)&&scope.inflight()&&published==0); // Too far ahead for the caller.
+  assert(scope.accept_ahead(15)&&scope.lead()==2&&published==1&&!scope.inflight()&&!scope.accept_ahead(15)&&!scope.restart());
+  const int asked=seeks;
+  for(double t:{0.,1./60,1./30,2./30})assert(scope.request(t)==fv::Result::ready&&scope.accepted_frame()==2);
+  assert(seeks==asked&&steps==0&&std::fabs(reference-2./30)<.001); // It waits for the song, without another seek.
+  for(int f=3;f<20;++f)assert(ready(f/30.)==fv::Result::ready&&scope.accepted_frame()==f&&scope.lead()==-1);
+  assert(seeks==asked&&steps==17);return 0;
  }
  if(s=="native_not_returned"){drained=false;assert(scope.prepare()==fv::Result::failed&&published==0);return 0;}
  if(s=="native_throws"){throw_pump=true;assert(scope.prepare()==fv::Result::failed&&published==0);return 0;}
@@ -178,7 +201,7 @@ def fresh_video_binary(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
-    "normal", "adopt_prepared", "first_frame_shown_without_event", "initial_zero", "same_frame", "fractional", "loop", "nonloop", "bad_api",
+    "normal", "adopt_prepared", "first_frame_shown_without_event", "player_never_goes_back", "initial_zero", "same_frame", "fractional", "loop", "nonloop", "bad_api",
     "bad_identity", "bad_clip", "configure_failed", "prepare_failed", "native_not_returned",
     "native_throws", "wrong_identity_event", "source_lost", "abandon", "negative_time",
     "get_frame_is_not_transfer", "missing_seek_event", "missing_frame_event", "wrong_frame_event",
@@ -243,6 +266,10 @@ def test_prepared_video_whose_first_frame_stalls_is_dropped_only_at_time_zero():
     frames = bridge[bridge.index("Mp4FreshResult mp4_fresh_video_frame_all(double seconds){"):]
     frames = frames[:frames.index("\n}\n")]
     assert "mp4_fresh_video_seek_drop_after_ms=8000,mp4_fresh_video_seek_restart_after_ms=1500;" in bridge
-    assert frames.index("e.frames.restart()") < frames.index("else if(seconds<=0)")
+    # A frame that was answered, only a little too far, comes before asking again.
+    later = frames.index("}else if(r==mp4freshvideo::Result::waiting&&e.ahead){")
+    assert frames.index("e.frames.accept_ahead(") < frames.index("e.frames.restart()") < later
+    # Later in the song only such a player may lose its screen: it may not go back for a repeated clip either.
+    assert later < frames.index('"dropped_seek_stalled_later"') and frames.count("e.dropped=true") == 3
     assert 'if(r==mp4freshvideo::Result::waiting&&seconds<=0){' in frames and '"dropped_seek_stalled"' in frames
     assert "now-e.prewarm_wait_started>=mp4_fresh_video_seek_drop_after_ms" in frames

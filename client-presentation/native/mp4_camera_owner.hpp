@@ -5016,7 +5016,7 @@ class Scope {
     bool initial_ready_=false,priming_=false,request_needs_seek_=true;
     uint64_t events_=0,drained_=0,frame_event_=0,seek_event_=0,request_start_=0,receipt_=0;
     uint64_t prime_start_=0;int64_t prime_wanted_=-1;
-    int64_t event_frame_=-1,wanted_=-1,accepted_=-1;
+    int64_t event_frame_=-1,wanted_=-1,accepted_=-1,lead_=-1;
     void* accepted_texture_=nullptr;uintptr_t accepted_native_=0;
     const char*error_="none";
     Result fail(Result result,const char*error) noexcept {
@@ -5093,6 +5093,22 @@ public:
         if(!bound_||failed_||issuing_||pumping_||receipt_||!prepare_issued_||!(inflight_||priming_))return false;
         inflight_=priming_=initial_ready_=false;return true;
     }
+    // Some players answer a seek back to zero as complete but show the next frame, one further with every seek.
+    // The answered frame then stands for the start of the song, and the player goes on when the song reaches it.
+    bool accept_ahead(int64_t most)noexcept{
+        if(!bound_||failed_||issuing_||pumping_||receipt_||!pause_allowed_||!(inflight_||priming_))return false;
+        const uint64_t begun=inflight_?request_start_:prime_start_;
+        if(frame_event_<=begun||seek_event_<=begun||drained_<events_)return false;
+        try{
+            State now{};
+            if(!state(now)||!usable(now)||now.frame!=event_frame_||now.frame<1||now.frame>most
+                ||!api_.reference_time(api_.context,identity_,static_cast<double>(now.frame)/clip_.rate))return false;
+            inflight_=priming_=false;initial_ready_=true;
+            receipt_=1;accepted_=lead_=now.frame;accepted_texture_=now.texture;accepted_native_=now.texture_native;
+            return publish(now)==Result::ready;
+        }catch(...){return false;}
+    }
+    int64_t lead()const noexcept{return lead_;}
     // What a request that never ends has received: 1 seek completed, 2 frame ready, 4 step instead of a seek,
     // 8 drained. With the frame of the last event (0 = none) this names the missing receipt.
     uint64_t received()const noexcept{
@@ -5178,6 +5194,9 @@ public:
             normalized=static_cast<double>(wanted)/clip_.rate;
         }
         else if(!idoly_mp4_video_frame::frame_for_normalized_time(normalized,clip_.rate,clip_.frames,&wanted))return Result::invalid;
+        if(lead_>=0){
+            if(wanted<lead_){wanted=lead_;normalized=static_cast<double>(wanted)/clip_.rate;}else lead_=-1;
+        }
         if(inflight_&&wanted!=wanted_)return fail(Result::invalid,"fresh_video_request_changed_while_waiting");
         try {
             const auto prepared=prepare();if(prepared!=Result::ready)return prepared;
