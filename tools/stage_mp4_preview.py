@@ -29,7 +29,7 @@ REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-mp4-preview.yml"
 CODEC_WORKFLOW = ".github/workflows/verify-mp4-codecs.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
-VERSION = "2026.12.24.2"
+VERSION = "2026.12.25.1"
 APK = "IdolyPride-Unified-" + VERSION + "-prototype.apk"
 APK_REPORT = APK.removesuffix(".apk") + ".provenance.json"
 VERIFICATION = "MP4-PREVIEW-VERIFICATION.json"
@@ -76,8 +76,10 @@ def update_notes(source):
     """What an owner must read before installing; the guide has the details."""
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
-            "**새로 된 것:**\n\n"
-            "- 360° LIVE에서도 같은 사람을 여러 자리에 세우고 자리마다 다른 옷을 입힐 수 있습니다.\n\n"
+            "**2026.12.24.2에서 고친 것:**\n\n"
+            "- MP4에 무대 스크린 영상이 가끔 빠지던 문제: 재생기가 첫 장면으로 돌아가지 못하면 스크린을 통째로 뺐습니다. 이제 가까운 장면에서 시작해 이어 갑니다. "
+            "이런 곡은 내보내기가 전보다 오래 걸릴 수 있습니다. 재생기가 답하지 않으면 전처럼 스크린만 빼고 계속합니다.\n\n"
+            "**2026.12.24.2부터 있는 것:** 360° LIVE에서도 같은 사람을 여러 자리에 세우고 자리마다 다른 옷을 입힐 수 있습니다.\n\n"
             "**2026.12.23.3에서 고친 것 (MP4 내보내기):**\n\n"
             "- iPhone, iPad, Mac의 `fresh_actor_collect_late_route_unrecognized`: IPA에서 캐릭터를 인정하지 않아 모든 곡이 실패하던 문제입니다.\n"
             "- iPhone, iPad, Mac의 보관된 영상 목록이 늘 \"영상 목록을 불러오지 못했습니다\"로 나오던 문제도 고쳤습니다.\n"
@@ -90,7 +92,7 @@ def update_notes(source):
             "입힐 수 있습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source
             + "/docs/guest-performers.md)에 있습니다. IPA에서 3D MV를 열어도 MP4 내보내기가 준비되지 않던 문제를 고쳤습니다(기기에서는 아직 확인하지 않았습니다). 2026.12.23.2에서 아이돌에게 입혀 둔 네 사람의 의상과 메인 아이돌의 옷은 사라지므로, "
             "MP4 내보내기 대기열에 그 옷이 든 항목은 업데이트하기 전에 끝내세요.\n\n"
-            "- **2026.12.22.2부터 2026.12.23.3까지에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
+            "- **2026.12.22.2부터 2026.12.24.2까지에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
             "굿즈 케이스를 저장했거나 직접 찍은 포토를 이미지 트레이닝의 소재로 쓰는 계정의 ZIP은 그 앱에서 가져올 수 없습니다. "
             "포토는 이제 원본처럼 기본 600장까지입니다. 한도에 이르면 촬영과 외출이 열리지 않으므로 팔거나 한도를 늘리세요.\n"
             "- **2026.12.22.1에서 올리면** 위와 같지만, 사진이 든 계정 ZIP은 모두 그 앱에서 가져올 수 없습니다.\n"
@@ -332,7 +334,7 @@ def ios_files(folder, source):
                 need(hashlib.file_digest(incoming, "sha256").hexdigest() == members[row.filename], "ipa_member_bytes_differ")
         app = "Payload/IDOLY PRIDE.app/"
         info = plistlib.loads(archive.read(app + "Info.plist"))
-        need(info.get("CFBundleVersion") == "2026.1224.2", "ipa_preview_version_differs")
+        need(info.get("CFBundleVersion") == "2026.1225.1", "ipa_preview_version_differs")
         need(members[app + "Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer"] == native["post_sign_binary_sha256"]
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")

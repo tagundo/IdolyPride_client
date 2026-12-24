@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,7 +64,23 @@ def download(filename,pin,destination):
          and raw.startswith(b"\x89PNG\r\n\x1a\n"),"image_download_digest_differs")
     with Path(destination).open("xb") as stream:need(stream.write(raw)==len(raw),"image_write_incomplete")
 
-def fetch_images(destination, *, downloader=download, root=ROOT):
+RETRYABLE_HTTP = {429, 500, 502, 503, 504}
+FETCH_ATTEMPTS = 6
+
+def patient_download(filename,pin,destination):
+    """The host answers 429 while several builds fetch at once; that must not end a build of half an hour."""
+    for attempt in range(FETCH_ATTEMPTS):
+        advised=""
+        try:return download(filename,pin,destination)
+        except HTTPError as error:
+            if error.code not in RETRYABLE_HTTP or attempt==FETCH_ATTEMPTS-1:raise
+            advised=((error.headers.get("Retry-After") if error.headers else "") or "").strip()
+        except URLError:
+            if attempt==FETCH_ATTEMPTS-1:raise
+        delay=min(300,int(advised)) if advised.isdigit() else min(240,15*2**attempt)
+        print(f"retrying Korean image input in {delay}s",flush=True);time.sleep(delay)
+
+def fetch_images(destination, *, downloader=patient_download, root=ROOT):
     need(os.environ.get("GITHUB_ACTIONS")=="true","owned_actions_images_required")
     temporary=os.environ.get("RUNNER_TEMP","");need(bool(temporary) and Path(temporary).is_absolute(),"image_owned_root_required")
     temporary=Path(temporary).resolve(strict=True);destination=Path(destination)

@@ -56,3 +56,26 @@ def test_failed_download_removes_only_its_new_directory(tmp_path,monkeypatch,dam
 @pytest.mark.parametrize("url",["http://raw.githubusercontent.com/x","https://user:secret@raw.githubusercontent.com/x", "https://example.com/x","https://raw.githubusercontent.com:443/x","file:///tmp/x"])
 def test_image_fetch_never_targets_an_authenticated_or_nonpublic_origin(url):
     with pytest.raises(ValueError):images.approved(url)
+
+
+@pytest.mark.parametrize("answers, waits, error", [
+    ([429, 503, None], [15, 30], None), (["7", None], [7], None), ([404], [], 404), ([429] * 6, [15, 30, 60, 120, 240], 429)])
+def test_a_refused_image_is_asked_for_again(monkeypatch, tmp_path, answers, waits, error):
+    from urllib.error import HTTPError
+    import tools.fetch_korean_ui_images as images
+    left, slept = list(answers), []
+
+    def answer(*_arguments):
+        code = left.pop(0)
+        if code is not None:
+            advised = {"Retry-After": code} if isinstance(code, str) else {}
+            raise HTTPError("https://raw.githubusercontent.com/", 429 if advised else code, "refused", advised, None)
+    monkeypatch.setattr(images, "download", answer)
+    monkeypatch.setattr(images.time, "sleep", slept.append)
+    if error is None:
+        images.patient_download("a.png", {}, tmp_path / "a.png")
+    else:
+        with pytest.raises(HTTPError) as raised:
+            images.patient_download("a.png", {}, tmp_path / "a.png")
+        assert raised.value.code == error
+    assert slept == waits and not left
