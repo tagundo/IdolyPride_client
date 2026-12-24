@@ -2247,3 +2247,21 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     run.open_panorama()
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()
+
+
+def test_the_server_menu_goes_back_to_its_top_before_the_next_control(monkeypatch):
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    device, state = qa.Device.__new__(qa.Device), {"at": 3, "swipes": []}
+
+    def tree():
+        root = ET.Element("hierarchy")
+        ET.SubElement(root, "node", {"package": qa.PACKAGE, "class": "android.widget.ScrollView", "scrollable": "true", "bounds": "[0,200][1140,540]"})
+        ET.SubElement(root, "node", {"package": qa.PACKAGE, "text": f"page {state['at']}", "bounds": "[0,210][100,240]"})
+        return root
+
+    def adb(*command, **_kwargs):
+        state["swipes"].append((int(command[4]), int(command[6])))
+        state["at"] = max(0, state["at"] - 1)
+    device.android, device.adb = tree, adb
+    device.scroll_to_top()
+    assert state["at"] == 0 and len(state["swipes"]) == 4 and all(start < end for start, end in state["swipes"])

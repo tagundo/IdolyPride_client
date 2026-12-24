@@ -910,6 +910,22 @@ class Device:
             self.adb("shell", "input", "swipe", str(x), str(box[3] - 40), str(x), str(box[1] + 40), "300")
         raise Rejected("android_control_missing")
 
+    def scroll_to_top(self, pages=30):
+        """The controls are looked for downwards only."""
+        before = None
+        for _ in range(pages):
+            tree = self.android()
+            found = [n for n in tree.iter("node") if n.get("package") == PACKAGE and n.get("scrollable") == "true"
+                     and n.get("class") in ("android.widget.ScrollView", "androidx.core.widget.NestedScrollView")]
+            shown = [(n.get("text"), n.get("bounds")) for n in tree.iter("node")]
+            if len(found) != 1 or shown == before:
+                return
+            before = shown
+            x, _ = self.point(found[0])
+            box = list(map(int, re.findall(r"\d+", found[0].get("bounds"))))
+            self.adb("shell", "input", "swipe", str(x), str(box[1] + 40), str(x), str(box[3] - 40), "300")
+            time.sleep(.5)
+
     def press_resource(self, name):
         self.touch(self.android_control(labels(name), cls="android.widget.Button"))
 
@@ -1989,6 +2005,7 @@ class ActualRun:
 
     def configure_and_start(self):
         self.disable_orientation_wait("true")
+        self.device.scroll_to_top()
         time.sleep(15)  # The client reads the setting every few seconds.
         self.configure_options()
         self.device.press_resource("mp4_queue_immediate")
