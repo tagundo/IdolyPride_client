@@ -2249,11 +2249,12 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     assert (tmp_path / "panorama-01.json").is_file()
 
 
-def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("client", ["adds", "toggles"])
+def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_path, monkeypatch, client):
     window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
     sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     ahead = [window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
-    page = {"cast": [], "sheet": True, "dressed_with": None}
+    page = {"cast": [], "sheet": True, "dressed_with": None, "touches": 0}
 
     def snapshot():
         nodes = []
@@ -2263,6 +2264,9 @@ def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_p
             for i in range(5):
                 nodes.append(ui_node("button", sheet + "SheetContainer/Content/SelectedCharacterList/PhotographySelectedCharacterCell"
                                      + (f" ({i})" if i else "") + "/Button", (17 + 99 * i, 578, 107 + 99 * i, 768), iid=800 + i))
+                if i >= len(page["cast"]):
+                    nodes.append({**ui_node("text", nodes[-1]["path"].replace("/Button", "/Root/UnselectedRoot/NumberLabel"),
+                                            (40 + 99 * i, 640, 90 + 99 * i, 690), iid=850 + i), "text": str(i + 1)})
                 nodes.append(ui_node("button", sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)",
                                      (20 + 90 * i, 800, 100 + 90 * i, 880), iid=900 + i))
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 1000, 400, 1050), text="결정", iid=950))
@@ -2276,7 +2280,10 @@ def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_p
         elif role == "qa_mv_panorama_decided":
             page["sheet"] = False
         elif role == "qa_mv_panorama_same":
-            page["cast"].append(node["instance_id"] - 900)
+            page["touches"] += 1
+            tile = node["instance_id"] - 900
+            if page["touches"] % 2:  # Every second touch is lost.
+                page["cast"].remove(tile) if client == "toggles" and tile in page["cast"] else page["cast"].append(tile)
         else:
             assert role == "qa_mv_view"
         return True
@@ -2284,8 +2291,12 @@ def test_two_idols_stand_twice_in_360_live_and_the_middle_place_is_dressed(tmp_p
     run.explorer._tap, run.proof = tap, tmp_path
     run.route, run.tap_to_start = (lambda *args, **kwargs: True), (lambda snap: None)
     run.device = SimpleNamespace(screenshot=lambda name: None)
-    run.dress_guest = lambda: page.update(dressed_with=len(page["cast"]))
+    run.dress_guest = lambda outfit_touches: page.update(dressed_with=len(page["cast"]))
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    if client == "toggles":  # The original sheet: a second touch takes her away again.
+        with pytest.raises(qa.Rejected, match="panorama_place_was_emptied"):
+            run.open_panorama(same=True)
+        return
     run.open_panorama(same=True)
     assert page["cast"] == [0, 0, 1, 1, 2] and page["dressed_with"] == 5 and run.journal[-1]["phase"] == "qa_mv_view"
 
@@ -2377,3 +2388,31 @@ def test_the_screen_of_the_game_is_recorded_beside_its_pictures(tmp_path, size, 
     # In the background and without the pipes of adb, or the step would wait for the end of the recording.
     assert "screenrecord --time-limit 180" in calls[0][1] and calls[0][1].endswith("</dev/null >/dev/null 2>&1 &")
     assert (tmp_path / "game-screen.mp4").exists() is kept
+
+
+def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch):
+    page = {"at": "song", "touches": 0, "worn": None}
+
+    def snapshot():
+        nodes = {"song": [("/Header/CostumeButton", 453)],
+                 "sheet": [(f"/CostumeSheet(Clone)/CellsRoot/CostumeConfirmCell ({i})/Button", 20 + 100 * i) for i in range(5)],
+                 "change": [(f"/CostumeChangeSheet(Clone)/CostumeInfiniteSnapListCell({i})/CostumeThumbnail/Button", 20 + 100 * i) for i in range(4)]
+                 + [("/CostumeChangeSheet(Clone)/Actions/Execute/TextButtonNormal", 300)]}[page["at"]]
+        return {**live_page(decide=False), "nodes": [ui_node("button", path, (x, 500, x + 60, 560), iid=700 + i) for i, (path, x) in enumerate(nodes)]}
+
+    def tap(snap, node, role, index):
+        page["touches"] += 1
+        if page["touches"] % 3 == 1:
+            return True  # The guest lost it.
+        step = role.removeprefix("qa_mv_costume_")
+        if step == "outfit":
+            page["worn"] = node["path"]
+        else:
+            page["at"] = {"open": "sheet", "place": "change", "apply": "sheet"}[step]
+        return True
+    run = route_run(snapshot, monkeypatch, iterations=300)
+    run.explorer._tap, run.proof = tap, tmp_path
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=lambda *command: page.update(back=command[-1]))
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    run.dress_guest(outfit_touches=3)
+    assert page["at"] == "sheet" and "ListCell(1)" in page["worn"] and page["back"] == "KEYCODE_BACK"
