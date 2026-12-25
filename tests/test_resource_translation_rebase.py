@@ -152,3 +152,34 @@ def test_original_strict_translation_remains_compatible_without_latest_pins(tmp_
             assert stream.read() == body
     finally:
         layer.close()
+
+
+def test_a_translation_of_the_installed_list_serves_the_list_with_later_songs(tmp_path, monkeypatch):
+    import base64
+    import idoly_local.latest_cohort_pins as pins
+    from idoly_local import new_song_catalog
+    old, current, target, body = prepared(tmp_path)
+    raw, sha = current.SerializeToString(), lambda value: hashlib.sha256(value).hexdigest()
+    archive = tmp_path / "data/public-octo"; archive.mkdir(parents=True)
+    (archive / "manifest.pb").write_bytes(old)
+    revision = Database.FromString(old).revision
+    monkeypatch.setattr(pins, "RESOURCE_ARCHIVES", {"android": {**pins.RESOURCE_ARCHIVES["android"],
+        "manifest_sha256": sha(old)}})
+    load = lambda source: load_resource_translation(target, source, language="ko", data_dir=tmp_path / "data",
+                                                    platform="android")
+    with pytest.raises(ValueError, match="not approved"):
+        load(raw)
+    monkeypatch.setitem(new_song_catalog.CATALOGS, "android", {"installed_sha256": sha(old), "revision": revision + 5,
+        "sha256": sha(raw), "changes": ((0, len(old), base64.b85encode(raw).decode()),)})
+    assert new_song_catalog.newer_catalog("android", old) == raw
+    layer = load(raw)
+    try:
+        served = Database.FromString(layer.manifest)
+        assert layer.report["rebased_from_manifest_sha256"] == sha(old)
+        with layer.open_source(record(served.resourceList[0])) as stream:
+            assert stream.read() == body
+    finally:
+        layer.close()
+    (archive / "manifest.pb").write_bytes(old + b"\x38\x01")
+    with pytest.raises(ValueError, match="legacy manifest differs"):
+        load(raw)

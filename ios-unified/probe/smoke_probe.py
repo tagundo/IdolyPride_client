@@ -2815,6 +2815,9 @@ def _sdk_source(app):
     original = Database.FromString(result["manifest.pb"])
     require(type(settings.get("revision")) is int and original.revision == settings["revision"]
             and original.revision > 0 and original.assetBundleList and original.resourceList, "sdk_archive_invalid")
+    from idoly_local.new_song_catalog import newer_catalog, newer_catalog_pin
+    if newer_catalog_pin("ios", settings["manifest_sha256"]) is not None:  # The server adds the files of later songs.
+        original = Database.FromString(newer_catalog("ios", result["manifest.pb"]))
     return settings, original
 
 

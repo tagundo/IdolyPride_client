@@ -259,3 +259,19 @@ def test_a_resource_archive_of_the_installed_list_can_still_be_imported(tmp_path
             library.import_from(io.BytesIO(b""), "android")
     finally:
         library.close()
+
+
+@needs_data
+def test_the_ios_smoke_probe_expects_the_newer_list(tmp_path):
+    import importlib.util
+    from zipfile import ZipFile
+    path = Path(__file__).resolve().parents[1] / "ios-unified/probe/smoke_probe.py"
+    spec = importlib.util.spec_from_file_location("new_song_smoke_probe", path)
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    (tmp_path / "LocalServer").mkdir()
+    with ZipFile(tmp_path / "LocalServer/ServerData.zip", "w") as archive:
+        for name in ("settings.json", "manifest.pb"):
+            archive.write(Path(MASTERS).parent / "public-octo-ios" / name, "data/public-octo-ios/" + name)
+    settings, original = probe._sdk_source(tmp_path)
+    assert settings["revision"] == 1169 and original.revision == 1174

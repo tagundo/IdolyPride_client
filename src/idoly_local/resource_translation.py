@@ -319,27 +319,37 @@ LEGACY_MANIFEST_SHA256 = {
 }
 
 
+def translation_base(report, original_manifest, *, data_dir, platform):
+    """The approved older file list that this translation was made from; None when it is ``original_manifest``.
+
+    Approved are the preserved legacy list and, once the files of later songs are added to it, the installed list.
+    """
+    source_sha = hashlib.sha256(original_manifest).hexdigest()
+    base_sha = report.get("original_manifest_sha256") if isinstance(report, dict) else None
+    if not isinstance(report, dict) or base_sha == source_sha:
+        return None
+    from .octo_runtime import installed_resource_archive_pin, latest_resource_archive_pin
+    approved, installed = latest_resource_archive_pin(platform), installed_resource_archive_pin(platform)
+    legacy_sha = LEGACY_MANIFEST_SHA256.get(platform)
+    names = {} if not isinstance(approved, dict) else {
+        installed["manifest_sha256"]: "manifest.pb", legacy_sha: "legacy-manifest.pb"}
+    if (not legacy_sha or base_sha not in names
+            or approved.get("manifest_sha256") != source_sha
+            or approved.get("legacy_manifest_sha256") != legacy_sha):
+        raise ValueError("Prepared translation latest cohort is not approved")
+    archive = "public-octo" if platform == "android" else "public-octo-ios"
+    base = _read(Path(data_dir) / archive / names[base_sha], MAX_MANIFEST)
+    if hashlib.sha256(base).hexdigest() != base_sha:
+        raise ValueError("Prepared translation legacy manifest differs")
+    return base
+
+
 def load_resource_translation(directory, original_manifest, *, language, data_dir, platform):
     """Select the strict layer, reusing only already validated immutable inputs."""
     def authorize():
         # Approval is re-evaluated even on a process-local metadata cache hit.
         report = json.loads(_read(Path(directory) / "manifest.json", MAX_MANIFEST).decode("utf-8"))
-        source_sha = hashlib.sha256(original_manifest).hexdigest()
-        if not isinstance(report, dict) or report.get("original_manifest_sha256") == source_sha:
-            return None
-        from .octo_runtime import latest_resource_archive_pin
-        approved = latest_resource_archive_pin(platform)
-        legacy_sha = LEGACY_MANIFEST_SHA256.get(platform)
-        if (not isinstance(approved, dict) or not legacy_sha
-                or approved.get("manifest_sha256") != source_sha
-                or approved.get("legacy_manifest_sha256") != legacy_sha
-                or report.get("original_manifest_sha256") != legacy_sha):
-            raise ValueError("Prepared translation latest cohort is not approved")
-        archive = "public-octo" if platform == "android" else "public-octo-ios"
-        legacy = _read(Path(data_dir) / archive / "legacy-manifest.pb", MAX_MANIFEST)
-        if hashlib.sha256(legacy).hexdigest() != legacy_sha:
-            raise ValueError("Prepared translation legacy manifest differs")
-        return legacy
+        return translation_base(report, original_manifest, data_dir=data_dir, platform=platform)
     def build(legacy):
         if legacy is None:
             return ResourceTranslation(directory, original_manifest, language=language)
