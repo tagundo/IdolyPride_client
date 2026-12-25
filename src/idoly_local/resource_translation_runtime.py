@@ -20,6 +20,7 @@ from zipfile import BadZipFile
 
 from google.protobuf.message import DecodeError
 
+from .new_song_catalog import is_newer_catalog
 from .octo_manifest import Database
 from .resource_translation import load_resource_translation
 
@@ -164,7 +165,8 @@ def select_resource_translation(original, data_dir, cache_root, *, language, pla
     try:
         raw, compatible = pin_manifest_revision(raw,
             Path(data_dir) / ("client-resource-revision-" + platform + ".json"),
-            language=language, preserve_original=layer is None,
+            # A game that holds the installed list asks for the changes since then. It gets the complete newer one.
+            language=language, preserve_original=layer is None and not is_newer_catalog(platform, original),
             sdk_identity_compat=layer is not None)
         return raw, layer, compatible
     except BaseException:

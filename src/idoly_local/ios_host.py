@@ -49,10 +49,11 @@ STARTUP_FAILURE_FILES = frozenset("""
     ios_host.py language_settings.py latest_cohort_pins.py lessons.py live_accessories.py live_assets.py
     live_engine.py live_input.py live_opponents.py live_prepare.py live_rejection_diagnostics.py
     live_replays.py login_bonus.py love.py love_catalog.py love_compatibility_pins.py main_live.py
-    main_live_rules.py master_sort.py media_access.py media_collection.py media_outfit_policy.py
+    main_live_rules.py master_pack_copy.py master_sort.py media_access.py media_collection.py media_outfit_policy.py
     media_panorama.py media_profile.py media_runtime.py media_scenes.py media_settings.py media_stories.py
     message_arrivals.py messages.py mission_progress.py missions.py mp4_audio_broker.py mp4_audio_bundle.py
-    mp4_export_library.py mp4_titles.py octo_cache.py octo_http.py octo_manifest.py octo_runtime.py
+    mp4_export_library.py mp4_titles.py new_song_catalog.py new_song_data.py new_songs.py octo_cache.py
+    octo_http.py octo_manifest.py octo_runtime.py
     official_account.py official_account_config.py official_import.py official_roots.py official_transport.py
     outings.py panorama_rules.py periods.py phone_subtitles.py photo_create.py photo_manage.py photo_names.py
     photo_preferences.py photo_report.py photo_retouch.py photo_rules.py photo_shooting.py photo_store.py

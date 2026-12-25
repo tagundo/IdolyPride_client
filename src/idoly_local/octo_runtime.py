@@ -17,6 +17,7 @@ import stat
 import threading
 import time
 
+from .new_song_catalog import newer_catalog, newer_catalog_pin
 
 MAX_SETTINGS_BYTES = 16 * 1024
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
@@ -44,9 +45,15 @@ def _platform_archive(platform):
     return PLATFORM_ARCHIVES[platform]
 
 
-
 def latest_resource_archive_pin(platform):
-    """Return a finite approved latest tuple, or None before actual pinning."""
+    """The approved latest tuple with the files of later songs, or None before actual pinning."""
+    approved = installed_resource_archive_pin(platform)
+    newer = approved and newer_catalog_pin(platform, approved["manifest_sha256"])
+    return {**approved, **newer} if newer else approved
+
+
+def installed_resource_archive_pin(platform):
+    """Return a finite approved tuple of the installed archive, or None before actual pinning."""
     _archive, _cache, version, old_revision = _platform_archive(platform)
     from .latest_cohort_pins import RESOURCE_ARCHIVES
     from .resource_translation import LEGACY_MANIFEST_SHA256
@@ -151,9 +158,11 @@ def _read_archive_file(path, limit):
             os.close(descriptor)
 
 
-def load_octo_archive(directory, *, platform="android"):
+def load_octo_archive(directory, *, platform="android", with_new_songs=True):
     """Return validated ``(settings, protobuf)`` or None for an absent archive.
 
+    The files of songs that are newer than the payload are added to the pinned
+    latest list, unless ``with_new_songs`` is false (see new_song_catalog).
     ``directory`` is the public-octo directory itself. This helper creates no
     files, imports no AES backend, and opens no network connection. Complete
     protobuf/object validation belongs to OctoManifest in the gateway factory.
@@ -176,7 +185,7 @@ def load_octo_archive(directory, *, platform="android"):
     if not isinstance(settings, dict) or set(settings) != _SETTINGS:
         raise ValueError("Game resource settings fields differ")
     if settings.get("revision") != revision:
-        approved = latest_resource_archive_pin(platform)
+        approved = installed_resource_archive_pin(platform)
         if approved is None or settings.get("manifest_sha256") != approved["manifest_sha256"]:
             raise ValueError("Latest game resource archive is not approved")
         revision = approved["revision"]
@@ -194,6 +203,9 @@ def load_octo_archive(directory, *, platform="android"):
     raw = _read_archive_file(manifest_path, MAX_ARCHIVE_BYTES)
     if hashlib.sha256(raw).hexdigest() != settings["manifest_sha256"]:
         raise ValueError("Game resource manifest digest differs")
+    newer = newer_catalog_pin(platform, settings["manifest_sha256"]) if with_new_songs else None
+    if newer is not None:
+        settings, raw = {**settings, **newer}, newer_catalog(platform, raw)
     return settings, raw
 
 

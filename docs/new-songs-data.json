@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "installed_master_version": "6b77e0d8a64b26d5bebd09a7c19a47f2dfad2af914c5160418aa2e7292e13a11",
+  "source_master_version": "2b5e05dd240ee593572962346972a4334a02b5b1f6c2920371f91792c9b375c8",
+  "source_repository": "https://github.com/CyleAR/ipr-master-diff",
+  "source_commit": "f1a25220386ba18951ac9687ca3870b18b64fa3d",
+  "rows": {
+    "Music": 6,
+    "PhotoQuestMusic": 3,
+    "ShowcaseMusic": 3,
+    "MusicMasteryReward": 84
+  },
+  "rows_sha256": "5460ed2588bdf0507ce786d13bec8c438b2f9d81fcde53b85c5cb639cfd74c11",
+  "replaced_conditions": {
+    "cd-time-music-hsm-019-26-1224-close-shoot": "cd-clear-area-main-007"
+  },
+  "catalogs": {
+    "android": {
+      "installed_sha256": "51dcb276625e9e669f43715cb69d92ef2cffadf1e7ecc7a3b4130f3db42c2ead",
+      "revision": 1102,
+      "sha256": "cdc152f72bd4cbe7bd1536e80bf20cdd55459e8ec37ff91b06b57e7790ea847d",
+      "bytes": 5883958,
+      "added_entries": 18
+    },
+    "ios": {
+      "installed_sha256": "2696d17d4f6ba5c6deac43f6b16ab9e04a594d327699d7c9ffee8f673ea2edf3",
+      "revision": 1174,
+      "sha256": "1720b46dfa7c553f1e6c9192a8bdf051ddab6d9ec57cdbe620019c1a81e73919",
+      "bytes": 5880880,
+      "added_entries": 18
+    }
+  }
+}

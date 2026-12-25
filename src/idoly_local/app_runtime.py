@@ -574,6 +574,12 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             master_tag = reopen_conditions(master_tag, archive / "assets" / "master", facts)
             if not facts.reopened_conditions:
                 runtime._log("조건 마스터의 사본을 준비하지 못해 기간이 끝난 가챠는 열지 않습니다.")
+        from .new_songs import open_songs
+        known_tag, master_tag = master_tag, open_songs(
+            schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
+            media_mode=media_mode, mv_sort=runtime._active_media.settings()["mv_sort"], aes_cbc=aes_cbc)
+        if master_tag == known_tag:
+            runtime._log("신곡 마스터의 사본을 준비하지 못해 신곡은 제공하지 않습니다.")
         guests, guest_tiles = False, threading.Event()
         if not media_mode:
             loaded = sys.modules.get(__package__ + ".guest_performers")

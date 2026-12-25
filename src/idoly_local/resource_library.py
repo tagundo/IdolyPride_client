@@ -529,9 +529,27 @@ class ResourceLibrary:
         with self._lock:
             return self._snapshot(job)
 
+    def _installed_import_catalog(self, platform, current):
+        """The list of the payload itself, which exports had before the files of later songs were added."""
+        settings, raw = load_octo_archive(self.root / PLATFORM_ARCHIVES[platform][0], platform=platform,
+                                          with_new_songs=False)
+        return None if raw == current.raw else self._preserved_catalog(raw, settings, current)
+
+    def _preserved_catalog(self, raw, identity, current):
+        settings = current.settings
+        if settings is None:
+            raise ResourceLibraryError("invalid_catalog")
+        manifest = OctoManifest(raw, aes_key=bytes.fromhex(settings["aes_key_hex"]),
+            client_key=settings["client_key"], base_url=self._base_url,
+            aes_cbc=self._aes if self._aes is not None else _desktop_aes_backend(),
+            application_version=settings["application_version"])
+        if manifest.revision != identity["revision"] or manifest.archive_sha256 != identity["manifest_sha256"]:
+            raise ResourceLibraryError("invalid_catalog")
+        return _Catalog(manifest, raw, tuple(manifest.objects.values()))
+
     def _legacy_import_catalog(self, platform, current):
         approved = latest_resource_archive_pin(platform)
-        archive_name, _cache, version, revision = PLATFORM_ARCHIVES[platform]
+        archive_name, _cache, _version, revision = PLATFORM_ARCHIVES[platform]
         if approved is None:
             return None
         if (current.manifest.revision != approved["revision"]
@@ -546,16 +564,8 @@ class ResourceLibrary:
         raw = _read_archive_file(directory / "legacy-manifest.pb", MAX_ARCHIVE_BYTES)
         if hashlib.sha256(raw).hexdigest() != approved["legacy_manifest_sha256"]:
             raise ResourceLibraryError("invalid_catalog")
-        settings = current.settings
-        if settings is None:
-            raise ResourceLibraryError("invalid_catalog")
-        manifest = OctoManifest(raw, aes_key=bytes.fromhex(settings["aes_key_hex"]),
-            client_key=settings["client_key"], base_url=self._base_url,
-            aes_cbc=self._aes if self._aes is not None else _desktop_aes_backend(),
-            application_version=version)
-        if (manifest.revision != revision or manifest.archive_sha256 != approved["legacy_manifest_sha256"]):
-            raise ResourceLibraryError("invalid_catalog")
-        return _Catalog(manifest, raw, tuple(manifest.objects.values()))
+        return self._preserved_catalog(raw, {"revision": revision,
+            "manifest_sha256": approved["legacy_manifest_sha256"]}, current)
 
     @contextmanager
     def _import_archive(self, source, job):
@@ -573,17 +583,30 @@ class ResourceLibrary:
             finally:
                 reader.__exit__(None, None, None)
             return
-        # Drop the failed current-reader metadata before parsing the one finite
-        # preserved source. Unknown manifests never become a third candidate.
+        # Drop the failed current-reader metadata before parsing the two preserved
+        # sources. Unknown manifests never become another candidate.
         del reader
-        if job.cancel.is_set():
-            raise ResourceArchiveError("cancelled")
-        legacy = self._legacy_import_catalog(job.platform, job.catalog)
-        if legacy is None:
-            raise ResourceArchiveError(failure)
-        with VerifiedResourceArchive(source, platform=job.platform,
-                manifest_bytes=legacy.raw, records=legacy.records) as reader:
-            yield reader
+        for preserved in (self._installed_import_catalog, self._legacy_import_catalog):
+            if job.cancel.is_set():
+                raise ResourceArchiveError("cancelled")
+            older = preserved(job.platform, job.catalog)
+            if older is None:
+                continue
+            reader = VerifiedResourceArchive(source, platform=job.platform,
+                manifest_bytes=older.raw, records=older.records)
+            del older
+            try:
+                reader.__enter__()
+            except ResourceArchiveError as error:
+                failure = error.code
+                del reader
+                continue
+            try:
+                yield reader
+            finally:
+                reader.__exit__(None, None, None)
+            return
+        raise ResourceArchiveError(failure)
 
     def import_from(self, source, platform, kind="all"):
         job = self._reserve("import", platform, kind)

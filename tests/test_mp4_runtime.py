@@ -22,7 +22,7 @@ from test_ios_host import harness, Runtime as HostRuntime, start as host_start, 
 def runtime_factory(tmp_path, monkeypatch):
     # Existing runtime fixtures replace gameplay before importing love. Load
     # the real dependency first so this fixture is independently runnable.
-    from idoly_local import love
+    from idoly_local import love, new_songs
     from idoly_local.octo_manifest import Database
     from idoly_local.profiles import new_profile
     from idoly_local.state import State
