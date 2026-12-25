@@ -19,6 +19,7 @@ import pytest
 
 from idoly_local import app_runtime, assets
 import idoly_local.love  # noqa: F401 - loaded before a fixture replaces gameplay
+import idoly_local.new_songs  # noqa: F401 - likewise
 from idoly_local.octo_manifest import Database
 from idoly_local.profiles import new_profile
 from idoly_local.state import State

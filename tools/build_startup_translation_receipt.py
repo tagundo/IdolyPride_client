@@ -17,7 +17,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def build(prepared,data_dir,output,*,platform):
     from idoly_local import resource_translation_cache as cache
     from idoly_local import startup_receipt as receipt
-    from idoly_local.resource_translation import load_resource_translation
+    from idoly_local.resource_translation import load_resource_translation,translation_base
     from idoly_local.octo_runtime import _platform_archive,load_octo_archive
     output=Path(output);prepared=Path(prepared);data_dir=Path(data_dir)
     if output.exists() or output.is_symlink() or platform not in ("android","ios"):
@@ -35,10 +35,8 @@ def build(prepared,data_dir,output,*,platform):
                 directory=prepared/language/platform
                 before=cache._signature(directory,data_dir,platform)
                 digests=cache._hashes(directory,data_dir,platform,before)
-                legacy_name="public-octo" if platform=="android" else "public-octo-ios"
-                legacy_path=data_dir/legacy_name/"legacy-manifest.pb"
                 report=json.loads((directory/"manifest.json").read_bytes())
-                legacy=None if report["original_manifest_sha256"]==hashlib.sha256(original).hexdigest() else legacy_path.read_bytes()
+                legacy=translation_base(report,original,data_dir=data_dir,platform=platform)
                 # Process-local reuse is explicitly disabled. The original full
                 # constructors validate all authorized six-field wire changes.
                 with cache._LOCK:cache._CACHE.clear()

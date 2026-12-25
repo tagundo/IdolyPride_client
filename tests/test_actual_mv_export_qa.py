@@ -2335,6 +2335,22 @@ def test_the_pictures_before_an_export_leave_time_in_a_short_song(monkeypatch, l
     assert len(taken) == runner.report["guest_looks"] == looks and (look_only or sum(slept) <= 20)
 
 
+@pytest.mark.parametrize("opens", [True, False])
+def test_a_film_is_left_to_the_pictures(monkeypatch, opens):
+    clock, answered, records = {"now": 0.0}, [], []
+    monkeypatch.setattr(qa.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(qa.time, "sleep", lambda seconds: clock.update(now=clock["now"] + seconds))
+    runner = qa.ActualRun.__new__(qa.ActualRun)
+    page = lambda: ("DownloadDialog/Execute" if clock["now"] < 20 else "Film/Pause") if opens else "PhotographyTopScreen/Decide"
+    runner.explorer = SimpleNamespace(_snapshot=lambda: {"ok": True, "path": page()})
+    runner.ui = SimpleNamespace(buttons=lambda snap: [{"path": snap["path"]}])
+    runner.handle_dialog = lambda snap: "Dialog" in snap["path"] and not answered.append(snap["path"])
+    runner.tap_to_start, runner.record = lambda snap: False, lambda name, value: records.append((name, value))
+    runner.watch_film()
+    assert records == [("film_requested", {"left_the_song_list": opens})]
+    assert bool(answered) == opens and clock["now"] == (30 if opens else qa.FILM_START_SECONDS)
+
+
 @pytest.mark.parametrize("pids", [["5664", "5664", ""], ["5664", "14971"], [""]])
 def test_a_game_that_ended_during_the_pictures_does_not_pass(monkeypatch, pids):
     monkeypatch.setattr(qa.time, "sleep", lambda _seconds: None)

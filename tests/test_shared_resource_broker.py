@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+import idoly_local.new_songs  # noqa: F401 - loaded before a fixture replaces gameplay
 from idoly_local.octo_cache import OctoCache
 from idoly_local.shared_resource_store import SharedResourceStore
 from idoly_local.shared_resource_broker import (

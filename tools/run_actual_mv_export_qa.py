@@ -617,8 +617,9 @@ FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
 SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
-GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}}
+GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}, "film": {}}
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
+FILM_START_SECONDS = 240
 GUEST_LOOKS_BEFORE_EXPORT = 4  # The shortest songs end within 96 s, and a closed MV has nothing to export.
 
 
@@ -1694,7 +1695,8 @@ class ActualRun:
         # store). A fresh post-tutorial profile has Photography locked (run 8).
         if getattr(self.args, "viewing_mode", False) is True:
             self.enable_viewing_mode()
-            self.hide_video_songs()
+            if getattr(self.args, "guest_cast", None) != "film":
+                self.hide_video_songs()
         if getattr(self.args, "no_orientation_wait", False) is True:
             self.disable_orientation_wait()
         if getattr(self.args, "render_scale", None):
@@ -2056,6 +2058,8 @@ class ActualRun:
         if getattr(self.args, "look_only", False) is True:
             self.record_screen()
         self.live_song_decide_and_view()
+        if cast == "film":
+            return self.watch_film()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         def scene_ready():
             # Watching a song can first ask for its data (run 11: "다운로드
@@ -2094,6 +2098,19 @@ class ActualRun:
         self.record("real_mv_playing", baseline)
         self.report["actual_mv_verified"] = True
         return baseline
+
+    def watch_film(self):
+        """Go on to a song that is a video. It has no 3D stage, so only the pictures can tell that it plays."""
+        started, left = time.monotonic(), None
+        while time.monotonic() - started < FILM_START_SECONDS and (left is None or time.monotonic() - left < 10):
+            snap = self.explorer._snapshot()
+            if snap.get("ok") is not True or self.handle_dialog(snap) or self.tap_to_start(snap) \
+                    or any("PhotographyTopScreen" in b["path"] or OVERLAY_PATH.search(b["path"]) for b in self.ui.buttons(snap)):
+                left = None
+            elif left is None:
+                left = time.monotonic()
+            time.sleep(1)
+        self.record("film_requested", {"left_the_song_list": left is not None})
 
     def server_menu(self):
         tree = self.device.android()
@@ -2607,7 +2624,7 @@ def main():
     need(not args.guest_cast or args.viewing_mode and args.descriptor_set is not None
          and args.descriptor_set.is_file(), "guest_cast_needs_viewing_mode_and_descriptor_set")
     need(args.guest_cast or not args.look_only, "look_only_needs_guest_cast")
-    need(args.guest_cast not in ("panorama", "panorama-same") or args.look_only, "panorama_has_no_export")
+    need(args.guest_cast not in ("panorama", "panorama-same", "film") or args.look_only, "cast_has_no_export")
     if args.prepare_completed_opening:
         need(args.descriptor_set is not None and args.descriptor_set.is_file() and args.master_dir is not None
              and all((args.master_dir / name).is_file() for name in FIXTURE_TABLES), "profile_fixture_inputs_required")
