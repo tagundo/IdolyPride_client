@@ -1,5 +1,6 @@
 """The Apple-only Save check must reject skips and incomplete source evidence."""
 from pathlib import Path
+import subprocess
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -20,7 +21,14 @@ def junit(tmp_path, *, count=None, missing=None, outcome=None):
 
 
 def test_all_required_real_apple_test_cases_must_have_no_skips(tmp_path):
-    assert check.junit_summary(junit(tmp_path))=={"tests":49,"skipped":0,"errors":0,"failures":0}
+    assert check.junit_summary(junit(tmp_path))=={"tests":50,"skipped":0,"errors":0,"failures":0}
+
+
+def test_the_expected_number_is_that_of_the_test_files():
+    """Only a Mac runs them, so a new test there would otherwise show up as a failure of the proof."""
+    result=subprocess.run([sys.executable,"-B","-m","pytest","-q","--collect-only","-p","no:cacheprovider",*check.TESTS],
+                          cwd=check.ROOT,capture_output=True,text=True,timeout=120)
+    assert sum("::" in line for line in result.stdout.splitlines())==check.EXPECTED_TESTS
 
 
 @pytest.mark.parametrize("outcome",["skipped","error","failure"])
@@ -30,7 +38,7 @@ def test_a_single_required_apple_skip_or_failure_rejects_proof(tmp_path,outcome)
 
 
 def test_junit_cannot_drop_a_test_file_or_test_case(tmp_path):
-    for options in ({"count":48},{"missing":"test_ios_mp4_save_lifecycle"}):
+    for options in ({"count":49},{"missing":"test_ios_mp4_save_lifecycle"}):
         with pytest.raises(ValueError,match="required_test_cases_missing"):
             check.junit_summary(junit(tmp_path,**options))
 
