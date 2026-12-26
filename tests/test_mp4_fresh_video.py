@@ -114,7 +114,7 @@ int main(int argc,char**argv){assert(argc==2);std::string s=argv[1];auto calls=a
   assert(ready(0)==fv::Result::waiting&&scope.received()==11&&scope.event_frame()==2&&published==0);
   assert(!scope.accept_ahead(1)&&scope.inflight()&&published==0); // Too far ahead for the caller.
   assert(scope.accept_ahead(15)&&scope.lead()==2&&published==1&&!scope.inflight()&&!scope.accept_ahead(15)&&!scope.restart());
-  const int asked=seeks;
+  const int asked=seeks;assert(scope.showing(0)&&scope.showing(2./30)&&!scope.showing(3./30));
   for(double t:{0.,1./60,1./30,2./30})assert(scope.request(t)==fv::Result::ready&&scope.accepted_frame()==2);
   assert(seeks==asked&&steps==0&&std::fabs(reference-2./30)<.001); // It waits for the song, without another seek.
   // It never answers a step, so every later frame is one seek, answered at once.
@@ -154,12 +154,15 @@ int main(int argc,char**argv){assert(argc==2);std::string s=argv[1];auto calls=a
  }
  if(s=="step"||s=="step_unsupported"){
   assert(ready(0)==fv::Result::ready&&seeks==0);
-  assert(ready(1.0/30)==fv::Result::ready&&scope.accepted_frame()==1);
+  assert(scope.request(1.0/30)==fv::Result::waiting&&!scope.showing(0)&&!scope.showing(1.0/30));
+  assert(ready(1.0/30)==fv::Result::ready&&scope.accepted_frame()==1&&scope.showing(1.0/30));
   assert(steps==(can_step_?1:0)&&seeks==(can_step_?0:1));return 0;
  }
  if(s=="wrong_identity_event"){auto bad=id;++bad.job;assert(!scope.on_frame_ready(bad,0)&&!scope.on_seek_completed(bad)&&!scope.on_prepared(bad));}
  if(s=="initial_zero"||s=="same_frame"){
-  assert(ready(0)==fv::Result::ready&&scope.receipt()&&seeks==0&&published==1);
+  assert(!scope.showing(0)&&ready(0)==fv::Result::ready&&scope.receipt()&&seeks==0&&published==1);
+  // A draw may ask without touching the player: the same picture serves two ticks of 60 Hz, the next one does not.
+  assert(scope.showing(0)&&scope.showing(1.0/60)&&!scope.showing(1.0/30)&&!scope.showing(-1)&&scope.showing(2)&&pumps&&published==1);
   const auto receipt=scope.receipt();assert(ready(1.0/120)==fv::Result::ready&&scope.receipt()==receipt&&seeks==0&&published==2);return 0;
  }
  if(s=="source_lost"){current_=false;assert(scope.request(.5)==fv::Result::stale&&published==0);return 0;}

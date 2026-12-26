@@ -5075,6 +5075,18 @@ class Scope {
         return ahead_limit_&&receipt_&&now.frame>wanted&&now.frame-wanted<=ahead_limit_
             &&event_frame_==now.frame&&drained_>=frame_event_;
     }
+    // The picture of a clip-local time, and the reference time that shows it.
+    bool frame_at(double clip_time,int64_t*wanted,double*reference)const noexcept {
+        if(!std::isfinite(clip_time)||clip_time<0)return false;
+        *reference=__builtin_fmod(clip_time,clip_.length);
+        if(!clip_.loop&&clip_time>=clip_.length){
+            *wanted=static_cast<int64_t>(clip_.frames)-1;
+            *reference=static_cast<double>(*wanted)/clip_.rate;
+        }
+        else if(!idoly_mp4_video_frame::frame_for_normalized_time(*reference,clip_.rate,clip_.frames,wanted))return false;
+        if(lead_>=0&&*wanted<lead_){*wanted=lead_;*reference=static_cast<double>(*wanted)/clip_.rate;}
+        return true;
+    }
     Result publish(const State&now) {
         if(!api_.publish(api_.context,identity_,now.texture,now.texture_native)
             ||!api_.current(api_.context,identity_))return fail(Result::stale,"fresh_video_image_publish_failed");
@@ -5196,21 +5208,20 @@ public:
             error_="none";return Result::ready;
         }catch(...){return fail(Result::failed,"fresh_video_prepare_exception");}
     }
-    // Called AFTER the one actual granted Timeline phase, using its admitted
-    // clip-local time. While waiting call this same method/time again only;
-    // never repeat PrepareFrame, ProcessFrame, actor evaluation or a grant.
+    // Whether the accepted picture is also that of this time: nothing has to
+    // be asked of the player then. Scalars only, so a draw may ask.
+    bool showing(double clip_time)const noexcept {
+        int64_t wanted=-1;double reference=0;
+        return bound_&&!failed_&&!issuing_&&!pumping_&&!inflight_&&receipt_&&frame_at(clip_time,&wanted,&reference)&&wanted==accepted_;
+    }
+    // Called while the clock is held, with the admitted clip-local time of a
+    // tick: before its grant, or after its one actual Timeline phase. While
+    // waiting call this same method/time again only; never repeat
+    // PrepareFrame, ProcessFrame, actor evaluation or a grant.
     Result request(double clip_time)noexcept {
-        if(!bound_||failed_||!std::isfinite(clip_time)||clip_time<0)return Result::invalid;
-        double normalized=__builtin_fmod(clip_time,clip_.length);
-        int64_t wanted=-1;
-        if(!clip_.loop&&clip_time>=clip_.length){
-            wanted=static_cast<int64_t>(clip_.frames)-1;
-            normalized=static_cast<double>(wanted)/clip_.rate;
-        }
-        else if(!idoly_mp4_video_frame::frame_for_normalized_time(normalized,clip_.rate,clip_.frames,&wanted))return Result::invalid;
-        if(lead_>=0){
-            if(wanted<lead_){wanted=lead_;normalized=static_cast<double>(wanted)/clip_.rate;}else lead_=-1;
-        }
+        double normalized=0;int64_t wanted=-1;
+        if(!bound_||failed_||!frame_at(clip_time,&wanted,&normalized))return Result::invalid;
+        if(lead_>=0&&wanted>lead_)lead_=-1;
         if(inflight_&&wanted!=wanted_)return fail(Result::invalid,"fresh_video_request_changed_while_waiting");
         try {
             const auto prepared=prepare();if(prepared!=Result::ready)return prepared;
