@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import zipfile
 
 import pytest
@@ -29,7 +30,7 @@ def test_the_oldest_unread_request_of_the_own_branch_is_taken():
     assert bench.next_request([{**artifact(41), "expired": True}], [], 5) is None
 
 
-@pytest.mark.parametrize("change", [{"sha": "b" * 40}, {"cast": "unknown"}, {"song_label": "a\nplay=yes"}, {"song_label": ""},
+@pytest.mark.parametrize("change", [{"sha": "b" * 40}, {"cast": "a\nplay=yes"}, {"song_label": "a\nplay=yes"}, {"song_label": ""},
                                     {"input": "7"}, {"input": 0}, {"guest": "1; true"}])
 def test_a_malformed_request_is_refused(change):
     request = {"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 7}
@@ -66,6 +67,16 @@ def test_a_request_brings_its_app_and_the_next_one_reuses_it(tmp_path, monkeypat
     assert bench.wait(arguments) == {"play": "no"}
     requests.append(artifact(58))
     assert bench.wait(arguments) == {"play": "no"}, "A guest that gave up waiting ends"
+
+
+def test_a_waiting_guest_leaves_a_newer_case_to_the_script_of_its_request(monkeypatch, capsys):
+    request = {"sha": SHA, "cast": "newer-case", "song_label": "Song", "input": 7}
+    assert bench.checked(request, SHA) is request
+    monkeypatch.setattr(sys, "argv", ["bench", "play", "--input", "i", "--cast", "newer-case", "--song", "s",
+                                      "--descriptor-set", "d", "--output", "o"])
+    with pytest.raises(SystemExit) as refused:
+        bench.main()
+    assert refused.value.code == 2 and "invalid choice: 'newer-case'" in capsys.readouterr().err
 
 
 def test_archives_cannot_leave_their_directory(tmp_path):

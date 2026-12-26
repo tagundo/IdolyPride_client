@@ -55,7 +55,8 @@ def next_request(artifacts, seen, repository):
 
 def checked(request, head_sha):
     need(type(request) is dict and request.get("sha") == head_sha and HEX40.fullmatch(head_sha), "bench_request_source_differs")
-    need(request.get("cast") in CASTS, "bench_request_cast_unknown")
+    # The guest may wait with an older script than the request's own, which knows its cases and plays them.
+    need(re.fullmatch(r"[a-z][a-z-]{0,63}", str(request.get("cast"))), "bench_request_cast_invalid")
     label = request.get("song_label")
     need(type(label) is str and 1 <= len(label) <= 128 and not any(ord(c) < 32 for c in label), "bench_request_song_invalid")
     need(re.fullmatch(r"\d{0,20}", request.get("guest", "")), "bench_request_guest_invalid")
