@@ -1708,9 +1708,17 @@ class ActualRun:
             same = self.device.adb("shell", "sha256sum", base, check=False).split()[:1] == [sha(self.args.apk)]
         else:
             same = False
-        if not same:
-            self.device.adb("install", *(["-r"] if keep else []), str(self.args.apk),
-                            timeout=GUESTS[self.guest()]["install_timeout"])
+        if same:
+            return
+        limit = GUESTS[self.guest()]["install_timeout"]
+        if keep and present:
+            try:
+                self.device.adb("install", "-r", str(self.args.apk), timeout=limit)
+                return
+            except Rejected:  # Another signature. The downloads go with the old app.
+                self.report["former_app_removed"] = True
+                self.device.adb("uninstall", PACKAGE, timeout=limit)
+        self.device.adb("install", str(self.args.apk), timeout=limit)
 
     def launch(self):
         self.report["target"] = self.device.identity()

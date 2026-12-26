@@ -94,7 +94,7 @@ def test_the_workflow_offers_the_casts_and_stays_an_ordinary_check_without_them(
 def test_the_apps_of_a_guest_that_stays_on_have_one_signature():
     yaml = pytest.importorskip("yaml")
     workflow = yaml.safe_load((ROOT / ".github/workflows/verify-actual-mv-export-redroid.yml").read_text())
-    step = next(s for s in workflow["jobs"]["current-input"]["steps"] if "package_qa_ui_client.py" in s.get("run", ""))
+    step = next(s for s in workflow["jobs"]["current-input"]["steps"] if "--qa-keystore" in s.get("run", ""))
     alias = 'parser.add_argument("--alias", default="idoly-diagnostics-public")'
     assert step["env"]["BENCH"] == "${{ inputs.bench }}" and alias in (ROOT / "tools/package_android_unified.py").read_text()
     assert "-srcalias idoly-diagnostics-public" in step["run"] and "-destalias qa-ui-only" in step["run"]
