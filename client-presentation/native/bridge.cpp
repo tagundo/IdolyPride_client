@@ -56962,10 +56962,13 @@ struct Api {
     bool (*observe)(void*,Observed&)=nullptr;
     bool (*set_fps)(void*,int32_t)=nullptr;
     bool (*set_vsync)(void*,int32_t)=nullptr;
+    // Unity's iOS player answers a rate above the screen's with the screen's
+    // own, before its setter returns (callbackFramerateChange:).
+    bool screen_limits_fps=false;
 };
 struct State {
     Observed saved{};
-    int32_t wanted_fps=-1;
+    int32_t requested_fps=-1,wanted_fps=-1; // Asked for, and what the player made of it.
     bool active=false,entered=false,fps_duty=false,vsync_duty=false;
     bool superseded=false,setter_error=false;
 };
@@ -56981,15 +56984,16 @@ inline Result verify(const State&s,const Api&a){
     return same_quality(s.saved,now)&&now.fps==s.wanted_fps&&now.vsync==0?Result::ok:Result::superseded;
 }
 inline Result begin(State&s,const Api&a,int32_t wanted_fps=-1){
-    if(s.active)return s.entered&&s.wanted_fps==wanted_fps?verify(s,a):Result::failed;
+    if(s.active)return s.entered&&s.requested_fps==wanted_fps?verify(s,a):Result::failed;
     if(!api_valid(a))return Result::failed;
     Observed before{};
     if(!a.observe(a.context,before)||!valid(before))return Result::waiting;
-    s=State{};s.saved=before;s.wanted_fps=wanted_fps;s.active=true;
+    s=State{};s.saved=before;s.requested_fps=s.wanted_fps=wanted_fps;s.active=true;
     // Set duty BEFORE calling a setter: it can fail after writing native state.
     if(before.fps!=wanted_fps){s.fps_duty=true;if(!a.set_fps(a.context,wanted_fps)){s.setter_error=true;return Result::failed;}}
     Observed after{};
     if(!a.observe(a.context,after)||!valid(after))return Result::waiting;
+    if(a.screen_limits_fps&&s.fps_duty&&after.fps>0&&after.fps<wanted_fps){s.wanted_fps=after.fps;s.fps_duty=after.fps!=before.fps;}
     if(!same_quality(before,after)||after.fps!=s.wanted_fps||after.vsync!=before.vsync){s.superseded=true;return Result::superseded;}
     if(before.vsync!=0){s.vsync_duty=true;if(!a.set_vsync(a.context,0)){s.setter_error=true;return Result::failed;}}
     if(!a.observe(a.context,after)||!valid(after))return Result::waiting;
@@ -57033,6 +57037,7 @@ inline Result finish(State&s,const Api&a){
             Observed after{};
             if(!a.observe(a.context,after)||!valid(after))return Result::waiting;
             if(after.fps==s.saved.fps)s.fps_duty=false;
+            else if(a.screen_limits_fps&&s.saved.fps>s.wanted_fps&&after.fps==s.wanted_fps)s.fps_duty=false; // The screen's rate again.
             else if(after.fps!=s.wanted_fps){s.superseded=true;s.fps_duty=false;}
             else return Result::failed;
             now=after;
@@ -58117,7 +58122,14 @@ bool mp4_fresh_qos_fps(void*,int32_t value){
 bool mp4_fresh_qos_vsync(void*,int32_t value){
  if(!game_call())return false;try{reinterpret_cast<void(*)(int32_t)>(mp4_native_base+mp4_native_profile.vsync_set.rva)(value);return true;}catch(...){return false;}
 }
-idoly_mp4_fresh_qos::Api mp4_fresh_qos_api(){return {&mp4_fresh_host,mp4_fresh_qos_observe,mp4_fresh_qos_fps,mp4_fresh_qos_vsync};}
+idoly_mp4_fresh_qos::Api mp4_fresh_qos_api(){
+#ifdef IDOLY_DARWIN_BRIDGE
+ constexpr bool screen_limits_fps=true;
+#else
+ constexpr bool screen_limits_fps=false;
+#endif
+ return {&mp4_fresh_host,mp4_fresh_qos_observe,mp4_fresh_qos_fps,mp4_fresh_qos_vsync,screen_limits_fps};
+}
 bool mp4_fresh_qos_active(){return game_call()&&mp4_fresh_host.qos.active&&mp4_fresh_host.qos.entered&&!mp4_fresh_qos_foreign_changed.load(std::memory_order_acquire);}
 int mp4_fresh_qos_target(){return mp4_fresh_host.qos.wanted_fps;}
 void mp4_fresh_qos_external_fps(int value){if(game_call())idoly_mp4_fresh_qos::external_fps_target(mp4_fresh_host.qos,value);}
