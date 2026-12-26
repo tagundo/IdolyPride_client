@@ -74,12 +74,20 @@ on:
         options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
                   panorama-same-look-only, film-look-only, panorama, panorama-dolly, panorama-stage,
                   guests-export-start]
+      bench:
+        description: >-
+          keep: after its own case the guest stays on and plays the requests of later runs (tools/redroid_bench.py);
+          feed: only build the app and ask such a guest to play it; again: ask for another case with the app it has
+        required: true
+        default: 'no'
+        type: choice
+        options: ['no', keep, feed, again]
 
 permissions:
   contents: read
 
 concurrency:
-  group: actual-mv-export-redroid-${{ github.sha }}-${{ inputs.cast || 'original' }}
+  group: actual-mv-export-redroid-${{ github.sha }}-${{ inputs.cast || 'original' }}-${{ inputs.bench || 'no' }}
   cancel-in-progress: false
 
 env:
@@ -92,6 +100,7 @@ env:
 jobs:
   current-input:
     # Same build as verify-actual-mv-export.yml: the NDK and build-tools are x86-64 hosted.
+    if: inputs.bench != 'again'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     outputs:
@@ -213,8 +222,31 @@ jobs:
           compression-level: 0
           retention-days: 3
 
+  bench-request:
+    needs: current-input
+    if: (inputs.bench == 'feed' && needs.current-input.result == 'success') || (inputs.bench == 'again' && always())
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Write what the guest that is switched on shall play
+        env:
+          CAST: ${{ inputs.cast }}
+          SONG_LABEL: ${{ inputs.song_label }}
+          INPUT_ARTIFACT: ${{ needs.current-input.outputs.artifact_id }}
+        run: |
+          jq -n --arg sha "$SOURCE_SHA" --arg cast "$CAST" --arg song "$SONG_LABEL" --arg input "$INPUT_ARTIFACT" \
+            '{sha: $sha, cast: $cast, song_label: $song, input: (if $input == "" then null else ($input | tonumber) end)}' \
+            | tee "$RUNNER_TEMP/request.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redroid-bench-request-${{ github.run_id }}
+          path: ${{ runner.temp }}/request.json
+          if-no-files-found: error
+          retention-days: 1
+
   actual-game-redroid:
     needs: current-input
+    if: inputs.bench != 'feed' && inputs.bench != 'again'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
     permissions:
@@ -772,6 +804,46 @@ jobs:
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 7
+      - name: Request 1 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 1, token: '${{ github.token }}'}
+      - name: Request 2 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 2, token: '${{ github.token }}'}
+      - name: Request 3 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 3, token: '${{ github.token }}'}
+      - name: Request 4 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 4, token: '${{ github.token }}'}
+      - name: Request 5 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 5, token: '${{ github.token }}'}
+      - name: Request 6 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 6, token: '${{ github.token }}'}
+      - name: Request 7 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 7, token: '${{ github.token }}'}
+      - name: Request 8 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 8, token: '${{ github.token }}'}
+      - name: Request 9 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 9, token: '${{ github.token }}'}
+      - name: Request 10 for the guest that stays on
+        if: "!cancelled() && inputs.bench == 'keep' && steps.claim.outputs.taken == 'yes'"
+        uses: ./.github/actions/redroid-bench-pass
+        with: {pass: 10, token: '${{ github.token }}'}
       - name: Remove the disposable container and its data
         if: always() && steps.claim.outputs.taken == 'yes'
         run: |
@@ -781,7 +853,7 @@ jobs:
   game-was-played:
     # Machines that left the game to another end green, so a run without any player must fail here.
     needs: [current-input, actual-game-redroid]
-    if: always() && needs.current-input.result == 'success'
+    if: always() && needs.current-input.result == 'success' && inputs.bench != 'feed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

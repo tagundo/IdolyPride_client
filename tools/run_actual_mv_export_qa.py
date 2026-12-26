@@ -1671,10 +1671,25 @@ class ActualRun:
         else:
             self.record(role + "_input_skipped")
 
+    def install_app(self):
+        """Install the app on the empty guest, or with --keep-data over the one whose downloads stay."""
+        present = self.device.adb("shell", "pm", "path", PACKAGE, check=False).strip()
+        keep = getattr(self.args, "keep_data", False) is True
+        need(keep or not present, "fresh_disposable_install_required")
+        if keep and present:
+            self.device.adb("shell", "am", "force-stop", PACKAGE)
+            base = present.splitlines()[0].strip().removeprefix("package:")
+            need(re.fullmatch(r"/data/app/[A-Za-z0-9_.=~/-]+/base\.apk", base), "installed_package_path_invalid")
+            same = self.device.adb("shell", "sha256sum", base, check=False).split()[:1] == [sha(self.args.apk)]
+        else:
+            same = False
+        if not same:
+            self.device.adb("install", *(["-r"] if keep else []), str(self.args.apk),
+                            timeout=GUESTS[self.guest()]["install_timeout"])
+
     def launch(self):
         self.report["target"] = self.device.identity()
-        need(not self.device.adb("shell", "pm", "path", PACKAGE, check=False).strip(), "fresh_disposable_install_required")
-        self.device.adb("install", str(self.args.apk), timeout=GUESTS[self.guest()]["install_timeout"])
+        self.install_app()
         if self.guest() == REDROID_GUEST:
             self.grant_redroid_notification_permission()
         # The preceding environment probe is our own disposable QA app. End
@@ -2583,8 +2598,12 @@ class ActualRun:
     def run(self):
         try:
             need(HEX40.fullmatch(self.args.source_commit), "exact_source_commit_required")
-            need(subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-                 == self.args.source_commit, "runtime_source_checkout_differs")
+            head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+            if getattr(self.args, "keep_data", False) is True:
+                # A pass on a guest that stayed on may use a newer driver with the same app.
+                self.report.update(installed_over_former_app=True, driver_commit=head)
+            else:
+                need(head == self.args.source_commit, "runtime_source_checkout_differs")
             evidence = json.loads(self.args.qa_evidence.read_bytes())
             verified_observer_manifest(evidence)
             marker = evidence.get("qa_ui", {})
@@ -2706,6 +2725,9 @@ def main():
     parser.add_argument("--guest-cast", choices=tuple(GUEST_CASTS),
                         help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
     parser.add_argument("--panorama-camera", choices=PANORAMA_CAMERAS[1:], help="open the 360 LIVE with this camera instead of its own work")
+    parser.add_argument("--keep-data", action="store_true",
+                        help="QA ONLY: play on a guest that already has the app and its downloads; the app is installed "
+                             "over the old one. For finding faults, never the check of a release")
     parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 60 frames")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")

@@ -1,0 +1,84 @@
+"""Requests for a redroid guest that stays switched on come from the work branch of this repository only."""
+import importlib.util
+import json
+from pathlib import Path
+import zipfile
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("redroid_bench", ROOT / "tools/redroid_bench.py")
+bench = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(bench)
+SHA = "a" * 40
+
+
+def artifact(number, name=None, **run):
+    return {"id": number, "name": name or f"redroid-bench-request-{number}", "expired": False,
+            "workflow_run": {"id": 9, "head_branch": bench.BRANCH, "repository_id": 5, "head_repository_id": 5, "head_sha": SHA, **run}}
+
+
+def test_the_oldest_unplayed_request_of_the_own_branch_is_taken():
+    page = [artifact(30), artifact(21), artifact(20), artifact(25, "redroid-actual-mv-proof")]
+    assert bench.newest_request(page, 20, 5)["id"] == 21
+    assert bench.newest_request(page, 30, 5) is None
+    for foreign in ({"head_repository_id": 6}, {"repository_id": 6, "head_repository_id": 6}, {"head_branch": "main"}):
+        assert bench.newest_request([artifact(40, **foreign)], 0, 5) is None
+    assert bench.newest_request([{**artifact(41), "expired": True}], 0, 5) is None
+
+
+@pytest.mark.parametrize("change", [{"sha": "b" * 40}, {"cast": "unknown"}, {"song_label": "a\nplay=yes"}, {"song_label": ""},
+                                    {"input": "7"}, {"input": 0}])
+def test_a_malformed_request_is_refused(change):
+    request = {"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 7}
+    assert bench.checked(dict(request), SHA) == request
+    with pytest.raises(SystemExit, match="bench_request_"):
+        bench.checked({**request, **change}, SHA)
+
+
+def test_a_request_brings_its_app_and_the_next_one_reuses_it(tmp_path, monkeypatch):
+    requests = [artifact(50), artifact(60, id=10)]
+    files = {"50": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 49})},
+             "49": {"current-unified-observer.apk": "app"},
+             "60": {"request.json": json.dumps({"sha": SHA, "cast": "original", "song_label": "Other", "input": None})}}
+
+    def api(path, target=None):
+        if target is None:
+            return {"artifacts": [artifact(8, "input", id=1), *requests]} if "?" in path else artifact(49, "input")
+        with zipfile.ZipFile(target, "w") as pack:
+            for name, text in files[path.split("/")[-2]].items():
+                pack.writestr(name, text)
+    monkeypatch.setattr(bench, "api", api)
+    monkeypatch.setattr(bench.time, "sleep", lambda seconds: pytest.fail("a request is waiting"))
+    for key, value in (("GITHUB_REPOSITORY", "o/r"), ("GITHUB_RUN_ID", "1"), ("GITHUB_REPOSITORY_ID", "5")):
+        monkeypatch.setenv(key, value)
+    arguments = type("Arguments", (), {"work": tmp_path / "work", "input": tmp_path / "first", "minutes": 1})
+    first, second = bench.wait(arguments), bench.wait(arguments)
+    assert first["play"] == second["play"] == "yes" and (first["cast"], second["cast"]) == ("panorama", "original")
+    assert first["input"] == second["input"] and (Path(first["input"]) / "current-unified-observer.apk").read_text() == "app"
+    requests.clear()
+    arguments.minutes = 0
+    assert bench.wait(arguments) == {"play": "no"}
+    requests.append(artifact(70))
+    assert bench.wait(arguments) == {"play": "no"}, "A guest that gave up waiting ends"
+
+
+def test_archives_cannot_leave_their_directory(tmp_path):
+    with zipfile.ZipFile(tmp_path / "x.zip", "w") as pack:
+        pack.writestr("../outside", "x")
+    with pytest.raises(SystemExit, match="bench_member_name_invalid"):
+        bench.unpack(tmp_path / "x.zip", tmp_path / "out")
+
+
+def test_the_workflow_offers_the_casts_and_stays_an_ordinary_check_without_them():
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/verify-actual-mv-export-redroid.yml").read_text())
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert set(bench.CASTS) <= set(inputs["cast"]["options"]) and inputs["bench"]["default"] == "no"
+    steps = [s for s in workflow["jobs"]["actual-game-redroid"]["steps"] if s.get("uses", "").endswith("redroid-bench-pass")]
+    assert steps and all("inputs.bench == 'keep'" in s["if"] and "!cancelled()" in s["if"] for s in steps)
+    assert [s["with"]["pass"] for s in steps] == list(range(1, len(steps) + 1))
+    action = yaml.safe_load((ROOT / ".github/actions/redroid-bench-pass/action.yml").read_text())
+    assert all(s.get("if") == "steps.request.outputs.play == 'yes'" for s in action["runs"]["steps"][1:])
+    assert bench.options("original", "d") == ["--viewing-mode", "--no-orientation-wait", "--render-scale", "0.5"]
+    assert bench.options("panorama", "d")[-2:] == ["--descriptor-set", "d"]

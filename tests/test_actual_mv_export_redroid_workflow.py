@@ -138,7 +138,7 @@ def test_workflow_is_valid_yaml_when_a_parser_is_available():
     data = yaml.safe_load(text())
     triggers = data[True]
     assert triggers["push"]["branches"] == ["ccr-135ccacf-oukoym"]
-    assert set(data["jobs"]) == {"current-input", "actual-game-redroid", "game-was-played"}
+    assert set(data["jobs"]) == {"current-input", "bench-request", "actual-game-redroid", "game-was-played"}
     assert data["jobs"]["actual-game-redroid"]["runs-on"] == "ubuntu-24.04-arm"
     assert triggers["workflow_dispatch"]["inputs"]["gapps"] == {
         "description": "Google Play services in the guest (QA environment only; the game is unchanged)",

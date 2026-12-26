@@ -2534,3 +2534,31 @@ def test_every_reason_the_export_waits_for_an_mv_is_journaled_once(tmp_path):
         "selected_render_controller_missing", "none", None]
     assert runner.journal[0]["observation"]["rejected"] == "normal_3d_source_unavailable"
     assert pictures == ["mv-source-waiting-01", "mv-source-waiting-02", "mv-source-waiting-03"]
+
+
+@pytest.mark.parametrize("present, keep, installed, expected", [
+    ("", False, "", [("install", "APK")]),
+    ("", True, "", [("install", "-r", "APK")]),
+    ("package:/data/app/~~x==/a-b==/base.apk", True, "other", [("install", "-r", "APK")]),
+    ("package:/data/app/~~x==/a-b==/base.apk", True, "same", []),
+    ("package:/data/app/~~x==/a-b==/base.apk", False, "same", None),
+])
+def test_only_a_guest_that_stays_on_gets_the_app_over_the_old_one(tmp_path, present, keep, installed, expected):
+    run = object.__new__(qa.ActualRun)
+    apk = tmp_path / "app.apk"
+    apk.write_bytes(b"app")
+    run.args, commands = SimpleNamespace(apk=apk, keep_data=keep, guest=qa.REDROID_GUEST), []
+
+    def adb(*args, **kwargs):
+        commands.append(tuple("APK" if a == str(apk) else a for a in args))
+        if args[:3] == ("shell", "pm", "path"):
+            return present + "\n"
+        return (qa.sha(apk) if installed == "same" else "0" * 64) + "  base.apk\n" if args[1:2] == ("sha256sum",) else ""
+    run.device = SimpleNamespace(adb=adb, guest=qa.REDROID_GUEST)
+    if expected is None:
+        with pytest.raises(qa.Rejected, match="fresh_disposable_install_required"):
+            run.install_app()
+        return
+    run.install_app()
+    assert [c for c in commands if c[0] == "install"] == expected
+    assert (("shell", "am", "force-stop", qa.PACKAGE) in commands) is bool(keep and present)
