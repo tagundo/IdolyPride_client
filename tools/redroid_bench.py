@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -74,6 +75,8 @@ def api(path, target=None):
 
 
 def unpack(archive, directory):
+    if directory.exists():  # Read by a former version of this script.
+        shutil.rmtree(directory)
     directory.mkdir(parents=True)
     with zipfile.ZipFile(archive) as pack:
         for member in pack.infolist():

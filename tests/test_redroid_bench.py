@@ -57,6 +57,7 @@ def test_a_request_brings_its_app_and_the_next_one_reuses_it(tmp_path, monkeypat
     for key, value in (("GITHUB_REPOSITORY", "o/r"), ("GITHUB_RUN_ID", "1"), ("GITHUB_REPOSITORY_ID", "5")):
         monkeypatch.setenv(key, value)
     arguments = type("Arguments", (), {"work": tmp_path / "work", "input": tmp_path / "first", "minutes": 1})
+    (tmp_path / "work/request-50/input").mkdir(parents=True)  # A former version left it.
     first, second = bench.wait(arguments), bench.wait(arguments)
     assert first["play"] == second["play"] == "yes" and (first["cast"], second["cast"]) == ("panorama", "original")
     assert first["input"] == second["input"] and (Path(first["input"]) / "current-unified-observer.apk").read_text() == "app"
