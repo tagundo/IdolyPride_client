@@ -2240,12 +2240,15 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     ahead = [window + "PanoramaTitleScreen(Clone)/ScreenCanvas/ScreenRoot/TitleTouchArea",
              window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
-    page = {"scrolled": False, "cast": [], "sheet": True, "touches": 0}
+    page = {"scrolled": False, "cast": [], "sheet": True, "touches": 0, "heavy": not look_only, "idols": False}
     views = []
 
     def snapshot():
         nodes = []
-        if ahead:
+        if page["idols"]:
+            nodes.append(ui_node("button", "/Home" + qa.IDOLS_PHOTOGRAPHY, (0, 0, 90, 90), text="촬영", iid=960))
+            nodes.append(ui_node("button", "/Home/CharacterPage/Panorama", (100, 0, 190, 90), text="360° LIVE", iid=961))
+        elif ahead:
             nodes.append(ui_node("button", ahead[0], (0, 0, 540, 1140)))
         elif page["sheet"]:
             for i, label in enumerate(names if page["scrolled"] else ["", "", "", ""]):
@@ -2265,7 +2268,14 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
         return {**live_page(decide=False), "nodes": nodes}
 
     def tap(snap, node, role, index):
-        if role == "qa_mv_panorama_next":
+        if role == "qa_mv_panorama_opened_again":
+            assert node["path"].endswith("/Panorama")
+            page.update(idols=False, heavy=False)
+        elif role == "qa_mv_panorama_next" and page["heavy"]:
+            page["touches"] += 1  # The stage behind the title is too slow for any touch.
+            assert page["touches"] <= 6
+        elif role == "qa_mv_panorama_next":
+            page["touches"] = 0
             assert node["path"] == ahead.pop(0)
         elif role == "qa_mv_panorama_decided":
             assert len(page["cast"]) == 5
@@ -2280,7 +2290,10 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     run = route_run(snapshot, monkeypatch, iterations=300)
     run.explorer._tap, run.proof, run.args.guest_cast, run.args.look_only = tap, tmp_path, "panorama", look_only
     run.route = lambda *args, **kwargs: True
-    run.device = SimpleNamespace(screenshot=lambda name: None)
+    def adb(*command):
+        assert command == ("shell", "input", "keyevent", "KEYCODE_BACK") and page["heavy"]
+        page["idols"] = True
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=adb)
     run.unity_list_swipe = lambda *args: page.update(scrolled=True)
     looks = []
     run.tap_to_start = looks.append
@@ -2289,6 +2302,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     assert len(looks) == (18 if look_only else 0), "The export starts while the song still plays"
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()
+    assert [event["phase"] for event in run.journal].count("qa_mv_panorama_title_left") == (0 if look_only else 1)
 
 
 @pytest.mark.parametrize("client", ["adds", "toggles"])

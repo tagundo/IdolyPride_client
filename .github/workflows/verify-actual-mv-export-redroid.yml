@@ -685,7 +685,9 @@ jobs:
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             film-look-only) SETUP+=(--guest-cast film --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
-            panorama) SETUP+=(--guest-cast panorama --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            # The menu of a 360 LIVE draws a stage behind its buttons, too slow for touches at half size.
+            panorama) SETUP+=(--guest-cast panorama --render-scale 0.25
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             panorama-look-only) SETUP+=(--guest-cast panorama --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             *) echo "::error::unknown cast $CAST"; exit 2 ;;
@@ -693,7 +695,7 @@ jobs:
           python -B tools/run_actual_mv_export_qa.py --guest redroid --serial "$REDROID_SERIAL" \
             --apk "$INPUT_DIR/current-unified-observer.apk" \
             --qa-evidence "$INPUT_DIR/current-unified-observer.apk.evidence.json" \
-            "${SETUP[@]}" --no-orientation-wait --render-scale 0.5 \
+            --no-orientation-wait --render-scale 0.5 "${SETUP[@]}" \
             --source-commit "$SOURCE_SHA" --output-directory "$EVIDENCE_DIR/runtime" --song-label "$SONG_LABEL" \
             --fps '${{ matrix.fps }}' --width '${{ matrix.width }}' --height '${{ matrix.height }}' \
             --startup-timeout 3600 --export-timeout 9600 ${{ matrix.extra }}

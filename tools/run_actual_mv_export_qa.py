@@ -1377,7 +1377,7 @@ class ActualRun:
 
     def open_panorama(self, same=False):
         """360 LIVE from the Idols page: the four guests, then idols until the song has its members, then watch."""
-        state, seen = {"at": 0.0}, []
+        state, seen = {"at": 0.0, "titles": 0, "backs": 0}, []
         names = [] if same else [name for _, name in GUEST_TILE_STEPS[:4]]
         def attempt():
             snap = self.route_snapshot()
@@ -1399,7 +1399,20 @@ class ActualRun:
             tiles = sorted((b for b in buttons if PANORAMA_CELL_PATH.search(b["path"])),
                            key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
             if not tiles:
+                if any(b["path"].endswith(IDOLS_PHOTOGRAPHY) for b in buttons):
+                    touch(choose_route_button(self.ui, snap, PANORAMA_LABEL, r"Panorama"), "qa_mv_panorama_opened_again", None)
+                    return None
                 ahead = next((b for b in buttons if PANORAMA_NEXT.search(b["path"])), None)
+                if ahead is not None and ahead["path"].endswith("/TitleTouchArea"):
+                    # The title draws a stage of its own choice. A heavy one takes more than
+                    # half a second a frame, where every touch counts as a long one (run
+                    # 51947180944: 67 touches). Opening the page again draws another stage.
+                    if state["titles"] >= 6 and state["backs"] < 8:
+                        self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+                        self.record("qa_mv_panorama_title_left", {"touches": state["titles"]})
+                        state.update(titles=0, backs=state["backs"] + 1, at=time.monotonic())
+                        return None
+                    state["titles"] += 1
                 touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
                 return None
             places, taken = self.panorama_places(snap, buttons)
