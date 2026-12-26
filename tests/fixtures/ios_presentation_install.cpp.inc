@@ -29,7 +29,7 @@ pin::Entry*entries[]={
 void**originals[]={
 // ORIGINAL_POINTERS
 };
-constexpr size_t extra_count=32,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
+constexpr size_t extra_count=33,hook_count=sizeof(entries)/sizeof(*entries)-extra_count; // The extras are listed last.
 constexpr unsigned extra_label=1,extra_photo=2,extra_download=4,extra_pick=8,extra_guests=16,extra_actor=32,extra_panorama=64,extra_panorama_mp4=128;unsigned extra_failures=0;
 std::atomic<bool>photo_hooks_installed{false},same_idol_installed{false},guest_tiles_installed{false};
 unsigned expected_failures(){
@@ -105,7 +105,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
   {&pin::guest_collection_new,16},{&pin::guest_tile_new,16},{&pin::guest_voice_wait,16},
   {&pin::guest_panorama_list,16},{&pin::guest_panorama_tile,16},{&pin::guest_panorama_voice,16},{&pin::mp4_actor_solis_late,32},
   {&pin::panorama_open,64},{&pin::panorama_click,64},{&pin::panorama_reset,64},{&pin::panorama_reset_all,64},{&pin::panorama_figure,64},{&pin::panorama_row,64},{&pin::panorama_change,64},{&pin::panorama_actor,64},
-  {&pin::mp4_panorama_initialize,128},{&pin::mp4_panorama_player_initialize,128},{&pin::mp4_panorama_end,128}};
+  {&pin::mp4_panorama_initialize,128},{&pin::mp4_panorama_player_initialize,128},{&pin::mp4_panorama_end,128},{&pin::mp4_panorama_is_end,128}};
  size_t published=hook_count;for(auto&row:extras){
   const bool wanted=!(failed&row.second);uintptr_t replacement=0;if(row.first->slot)std::memcpy(&replacement,image+row.first->slot,sizeof replacement);
   assert((replacement!=0)==wanted);published+=wanted;

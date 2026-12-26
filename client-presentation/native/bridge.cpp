@@ -5537,7 +5537,7 @@ extern std::atomic<bool> mp4_stage_lease_active,mp4_stage_foreign_dirty;
 bool mp4_stage_hooks_intercept(bool) noexcept;
 void mp4_stage_withdraw_interception() noexcept;
 using Mp4EndPredicate=bool(*)(void*,Method*);
-Mp4EndPredicate mp4_photography_is_end_original=nullptr,mp4_player_is_end_original=nullptr;
+Mp4EndPredicate mp4_photography_is_end_original=nullptr,mp4_player_is_end_original=nullptr,mp4_panorama_is_end_original=nullptr;
 bool mp4_photography_is_end_hook(void* self,Method* method){
     if(game_call()&&idoly_mp4_runtime::game.owns_automatic_source_raw(self))return false;
     return mp4_photography_is_end_original(self,method);
@@ -5545,6 +5545,11 @@ bool mp4_photography_is_end_hook(void* self,Method* method){
 bool mp4_player_is_end_hook(void* self,Method* method){
     if(game_call()&&idoly_mp4_runtime::game.owns_automatic_source_raw(self))return false;
     return mp4_player_is_end_original(self,method);
+}
+// A 360 LIVE has a player of its own, which leaves the scene .1 s before the end.
+bool mp4_panorama_is_end_hook(void* self,Method* method){
+    if(game_call()&&idoly_mp4_runtime::game.owns_automatic_source_raw(self))return false;
+    return mp4_panorama_is_end_original(self,method);
 }
 using Mp4EquipmentLate=void(*)(void*,Method*);
 Mp4EquipmentLate mp4_equipment_late_original=nullptr;
@@ -55943,6 +55948,7 @@ void *install(void *) {
         HOOK(mp4_panorama_initialize,mp4_panorama_initialize_hook,mp4_panorama_initialize_original),
         HOOK(mp4_panorama_player_initialize,mp4_panorama_player_initialize_hook,mp4_panorama_player_initialize_original),
         HOOK(mp4_panorama_end,mp4_panorama_end_hook,mp4_panorama_end_original),
+        HOOK(mp4_panorama_is_end,mp4_panorama_is_end_hook,mp4_panorama_is_end_original),
         HOOK(mp4_presenter_update,mp4_presenter_update_hook,mp4_presenter_update_original),
         HOOK(mp4_capture_pass,mp4_capture_pass_hook,mp4_capture_pass_original),
         HOOK(mp4_end_camera,mp4_end_camera_hook,mp4_end_camera_original),

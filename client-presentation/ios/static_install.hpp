@@ -31,7 +31,7 @@ unsigned extra_of(const pin::Entry &entry) {
         || at==pin::panorama_figure.rva || at==pin::panorama_row.rva || at==pin::panorama_change.rva
         || at==pin::panorama_actor.rva) return extra_panorama;
     if (at==pin::mp4_panorama_initialize.rva || at==pin::mp4_panorama_player_initialize.rva
-        || at==pin::mp4_panorama_end.rva) return extra_panorama_mp4;
+        || at==pin::mp4_panorama_end.rva || at==pin::mp4_panorama_is_end.rva) return extra_panorama_mp4;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -340,6 +340,7 @@ void *install(void *) {
         {HOOK(mp4_panorama_initialize,mp4_panorama_initialize_hook,mp4_panorama_initialize_original),extra_panorama_mp4},
         {HOOK(mp4_panorama_player_initialize,mp4_panorama_player_initialize_hook,mp4_panorama_player_initialize_original),extra_panorama_mp4},
         {HOOK(mp4_panorama_end,mp4_panorama_end_hook,mp4_panorama_end_original),extra_panorama_mp4},
+        {HOOK(mp4_panorama_is_end,mp4_panorama_is_end_hook,mp4_panorama_is_end_original),extra_panorama_mp4},
     };
 #undef HOOK
     for (auto &hook:hooks) {

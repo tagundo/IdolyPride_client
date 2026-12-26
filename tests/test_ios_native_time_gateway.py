@@ -24,7 +24,7 @@ EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_re
           "guest_panorama_voice", "mp4_actor_solis_late",
           "panorama_open", "panorama_click", "panorama_reset", "panorama_reset_all",
           "panorama_figure", "panorama_row", "panorama_change", "panorama_actor",
-          "mp4_panorama_initialize", "mp4_panorama_player_initialize", "mp4_panorama_end")
+          "mp4_panorama_initialize", "mp4_panorama_player_initialize", "mp4_panorama_end", "mp4_panorama_is_end")
 
 
 def double_bits(value):

@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "a6654d8833440cce59313171be119107f684736ddf089ffd25bcd3864a0401f0",
+  "profile_sha256": "224c0b8e90393b1d74b0df9dfdc499063718d94941792ad86ffbd56e56ce3c27",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -216,7 +216,8 @@
     "panorama_actor",
     "mp4_panorama_initialize",
     "mp4_panorama_player_initialize",
-    "mp4_panorama_end"
+    "mp4_panorama_end",
+    "mp4_panorama_is_end"
   ],
   "entries": {
     "q_set": {
@@ -2378,7 +2379,17 @@
       "patched_entry": "2b04b315",
       "gateway_hex": "30a0009010023d9110fedfc8500000b400021fd6001840f9d0fb4c16",
       "registration_pointer_slot": 169972792
+    },
+    "mp4_panorama_is_end": {
+      "rva": 117290744,
+      "original16": "e923bc6df65701a9f44f02a9fd7b03a9",
+      "gateway": 158898832,
+      "slot": 179887944,
+      "original_callable": 158898852,
+      "patched_entry": "e6b89e14",
+      "gateway_hex": "30a0009010223d9110fedfc8500000b400021fd6e923bc6d15476117",
+      "registration_pointer_slot": 175317544
     }
   },
-  "profile_header_sha256": "3e29941990fbef8a11ecd07a5badd7f6756743a7e9a50b02dab80299428926d3"
+  "profile_header_sha256": "d381257df7047ea6365303aae629e402b7eb3f49bed77a7f4d6d0ef816f5768d"
 }

@@ -2,7 +2,7 @@
 """Derive the pins of the MP4 export of a 360 LIVE from the original 6.1.1 clients.
 
 A 360 LIVE has its own presenter and its own player beside those of an ordinary Photography MV.
-Three hooks tell the export when one opens and ends. The other pins read and set its camera; the
+Four hooks tell the export when one opens and ends, and keep its scene until the last picture. The other pins read and set its camera; the
 run proves every object offset that the bridge uses for that in both clients.
 """
 from __future__ import annotations
@@ -29,6 +29,8 @@ METHODS = {
     "mp4_panorama_player_initialize": (PLAYER, "InitializeAsync", (
         "Solis.Common.Photography.PhotographyLiveData", "System.String", "System.Threading.CancellationToken"), TASK),
     "mp4_panorama_end": (CONTROL, "End", (), pins.SELF),
+    # The original leaves the scene a tenth of a second before the song's end.
+    "mp4_panorama_is_end": (PLAYER, "IsEndTimeline", (), "bool(void*,const MethodInfo*)"),
     "mp4_panorama_set_mode": (CONTROL, "SetCurrentCameraMode", ("Solis.Common.Proto.PanoramaCameraType",), INDEX),
     # What the original does when its owner taps an idol.
     "mp4_panorama_set_target": (CONTROL, "<SetEvent>b__48_2", ("System.Int32",), INDEX),
@@ -41,7 +43,7 @@ METHODS = {
     "mp4_panorama_set_angles": ("UnityEngine.Transform", "set_localEulerAngles", (VECTOR,),
                                 "void(void*,Vector3,const MethodInfo*)"),
 }
-HOOKS = ("mp4_panorama_initialize", "mp4_panorama_player_initialize", "mp4_panorama_end")
+HOOKS = ("mp4_panorama_initialize", "mp4_panorama_player_initialize", "mp4_panorama_end", "mp4_panorama_is_end")
 FIELDS = {
     "control_player": (CONTROL, "_livePresenter"), "control_camera": (CONTROL, "<CurrentCamera>k__BackingField"),
     "control_transition": (CONTROL, "<TransitionData>k__BackingField"), "control_initialized": (CONTROL, "_isInitialized"),

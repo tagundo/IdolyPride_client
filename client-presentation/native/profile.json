@@ -6555,6 +6555,22 @@
       "registration_pointer_slot_rva": "0xa0203f0",
       "prefix16": "fe4fbfa92866fcf0038148bdf30300aa",
       "native_abi": "void(void*,Vector3,const MethodInfo*)"
+    },
+    "mp4_panorama_is_end": {
+      "name": "Solis.Common.Photography.Photography360Live3DPresenter.IsEndTimeline",
+      "module": "solis-submodule.Runtime.dll",
+      "type_definition_index": 23484,
+      "metadata_method_index": 160729,
+      "token_row": 3131,
+      "rva": "0x887c8d8",
+      "return_type_index": 50428,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 129,
+      "return_type": "System.Boolean",
+      "registration_pointer_slot_rva": "0x9fc80e0",
+      "prefix16": "e80f1dfcfe5701a9f44f02a9b4bf00b0",
+      "native_abi": "bool(void*,const MethodInfo*)"
     }
   },
   "graphics_fields": [

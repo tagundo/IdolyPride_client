@@ -30,7 +30,8 @@ GUEST_HOOKS = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 'gu
 PANORAMA_HOOKS = ('panorama_open', 'panorama_click', 'panorama_reset', 'panorama_reset_all',
                   'panorama_figure', 'panorama_row', 'panorama_change', 'panorama_actor')
 ACTOR_HOOKS = ('mp4_actor_solis_late',)
-PANORAMA_MP4_HOOKS = ('mp4_panorama_initialize', 'mp4_panorama_player_initialize', 'mp4_panorama_end')
+PANORAMA_MP4_HOOKS = ('mp4_panorama_initialize', 'mp4_panorama_player_initialize', 'mp4_panorama_end',
+                      'mp4_panorama_is_end')
 # What a step added besides its gateways: calls without a gateway, and sections.
 OTHER_ADDITIONS = {PANORAMA_MP4_HOOKS: (('mp4_panorama_',), ('mp4_panorama',)),
                    PANORAMA_HOOKS: (('panorama_',), ('panorama_pick',)),

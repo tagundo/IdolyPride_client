@@ -442,6 +442,8 @@ inline constexpr Entry mp4_panorama_angles{"UnityEngine.Transform.get_localEuler
 
 inline constexpr Entry mp4_panorama_set_angles{"UnityEngine.Transform.set_localEulerAngles", 0x8f8c294u, {0xfe, 0x4f, 0xbf, 0xa9, 0x28, 0x66, 0xfc, 0xf0, 0x03, 0x81, 0x48, 0xbd, 0xf3, 0x03, 0x00, 0xaa}};
 
+inline constexpr Entry mp4_panorama_is_end{"Solis.Common.Photography.Photography360Live3DPresenter.IsEndTimeline", 0x887c8d8u, {0xe8, 0x0f, 0x1d, 0xfc, 0xfe, 0x57, 0x01, 0xa9, 0xf4, 0x4f, 0x02, 0xa9, 0xb4, 0xbf, 0x00, 0xb0}};
+
 inline constexpr Entry all[] = {
     q_update,
     q_set,
@@ -732,5 +734,6 @@ inline constexpr Entry all[] = {
     mp4_panorama_dolly_place,
     mp4_panorama_angles,
     mp4_panorama_set_angles,
+    mp4_panorama_is_end,
 };
 } // namespace idoly::presentation::profile

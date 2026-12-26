@@ -172,9 +172,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "3e29941990fbef8a11ecd07a5badd7f6756743a7e9a50b02dab80299428926d3"
+    assert hashlib.sha256(header).hexdigest() == "d381257df7047ea6365303aae629e402b7eb3f49bed77a7f4d6d0ef816f5768d"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 310 and len(plan["entries"]) == 210
+    assert len(profile["aliases"]) == 311 and len(plan["entries"]) == 211
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -233,7 +233,7 @@ GUEST_APPENDED = ('guest_collection_new', 'guest_tile_new', 'guest_voice_wait', 
 PANORAMA_APPENDED = ('panorama_open', 'panorama_click', 'panorama_reset', 'panorama_reset_all',
                   'panorama_figure', 'panorama_row', 'panorama_change', 'panorama_actor')
 ACTOR_APPENDED = ('mp4_actor_solis_late',)
-PANORAMA_MP4_APPENDED = ('mp4_panorama_initialize', 'mp4_panorama_player_initialize', 'mp4_panorama_end')
+PANORAMA_MP4_APPENDED = ('mp4_panorama_initialize', 'mp4_panorama_player_initialize', 'mp4_panorama_end', 'mp4_panorama_is_end')
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
 
@@ -242,11 +242,11 @@ def before_panorama_mp4(profile):
     """The exact profile before a 360 LIVE could be exported; no earlier gateway moved."""
     import json
     old = copy.deepcopy(profile)
-    assert tuple(old['hook_names'][-3:]) == PANORAMA_MP4_APPENDED
-    del old['hook_names'][-3:], old['mp4_panorama']
+    assert tuple(old['hook_names'][-4:]) == PANORAMA_MP4_APPENDED
+    del old['hook_names'][-4:], old['mp4_panorama']
     old['aliases'] = {name: row for name, row in old['aliases'].items() if not name.startswith('mp4_panorama_')}
-    old['gateway_region']['bytes'] -= 3 * 32
-    old['slot_region']['bytes'] -= 3 * 8
+    old['gateway_region']['bytes'] -= 4 * 32
+    old['slot_region']['bytes'] -= 4 * 8
     assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == 'dfc17b18910a619e040256280431a5d9160b4453f5b899827e4485fe2bced29e'
     return old
 
@@ -601,8 +601,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 210 * 32
-    assert profile["slot_region"]["bytes"] == 210 * 8
+    assert profile["gateway_region"]["bytes"] == 211 * 32
+    assert profile["slot_region"]["bytes"] == 211 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -648,8 +648,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 210 * 32
-    assert original["slot_region"]["bytes"] == 210 * 8
+    assert original["gateway_region"]["bytes"] == 211 * 32
+    assert original["slot_region"]["bytes"] == 211 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -808,7 +808,7 @@ def test_required_child_native_roles_extend_only_ios_and_keep_exact_relay_order(
     import json
     profile = p.load_profile()
     android = json.loads((p.PROFILE.parent.parent / 'native/profile.json').read_text())
-    assert len(android['aliases']) == 289
+    assert len(android['aliases']) == 290
     relays = p._profile_native_relays(profile)
     assert len(relays) == 15
     assert relays[0]['rva'] == 0x8610a44 and relays[-1]['rva'] + 8 == 0x8610abc
@@ -1095,7 +1095,7 @@ def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
 @pytest.mark.parametrize('installed', [True, False])
 @pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED + SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED + PANORAMA_APPENDED
                          # The end of a 360 LIVE first loads its player, like that of the ordinary MV.
-                         + PANORAMA_MP4_APPENDED[:2])
+                         + PANORAMA_MP4_APPENDED[:2] + PANORAMA_MP4_APPENDED[3:])
 def test_optional_gateways_keep_every_argument_and_the_result_address(name, installed):
     """Execute the packaged branch to the hook, and the original's own start while the slot is empty."""
     unicorn = pytest.importorskip('unicorn')
@@ -1137,5 +1137,6 @@ def test_optional_gateways_keep_every_argument_and_the_result_address(name, inst
               'guest_panorama_tile': 0x40, 'guest_panorama_voice': 0x10, 'mp4_actor_solis_late': 0x30,
               'panorama_open': 0x20, 'panorama_click': 0x60, 'panorama_reset': 0x90, 'panorama_reset_all': 0xa0, 'panorama_figure': 0xb0,
               'panorama_row': 0x40, 'panorama_change': 0x10, 'panorama_actor': 0x30,
-              'mp4_panorama_initialize': 0x90, 'mp4_panorama_player_initialize': 0xa0}
+              'mp4_panorama_initialize': 0x90, 'mp4_panorama_player_initialize': 0xa0,
+              'mp4_panorama_is_end': 0x40}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

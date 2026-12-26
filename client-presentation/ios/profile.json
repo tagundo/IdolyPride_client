@@ -6308,6 +6308,22 @@
       "registration_pointer_slot_rva": 175678240,
       "prefix16": "ff0301d1f44f02a9fd7b03a9fdc30091",
       "native_abi": "void(void*,Vector3,const MethodInfo*)"
+    },
+    "mp4_panorama_is_end": {
+      "name": "Solis.Common.Photography.Photography360Live3DPresenter.IsEndTimeline",
+      "module": "solis-submodule.Runtime.dll",
+      "type_definition_index": 23530,
+      "metadata_method_index": 161149,
+      "token_row": 3132,
+      "rva": 117290744,
+      "return_type_index": 50275,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 129,
+      "return_type": "System.Boolean",
+      "registration_pointer_slot_rva": 175317544,
+      "prefix16": "e923bc6df65701a9f44f02a9fd7b03a9",
+      "native_abi": "bool(void*,const MethodInfo*)"
     }
   },
   "hook_names": [
@@ -6520,7 +6536,8 @@
     "panorama_actor",
     "mp4_panorama_initialize",
     "mp4_panorama_player_initialize",
-    "mp4_panorama_end"
+    "mp4_panorama_end",
+    "mp4_panorama_is_end"
   ],
   "segments": {
     "__TEXT": {
@@ -6562,12 +6579,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 6720,
+    "bytes": 6752,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1680,
+    "bytes": 1688,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {
