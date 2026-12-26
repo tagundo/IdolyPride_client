@@ -729,6 +729,8 @@ SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 
     ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
 # The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
 GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
+DEFAULT_SONG = "Bittersweet Echo"
+PANORAMA_SONG_CELL, PANORAMA_SONG_NAME = "/PanoramaMusicListCell(Clone)/", "/PanoramaMusicList/MusicName/Root/MusicName1"
 PANORAMA_CAMERAS = ("Auto", "Drone", "Dolly", "Oshi", "Stage")
 PANORAMA_CAMERA_SHEET = "/PanoramaCameraSelectSheet(Clone)/"
 PANORAMA_CAMERA_LABEL = "/PhotographyConfirmSheet(Clone)/Canvas/Root/UIContentArea/SheetContainer/ContentContainer/ContentMask/ContentViewport/Content/Labels/TargetPanoramaCamera/Name"
@@ -1378,9 +1380,28 @@ class ActualRun:
         self.dress_guest(outfit_touches=3)  # Choosing the same outfit again changes nothing.
         return state["picked"]
 
+    def panorama_song(self, snap, buttons, state, touch):
+        """Bring the asked song to the middle of the 360 LIVE list; true once it is there."""
+        wanted = getattr(self.args, "song_label", DEFAULT_SONG)
+        if wanted == DEFAULT_SONG:  # Not a 360 LIVE: play the one that the game offers.
+            return True
+        shown = [n.get("text") or "" for n in snap["nodes"] if n["path"].endswith(PANORAMA_SONG_NAME)]
+        if wanted in shown:
+            return True
+        cells = [b for b in buttons if PANORAMA_SONG_CELL in b["path"] and b["bounds"][2] > b["bounds"][0]]
+        # A long name ends in an ellipsis.
+        found = [b for b in cells if b["label"] and wanted.startswith(b["label"].rstrip("…"))]
+        if found:
+            touch(found[0], "qa_mv_panorama_song", {"label": found[0]["label"]})
+        elif cells:
+            need(state["songs"] < 24, "panorama_song_not_in_list")
+            self.unity_list_swipe(snap, cells, 1 if state["songs"] < 12 else -1)
+            state.update(songs=state["songs"] + 1, at=time.monotonic())
+        return False
+
     def open_panorama(self, same=False):
         """360 LIVE from the Idols page: the four guests, then idols until the song has its members, then watch."""
-        state, seen = {"at": 0.0, "titles": 0, "backs": 0, "cameras": 0}, []
+        state, seen = {"at": 0.0, "titles": 0, "backs": 0, "cameras": 0, "songs": 0}, []
         camera = getattr(self.args, "panorama_camera", None)
         names = [] if same else [name for _, name in GUEST_TILE_STEPS[:4]]
         def attempt():
@@ -1431,6 +1452,8 @@ class ActualRun:
                         state.update(titles=0, backs=state["backs"] + 1, at=time.monotonic())
                         return None
                     state["titles"] += 1
+                elif ahead is not None and not self.panorama_song(snap, buttons, state, touch):
+                    return None
                 touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
                 return None
             places, taken = self.panorama_places(snap, buttons)
@@ -2384,6 +2407,7 @@ class ActualRun:
                     observed_running = True
                     if getattr(self.args, "start_only", False) and state.get("frames", 0) >= 60:
                         self.record("export_renders_frames", payload)
+                        self.device.screenshot("export-started")
                         self.capture_mp4_diagnostics("export_started", force=True)
                         return None, baseline
                     if fresh_pipeline(state):
@@ -2704,7 +2728,7 @@ def main():
     parser.add_argument("--guest", choices=tuple(GUESTS), default=TRANSLATED_GUEST,
                         help="translated-emulator (default, official API35 ARM-translation emulator) or redroid "
                              "(native ARM64 container on a loopback adb serial; separate evidence scope)")
-    parser.add_argument("--song-label", default="Bittersweet Echo")
+    parser.add_argument("--song-label", default=DEFAULT_SONG)
     parser.add_argument("--fps", type=int, choices=(30, 60), default=30)
     parser.add_argument("--width", type=int, default=256)
     parser.add_argument("--height", type=int, default=144)

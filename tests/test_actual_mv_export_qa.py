@@ -2562,3 +2562,24 @@ def test_only_a_guest_that_stays_on_gets_the_app_over_the_old_one(tmp_path, pres
     run.install_app()
     assert [c for c in commands if c[0] == "install"] == expected
     assert (("shell", "am", "force-stop", qa.PACKAGE) in commands) is bool(keep and present)
+
+
+def test_the_asked_360_live_song_is_brought_to_the_middle_first():
+    run = object.__new__(qa.ActualRun)
+    run.args = SimpleNamespace(song_label="Baton of Radiance")
+    swipes, touches, state = [], [], {"songs": 0, "at": 0.0}
+    run.unity_list_swipe = lambda snap, cells, direction: swipes.append(direction)
+    cell = "Panorama/PanoramaMusicList/Scroll" + qa.PANORAMA_SONG_CELL + "ButtonScaleRoot"
+
+    def page(middle, *labels):
+        snap = {"nodes": [{"path": "Panorama" + qa.PANORAMA_SONG_NAME, "text": middle}]}
+        buttons = [{"path": cell, "label": label, "bounds": [0, 0, 9, 9]} for label in labels]
+        return run.panorama_song(snap, buttons, state, lambda node, role, detail: touches.append(detail["label"]))
+    assert page("MELODIES", "MELODIES", "", "Other…") is False and swipes == [1] and not touches
+    assert page("MELODIES", "Baton of Radi…") is False and touches == ["Baton of Radi…"]
+    assert page("Baton of Radiance", "MELODIES") is True
+    run.args.song_label = qa.DEFAULT_SONG
+    assert page("MELODIES", "MELODIES") is True and swipes == [1]
+    run.args.song_label, state["songs"] = "Not there", 24
+    with pytest.raises(qa.Rejected, match="panorama_song_not_in_list"):
+        page("MELODIES", "MELODIES")

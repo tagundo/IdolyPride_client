@@ -73,6 +73,7 @@ on:
         type: choice
         options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
                   panorama-same-look-only, film-look-only, panorama, panorama-dolly, panorama-stage,
+                  panorama-start, panorama-dolly-start, panorama-stage-start,
                   guests-export-start]
       bench:
         description: >-
@@ -82,6 +83,11 @@ on:
         default: 'no'
         type: choice
         options: ['no', keep, feed, again]
+      guest:
+        description: Run that keeps the guest which a feed or again request is for; empty for any
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -232,10 +238,11 @@ jobs:
         env:
           CAST: ${{ inputs.cast }}
           SONG_LABEL: ${{ inputs.song_label }}
+          GUEST: ${{ inputs.guest }}
           INPUT_ARTIFACT: ${{ needs.current-input.outputs.artifact_id }}
         run: |
-          jq -n --arg sha "$SOURCE_SHA" --arg cast "$CAST" --arg song "$SONG_LABEL" --arg input "$INPUT_ARTIFACT" \
-            '{sha: $sha, cast: $cast, song_label: $song, input: (if $input == "" then null else ($input | tonumber) end)}' \
+          jq -n --arg sha "$SOURCE_SHA" --arg cast "$CAST" --arg song "$SONG_LABEL" --arg guest "$GUEST" --arg input "$INPUT_ARTIFACT" \
+            '{sha: $sha, cast: $cast, song_label: $song, guest: $guest, input: (if $input == "" then null else ($input | tonumber) end)}' \
             | tee "$RUNNER_TEMP/request.json"
       - uses: actions/upload-artifact@v4
         with:
@@ -718,9 +725,10 @@ jobs:
             film-look-only) SETUP+=(--guest-cast film --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             # The menu of a 360 LIVE draws a stage behind its buttons, too slow for touches at half size.
-            panorama|panorama-dolly|panorama-stage) SETUP+=(--guest-cast panorama --render-scale 0.25
+            panorama|panorama-start|panorama-dolly|panorama-dolly-start|panorama-stage|panorama-stage-start) SETUP+=(--guest-cast panorama --render-scale 0.25
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb")
-              case "$CAST" in *-dolly) SETUP+=(--panorama-camera Dolly) ;; *-stage) SETUP+=(--panorama-camera Stage) ;; esac ;;
+              case "$CAST" in *-dolly*) SETUP+=(--panorama-camera Dolly) ;; *-stage*) SETUP+=(--panorama-camera Stage) ;; esac
+              case "$CAST" in *-start) SETUP+=(--start-only) ;; esac ;;
             panorama-look-only) SETUP+=(--guest-cast panorama --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             *) echo "::error::unknown cast $CAST"; exit 2 ;;

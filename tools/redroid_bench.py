@@ -29,6 +29,8 @@ CASTS = {
     "panorama-dolly": ["--guest-cast", "panorama", "--render-scale", "0.25", "--panorama-camera", "Dolly"],
     "panorama-stage": ["--guest-cast", "panorama", "--render-scale", "0.25", "--panorama-camera", "Stage"],
 }
+# A whole song takes more than an hour on the software GPU; faults show in the first pictures.
+CASTS.update({name + "-start": [*CASTS[name], "--start-only"] for name in ("panorama", "panorama-dolly", "panorama-stage")})
 
 
 def need(condition, code):
@@ -49,6 +51,7 @@ def checked(request, head_sha):
     need(request.get("cast") in CASTS, "bench_request_cast_unknown")
     label = request.get("song_label")
     need(type(label) is str and 1 <= len(label) <= 128 and not any(ord(c) < 32 for c in label), "bench_request_song_invalid")
+    need(re.fullmatch(r"\d{0,20}", request.get("guest", "")), "bench_request_guest_invalid")
     need(request.get("input") is None or type(request["input"]) is int and request["input"] > 0, "bench_request_input_invalid")
     return request
 
@@ -95,16 +98,19 @@ def wait(arguments):
             print("listing failed:", type(error).__name__)
         if found is None:
             time.sleep(15)
+            continue
+        seen["after"] = found["id"]
+        state.write_text(json.dumps(seen))
+        folder = work / f"request-{found['id']}"
+        api(f"repos/{repo}/actions/artifacts/{found['id']}/zip", work / "request.zip")
+        unpack(work / "request.zip", folder)
+        request = checked(json.loads((folder / "request.json").read_text()), found["workflow_run"]["head_sha"])
+        if request.get("guest") not in (None, "", os.environ["GITHUB_RUN_ID"]):
+            found = None  # Another guest that is switched on plays it.
     if found is None:
         seen["done"] = True
         state.write_text(json.dumps(seen))
         return {"play": "no"}
-    seen["after"] = found["id"]
-    state.write_text(json.dumps(seen))
-    folder = work / f"request-{found['id']}"
-    api(f"repos/{repo}/actions/artifacts/{found['id']}/zip", work / "request.zip")
-    unpack(work / "request.zip", folder)
-    request = checked(json.loads((folder / "request.json").read_text()), found["workflow_run"]["head_sha"])
     if request["input"] is not None:
         packed = api(f"repos/{repo}/actions/artifacts/{request['input']}")
         need(packed["workflow_run"]["id"] == found["workflow_run"]["id"], "bench_request_input_differs")

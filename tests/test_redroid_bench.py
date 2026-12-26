@@ -28,7 +28,7 @@ def test_the_oldest_unplayed_request_of_the_own_branch_is_taken():
 
 
 @pytest.mark.parametrize("change", [{"sha": "b" * 40}, {"cast": "unknown"}, {"song_label": "a\nplay=yes"}, {"song_label": ""},
-                                    {"input": "7"}, {"input": 0}])
+                                    {"input": "7"}, {"input": 0}, {"guest": "1; true"}])
 def test_a_malformed_request_is_refused(change):
     request = {"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 7}
     assert bench.checked(dict(request), SHA) == request
@@ -37,10 +37,11 @@ def test_a_malformed_request_is_refused(change):
 
 
 def test_a_request_brings_its_app_and_the_next_one_reuses_it(tmp_path, monkeypatch):
-    requests = [artifact(50), artifact(60, id=10)]
-    files = {"50": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 49})},
+    requests = [artifact(45), artifact(50), artifact(60, id=10)]
+    files = {"45": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 44, "guest": "2"})},
+             "50": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 49})},
              "49": {"current-unified-observer.apk": "app"},
-             "60": {"request.json": json.dumps({"sha": SHA, "cast": "original", "song_label": "Other", "input": None})}}
+             "60": {"request.json": json.dumps({"sha": SHA, "cast": "original", "song_label": "Other", "input": None, "guest": "1"})}}
 
     def api(path, target=None):
         if target is None:
@@ -82,3 +83,6 @@ def test_the_workflow_offers_the_casts_and_stays_an_ordinary_check_without_them(
     assert all(s.get("if") == "steps.request.outputs.play == 'yes'" for s in action["runs"]["steps"][1:])
     assert bench.options("original", "d") == ["--viewing-mode", "--no-orientation-wait", "--render-scale", "0.5"]
     assert bench.options("panorama", "d")[-2:] == ["--descriptor-set", "d"]
+    command = next(s["run"] for s in workflow["jobs"]["actual-game-redroid"]["steps"] if s.get("id") == "game")
+    assert all(name in command for name in bench.CASTS) and "*-start) SETUP+=(--start-only)" in command
+    assert "--start-only" in bench.options("panorama-dolly-start", "d") and "Dolly" in bench.options("panorama-dolly-start", "d")
