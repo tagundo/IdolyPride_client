@@ -2576,7 +2576,7 @@ def test_the_asked_360_live_song_is_brought_to_the_middle_first():
         buttons = [{"path": cell, "label": label, "bounds": [0, 0, 9, 9]} for label in labels]
         return run.panorama_song(snap, buttons, state, lambda node, role, detail: touches.append(detail["label"]))
     assert page("MELODIES", "MELODIES", "", "Other…") is False and swipes == [1] and not touches
-    assert page("MELODIES", "Baton of Radi…") is False and touches == ["Baton of Radi…"]
+    assert page("MELODIES", "Baton of Radi…\x03") is False and touches == ["Baton of Radi…\x03"]
     assert page("Baton of Radiance", "MELODIES") is True
     run.args.song_label = qa.DEFAULT_SONG
     assert page("MELODIES", "MELODIES") is True and swipes == [1]
