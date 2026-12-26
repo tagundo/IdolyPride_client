@@ -3,6 +3,7 @@ from copy import deepcopy
 import importlib.util
 from pathlib import Path
 import re
+import struct
 import sys
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
@@ -632,6 +633,26 @@ def test_direct_export_returns_the_acquired_checkpoint_to_the_later_save_and_rep
     qa.validate_restored(acquired, actual)
 
 
+def export_overlay(buttons=((2, 18), (22, 38)), rows=range(6, 13), header=16):
+    """A raw screencap: a dark screen with light buttons whose middle row carries their labels."""
+    width, height, screen = 80, 20, bytearray(b"\x22\x26\x30\xff" * 80 * 20)
+    for y in rows:
+        for left, right in buttons:
+            for x in range(left, right):
+                if y != 9 or x % 6:
+                    screen[(y * width + x) * 4:(y * width + x) * 4 + 3] = b"\xd6\xd7\xd7"
+    return struct.pack("<4I", width, height, 1, 0)[:header] + bytes(screen)
+
+
+def test_cancel_is_the_second_button_of_a_running_export():
+    assert qa.overlay_cancel_point(export_overlay()) == qa.overlay_cancel_point(export_overlay(header=12)) == (30, 9)
+    for other in (dict(buttons=()), dict(buttons=((2, 18),)), dict(buttons=((2, 18), (22, 38), (42, 58)))):
+        with pytest.raises(qa.Rejected, match="native_export_overlay_control_unavailable"):
+            qa.overlay_cancel_point(export_overlay(**other))
+    with pytest.raises(qa.Rejected, match="display_capture_format_unknown"):
+        qa.overlay_cancel_point(export_overlay()[:-1])
+
+
 @pytest.mark.parametrize("change,error", [
     ({}, None), ({"phase": "failed"}, "export_ended_before_cancel"),
     ({"restoration_error": "fresh_release_video_knobs_failed"}, "cancelled_export_restoration_failed_fresh_release_video_knobs_failed"),
@@ -645,9 +666,12 @@ def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, mo
     run = qa.ActualRun.__new__(qa.ActualRun)
     run.args, run.proof, run.report, run.journal = SimpleNamespace(), tmp_path, {}, []
     pictures, pressed, payloads = [], [], iter((cleaning, away, back))
-    run.device = SimpleNamespace(screenshot=pictures.append, adb=lambda *args, **kwargs: "4000")
+    def adb(*args, **kwargs):
+        if "swipe" in args:
+            pressed.append(args[-5:-1])
+        return export_overlay() if "screencap" in args else "4000"
+    run.device = SimpleNamespace(screenshot=pictures.append, adb=adb)
     run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
-    run.foreground_export_control = pressed.append
     monkeypatch.setattr(qa.time, "sleep", lambda _: None)
     if error:
         with pytest.raises(qa.Rejected, match=error):
@@ -655,7 +679,7 @@ def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, mo
         assert not pictures and "cancelled_export_returned_to_the_source" not in run.report
         return
     run.cancel_and_return()
-    assert pressed == ["mp4_cancel"] and next(payloads, None) is None
+    assert pressed == [("30", "9", "30", "9")] and next(payloads, None) is None
     assert pictures == ["after-cancel-00", "after-cancel-01", "after-cancel-02"]
     assert run.report["cancelled_export_returned_to_the_source"] is True
 

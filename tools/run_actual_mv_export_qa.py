@@ -829,6 +829,29 @@ def labels(name):
     return found
 
 
+def overlay_cancel_point(raw):
+    """The middle of Cancel in a raw screencap of a running export: Pause and Cancel are the only light areas."""
+    need(len(raw) >= 16, "display_capture_unavailable")
+    width, height, kind = struct.unpack_from("<3I", raw)
+    need(kind == 1 and 0 < width <= 8192 and 0 < height <= 8192 and len(raw) - width * height * 4 in (12, 16), "display_capture_format_unknown")
+    start, rows = len(raw) - width * height * 4, []
+    for y in range(height):
+        row, runs, x = raw[start + y * width * 4:start + (y + 1) * width * 4], [], 0
+        light = bytes(min(row[i:i + 3]) >= 200 for i in range(0, len(row), 4))
+        while (left := light.find(1, x)) >= 0:
+            x = light.find(0, left)
+            x = width if x < 0 else x
+            if x - left > width // 8:
+                runs.append((left, x))
+        rows.append(runs if len(runs) == 2 else None)
+    # A row through the labels has gaps, so the rows above and below them count.
+    found = [y for y, runs in enumerate(rows) if runs]
+    need(found and all(abs(a - b) <= 4 for y in found for run, first in zip(rows[y], rows[found[0]]) for a, b in zip(run, first)),
+         "native_export_overlay_control_unavailable")
+    left, right = rows[found[0]][1]
+    return (left + right) // 2, (found[0] + found[-1]) // 2
+
+
 class Device:
     def __init__(self, adb, serial, output, guest=TRANSLATED_GUEST):
         need(guest in GUESTS, "qa_guest_kind_invalid")
@@ -2291,8 +2314,10 @@ class ActualRun:
 
     def cancel_and_return(self):
         """A cancelled export gives its owner's MV back with the code of a completed one, an hour earlier."""
-        self.foreground_export_control("mp4_cancel")
-        self.record("actual_export_overlay_cancel_pressed")
+        # The progress on the screen never rests, and uiautomator waits for that (run 52003830596).
+        x, y = overlay_cancel_point(self.device.adb("exec-out", "screencap", binary=True))
+        self.device.adb("shell", "input", "touchscreen", "swipe", str(x), str(y), str(x), str(y), "150")
+        self.record("actual_export_overlay_cancel_pressed", {"x": x, "y": y})
         def returned():
             payload = self.mp4()
             state = payload.get("native") if type(payload) is dict else None
