@@ -645,12 +645,13 @@ def export_overlay(buttons=((2, 18), (22, 38)), rows=range(6, 13), header=16):
 
 
 def test_cancel_is_the_second_button_of_a_running_export():
-    assert qa.overlay_cancel_point(export_overlay()) == qa.overlay_cancel_point(export_overlay(header=12)) == (30, 9)
+    assert qa.overlay_last_button(export_overlay(), 2) == qa.overlay_last_button(export_overlay(header=12), 2) == (30, 9)
+    assert qa.overlay_last_button(export_overlay(buttons=((42, 58),)), 1) == (50, 9)
     for other in (dict(buttons=()), dict(buttons=((2, 18),)), dict(buttons=((2, 18), (22, 38), (42, 58)))):
         with pytest.raises(qa.Rejected, match="native_export_overlay_control_unavailable"):
-            qa.overlay_cancel_point(export_overlay(**other))
+            qa.overlay_last_button(export_overlay(**other), 2)
     with pytest.raises(qa.Rejected, match="display_capture_format_unknown"):
-        qa.overlay_cancel_point(export_overlay()[:-1])
+        qa.overlay_last_button(export_overlay()[:-1], 2)
 
 
 @pytest.mark.parametrize("change,error", [
@@ -669,9 +670,8 @@ def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, mo
     def adb(*args, **kwargs):
         if "swipe" in args:
             pressed.append(args[-5:-1])
-        return export_overlay() if "screencap" in args else "4000"
+        return (export_overlay(buttons=((42, 58),)) if pressed else export_overlay()) if "screencap" in args else "4000"
     run.device = SimpleNamespace(screenshot=pictures.append, adb=adb)
-    run.foreground_export_control = lambda name: pictures.append(name)
     run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
     monkeypatch.setattr(qa.time, "sleep", lambda _: None)
     if error:
@@ -680,8 +680,8 @@ def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, mo
         assert not pictures and "cancelled_export_returned_to_the_source" not in run.report
         return
     run.cancel_and_return()
-    assert pressed == [("30", "9", "30", "9")] and next(payloads, None) is None
-    assert pictures == ["cancelled-export", "mp4_dismiss", "after-cancel-00", "after-cancel-01", "after-cancel-02"]
+    assert pressed == [("30", "9", "30", "9"), ("50", "9", "50", "9")] and next(payloads, None) is None
+    assert pictures == ["cancelled-export", "after-cancel-00", "after-cancel-01", "after-cancel-02"]
     assert run.report["cancelled_export_returned_to_the_source"] is True
 
 

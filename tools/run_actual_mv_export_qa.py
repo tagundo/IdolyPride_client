@@ -829,8 +829,8 @@ def labels(name):
     return found
 
 
-def overlay_cancel_point(raw):
-    """The middle of Cancel in a raw screencap of a running export: Pause and Cancel are the only light areas."""
+def overlay_last_button(raw, buttons):
+    """The middle of the last button in a raw screencap of the export's screen, whose only light areas they are."""
     need(len(raw) >= 16, "display_capture_unavailable")
     width, height, kind = struct.unpack_from("<3I", raw)
     need(kind == 1 and 0 < width <= 8192 and 0 < height <= 8192 and len(raw) - width * height * 4 in (12, 16), "display_capture_format_unknown")
@@ -843,12 +843,12 @@ def overlay_cancel_point(raw):
             x = width if x < 0 else x
             if x - left > width // 8:
                 runs.append((left, x))
-        rows.append(runs if len(runs) == 2 else None)
+        rows.append(runs if len(runs) == buttons else None)
     # A row through the labels has gaps, so the rows above and below them count.
     found = [y for y, runs in enumerate(rows) if runs]
     need(found and all(abs(a - b) <= 4 for y in found for run, first in zip(rows[y], rows[found[0]]) for a, b in zip(run, first)),
          "native_export_overlay_control_unavailable")
-    left, right = rows[found[0]][1]
+    left, right = rows[found[0]][-1]
     return (left + right) // 2, (found[0] + found[-1]) // 2
 
 
@@ -2312,12 +2312,15 @@ class ActualRun:
         need(len(controls) == 1, "native_export_overlay_control_unavailable")
         self.device.touch(controls[0])
 
+    def press_overlay(self, buttons, phase):
+        # The picture under the export's screen never rests, and uiautomator waits for that (runs 52003830596 and 52012163253).
+        x, y = overlay_last_button(self.device.adb("exec-out", "screencap", binary=True), buttons)
+        self.device.adb("shell", "input", "touchscreen", "swipe", str(x), str(y), str(x), str(y), "150")
+        self.record(phase, {"x": x, "y": y})
+
     def cancel_and_return(self):
         """A cancelled export gives its owner's MV back with the code of a completed one, an hour earlier."""
-        # The progress on the screen never rests, and uiautomator waits for that (run 52003830596).
-        x, y = overlay_cancel_point(self.device.adb("exec-out", "screencap", binary=True))
-        self.device.adb("shell", "input", "touchscreen", "swipe", str(x), str(y), str(x), str(y), "150")
-        self.record("actual_export_overlay_cancel_pressed", {"x": x, "y": y})
+        self.press_overlay(2, "actual_export_overlay_cancel_pressed")  # Pause and Cancel
         def returned():
             payload = self.mp4()
             state = payload.get("native") if type(payload) is dict else None
@@ -2334,7 +2337,8 @@ class ActualRun:
             return payload
         self.record("cancelled_export_returned_to_the_source", self.wait(returned, 1200, "cancelled_export_did_not_return"))
         self.device.screenshot("cancelled-export")
-        self.foreground_export_control("mp4_dismiss")  # Its message covers the stage until the owner has read it.
+        # The message covers the stage until its owner has read it.
+        self.press_overlay(1, "actual_export_overlay_dismiss_pressed")
         for number in range(CANCEL_LOOKS):
             self.device.screenshot(f"after-cancel-{number:02}")
             time.sleep(GUEST_LOOK_SECONDS)
