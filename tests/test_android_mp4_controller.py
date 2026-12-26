@@ -779,5 +779,7 @@ final class UnifiedMP4Background {{
                                str(SOURCE.with_name("Mp4TitleCatalog.java")), str(SOURCE.with_name("Mp4ExportSettings.java")),
                                str(SOURCE.with_name("Mp4CompletedExports.java")),
                                str(SOURCE.with_name("DocumentPickerHistory.java")),
+                               str(SOURCE.with_name("Mp4OutputNames.java")), str(SOURCE.with_name("UnifiedMP4Gallery.java")),
+                               str(SOURCE.with_name("Mp4QueueUiState.java")),
                                *map(str, paths)], capture_output=True, text=True, timeout=60)
     assert compiled.returncode == 0, compiled.stderr
