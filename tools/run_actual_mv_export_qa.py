@@ -1430,7 +1430,7 @@ class ActualRun:
             sheet = [b for b in buttons if PANORAMA_CAMERA_SHEET in b["path"]]
             if camera and sheet:
                 wanted = f"/CameraRoot/{camera}Camera"
-                marked = any(f"{wanted}/GridListSelection" in n["path"] for n in snap["nodes"])
+                marked = any(f"{wanted}/SetRoot/" in n["path"] for n in snap["nodes"])  # "세트" stands on the chosen one.
                 if marked or state["cameras"] >= 3:
                     state["camera"] = touch(next((b for b in sheet if b["path"].endswith("/Actions/Execute/TextButtonNormal")), None),
                                             "qa_mv_panorama_camera_decided", {"camera": camera, "marked": marked}) or state.get("camera")

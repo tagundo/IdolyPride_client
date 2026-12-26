@@ -2267,6 +2267,8 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
             nodes.append(ui_node("button", sheet + "SheetContainer/Header/CameraButton", (300, 100, 400, 150), iid=952))
             if page["cameras"]:
                 nodes.append(ui_node("button", camera_sheet + "SheetContainer/Content/CameraRoot/DollyCamera", (20, 300, 100, 380), iid=953))
+                if page["camera"] != "AUTO":
+                    nodes.append({**ui_node("text", camera_sheet + "SheetContainer/Content/CameraRoot/DollyCamera/SetRoot/Label", (20, 330, 100, 350), iid=956), "text": "세트"})
                 nodes.append(ui_node("button", camera_sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 900, 400, 950), iid=954))
         elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
@@ -2318,6 +2320,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
             run.open_panorama()
         return
     run.open_panorama()
+    assert [e["phase"] for e in run.journal].count("qa_mv_panorama_camera") == (1 if camera else 0)
     assert run.report.get("panorama_camera") == ({"asked": "Dolly", "shown": "레일"} if camera else None)
     assert len(looks) == (18 if look_only else 0), "The export starts while the song still plays"
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
