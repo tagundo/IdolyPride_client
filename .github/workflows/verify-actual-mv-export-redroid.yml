@@ -199,12 +199,25 @@ jobs:
             --live-engine "$RUNNER_TEMP/actual-mv-live-engine" \
             --output "$RUNNER_TEMP/actual-mv-product/$PRODUCT_APK"
       - name: Append only the emulator-only observer and bind it to the current producer
+        env:
+          BENCH: ${{ inputs.bench }}
         run: |
           python -B qa-game-ui/native/build_native.py --ndk "$ANDROID_HOME/ndk/26.3.11579264" \
             --output "$RUNNER_TEMP/actual-mv-observer-native"
           INPUT_SHA=$(sha256sum "$RUNNER_TEMP/actual-mv-product/$PRODUCT_APK" | cut -d' ' -f1)
+          KEY=()
+          if [ "$BENCH" = keep ] || [ "$BENCH" = feed ]; then
+            # Android installs an app over another only with the same signature. An ordinary check
+            # signs with a key of its own that is thrown away; these use the public development key.
+            umask 077
+            keytool -importkeystore -noprompt -srckeystore android-diagnostics/local-diagnostics-development.keystore \
+              -srcstorepass android -srcalias idoly-diagnostics-public -destkeystore "$RUNNER_TEMP/qa-bench.p12" -deststoretype PKCS12 \
+              -deststorepass android -destkeypass android -destalias qa-ui-only
+            export IDOLY_QA_UI_KEY_PASSWORD=android
+            KEY=(--qa-keystore "$RUNNER_TEMP/qa-bench.p12")
+          fi
           python -B tools/package_qa_ui_client.py "$RUNNER_TEMP/actual-mv-product/$PRODUCT_APK" \
-            --input-profile unified-current --emulator-only --session-millis 21600000 \
+            --input-profile unified-current --emulator-only --session-millis 21600000 "${KEY[@]}" \
             --current-source-receipt "$RUNNER_TEMP/actual-mv-product/${PRODUCT_APK%.apk}.provenance.json" \
             --source-commit "$SOURCE_SHA" --expected-source-sha256 "$INPUT_SHA" \
             --native-library "$RUNNER_TEMP/actual-mv-observer-native/lib/arm64-v8a/libidoly_qa_ui_bridge.so" \

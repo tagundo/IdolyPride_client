@@ -38,12 +38,15 @@ def need(condition, code):
         raise SystemExit(code)
 
 
-def newest_request(artifacts, after, repository):
-    """The first request made after ``after`` by this workflow's own branch, never by a fork."""
+def next_request(artifacts, seen, repository):
+    """The oldest request of this workflow's own branch, never of a fork, that this guest has not read.
+
+    The numbers of artifacts do not follow the time, so only their dates order them.
+    """
     found = [a for a in artifacts if REQUEST.fullmatch(a.get("name", "")) and not a.get("expired")
-             and a["id"] > after and a["workflow_run"].get("head_branch") == BRANCH
+             and a["id"] not in seen and a["workflow_run"].get("head_branch") == BRANCH
              and a["workflow_run"].get("repository_id") == a["workflow_run"].get("head_repository_id") == repository]
-    return min(found, key=lambda a: a["id"], default=None)
+    return min(found, key=lambda a: (a["created_at"], a["id"]), default=None)
 
 
 def checked(request, head_sha):
@@ -84,29 +87,29 @@ def wait(arguments):
     work, repo = arguments.work, os.environ["GITHUB_REPOSITORY"]
     work.mkdir(parents=True, exist_ok=True)
     state = work / "state.json"
-    seen = json.loads(state.read_text()) if state.is_file() else None
-    if seen is None:  # What exists before the guest is ready was meant for another one.
-        page = api(f"repos/{repo}/actions/artifacts?per_page=100")["artifacts"]
-        own = [a["id"] for a in page if a["workflow_run"]["id"] == int(os.environ["GITHUB_RUN_ID"])]
-        seen = {"after": max(own, default=0), "done": False, "input": str(arguments.input)}
+    listing = lambda: api(f"repos/{repo}/actions/artifacts?per_page=100")["artifacts"]
+    seen = json.loads(state.read_text()) if state.is_file() else {"input": str(arguments.input), "done": False}
+    if "since" not in seen:
+        seen.update(since=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), read=[])
     deadline, found = time.monotonic() + arguments.minutes * 60, None
     while not seen["done"] and found is None and time.monotonic() < deadline:
         try:
-            page = api(f"repos/{repo}/actions/artifacts?per_page=100")["artifacts"]
-            found = newest_request(page, seen["after"], int(os.environ["GITHUB_REPOSITORY_ID"]))
+            found = next_request(listing(), seen["read"], int(os.environ["GITHUB_REPOSITORY_ID"]))
         except (subprocess.CalledProcessError, ValueError, KeyError) as error:
             print("listing failed:", type(error).__name__)
         if found is None:
             time.sleep(15)
             continue
-        seen["after"] = found["id"]
+        seen["read"].append(found["id"])
         state.write_text(json.dumps(seen))
         folder = work / f"request-{found['id']}"
         api(f"repos/{repo}/actions/artifacts/{found['id']}/zip", work / "request.zip")
         unpack(work / "request.zip", folder)
         request = checked(json.loads((folder / "request.json").read_text()), found["workflow_run"]["head_sha"])
-        if request.get("guest") not in (None, "", os.environ["GITHUB_RUN_ID"]):
-            found = None  # Another guest that is switched on plays it.
+        guest = request.get("guest") or ""
+        # What nobody is named in was meant for a guest that was ready at that time.
+        if guest != os.environ["GITHUB_RUN_ID"] if guest else found["created_at"] < seen["since"]:
+            found = None
     if found is None:
         seen["done"] = True
         state.write_text(json.dumps(seen))

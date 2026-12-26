@@ -13,18 +13,20 @@ SPEC.loader.exec_module(bench)
 SHA = "a" * 40
 
 
-def artifact(number, name=None, **run):
-    return {"id": number, "name": name or f"redroid-bench-request-{number}", "expired": False,
+def artifact(number, name=None, created=None, **run):
+    return {"id": number, "created_at": created or f"2100-01-01T00:00:{number % 60:02}Z", "name": name or f"redroid-bench-request-{number}", "expired": False,
             "workflow_run": {"id": 9, "head_branch": bench.BRANCH, "repository_id": 5, "head_repository_id": 5, "head_sha": SHA, **run}}
 
 
-def test_the_oldest_unplayed_request_of_the_own_branch_is_taken():
-    page = [artifact(30), artifact(21), artifact(20), artifact(25, "redroid-actual-mv-proof")]
-    assert bench.newest_request(page, 20, 5)["id"] == 21
-    assert bench.newest_request(page, 30, 5) is None
+def test_the_oldest_unread_request_of_the_own_branch_is_taken():
+    # Run 51968757093: a request made later had the lower number, and was never played.
+    page = [artifact(30, created="2100-01-01T00:00:09Z"), artifact(41, created="2100-01-01T00:00:01Z"),
+            artifact(20, created="2100-01-01T00:00:05Z"), artifact(5, "redroid-actual-mv-proof")]
+    assert [bench.next_request(page, read, 5)["id"] for read in ([], [41], [41, 20])] == [41, 20, 30]
+    assert bench.next_request(page, [41, 20, 30], 5) is None
     for foreign in ({"head_repository_id": 6}, {"repository_id": 6, "head_repository_id": 6}, {"head_branch": "main"}):
-        assert bench.newest_request([artifact(40, **foreign)], 0, 5) is None
-    assert bench.newest_request([{**artifact(41), "expired": True}], 0, 5) is None
+        assert bench.next_request([artifact(40, **foreign)], [], 5) is None
+    assert bench.next_request([{**artifact(41), "expired": True}], [], 5) is None
 
 
 @pytest.mark.parametrize("change", [{"sha": "b" * 40}, {"cast": "unknown"}, {"song_label": "a\nplay=yes"}, {"song_label": ""},
@@ -37,11 +39,12 @@ def test_a_malformed_request_is_refused(change):
 
 
 def test_a_request_brings_its_app_and_the_next_one_reuses_it(tmp_path, monkeypatch):
-    requests = [artifact(45), artifact(50), artifact(60, id=10)]
-    files = {"45": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 44, "guest": "2"})},
+    requests = [artifact(40, created="2000-01-01T00:00:00Z"), artifact(45), artifact(50), artifact(59, id=10)]
+    files = {"40": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Old", "input": 39})},
+             "45": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 44, "guest": "2"})},
              "50": {"request.json": json.dumps({"sha": SHA, "cast": "panorama", "song_label": "Song", "input": 49})},
              "49": {"current-unified-observer.apk": "app"},
-             "60": {"request.json": json.dumps({"sha": SHA, "cast": "original", "song_label": "Other", "input": None, "guest": "1"})}}
+             "59": {"request.json": json.dumps({"sha": SHA, "cast": "original", "song_label": "Other", "input": None, "guest": "1"})}}
 
     def api(path, target=None):
         if target is None:
@@ -60,7 +63,7 @@ def test_a_request_brings_its_app_and_the_next_one_reuses_it(tmp_path, monkeypat
     requests.clear()
     arguments.minutes = 0
     assert bench.wait(arguments) == {"play": "no"}
-    requests.append(artifact(70))
+    requests.append(artifact(58))
     assert bench.wait(arguments) == {"play": "no"}, "A guest that gave up waiting ends"
 
 
@@ -86,3 +89,13 @@ def test_the_workflow_offers_the_casts_and_stays_an_ordinary_check_without_them(
     command = next(s["run"] for s in workflow["jobs"]["actual-game-redroid"]["steps"] if s.get("id") == "game")
     assert all(name in command for name in bench.CASTS) and "*-start) SETUP+=(--start-only)" in command
     assert "--start-only" in bench.options("panorama-dolly-start", "d") and "Dolly" in bench.options("panorama-dolly-start", "d")
+
+
+def test_the_apps_of_a_guest_that_stays_on_have_one_signature():
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github/workflows/verify-actual-mv-export-redroid.yml").read_text())
+    step = next(s for s in workflow["jobs"]["current-input"]["steps"] if "package_qa_ui_client.py" in s.get("run", ""))
+    alias = 'parser.add_argument("--alias", default="idoly-diagnostics-public")'
+    assert step["env"]["BENCH"] == "${{ inputs.bench }}" and alias in (ROOT / "tools/package_android_unified.py").read_text()
+    assert "-srcalias idoly-diagnostics-public" in step["run"] and "-destalias qa-ui-only" in step["run"]
+    assert 'if [ "$BENCH" = keep ] || [ "$BENCH" = feed ]; then' in step["run"], "An ordinary check keeps its throwaway key"
