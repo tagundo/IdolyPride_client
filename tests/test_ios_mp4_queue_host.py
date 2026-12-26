@@ -109,7 +109,7 @@ def test_real_foundation_host_validates_queue_commands_and_private_configuration
     if platform.system() != "Darwin" or not shutil.which("xcrun"):
         pytest.skip("Actual Apple Foundation SDK required")
     host = HOST.read_text()
-    section = host[host.index("// BEGIN_IDMP4_DIAGNOSTIC_POLICY"):host.index("void IdolyEmbeddedServerCryptoSelfTest(")]
+    section = host[host.index("// BEGIN_IDMP4_DIAGNOSTIC_POLICY"):host.index("static NSURL *mp4FilesFolder(BOOL shared) {")]
     source, output = tmp_path / "queue-host.m", tmp_path / "queue-host"
     source.write_text(r'''
 #import <Foundation/Foundation.h>
