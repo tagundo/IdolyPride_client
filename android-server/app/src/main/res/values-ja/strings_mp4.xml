@@ -54,4 +54,12 @@
     <string name="mp4_not_ready_reason">MVの準備状態を確認できません。(%1$s)</string>
     <string name="mp4_selected_not_ready">MVを確認しました。書き出しの準備はまだ完了していません。</string>
     <string name="mp4_selected_not_ready_reason">MVを確認しました。書き出しの準備はまだ完了していません。(%1$s)</string>
+    <string name="mp4_remaining_hours">残り約%1$d時間%2$d分</string>
+    <string name="mp4_remaining_minutes">残り約%1$d分%2$d秒</string>
+    <string name="mp4_remaining_seconds">残り約%1$d秒</string>
+    <string name="mp4_gallery_save">完成した動画をギャラリーに自動保存</string>
+    <string name="mp4_gallery_hint">動画（Movies）フォルダーのIdolyPrideに曲名で保存します。アプリ内の元の動画は削除するまで残ります。</string>
+    <string name="mp4_gallery_copying">ギャラリーに保存しています…</string>
+    <string name="mp4_gallery_saved">ギャラリーに保存しました：%1$s</string>
+    <string name="mp4_gallery_failed">ギャラリーに保存できませんでした。空き容量を確認するか、「動画を保存」で保存してください。</string>
 </resources>

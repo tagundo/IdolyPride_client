@@ -618,13 +618,15 @@ def test_direct_export_returns_the_acquired_checkpoint_to_the_later_save_and_rep
     run.args = SimpleNamespace(width=256, height=144, fps=30)
     run.proof, run.report, run.journal = tmp_path, {}, []
     run.export_deadline = qa.time.monotonic() + 10
-    run.device = SimpleNamespace(adb=lambda *args, **kwargs: "4000")
+    pictures = []
+    run.device = SimpleNamespace(screenshot=lambda name: pictures.append(name), adb=lambda *args, **kwargs: "4000")
     payloads = iter((rendering, final))
     run.mp4 = lambda: next(payloads)
     run.exercise_export_pause = lambda: run.report.update(native_overlay_pause_resume_verified=True,
         native_clock_hold_with_advancing_playerloop_verified=True)
     monkeypatch.setattr(qa.time, "sleep", lambda _: None)
     actual, acquired = run.await_export(before)
+    assert pictures[-1] == "export-finished" and run.report["gallery_copy_error"] == "finished_movie_unavailable"
     assert actual is final and acquired["native"]["observation"]["source_time"] == 30.75
     assert run.journal[0]["phase"] == "native_direct_acquisition_baseline"
     qa.validate_restored(acquired, actual)
@@ -968,6 +970,30 @@ def test_missing_documentsui_is_a_distinct_redroid_save_block_not_a_crash(tmp_pa
         assert not run.device.commands
 
 
+@pytest.mark.parametrize("listing,code", [
+    ("{d}  /sdcard/Movies/IdolyPride/별처럼 밤을 비춰라 1920x1080 30fps.mp4", None),
+    ("{o}  /sdcard/Movies/IdolyPride/other.mp4\n{d}  /sdcard/Movies/IdolyPride/A 16x16 60fps.mp4", None),
+    ("{d}  /sdcard/Movies/IdolyPride/" + "e" * 32 + ".mp4", "gallery_copy_not_named_after_song"),
+    ("{d}  /sdcard/Movies/IdolyPride/A 16x16 60fps.mp4\n{d}  /sdcard/Movies/IdolyPride/A 16x16 60fps (1).mp4", "gallery_copy_not_unique"),
+    ("sha256sum: /sdcard/Movies/IdolyPride/*.mp4: No such file or directory", "gallery_copy_not_observed")])
+def test_the_finished_video_must_be_in_the_gallery_under_its_song(tmp_path, monkeypatch, listing, code):
+    run = bare_run(tmp_path)
+    run.device = SimpleNamespace(adb=lambda *args, **kwargs: listing.format(d="d" * 64, o="0" * 64) + "\n")
+    def wait(action, timeout, failure):
+        value = action()
+        if value is None:
+            raise qa.Rejected(failure)
+        return value
+    run.wait = wait
+    if code:
+        with pytest.raises(qa.Rejected, match=code):
+            run.gallery_copy("d" * 64)
+        assert "gallery_copy_verified" not in run.report
+    else:
+        run.gallery_copy("d" * 64)
+        assert run.report["gallery_copy_verified"]["filename"].endswith("fps.mp4")
+
+
 def diagnostics_payload(stage="fresh_warm", code="fresh_warm_draw_wait", sequence=7, last_error="none"):
     return {"ok": True, "schema": 1, "qa_only": True, "read_only": True, "native_initialized": True,
             "native_status": {"phase": "preparing", "error_code": "none", "readiness_error": "none",
@@ -1054,6 +1080,7 @@ def run_with_stubbed_flow(tmp_path, monkeypatch, guest, *, documentsui=True, exp
     run.await_export = await_export
     run.retrieve_and_decode = lambda payload, label: ("files/.idoly-mp4-library/exports/x.mp4", "d" * 64)
     run.save_cancel = lambda path, digest: None
+    run.gallery_copy = lambda digest: None
     run.save_completed = lambda path, digest, identifier: None
     reasons = []
     run.observer_get = lambda path, limit, code: reasons.append(path) or diagnostics_payload(sequence=len(reasons))

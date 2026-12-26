@@ -48,6 +48,21 @@ int main(int argc,char** argv){assert(argc==3);const char* mode=argv[1];
         assert(!out::resolved_dimensions(1920,1080,0,1080,width,height));
         assert(!out::resolved_dimensions(8193,1080,1920,1080,width,height));
         assert(out::resolved_dimensions(4320,7680,7680,4320,width,height)&&width==7680&&height==4320);
+    }else if(!std::strcmp(mode,"remaining")){
+        out::RemainingTime left;uint64_t now=1000,frame=0;
+        // Nothing is claimed from the first moments, nor without pictures.
+        for(int i=0;i<10;++i){assert(left.observe(now,frame,3000)==0);now+=400;++frame;}
+        for(int i=0;i<100;++i){now+=250;++frame;left.observe(now,frame,3000);}
+        uint64_t steady=left.observe(now,frame,3000);const uint64_t expected=(3000-frame)*250;
+        assert(steady>expected*9/10&&steady<expected*11/10);
+        // A slower part of the song counts fully after a minute.
+        for(int i=0;i<70;++i){now+=1000;++frame;steady=left.observe(now,frame,3000);}
+        assert(steady==(3000-frame)*1000);
+        // A pause starts over, and so does another export.
+        left.reset();now+=600000;assert(left.observe(now,frame,3000)==0);
+        for(int i=0;i<20;++i){now+=1000;++frame;steady=left.observe(now,frame,3000);}assert(steady==(3000-frame)*1000);
+        assert(left.observe(now+10,3,3000)==0);
+        for(int i=0;i<20;++i){now+=1000;left.observe(now,2980+i,3000);}assert(left.observe(now,3000,3000)==0);
     }else if(!std::strcmp(mode,"rotation")){
         // A reload turning the window is the same "current" target; nothing else is.
         assert(out::same_current_geometry(4096,3690,4096,3690)&&out::same_current_geometry(4096,3690,3690,4096));
@@ -91,7 +106,7 @@ def policy_executable(tmp_path_factory):
     return binary
 
 
-@pytest.mark.parametrize("mode", ["policy", "dimensions", "rotation", "legacy", "options", "120"])
+@pytest.mark.parametrize("mode", ["policy", "dimensions", "rotation", "remaining", "legacy", "options", "120"])
 def test_output_pixels_recommendation_and_immutable_legacy_queue(policy_executable, tmp_path, mode):
     root = tmp_path / "queue"
     root.mkdir(mode=0o700)

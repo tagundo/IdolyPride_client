@@ -2,7 +2,7 @@ package game.qualiarts.idolypride.localserver;
 
 /** Button policy shared by the native queue panel and executable UI tests. */
 final class Mp4QueueUiState {
-    static final int CAPACITY = 8;
+    static final int CAPACITY = 24;
     static final int CANCEL = 1, REMOVE = 2, RETRY = 4, UP = 8, DOWN = 16, SAVE = 32;
 
     static boolean jobId(String value) {

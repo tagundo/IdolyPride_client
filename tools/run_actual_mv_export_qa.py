@@ -19,6 +19,7 @@ import json
 import math
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -2220,7 +2221,7 @@ class ActualRun:
 
     def await_export(self, baseline, replay=False):
         deadline, previous_tick, observed_running, last_record = self.export_deadline, None, False, 0
-        acquired = False
+        acquired = half_way = False
         stalls = 0
         self.report["native_overlay_pause_resume_verified"] = False
         self.report["native_clock_hold_with_advancing_playerloop_verified"] = False
@@ -2247,6 +2248,7 @@ class ActualRun:
                         raise
                     if fresh_phase and state.get("phase") == "completed":
                         self.salvage_movie(state)
+                        self.look_at_finished_export()
                         self.record("fresh_export_completed_without_selected_source", payload)
                         self.capture_mp4_diagnostics("completed", force=True)
                         raise Rejected("fresh_export_completed_but_source_ended_before_verdict")
@@ -2268,6 +2270,7 @@ class ActualRun:
                 if phase == "completed":
                     # Keep the produced file before any verdict check can end the run.
                     self.salvage_movie(state)
+                    self.look_at_finished_export()
                     self.capture_mp4_diagnostics("completed", force=True)
                     need(observed_running, "no_actual_native_render_progress_observed")
                     need(acquired, "native_export_acquisition_baseline_unavailable")
@@ -2276,6 +2279,9 @@ class ActualRun:
                     validate_completed(baseline, payload, self.args.width, self.args.height, self.args.fps)
                     self.record("native_export_completed_and_restored", payload)
                     return payload, baseline
+                if phase == "rendering" and not half_way and state.get("frames", 0) * 2 >= state.get("total_frames", 0) > 0:
+                    half_way = True
+                    self.picture("export-half-way")
                 if phase == "failed":
                     # A failure after the last frame may still leave a finished file: keep it.
                     self.salvage_movie(state)
@@ -2433,6 +2439,35 @@ class ActualRun:
         need(actual == expected, "completed_movie_lost_after_picker_cancel")
         self.report["save_cancel_preserved_source_and_button"] = True
 
+    def gallery_copy(self, expected):
+        """The finished video is in the gallery's folder, named after its song, without a tap."""
+        def copied():
+            listing = self.device.adb("shell", "sha256sum /sdcard/Movies/IdolyPride/*.mp4", check=False)
+            rows = [row.split(maxsplit=1) for row in listing.splitlines()]
+            return [PurePosixPath(row[1]).name for row in rows if len(row) == 2 and row[0] == expected] or None
+        names = self.wait(copied, 90, "gallery_copy_not_observed")
+        need(len(names) == 1, "gallery_copy_not_unique")
+        need(re.fullmatch(r"\S.* [0-9]+x[0-9]+ (30|60|120)fps\.mp4", names[0]), "gallery_copy_not_named_after_song")
+        self.report["gallery_copy_verified"] = {"filename": names[0], "sha256": expected, "location": "Movies/IdolyPride"}
+        self.record("gallery_copy_and_hash_verified")
+
+    def look_at_finished_export(self):
+        """The page of a finished export and its gallery copy, whatever the verdict checks say later."""
+        digest = self.report.get("movie_salvaged_before_verdict", {}).get("sha256")
+        try:
+            need(digest, "finished_movie_unavailable")
+            self.gallery_copy(digest)
+        except (Rejected, OSError, subprocess.SubprocessError) as error:
+            self.report["gallery_copy_error"] = str(error)[:192] if isinstance(error, Rejected) else type(error).__name__
+        self.picture("export-finished")
+
+    def picture(self, name):
+        """A picture for a person to look at; a missing one never ends the run."""
+        try:
+            self.device.screenshot(name)
+        except (Rejected, OSError, subprocess.SubprocessError):
+            pass
+
     def save_completed(self, path, expected, identifier):
         self.device.press_resource("mp4_save")
         def save_control():
@@ -2448,16 +2483,16 @@ class ActualRun:
         button = self.wait(save_control, 40, "actual_documentsui_save_control_unavailable")
         self.device.screenshot("actual-save-picker-confirm")
         self.device.touch(button)
-        filename = "IdolyPride-MV-" + identifier + ".mp4"
+        filename = self.report["gallery_copy_verified"]["filename"]
         # The picker chooses the default public Downloads location on this
-        # fresh emulator. The exact completed ID bounds the file readback.
+        # fresh emulator and suggests the name of the gallery copy.
         def saved():
             output = self.device.adb("shell", "find", "/sdcard/Download", "-maxdepth", "1", "-type", "f",
-                "-name", filename, check=False).splitlines()
+                "-name", shlex.quote(filename), check=False).splitlines()
             if not output:
                 return None
             need(output == ["/sdcard/Download/" + filename], "public_saved_movie_path_differs")
-            actual = reported_digest(self.device.adb("shell", "sha256sum", output[0]), "saved_movie_digest_unavailable")
+            actual = reported_digest(self.device.adb("shell", "sha256sum", shlex.quote(output[0])), "saved_movie_digest_unavailable")
             need(actual == expected, "public_saved_movie_hash_differs")
             return output[0]
         self.wait(saved, 120, "public_saved_movie_not_verified")
@@ -2517,6 +2552,8 @@ class ActualRun:
                 self.report["status"] = "PASS_EXPORT_STARTED_ONLY"
                 return True
             path, digest = self.retrieve_and_decode(final, "direct")
+            if "gallery_copy_verified" not in self.report:
+                self.gallery_copy(digest)
             saved = self.save_steps(path, digest, final["native"]["export_id"])
             self.report["direct_playing_source_export_and_restore_verified"] = True
             if self.args.queue_replay:

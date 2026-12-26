@@ -54,4 +54,12 @@
     <string name="mp4_not_ready_reason">MV readiness could not be verified. (%1$s)</string>
     <string name="mp4_selected_not_ready">MV detected. Export is not ready yet.</string>
     <string name="mp4_selected_not_ready_reason">MV detected. Export is not ready yet. (%1$s)</string>
+    <string name="mp4_remaining_hours">About %1$d h %2$d min left</string>
+    <string name="mp4_remaining_minutes">About %1$d min %2$d s left</string>
+    <string name="mp4_remaining_seconds">About %1$d s left</string>
+    <string name="mp4_gallery_save">Save finished videos to the gallery</string>
+    <string name="mp4_gallery_hint">Videos go to Movies/IdolyPride, named after the song. The app keeps its own copy until you delete it.</string>
+    <string name="mp4_gallery_copying">Saving to the gallery…</string>
+    <string name="mp4_gallery_saved">Saved to the gallery: %1$s</string>
+    <string name="mp4_gallery_failed">Could not save to the gallery. Check the free space, or save the video yourself.</string>
 </resources>

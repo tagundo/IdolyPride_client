@@ -45,7 +45,7 @@ public final class QueueUiHarness {
     Mp4QueueUiState.Controls pending=new Mp4QueueUiState.Controls(true,true,false,false,false,true,true,1,1);
     need(!pending.enqueue&&!pending.run&&!pending.pause&&!pending.resume&&!pending.immediate,"async native command disables conflicting controls");
     need(Mp4QueueUiState.actions("completed",0,2,true)==0,"pending command also locks per-job actions");
-    Mp4QueueUiState.Controls full=new Mp4QueueUiState.Controls(true,false,false,false,false,true,true,8,8);
+    Mp4QueueUiState.Controls full=new Mp4QueueUiState.Controls(true,false,false,false,false,true,true,24,24);
     need(!full.enqueue&&full.run,"capacity is enforced without disabling existing jobs");
     Mp4QueueUiState.Controls journalUnavailable=new Mp4QueueUiState.Controls(false,false,false,false,false,true,true,0,0);
     need(!journalUnavailable.enqueue&&!journalUnavailable.run&&journalUnavailable.immediate,"single export survives a journal-only error");
@@ -57,7 +57,7 @@ public final class QueueUiHarness {
     need(!cold.run&&!cold.resume&&!cold.enqueue&&!cold.immediate,"persisted jobs are inspectable before game start without reopening a blank player");
     Mp4QueueUiState.Controls unavailableWorld=new Mp4QueueUiState.Controls(true,false,true,true,true,false,false,1,2);
     need(!unavailableWorld.resume,"a paused queue cannot reorder an unavailable game world");
-    need(Mp4QueueUiState.actions("garbage",0,1,false)==0&&Mp4QueueUiState.actions("pending",0,9,false)==0,"invalid snapshots cannot enable mutation");
+    need(Mp4QueueUiState.actions("garbage",0,1,false)==0&&Mp4QueueUiState.actions("pending",0,25,false)==0,"invalid snapshots cannot enable mutation");
     need(Mp4QueueUiState.jobId("0123456789abcdef0123456789abcdef"),"native fixed job identity accepted");
     need(!Mp4QueueUiState.jobId("../video")&&!Mp4QueueUiState.jobId("ABCDEF0123456789abcdef0123456789")&&!Mp4QueueUiState.jobId(null),"no path or malformed identities reach callbacks");
     System.out.println("PASS queue UI policy");
@@ -229,7 +229,7 @@ public final class TitleUiHarness {
 ''')
     classes = tmp_path / "classes"
     compiled = subprocess.run([javac, "-J-Xmx128m", "--release", "17", "-encoding", "UTF-8", "-d", str(classes),
-                               str(JAVA / "Mp4TitleCatalog.java"), str(objects), str(arrays), str(harness)],
+                               str(JAVA / "Mp4TitleCatalog.java"), str(JAVA / "Mp4QueueUiState.java"), str(objects), str(arrays), str(harness)],
                               capture_output=True, text=True, timeout=30)
     assert compiled.returncode == 0, compiled.stderr
     executed = subprocess.run([java, "-Xmx128m", "-cp", str(classes), PACKAGE + ".TitleUiHarness"],

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #import "IdolyMP4UI.h"
 #import "IdolyEmbeddedServer.h"
+#import "IdolyMP4Files.h"
 #import "MP4FinalizationPolicy.h"
 #import <objc/runtime.h>
 
@@ -37,11 +38,23 @@ static void IDMP4AllowFinalization(void) {
         IDMP4EndFinalizationGeneration(generation);
     });
 }
-static NSString *IDMP4Text(NSString *ko, NSString *ja, NSString *en) {
-    NSString *language = [IDMP4Language isEqual:@"system"] ? NSLocale.preferredLanguages.firstObject.lowercaseString : IDMP4Language;
-    return [language hasPrefix:@"ko"] ? ko : [language hasPrefix:@"ja"] ? ja : en;
+void IDMP4SetInterfaceLanguage(NSString *language) { @synchronized (NSLocale.class) { IDMP4Language = [language copy]; } }
+NSString *IDMP4InterfaceLanguage(void) {
+    NSString *language; @synchronized (NSLocale.class) { language = IDMP4Language; }
+    if ([language isEqual:@"system"]) language = NSLocale.preferredLanguages.firstObject.lowercaseString;
+    return [language hasPrefix:@"ko"] ? @"ko" : [language hasPrefix:@"ja"] ? @"ja" : @"en";
 }
-void IDMP4SetInterfaceLanguage(NSString *language) { IDMP4Language = [language copy]; }
+static NSString *IDMP4Text(NSString *ko, NSString *ja, NSString *en) {
+    NSString *language = IDMP4InterfaceLanguage();
+    return [language isEqual:@"ko"] ? ko : [language isEqual:@"ja"] ? ja : en;
+}
+static NSString *IDMP4Remaining(unsigned long long milliseconds) {
+    unsigned long long seconds = (milliseconds+999)/1000;
+    if (seconds >= 3600) return [NSString stringWithFormat:IDMP4Text(@"남은 시간 약 %llu시간 %llu분",@"残り約%llu時間%llu分",@"About %llu h %llu min left"),seconds/3600,seconds%3600/60];
+    // Tens of seconds: the estimate is no better, and the line stays readable.
+    if (seconds >= 60) return [NSString stringWithFormat:IDMP4Text(@"남은 시간 약 %llu분 %llu초",@"残り約%llu分%llu秒",@"About %llu min %llu s left"),seconds/60,seconds%60/10*10];
+    return [NSString stringWithFormat:IDMP4Text(@"남은 시간 약 %llu초",@"残り約%llu秒",@"About %llu s left"),seconds];
+}
 static NSDictionary *IDMP4Decode(NSString *reply) {
     NSData *bytes = [reply dataUsingEncoding:NSUTF8StringEncoding];
     id value = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
@@ -201,7 +214,7 @@ static IDMP4Progress *IDMP4ActiveProgress;
     _panel = [UIView new]; _panel.translatesAutoresizingMaskIntoConstraints = NO;
     _panel.backgroundColor = UIColor.secondarySystemBackgroundColor;
     _panel.accessibilityIdentifier = @"idoly.mp4-progress";
-    _label = [UILabel new]; _label.numberOfLines = 2;
+    _label = [UILabel new]; _label.numberOfLines = 0;
     _label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
         scaledFontForFont:[UIFont systemFontOfSize:15*scale]];
     _label.adjustsFontForContentSizeCategory = YES;
@@ -295,9 +308,19 @@ static IDMP4Progress *IDMP4ActiveProgress;
             : IDMP4Text(@"MP4 렌더링",@"MP4レンダリング",@"Rendering MP4");
         unsigned long long frames = [status[@"frames"] unsignedLongLongValue], total = [status[@"total_frames"] unsignedLongLongValue];
         owner.label.text = total ? [NSString stringWithFormat:@"%@ · %llu / %llu\n%@ × %@",text,frames,total,status[@"width"] ?: @0,status[@"height"] ?: @0] : text;
+        NSDictionary *titles = [status[@"title_localizations"] isKindOfClass:NSDictionary.class] ? status[@"title_localizations"] : @{};
+        NSString *song = titles[IDMP4InterfaceLanguage()] ?: titles[@"ja"];
+        if ([phase isEqual:@"rendering"]) {
+            unsigned long long left = [status[@"remaining_ms"] unsignedLongLongValue];
+            if (left) owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@",IDMP4Remaining(left)];
+            if (song) owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@",song];
+        }
+        if (completed && !owner.queueMode && status[@"file_copy"])
+            owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@: MP4/%@",IDMP4Text(@"파일 앱에 저장됨",@"「ファイル」アプリに保存しました",@"Saved in the Files app"),status[@"file_copy"]];
         if (owner.queueMode) {
-            owner.label.numberOfLines = 3;
             owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@ · %lu / %lu MV",IDMP4Text(@"작업 목록",@"処理リスト",@"Queue"),(unsigned long)done,(unsigned long)[result[@"jobs"] count]];
+            if (completed && IDMP4FilesWanted())
+                owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@",IDMP4Text(@"완성된 영상은 파일 앱의 MP4 폴더에 있습니다.",@"完成した動画は「ファイル」アプリのMP4フォルダーにあります。",@"The finished videos are in the MP4 folder of the Files app.")];
             NSString *preparationError=[result[@"error_code"]isKindOfClass:NSString.class]?result[@"error_code"]:nil;
             NSString *queuePhase=[result[@"phase"]isKindOfClass:NSString.class]?result[@"phase"]:@"";
             BOOL queueCleanup=preparationError.length&&![preparationError isEqual:@"none"]&&([queuePhase isEqual:@"draining_navigation"]||[queuePhase isEqual:@"restoring_selection"]);
@@ -309,7 +332,6 @@ static IDMP4Progress *IDMP4ActiveProgress;
                 unsigned long long seconds=[status[@"cleanup_wait_ms"]unsignedLongLongValue]/1000ULL;
                 NSString *wait=[NSString stringWithFormat:@"%@ · %@ (%llus)",IDMP4Text(@"원본 장면 정리 대기 중",@"元のシーンの後処理を待っています",@"Waiting for the original scene cleanup"),stage,seconds];
                 if(seconds>=60)wait=[wait stringByAppendingFormat:@"\n%@",IDMP4Text(@"계속 멈춰 있으면 앱을 완전히 종료한 뒤 다시 실행하세요.",@"止まったままの場合はアプリを完全に終了してから再起動してください。",@"If it stays stuck, fully close the app and start it again.")];
-                owner.label.numberOfLines=6;
                 owner.label.text=[NSString stringWithFormat:@"%@\n%@\n%@",[sessionPhase isEqual:@"cancelled"]&&currentTerminal?IDMP4Text(@"취소됨",@"キャンセル済み",@"Cancelled"):IDMP4Text(@"MP4 실패",@"MP4に失敗",@"MP4 failed"),failure?:@"export_failed",wait];
             }else if(!owner.terminal&&[phase isEqual:@"queued"]&&queuePhase.length)
                 owner.label.text=[owner.label.text stringByAppendingFormat:@" (%@)",queuePhase];

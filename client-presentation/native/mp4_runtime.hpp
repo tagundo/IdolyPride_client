@@ -161,8 +161,16 @@ struct PublicStatus {
     uint64_t frames=0,total_frames=0,audio=0,total_audio=0,bytes=0;
     uint32_t width=0,height=0,fps_num=30,fps_den=1,source_width=0,source_height=0,video_codec=1,video_bitrate=0;
     bool ready=false,pausable=false;
+    uint64_t remaining_ms=0;
 };
 static pthread_mutex_t control_mutex=PTHREAD_MUTEX_INITIALIZER;
+// The timeline of the exported MV names its song in the apps' title catalogs.
+static char session_timeline[193]{};
+inline void set_session_timeline(const char*value){
+    pthread_mutex_lock(&control_mutex);
+    snprintf(session_timeline,sizeof(session_timeline),"%s",value?value:"");
+    pthread_mutex_unlock(&control_mutex);
+}
 static Configuration configured;
 static Options pending_options;
 static PublicStatus published;
@@ -253,6 +261,10 @@ struct FreshSceneApi {
     Result (*prepare_step)(void*,uint64_t,double)=nullptr;
     Result (*grant)(void*,uint64_t)=nullptr;
     Result (*prepare_render)(void*,uint64_t)=nullptr;
+    // Optional: whether the player loop that was granted this tick can already
+    // show it. Asked only by the selected camera's own draw in that loop; a
+    // WAIT decides nothing, the next boundary then uses prepare_render.
+    Result (*prepare_draw)(void*,uint64_t)=nullptr;
     // Retire decoder work and restore its saved controls while the actual
     // native clock is still held. WAIT retains that clock and source custody.
     // A terminal result leaves no decoder cleanup requiring a clock grant.
@@ -389,6 +401,8 @@ struct Job {
     uint64_t last_rendered_tick=0,rendered_ticks=0;
     uint64_t fresh_render_tick=0;
     bool fresh_render_ready=false;
+    uint64_t fresh_same_loop_draws=0;
+    idoly_mp4_output::RemainingTime remaining;
     bool have_rendered_tick=false,prewarm_requested=false,prewarm_inflight=false,prewarm_completed=false;
     const char*fresh_wait_error=nullptr;uint64_t fresh_stage_wait_started=0,fresh_stage_wait_bias=0; // bias: time already counted (tests)
     bool automatic=false,fresh=false,fresh_started=false,fresh_pre_finish_settled=false,fresh_finish_settled=false,scene_acquired=false,auto_started=false,capture_requested=false,
@@ -475,11 +489,16 @@ inline size_t session_progress_json(char*out,size_t capacity){
  if(!out||!capacity)return 0;
  pthread_mutex_lock(&control_mutex);char stage[sizeof published.stage]{},cleanup[sizeof published.cleanup]{};
  memcpy(stage,published.stage,sizeof stage);memcpy(cleanup,published.cleanup,sizeof cleanup);
- const uint64_t since=published.cleanup_since,boundary=boundary_entries;pthread_mutex_unlock(&control_mutex);
+ const uint64_t since=published.cleanup_since,boundary=boundary_entries,remaining=published.remaining_ms;
+ char timeline[sizeof session_timeline]{};size_t length=0; // An asset name; anything else is not worth a JSON escape.
+ for(;session_timeline[length];++length){const char c=session_timeline[length];
+  if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.')){length=0;break;}
+  timeline[length]=c;}
+ timeline[length]=0;pthread_mutex_unlock(&control_mutex);
  const uint64_t now=milliseconds();
- const int n=snprintf(out,capacity,",\"session_progress\":{\"job_stage\":\"%s\",\"cleanup_stage\":\"%s\",\"cleanup_wait_ms\":%llu,\"boundary_entries\":%llu}",
+ const int n=snprintf(out,capacity,",\"session_progress\":{\"job_stage\":\"%s\",\"cleanup_stage\":\"%s\",\"cleanup_wait_ms\":%llu,\"boundary_entries\":%llu,\"remaining_ms\":%llu,\"timeline\":\"%s\"}",
   stage[0]?stage:"idle",cleanup[0]?cleanup:"none",static_cast<unsigned long long>(strcmp(cleanup,"none")&&since&&now>=since?now-since:0),
-  static_cast<unsigned long long>(boundary));
+  static_cast<unsigned long long>(boundary),static_cast<unsigned long long>(remaining),timeline);
  return n>0&&static_cast<size_t>(n)<capacity?static_cast<size_t>(n):0;
 }
 [[maybe_unused]] static const bool session_progress_bound=(diagnostic_session_progress=session_progress_json,true);
@@ -657,6 +676,17 @@ inline void complete_native_prewarm_render(uint64_t generation,bool succeeded){
     if(job.stage==Stage::retiring)return;
     if(job.source_generation!=game.owned_scene_generation()){terminal("selected_scene_changed");return;}
     job.prewarm_completed=true;progress();
+}
+// The original Timeline, actor and camera phases of a granted tick have
+// returned when the selected camera draws in the same player loop. Showing the
+// tick right there, as Elichika does, saves the whole extra loop that a draw
+// prepared by the next boundary costs.
+inline void fresh_draw_in_granted_loop(uint64_t tick){
+    if(!job.fresh||job.fresh_render_ready||!fresh_scene_api.prepare_draw||!native_render_job_current()||!job.auto_started
+        ||!job.schedule.next_tick()||tick!=job.schedule.next_tick()-1||(job.have_rendered_tick&&job.last_rendered_tick==tick)
+        ||(job.schedule.awaiting_frame()&&!job.capture_requested))return;
+    if(fresh_scene_api.prepare_draw(fresh_scene_api.context,tick)!=Result::ok)return;
+    job.fresh_render_tick=tick;job.fresh_render_ready=true;++job.fresh_same_loop_draws;
 }
 inline uint64_t native_simulation_render_generation(uint64_t tick){
     if(!native_render_job_current()||!job.auto_started||!job.schedule.next_tick()
@@ -1726,8 +1756,11 @@ inline bool native_fresh_render_boundary_impl(void*manager,double wall){
         if(appended!=IDMP4_ACCEPTED||!job.schedule.encoder_accepted(job.generation,job.frame)){
             terminal("encoder_frame_rejected");return native_boundary_clock_tick(manager,wall);}
         ++job.frame;job.status.frames=job.frame;job.capture_requested=job.captured=false;
+        job.status.remaining_ms=job.remaining.observe(milliseconds(),job.frame,job.total_frames);
         job.stage=Stage::frame_request;progress();
         if(job.schedule.complete()){
+            // frame = ticks drawn in their own player loop, tick = all ticks.
+            diagnostic_event("fresh_draw","same_loop_of_ticks",job.fresh_same_loop_draws,job.rendered_ticks);
             if(job.api.finish(job.encoder)<0)terminal("encoder_finish_rejected");
             else{job.stage=Stage::finishing;phase("finishing");}
             return native_boundary_clock_tick(manager,wall);
@@ -1807,7 +1840,7 @@ inline void on_unity_tick_impl() {
     const bool reset_watchdog=reset_watchdog_pending;
     reset_watchdog_pending=false;pause_acknowledged=false;
     pthread_mutex_unlock(&control_mutex);
-    if(reset_watchdog&&busy_stage())progress();
+    if(reset_watchdog&&busy_stage()){job.remaining.reset();progress();} // A pause is no rendering time.
     game.maintenance();
     if(!busy_stage()){
         // Immediate Start follows the same original forced-load protocol as

@@ -1,5 +1,6 @@
 """The Apple-only Save check must reject skips and incomplete source evidence."""
 from pathlib import Path
+import subprocess
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -20,7 +21,14 @@ def junit(tmp_path, *, count=None, missing=None, outcome=None):
 
 
 def test_all_required_real_apple_test_cases_must_have_no_skips(tmp_path):
-    assert check.junit_summary(junit(tmp_path))=={"tests":49,"skipped":0,"errors":0,"failures":0}
+    assert check.junit_summary(junit(tmp_path))=={"tests":52,"skipped":0,"errors":0,"failures":0}
+
+
+def test_the_expected_number_is_that_of_the_test_files():
+    """Only a Mac runs them, so a new test there would otherwise show up as a failure of the proof."""
+    result=subprocess.run([sys.executable,"-B","-m","pytest","-q","--collect-only","-p","no:cacheprovider",*check.TESTS],
+                          cwd=check.ROOT,capture_output=True,text=True,timeout=120)
+    assert sum("::" in line for line in result.stdout.splitlines())==check.EXPECTED_TESTS
 
 
 @pytest.mark.parametrize("outcome",["skipped","error","failure"])
@@ -30,19 +38,20 @@ def test_a_single_required_apple_skip_or_failure_rejects_proof(tmp_path,outcome)
 
 
 def test_junit_cannot_drop_a_test_file_or_test_case(tmp_path):
-    for options in ({"count":48},{"missing":"test_ios_mp4_save_lifecycle"}):
+    for options in ({"count":49},{"missing":"test_ios_mp4_save_lifecycle"}):
         with pytest.raises(ValueError,match="required_test_cases_missing"):
             check.junit_summary(junit(tmp_path,**options))
 
 
 def ui_receipt():
-    names=("IdolyMP4UI.m","IdolyMP4UI.h","IdolySettings.m","IdolyMP4Library.m","IdolyMP4Library.h","MP4CompletedFilePolicy.h")
+    names=("IdolyMP4UI.m","IdolyMP4UI.h","IdolySettings.m","IdolyMP4Library.m","IdolyMP4Library.h","MP4CompletedFilePolicy.h",
+           "IdolyMP4Files.m","IdolyMP4Files.h")
     hashes={"ios-unified/native/"+name:"a"*64 for name in names}
     commands=[]
     for sdk,target in (("iPhoneOS","arm64-apple-ios13.0"),("iPhoneSimulator","arm64-apple-ios13.0-simulator")):
         commands.append(["/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
             "-target",target,"-isysroot","/Applications/Xcode.app/Contents/Developer/Platforms/"+sdk+".platform/Developer/SDKs/"+sdk+".sdk",
-            "-fsyntax-only",*[str(check.ROOT/"ios-unified/native"/name) for name in ("IdolyMP4UI.m","IdolySettings.m","IdolyMP4Library.m")]])
+            "-fsyntax-only",*[str(check.ROOT/"ios-unified/native"/name) for name in ("IdolyMP4UI.m","IdolySettings.m","IdolyMP4Library.m","IdolyMP4Files.m")]])
     return {"schema":1,"status":"PASS_APPLE_UIKIT_COMPILE_ONLY","commands":commands,
             "source_sha256":{name:"a"*64 for name in names},"actual_game_mv_verified":False,"actual_files_provider_verified":False},hashes
 
@@ -82,5 +91,6 @@ def test_dedicated_workflow_uses_exact_source_and_never_packages_or_releases():
     for forbidden in ("continue-on-error", "ci_build.py", "build-mp4-preview.yml", "gh release", "build_android", "upload_draft"):
         assert forbidden not in workflow
     assert set(check.TESTS)=={"tests/test_ios_mp4_completed_library.py","tests/test_ios_mp4_save_lifecycle.py",
-                              "tests/test_ios_mp4_queue_host.py","tests/test_ios_mp4_completed_ui.py"}
+                              "tests/test_ios_mp4_queue_host.py","tests/test_ios_mp4_completed_ui.py",
+                              "tests/test_ios_mp4_files.py"}
     assert all((check.ROOT/name).is_file() for name in check.SOURCES)

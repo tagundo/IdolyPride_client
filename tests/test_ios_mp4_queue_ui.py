@@ -8,7 +8,7 @@ const e=environment(), b=api.createBridge(e.scope,e.timers), id='a'.repeat(32);
 for (const [action,payload] of [
  ['mp4_queue_run',{path:'/tmp/jobs'}],['mp4_queue_status',{output_id:id}],
  ['mp4_queue_cancel',{job_id:'../foreign'}],['mp4_queue_remove',{job_id:id,delete_file:true}],
- ['mp4_queue_retry',{job_id:true}],['mp4_queue_move',{job_id:id,position:8}],
+ ['mp4_queue_retry',{job_id:true}],['mp4_queue_move',{job_id:id,position:24}],
  ['mp4_queue_remove',{job_id:id,delete_output:false}],['mp4_queue_remove',{job_id:id,delete_output:1}],
  ['mp4_queue_move',{job_id:id,position:-1}],['mp4_queue_move',{job_id:id,position:1.5}],
  ['mp4_enqueue',{fps:30,video_bitrate:16000000,video_codec:1,timeline:'other'}],

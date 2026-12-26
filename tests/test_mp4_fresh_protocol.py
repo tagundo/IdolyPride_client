@@ -216,13 +216,23 @@ Result fresh_prepare(void*,uint64_t tick,double seconds){
  assert(std::fabs(seconds-double(tick)/rtcore::native_clock_scope().simulation_hz())<1e-12);
  prepared_tick=tick;++prepare_calls;return Result::ok;
 }
+// The shipping host prepares a granted tick only from a later boundary, unless its own loop may draw it.
+bool draw_later=false;uint64_t grant_entry=0;unsigned draw_waits=0,draw_calls=0,rendering_loops=0;
 Result fresh_grant(void*,uint64_t tick){
  assert(fresh_current(nullptr)&&prepared_tick==tick&&rtcore::native_clock_scope().tick()==tick);
+ grant_entry=rtcore::native_entries;
  granted_tick=tick;prepared_tick=~uint64_t(0);++grant_calls;return Result::ok;
+}
+Result fresh_draw(void*,uint64_t tick){
+ // Only the loop of the grant asks, once the tick is there and nothing has prepared it yet.
+ assert(fresh_current(nullptr)&&granted_tick==tick&&grant_entry==rtcore::native_entries&&!rtcore::job.fresh_render_ready);
+ ++draw_calls;if(draw_waits&&tick){--draw_waits;return Result::waiting;}
+ render_tick=tick;render_armed=true;return Result::ok;
 }
 Result fresh_render(void*,uint64_t tick){
  assert(fresh_current(nullptr)&&rtcore::native_clock_scope().active());
  assert(rtcore::native_clock_scope().have_tick()?rtcore::native_clock_scope().tick()==tick:tick==0);
+ if(draw_later&&rtcore::native_clock_scope().have_tick()&&rtcore::native_entries<=grant_entry)return Result::waiting;
  unsigned&waits=rtcore::job.auto_started?tick_render_waits:prewarm_render_waits;
  if(waits){
   assert(!rtcore::job.fresh_render_ready&&render_calls==0);
@@ -370,12 +380,13 @@ void pump_fresh(){
   rtcore::FreshFactoryRequest scope{};assert(rtcore::fresh_factory_request_scope(&scope)&&scope.serial==request.serial&&scope.identity==request.identity&&scope.player==request.player);
  }
  const uint64_t before=rtcore::job.schedule.next_tick();
+ if(rtcore::job.auto_started&&!rtcore::job.schedule.complete())++rendering_loops;
  const bool result=rtcore::native_clock_tick(&clock_manager,native_wall);(void)result;
  if(granted_tick!=~uint64_t(0)){
   assert(rtcore::job.schedule.next_tick()==before+1);time_value=double(granted_tick)/rtcore::native_clock_scope().simulation_hz();
  }
  if(host_acquired&&!rtcore::job.scene_detached){
-  mp4_fresh_host.active=true;mp4_fresh_host.source=host_source;mp4_fresh_host.tick=render_tick==~uint64_t(0)?0:render_tick;
+  mp4_fresh_host.active=true;mp4_fresh_host.source=host_source;mp4_fresh_host.tick=rtcore::native_clock_scope().have_tick()?rtcore::native_clock_scope().tick():0;
   // A late ordinary Timeline update may overwrite CustomTime. The shipping
   // render callback must rebase it immediately before every actual original.
   shader=9.9f;assert(mp4_fresh_render_call(fresh_original_render,{&clock_manager},ptr(camera),nullptr));
@@ -395,7 +406,10 @@ int main(int argc,char**argv){
  assert(restoration_replay.set_api(replay_api()));select_param(make_selection("A"));time_value=.037;
  assert(IDMP4SessionConfigure(argv[1],std::strtoull(argv[2],nullptr,10),argv[3],argv[4],1)==0);
  rtcore::FreshSceneApi host{};host.context=&clock_manager;host.available=fresh_available;host.save_origin=fresh_save;host.admit=fresh_admit;host.acquire=fresh_acquire;
- host.start=fresh_start;host.current=fresh_current;host.hold=fresh_hold;host.prepare_step=fresh_prepare;host.grant=fresh_grant;host.prepare_render=fresh_render;host.prepare_finish=fresh_prepare_finish;host.finish=fresh_finish;host.audio_source_error=fresh_audio;host.error=fresh_error;host.withdraw=fresh_withdraw;
+ host.start=fresh_start;host.current=fresh_current;host.hold=fresh_hold;host.prepare_step=fresh_prepare;host.grant=fresh_grant;host.prepare_render=fresh_render;draw_later=scenario.rfind("draw_",0)==0;
+ if(draw_later&&scenario!="draw_later")host.prepare_draw=fresh_draw;
+ if(scenario=="draw_waits")draw_waits=4;
+ host.prepare_finish=fresh_prepare_finish;host.finish=fresh_finish;host.audio_source_error=fresh_audio;host.error=fresh_error;host.withdraw=fresh_withdraw;
  assert(rtcore::install_fresh_scene_api(host));rtcore::require_native_scene_pipeline();
  if(scenario=="factory_request"){
   rtcore::FreshFactoryRequest request{99,99,ptr(player)};
@@ -502,7 +516,7 @@ int main(int argc,char**argv){
   assert(!rtcore::fresh_factory_request_scope(&request)&&!request.serial&&!request.identity&&!request.player);
  }
  if(scenario=="hold_wait_renewed")assert(renewal_stage==6&&renewed_wait_checks==2);
- std::printf("{\"session\":%s,\"opened\":%d,\"closed\":%d,\"readpixels\":%u,\"passes\":%u,\"ticks\":%u,\"renders\":%u,\"retries\":%u,\"finish_waits\":%u,\"render_waits\":%u,\"scene_restored\":%s,\"media_finalized\":%s}\n",status,opened,closed,readpixels_calls,pass_calls,grant_calls,render_calls,backpressure_calls,finish_waits,render_wait_count,rtcore::job.scene_restored?"true":"false",rtcore::job.media_finalized?"true":"false");
+ std::printf("{\"session\":%s,\"opened\":%d,\"closed\":%d,\"readpixels\":%u,\"passes\":%u,\"ticks\":%u,\"renders\":%u,\"retries\":%u,\"finish_waits\":%u,\"render_waits\":%u,\"loops\":%u,\"draw_calls\":%u,\"same_loop_draws\":%u,\"scene_restored\":%s,\"media_finalized\":%s}\n",status,opened,closed,readpixels_calls,pass_calls,grant_calls,render_calls,backpressure_calls,finish_waits,render_wait_count,rendering_loops,draw_calls,unsigned(rtcore::job.fresh_same_loop_draws),rtcore::job.scene_restored?"true":"false",rtcore::job.media_finalized?"true":"false");
  rtcore::queue_replay().reset();rtcore::selection.reset();rtcore::game.reset_observations();rtcore::close_configuration(rtcore::configured);assert(handles.empty());
 }
 '''
@@ -566,6 +580,23 @@ def test_shipping_fresh_runtime_virtual_ticks_capture_readback_backpressure_and_
     assert observed["ticks"] == 1 + (frames - 1) * (2 if fps == 30 else 1)
     assert observed["renders"] == observed["ticks"]
     assert observed["opened"] == observed["closed"] == 2 and observed["finish_waits"] > 1
+
+
+@pytest.mark.parametrize("fps, per_frame", [(30, 2), (60, 1)])
+def test_a_tick_is_drawn_in_the_player_loop_that_was_granted_it(run_fresh, fps, per_frame):
+    later, same, waits = (run_fresh(scenario, fps=fps) for scenario in ("draw_later", "draw_same", "draw_waits"))
+    frames = same["session"]["total_frames"]
+    for observed in (later, same, waits):
+        assert observed["session"]["phase"] == "completed" and observed["session"]["frames"] == frames
+        assert observed["renders"] == observed["ticks"] == 1 + (frames - 1) * per_frame
+        assert observed["passes"] == observed["readpixels"] == frames + 1
+    # The fixture's encoder refuses each picture once, which costs one loop for every frame.
+    assert same["same_loop_draws"] == same["draw_calls"] == same["ticks"]
+    assert same["loops"] == same["ticks"] + frames
+    # Drawn by the next boundary, every tick took a loop more. A tick that is not ready still falls back to that.
+    assert later["same_loop_draws"] == later["draw_calls"] == 0 and later["loops"] == same["loops"] + same["ticks"]
+    late = min(4, waits["ticks"] - 1)
+    assert waits["same_loop_draws"] == waits["ticks"] - late and waits["loops"] == same["loops"] + late
 
 
 @pytest.mark.parametrize("scenario", [

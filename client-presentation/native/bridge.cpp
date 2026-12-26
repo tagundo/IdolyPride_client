@@ -56962,10 +56962,13 @@ struct Api {
     bool (*observe)(void*,Observed&)=nullptr;
     bool (*set_fps)(void*,int32_t)=nullptr;
     bool (*set_vsync)(void*,int32_t)=nullptr;
+    // Unity's iOS player answers a rate above the screen's with the screen's
+    // own, before its setter returns (callbackFramerateChange:).
+    bool screen_limits_fps=false;
 };
 struct State {
     Observed saved{};
-    int32_t wanted_fps=-1;
+    int32_t requested_fps=-1,wanted_fps=-1; // Asked for, and what the player made of it.
     bool active=false,entered=false,fps_duty=false,vsync_duty=false;
     bool superseded=false,setter_error=false;
 };
@@ -56981,15 +56984,16 @@ inline Result verify(const State&s,const Api&a){
     return same_quality(s.saved,now)&&now.fps==s.wanted_fps&&now.vsync==0?Result::ok:Result::superseded;
 }
 inline Result begin(State&s,const Api&a,int32_t wanted_fps=-1){
-    if(s.active)return s.entered&&s.wanted_fps==wanted_fps?verify(s,a):Result::failed;
+    if(s.active)return s.entered&&s.requested_fps==wanted_fps?verify(s,a):Result::failed;
     if(!api_valid(a))return Result::failed;
     Observed before{};
     if(!a.observe(a.context,before)||!valid(before))return Result::waiting;
-    s=State{};s.saved=before;s.wanted_fps=wanted_fps;s.active=true;
+    s=State{};s.saved=before;s.requested_fps=s.wanted_fps=wanted_fps;s.active=true;
     // Set duty BEFORE calling a setter: it can fail after writing native state.
     if(before.fps!=wanted_fps){s.fps_duty=true;if(!a.set_fps(a.context,wanted_fps)){s.setter_error=true;return Result::failed;}}
     Observed after{};
     if(!a.observe(a.context,after)||!valid(after))return Result::waiting;
+    if(a.screen_limits_fps&&s.fps_duty&&after.fps>0&&after.fps<wanted_fps){s.wanted_fps=after.fps;s.fps_duty=after.fps!=before.fps;}
     if(!same_quality(before,after)||after.fps!=s.wanted_fps||after.vsync!=before.vsync){s.superseded=true;return Result::superseded;}
     if(before.vsync!=0){s.vsync_duty=true;if(!a.set_vsync(a.context,0)){s.setter_error=true;return Result::failed;}}
     if(!a.observe(a.context,after)||!valid(after))return Result::waiting;
@@ -57033,6 +57037,7 @@ inline Result finish(State&s,const Api&a){
             Observed after{};
             if(!a.observe(a.context,after)||!valid(after))return Result::waiting;
             if(after.fps==s.saved.fps)s.fps_duty=false;
+            else if(a.screen_limits_fps&&s.saved.fps>s.wanted_fps&&after.fps==s.wanted_fps)s.fps_duty=false; // The screen's rate again.
             else if(after.fps!=s.wanted_fps){s.superseded=true;s.fps_duty=false;}
             else return Result::failed;
             now=after;
@@ -57518,6 +57523,12 @@ Mp4FreshResult mp4_fresh_video_frame_all(double seconds){
  }
  // Per-frame receipt waits are routine; trace only the prewarm (time zero).
  return wait?(seconds<=0?mp4_fresh_video_waiting(wait):Mp4FreshResult::waiting):Mp4FreshResult::ok;
+}
+// Whether every stage screen still in the export already shows this time.
+bool mp4_fresh_video_showing(double seconds){
+ for(size_t i=0;i<mp4_fresh_video_count;++i){const auto&e=mp4_fresh_videos[i];
+  if(!e.dropped&&!e.frames.showing(seconds))return false;}
+ return true;
 }
 // Synchronous terminal step BEFORE clock/shader/RT detachment and original End.
 // No decoder wait and no texture/history restoration. Stop cancels the fresh
@@ -58111,7 +58122,14 @@ bool mp4_fresh_qos_fps(void*,int32_t value){
 bool mp4_fresh_qos_vsync(void*,int32_t value){
  if(!game_call())return false;try{reinterpret_cast<void(*)(int32_t)>(mp4_native_base+mp4_native_profile.vsync_set.rva)(value);return true;}catch(...){return false;}
 }
-idoly_mp4_fresh_qos::Api mp4_fresh_qos_api(){return {&mp4_fresh_host,mp4_fresh_qos_observe,mp4_fresh_qos_fps,mp4_fresh_qos_vsync};}
+idoly_mp4_fresh_qos::Api mp4_fresh_qos_api(){
+#ifdef IDOLY_DARWIN_BRIDGE
+ constexpr bool screen_limits_fps=true;
+#else
+ constexpr bool screen_limits_fps=false;
+#endif
+ return {&mp4_fresh_host,mp4_fresh_qos_observe,mp4_fresh_qos_fps,mp4_fresh_qos_vsync,screen_limits_fps};
+}
 bool mp4_fresh_qos_active(){return game_call()&&mp4_fresh_host.qos.active&&mp4_fresh_host.qos.entered&&!mp4_fresh_qos_foreign_changed.load(std::memory_order_acquire);}
 int mp4_fresh_qos_target(){return mp4_fresh_host.qos.wanted_fps;}
 void mp4_fresh_qos_external_fps(int value){if(game_call())idoly_mp4_fresh_qos::external_fps_target(mp4_fresh_host.qos,value);}
@@ -58461,6 +58479,11 @@ Mp4FreshResult mp4_fresh_prepare_step(void*,uint64_t tick,double seconds){
  const auto held=mp4_fresh_hold(nullptr);if(held!=Mp4FreshResult::ok)return held;
  if(h.qos_failed||mp4_fresh_qos_foreign_changed.load(std::memory_order_acquire)||idoly_mp4_fresh_qos::verify(h.qos,mp4_fresh_qos_api())!=idoly_mp4_fresh_qos::Result::ok)return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_qos_setting_superseded");
  if(h.listener.verify(h.listener_token)!=idoly_mp4_timeline_audio::ListenerResult::ok)return mp4_fresh_fail(Mp4FreshResult::stale,h.listener.error());
+ // The former tick has been drawn, so the stage screens may go on now. Their
+ // next picture is then there when this tick is drawn, and the answer of the
+ // decoder costs no loop after the grant.
+ if(!mp4_fresh_video_program_current())return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_video_program_changed");
+ const auto video=mp4_fresh_video_frame_all(seconds);if(video!=Mp4FreshResult::ok)return video;
  h.prepared_tick=tick;h.prepared_seconds=seconds;h.prepared=true;return Mp4FreshResult::ok;
 }
 Mp4FreshResult mp4_fresh_grant(void*,uint64_t tick){
@@ -58509,6 +58532,18 @@ Mp4FreshResult mp4_fresh_prepare_render(void*,uint64_t tick){
  if(!mp4_fresh_video_program_current())return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_video_program_changed");
  return mp4_fresh_video_frame_all(clock.have_tick()?double(tick)/clock.simulation_hz():0.);
 }
+// Asked by the selected camera's draw in the player loop of the grant itself.
+// Everything that the next boundary would have waited for is checked here: the
+// original director stands at the tick, the original camera brain has used its
+// one permit, and each stage screen holds the picture of this time.
+Mp4FreshResult mp4_fresh_prepare_draw(void*,uint64_t tick){
+ const auto&h=mp4_fresh_host;const auto&clock=idoly_mp4_runtime::native_clock_scope();
+ if(h.held||h.tick!=tick||h.brain_serial||!clock.active()||!clock.have_tick()||clock.tick()!=tick
+  ||idoly_mp4_runtime::native_entries!=h.grant_boundary)return Mp4FreshResult::waiting;
+ const double seconds=double(tick)/clock.simulation_hz();
+ return std::fabs(mp4_api.director_get_time(h.source.director,nullptr)-seconds)<=0.0002&&mp4_fresh_video_showing(seconds)
+  ?Mp4FreshResult::ok:Mp4FreshResult::waiting;
+}
 bool mp4_fresh_permit_brain(void*brain){
  auto&h=mp4_fresh_host;if(!h.active||h.detached||brain!=h.source.brain)return true;
  // Warm-up frames run the original camera brain like an ordinary frame.
@@ -58530,6 +58565,7 @@ bool mp4_fresh_render_call(Mp4RenderCamera original,Mp4RenderContext context,voi
  if(!mp4_fresh_current(nullptr))return true;
  if(h.render_depth){++h.render_depth;try{mp4_particle_render_observed(original,context,camera,method);}catch(...){--h.render_depth;throw;}--h.render_depth;return true;}
  const auto prewarm=idoly_mp4_runtime::claim_native_prewarm_render();
+ if(!prewarm)idoly_mp4_runtime::fresh_draw_in_granted_loop(h.tick);
  const auto generation=prewarm?prewarm:idoly_mp4_runtime::native_simulation_render_generation(h.tick);
  if(!generation)return true;
  const double seconds=prewarm?0.:double(h.tick)/idoly_mp4_runtime::native_clock_scope().simulation_hz();
@@ -58755,7 +58791,7 @@ bool mp4_install_fresh_runtime(){
   if(!current&&mp4_fresh_host.active&&!mp4_fresh_host.detached&&!(reported==mp4_fresh_host.job)){reported=mp4_fresh_host.job;
    idoly_mp4_runtime::diagnostic_event("fresh_current","boundary_stale_line",uint64_t(mp4_fresh_stale_at));}
   return current;};
- api.prepare_step=mp4_fresh_prepare_step;api.grant=mp4_fresh_grant;api.prepare_render=mp4_fresh_prepare_render;
+ api.prepare_step=mp4_fresh_prepare_step;api.grant=mp4_fresh_grant;api.prepare_render=mp4_fresh_prepare_render;api.prepare_draw=mp4_fresh_prepare_draw;
  api.prepare_finish=mp4_fresh_prepare_finish;api.finish=mp4_fresh_finish;api.error=mp4_fresh_error;api.withdraw=mp4_fresh_withdraw;api.audio_source_error=mp4_fresh_audio_source_error;
  return idoly_mp4_runtime::install_fresh_scene_api(api);
 }

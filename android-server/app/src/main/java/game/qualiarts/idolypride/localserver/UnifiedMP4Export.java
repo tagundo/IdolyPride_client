@@ -40,6 +40,9 @@ public final class UnifiedMP4Export {
     private static volatile File persistentExportRoot;
     private static volatile Context application;
     private static volatile Mp4CompletedExports completedExports;
+    private static volatile Mp4OutputNames outputNames;
+    private static String galleryCopying;
+    private static final Set<String> galleryRefused = new HashSet<>();
     private static DocumentPickerHistory documentHistory;
     private static boolean queueConfigured;
     private static JSONObject last = new JSONObject();
@@ -274,10 +277,14 @@ public final class UnifiedMP4Export {
             String cleanup = source == null ? "none" : source.optString("cleanup_stage", "none");
             Long waited = source == null ? null : traceInteger(source.opt("cleanup_wait_ms"));
             Long boundary = source == null ? null : traceInteger(source.opt("boundary_entries"));
+            Long remaining = source == null ? null : traceInteger(source.opt("remaining_ms"));
+            String timeline = source == null ? "" : source.optString("timeline", "");
             target.put("job_stage", stage.matches("[A-Za-z0-9_]{1,63}") ? stage : "unknown")
                     .put("cleanup_stage", cleanup.matches("[A-Za-z0-9_]{1,63}") ? cleanup : "none")
                     .put("cleanup_wait_ms", waited == null ? 0L : waited)
-                    .put("boundary_entries", boundary == null ? 0L : boundary);
+                    .put("boundary_entries", boundary == null ? 0L : boundary)
+                    .put("remaining_ms", remaining == null ? 0L : remaining)
+                    .put("timeline", timeline.matches("tln_live_[A-Za-z0-9_.-]{1,183}") ? timeline : "");
         } catch (Exception ignored) { /* Keep the bounded status already parsed. */ }
     }
     private static void rememberNativeTrace(JSONObject trace) {
@@ -317,6 +324,8 @@ public final class UnifiedMP4Export {
                 String stage = context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).getString("last_save_failure_stage", "none");
                 if (java.util.Arrays.asList("none", "save_validate_source", "save_open_document", "save_copy_document", "save_verify_copy").contains(stage))
                     result.put("last_save_failure_stage", stage);
+                String gallery = context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).getString("last_gallery_failure", "none");
+                result.put("last_gallery_failure", gallery.matches("[A-Za-z0-9_]{1,64}") ? gallery : "unknown");
                 JSONObject crash = javaCrashDiagnostics(context);
                 if (crash != null) result.put("last_java_crash", crash);
                 JSONObject cancelled = lastCancelDiagnostics(context);
@@ -367,7 +376,7 @@ public final class UnifiedMP4Export {
             result.put("queue_available", queueConfigured && queue.optBoolean("available"))
                     .put("queue_running", queue.optBoolean("running"))
                     .put("queue_paused", queue.optBoolean("paused"))
-                    .put("queue_job_count", jobs == null ? 0 : Math.min(8, jobs.length()))
+                    .put("queue_job_count", jobs == null ? 0 : Math.min(Mp4QueueUiState.CAPACITY, jobs.length()))
                     .put("queue_can_add", Boolean.TRUE.equals(queue.opt("can_add")));
             String addError = queue.optString("add_error", "unknown");
             result.put("queue_add_error", addError.matches("[A-Za-z0-9_]{1,96}") ? addError : "unknown");
@@ -376,7 +385,7 @@ public final class UnifiedMP4Export {
             String queuePhase = queue.optString("phase", "unknown");
             result.put("queue_phase", queuePhase.matches("[A-Za-z0-9_]{1,96}") ? queuePhase : "unknown");
             JSONArray jobStates = new JSONArray(), jobOptions = new JSONArray();
-            for (int index = 0; jobs != null && index < Math.min(8, jobs.length()); index++) {
+            for (int index = 0; jobs != null && index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
                 JSONObject job = jobs.optJSONObject(index);
                 if (job == null) continue;
                 String stateCode = job.optString("state", "unknown");
@@ -411,6 +420,14 @@ public final class UnifiedMP4Export {
     static JSONObject queueSnapshot() {
         try { return titleCatalog.enrich(lastQueue).put("available", queueConfigured && lastQueue.optBoolean("available")); }
         catch (Exception ignored) { return new JSONObject(); }
+    }
+    static boolean gallerySaveEnabled(Context context) {
+        return UnifiedMP4Gallery.available()
+                && context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).getBoolean("gallery_save", true);
+    }
+    static void setGallerySaveEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).edit().putBoolean("gallery_save", enabled).apply();
+        wake();
     }
     static JSONObject backgroundSnapshot() { return UnifiedMP4Background.snapshot(); }
     static boolean backgroundQueueHasWork() {
@@ -853,6 +870,8 @@ public final class UnifiedMP4Export {
         mergeSessionProgress(last, nativeDiagnostics);
         rememberNativeTrace(exportTrace(nativeDiagnostics));
         rememberCompletedOutputs();
+        nameOutputs();
+        copyToGallery();
         UnifiedMP4Background.sample(last);
         Activity activity = game.get();
         if (activity != null) {
@@ -913,11 +932,30 @@ public final class UnifiedMP4Export {
         String output = last.optString("export_id", ""), current = lastQueue.optString("current_job_id", "");
         JSONArray jobs = lastQueue.optJSONArray("jobs");
         if (output.isEmpty() || current.isEmpty() || jobs == null) return false;
-        for (int index = 0; index < Math.min(8, jobs.length()); index++) {
+        for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
             JSONObject job = jobs.optJSONObject(index);
             if (job != null && current.equals(job.optString("job_id"))) return output.equals(job.optString("output_id"));
         }
         return false;
+    }
+    private static java.util.Locale language(Context context) {
+        return context.getResources().getConfiguration().getLocales().get(0);
+    }
+    private static String remainingText(Context context, long milliseconds) {
+        long seconds = (milliseconds + 999) / 1000;
+        if (seconds >= 3600) return context.getString(R.string.mp4_remaining_hours, seconds / 3600, seconds % 3600 / 60);
+        // Tens of seconds: the estimate is no better, and the line stays readable.
+        return seconds >= 60 ? context.getString(R.string.mp4_remaining_minutes, seconds / 60, seconds % 60 / 10 * 10)
+                : context.getString(R.string.mp4_remaining_seconds, seconds);
+    }
+    private static String completedText(Context context) {
+        String text = context.getString(R.string.mp4_completed);
+        try {
+            SaveTarget target = currentSaveTarget();
+            if (target.outputId.equals(galleryCopying)) return text + "\n" + context.getString(R.string.mp4_gallery_copying);
+            String copy = galleryName(target);
+            return copy.isEmpty() ? text : text + "\n" + context.getString(R.string.mp4_gallery_saved, copy);
+        } catch (IOException none) { return text; }
     }
     /** Names the original cleanup join that still owns the scene; never a generic "preparing" line. */
     private static String cleanupText(Context context) {
@@ -959,21 +997,25 @@ public final class UnifiedMP4Export {
             case "rendering": {
                 String progress = context.getString(R.string.mp4_rendering, last.optLong("frames"), last.optLong("total_frames"));
                 long width = last.optLong("width"), height = last.optLong("height"), fps = last.optLong("fps_num");
+                long remaining = last.optLong("remaining_ms");
+                String title = titleCatalog.title(last.optString("timeline"), language(context));
+                if (remaining > 0) progress += "\n" + remainingText(context, remaining);
+                if (!title.isEmpty()) progress += "\n" + title;
                 return width > 0 && height > 0 ? progress + "\n" + context.getString(R.string.mp4_geometry, width, height, fps) : progress;
             }
             case "finishing": case "cancelling": return context.getString(R.string.mp4_finishing);
             case "pausing": return context.getString(R.string.mp4_pausing);
             case "paused": return context.getString(last.optString("pause_reason").equals("user_paused")
                     ? R.string.mp4_paused : R.string.mp4_background_paused);
-            case "completed": return context.getString(R.string.mp4_completed);
+            case "completed": return completedText(context);
             case "cancelled": return context.getString(R.string.mp4_cancelled);
             case "failed": return context.getString(R.string.mp4_failed, last.optString("error_code", "export_failed"));
             default:
-                if (hasCompletedOutput()) return context.getString(R.string.mp4_completed);
+                if (hasCompletedOutput()) return completedText(context);
                 if (!configured) return context.getString(R.string.mp4_unavailable);
                 JSONArray queued = lastQueue.optJSONArray("jobs");
                 if (lastQueue.optBoolean("can_run") && queued != null)
-                    for (int index = 0; index < Math.min(8, queued.length()); index++) {
+                    for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, queued.length()); index++) {
                         JSONObject item = queued.optJSONObject(index);
                         if (item != null && item.optString("state").equals("pending"))
                             return context.getString(R.string.mp4_queue_ready);
@@ -1037,6 +1079,13 @@ public final class UnifiedMP4Export {
                 });
             } catch (RuntimeException unavailable) { /* Optional diagnostics never prevent a save. */ }
         }
+        if (outputNames == null) {
+            android.content.SharedPreferences preferences = application.getSharedPreferences("mp4_export", Context.MODE_PRIVATE);
+            outputNames = new Mp4OutputNames(new Mp4OutputNames.Store() {
+                public String read() { return preferences.getString("output_names", ""); }
+                public void write(String value) { preferences.edit().putString("output_names", value).apply(); }
+            });
+        }
         if (completedExports != null) return;
         try {
             android.content.SharedPreferences preferences = application.getSharedPreferences("mp4_export", Context.MODE_PRIVATE);
@@ -1054,7 +1103,7 @@ public final class UnifiedMP4Export {
             SaveTarget target = sessionSaveTarget(); registry.remember(target.root, target.outputId, target.jobId);
         } catch (IOException | RuntimeException unavailable) { /* A transient session is never a completed bookmark. */ }
         JSONArray jobs = lastQueue.optJSONArray("jobs");
-        if (jobs != null) for (int index = 0; index < Math.min(8, jobs.length()); index++) {
+        if (jobs != null) for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
             JSONObject job = jobs.optJSONObject(index);
             if (job == null || !"completed".equals(job.optString("state"))) continue;
             try {
@@ -1062,6 +1111,59 @@ public final class UnifiedMP4Export {
                 registry.remember(target.root, target.outputId, target.jobId);
             } catch (IOException | RuntimeException unavailable) { /* Never adopt partial or missing output. */ }
         }
+    }
+    /** The song and size are known while a video is made; later its random file name tells nothing. */
+    private static void nameOutputs() {
+        Mp4OutputNames names = outputNames; Context context = application;
+        if (names == null || context == null) return;
+        String phase = last.optString("phase");
+        if (phase.equals("rendering") || phase.equals("finishing"))
+            names.note(last.optString("export_id"), titleCatalog.title(last.optString("timeline"), language(context)),
+                    last.optLong("width"), last.optLong("height"), last.optLong("fps_num"), gallerySaveEnabled(context));
+        JSONArray jobs = lastQueue.optJSONArray("jobs");
+        if (jobs != null) for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
+            JSONObject job = jobs.optJSONObject(index);
+            if (job != null && "completed".equals(job.optString("state")))
+                names.note(job.optString("output_id"), titleCatalog.title(job.optString("timeline"), language(context)),
+                        job.optLong("width"), job.optLong("height"), job.optLong("fps_num"), false);
+        }
+    }
+    /** One finished video at a time; the private file stays until the user deletes it. */
+    private static void copyToGallery() {
+        Mp4OutputNames names = outputNames; Context context = application;
+        if (names == null || context == null || galleryCopying != null || saveInProgress() || !gallerySaveEnabled(context)) return;
+        for (SaveTarget target : completedOutputs()) {
+            Mp4OutputNames.Row row = names.row(target.outputId);
+            if (row == null || !row.awaitsGallery() || galleryRefused.contains(target.outputId)) continue;
+            galleryCopying = target.outputId;
+            new Thread(() -> {
+                String copied = null;
+                try { copied = UnifiedMP4Gallery.copy(context, completedFile(target.root, target.outputId), row.fileName()); }
+                catch (IOException | RuntimeException refused) {
+                    context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).edit()
+                            .putString("last_gallery_failure", refused.getClass().getSimpleName()).apply();
+                }
+                String name = copied;
+                MAIN.post(() -> {
+                    galleryCopying = null;
+                    // Tried again the next time the app starts, not all the time.
+                    if (name == null) galleryRefused.add(target.outputId); else names.copied(target.outputId, name);
+                    Toast.makeText(context, name == null ? context.getString(R.string.mp4_gallery_failed)
+                            : context.getString(R.string.mp4_gallery_saved, name), Toast.LENGTH_LONG).show();
+                    wake();
+                });
+            }, "IdolyMp4Gallery").start();
+            return;
+        }
+    }
+    /** The title to show for a finished video, or empty when an older version made it. */
+    static String outputTitle(SaveTarget target) {
+        Mp4OutputNames.Row row = outputNames == null ? null : outputNames.row(target.outputId);
+        return row == null ? "" : row.title;
+    }
+    static String galleryName(SaveTarget target) {
+        Mp4OutputNames.Row row = outputNames == null ? null : outputNames.row(target.outputId);
+        return row == null ? "" : row.galleryName();
     }
     static ArrayList<SaveTarget> completedOutputs() {
         ArrayList<SaveTarget> result = new ArrayList<>();
@@ -1147,8 +1249,10 @@ public final class UnifiedMP4Export {
         if (activity == null || activity.isDestroyed() || activity.isFinishing() || saving || pendingSaveId != null) return;
         pendingSaveId = target.outputId; pendingSaveRoot = target.root; pendingSaveOwner = activity.getClass().getName();
         dismissed = false;
+        Mp4OutputNames.Row named = outputNames == null ? null : outputNames.row(target.outputId);
         Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4")
-                .putExtra(Intent.EXTRA_TITLE, activity.getString(R.string.mp4_export_filename, pendingSaveId));
+                .putExtra(Intent.EXTRA_TITLE, named == null || named.title.isEmpty()
+                        ? activity.getString(R.string.mp4_export_filename, pendingSaveId) : named.fileName());
         try { noteDocumentLaunch(activity, SAVE_DOCUMENT, picker, "mp4_save"); activity.startActivityForResult(picker, SAVE_DOCUMENT); }
         catch (RuntimeException unavailable) { noteDocumentUnavailable(activity, SAVE_DOCUMENT); clearPendingSave(); Toast.makeText(activity, R.string.mp4_save_failed, Toast.LENGTH_LONG).show(); wake(); }
     }
@@ -1180,6 +1284,7 @@ public final class UnifiedMP4Export {
                 File source = completedFile(known.root, known.outputId);
                 Files.delete(source.toPath());
                 if (completedExports != null) completedExports.forget(new Mp4CompletedExports.Entry(known.root, known.outputId, known.jobId));
+                if (outputNames != null) outputNames.forget(known.outputId);
                 wake(); return true;
             } catch (IOException | RuntimeException unavailable) { return false; }
         }

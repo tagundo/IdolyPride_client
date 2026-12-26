@@ -2318,6 +2318,13 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4CompletedRendered = "";
         body.addView(mp4CompletedRows, new LinearLayout.LayoutParams(-1, -2));
 
+        if (UnifiedMP4Gallery.available()) {
+            CheckBox gallery = new CheckBox(this); gallery.setText(R.string.mp4_gallery_save);
+            gallery.setTextColor(TEXT_PRIMARY); gallery.setMinHeight(dp(48));
+            gallery.setChecked(UnifiedMP4Export.gallerySaveEnabled(this)); body.addView(gallery);
+            gallery.setOnCheckedChangeListener((control, enabled) -> UnifiedMP4Export.setGallerySaveEnabled(this, enabled));
+            TextView hint = text(R.string.mp4_gallery_hint, 13, TEXT_MUTED); hint.setPadding(0, 0, 0, dp(8)); body.addView(hint);
+        }
         mp4Background = new CheckBox(this); mp4Background.setText(R.string.mp4_queue_background_experimental);
         mp4Background.setTextColor(TEXT_PRIMARY); mp4Background.setMinHeight(dp(48));
         mp4Background.setChecked(UnifiedMP4Export.experimentalBackgroundEnabled(this)); body.addView(mp4Background);
@@ -2507,7 +2514,8 @@ public final class MainActivity extends Activity implements ServerService.Observ
         StringBuilder identity = new StringBuilder().append(UnifiedMP4Export.saveInProgress())
                 .append(':').append(UnifiedMP4Export.snapshot().optString("phase"))
                 .append(':').append(getResources().getConfiguration().getLocales().toLanguageTags());
-        for (UnifiedMP4Export.SaveTarget output : outputs) identity.append('\n').append(output.identity());
+        for (UnifiedMP4Export.SaveTarget output : outputs) identity.append('\n').append(output.identity())
+                .append(':').append(UnifiedMP4Export.outputTitle(output)).append(':').append(UnifiedMP4Export.galleryName(output));
         for (UnifiedMP4Export.SaveTarget output : outputs) identity.append(':').append(UnifiedMP4Export.canDeleteCompleted(output));
         String rendered = identity.toString();
         if (rendered.equals(mp4CompletedRendered)) return;
@@ -2518,11 +2526,13 @@ public final class MainActivity extends Activity implements ServerService.Observ
             LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(0, dp(8), 0, dp(8)); mp4CompletedRows.addView(row, new LinearLayout.LayoutParams(-1, -2));
             TextView title = text(R.string.mp4_completed_videos, 14, TEXT_PRIMARY);
-            title.setText(getString(R.string.mp4_completed_video, index + 1)); row.addView(title);
+            String song = UnifiedMP4Export.outputTitle(output), copy = UnifiedMP4Export.galleryName(output);
+            title.setText(song.isEmpty() ? getString(R.string.mp4_completed_video, index + 1) : song); row.addView(title);
             File source = new File(output.root, output.outputId + ".mp4");
             String completedAt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT,
                     getResources().getConfiguration().getLocales().get(0)).format(new java.util.Date(source.lastModified()));
             row.addView(mp4Text(completedAt + " · " + formatBytes(source.length()), 12, TEXT_MUTED));
+            if (!copy.isEmpty()) row.addView(mp4Text(getString(R.string.mp4_gallery_saved, copy), 12, TEXT_MUTED));
             LinearLayout actions = new LinearLayout(this); actions.setOrientation(LinearLayout.HORIZONTAL); row.addView(actions);
             Button save = button(R.string.mp4_save); UnifiedMP4Export.bindSaveButton(save, this, output);
             actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1));

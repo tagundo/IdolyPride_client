@@ -116,7 +116,7 @@ struct{bool active=false,detached=false,warming=false;struct{void*camera=nullptr
 bool fresh_current=false;bool mp4_fresh_current(void*){return fresh_current;}
 // An owned fresh draw runs in test_mp4_fresh_protocol; no case here reaches it.
 struct FreshClock{[[noreturn]] double simulation_hz()const{std::abort();}[[noreturn]] bool active()const{std::abort();}[[noreturn]] bool have_tick()const{std::abort();}[[noreturn]] uint64_t tick()const{std::abort();}}fresh_clock;
-namespace idoly_mp4_runtime{const FreshClock& native_clock_scope(){return fresh_clock;}[[noreturn]] void diagnostic_event(const char*,const char*,uint64_t,uint64_t,bool){std::abort();}}
+namespace idoly_mp4_runtime{const FreshClock& native_clock_scope(){return fresh_clock;}[[noreturn]] void diagnostic_event(const char*,const char*,uint64_t,uint64_t,bool){std::abort();}[[noreturn]] bool fresh_draw_in_granted_loop(uint64_t){std::abort();}}
 struct{double(*director_get_time)(void*,Method*)=nullptr;}mp4_api;
 [[noreturn]] bool mp4_shader_lease_set_time(void*,float){std::abort();}
 bool monitor_origin(void* camera,Mp4MonitorCameraOrigin* out){

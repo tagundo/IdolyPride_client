@@ -109,7 +109,10 @@ def test_real_foundation_host_validates_queue_commands_and_private_configuration
     if platform.system() != "Darwin" or not shutil.which("xcrun"):
         pytest.skip("Actual Apple Foundation SDK required")
     host = HOST.read_text()
-    section = host[host.index("// BEGIN_IDMP4_DIAGNOSTIC_POLICY"):host.index("void IdolyEmbeddedServerCryptoSelfTest(")]
+    section = host[host.index("// BEGIN_IDMP4_DIAGNOSTIC_POLICY"):host.index("static NSURL *mp4FilesFolder(BOOL shared) {")]
+    # The app's folder and its watcher, beside the ones of this test.
+    watcher = host[host.index("static NSURL *mp4FilesFolder(BOOL shared) {"):host.index("void IdolyEmbeddedServerCryptoSelfTest(")]
+    watcher = watcher.replace("mp4FilesFolder", "appFilesFolder").replace("mp4WatchOutputs", "appWatchOutputs")
     source, output = tmp_path / "queue-host.m", tmp_path / "queue-host"
     source.write_text(r'''
 #import <Foundation/Foundation.h>
@@ -125,6 +128,10 @@ def test_real_foundation_host_validates_queue_commands_and_private_configuration
 #include <stdio.h>
 #import "MP4LifecyclePolicy.h"
 #import "IdolyMP4Library.h"
+#import "IdolyMP4Files.h"
+static NSURL *mp4FilesFolder(BOOL shared);
+static unsigned watches;static void mp4WatchOutputs(void){++watches;}
+static NSString *IDMP4InterfaceLanguage(void){return @"ko";}
 static NSString *rootDirectory,*mp4ExportDirectory,*mp4PersistentExportDirectory,*mp4ConfiguredDirectory,*mp4ConfiguredQueueDirectory;
 static NSDictionary *mp4TitleCatalog;
 static const NSUInteger IDJSONLimit=65536;
@@ -138,6 +145,9 @@ static int operationCode,operationPosition,lastSuspend;
 static NSString *operationJob;
 static NSString *nativeSessionPhase=@"rendering";
 static bool nativeSceneReady=true;
+static NSString *nativeExport=nil;
+static size_t fakeDiagnostics(char*p,size_t cap){int n=snprintf(p,cap,"{\"session_progress\":{\"job_stage\":\"frame_request\",\"cleanup_stage\":\"none\",\"cleanup_wait_ms\":0,\"remaining_ms\":61000,\"timeline\":\"tln_live_tri-004\"}}");return n>0?(size_t)n:0;}
+static size_t fakeExportStatus(char*p,size_t cap){int n=snprintf(p,cap,"{\"phase\":\"%s\",\"export_id\":\"%s\",\"frames\":5,\"total_frames\":100,\"width\":1280,\"height\":720,\"fps_num\":30}",nativeSessionPhase.UTF8String,nativeExport.UTF8String);return n>0?(size_t)n:0;}
 static size_t fakeStatus(char *p,size_t cap){int n=snprintf(p,cap,"{\"phase\":\"%s\",\"frames\":5,\"total_frames\":100,\"ready\":false,\"selected_mv\":true,\"selection_error\":\"none\",\"source_width\":1921,\"source_height\":1081,\"video_bitrate\":17420000,\"readiness_error\":\"scene_surface_pending\",\"unity_ticks\":9,\"capture_acks\":5}",nativeSessionPhase.UTF8String);return n>0&&(size_t)n<cap?(size_t)n:0;}
 static int fakeReady(void){return nativeSceneReady?1:0;}
 static NSString *JSON(id value){return [[NSString alloc]initWithData:[NSJSONSerialization dataWithJSONObject:value options:0 error:NULL] encoding:NSUTF8StringEncoding];}
@@ -154,7 +164,8 @@ static void fakeSuspend(int reason){lastSuspend=reason;}
 static void fakeSessionResume(void){++nativeResumes;lastSuspend=0;}
 static void fakeCancel(void){}
 static void* fakeDlsym(void*scope,const char*name){(void)scope;
- if(!strcmp(name,"IDMP4SessionStatus"))return(void*)fakeStatus;
+ if(!strcmp(name,"IDMP4SessionStatus"))return nativeExport?(void*)fakeExportStatus:(void*)fakeStatus;
+ if(!strcmp(name,"IDMP4SessionDiagnostics"))return nativeExport?(void*)fakeDiagnostics:NULL;
  if(!strcmp(name,"IDMP4SessionReady"))return(void*)fakeReady;
  if(!strcmp(name,"IDMP4SessionConfigure"))return(void*)fakeConfigure;
  if(!strcmp(name,"IDMP4QueueConfigure"))return(void*)fakeConfigureQueue;
@@ -180,8 +191,9 @@ static void* fakeDlsym(void*scope,const char*name){(void)scope;
 @end
 static TestWorker *worker;
 static NSString *IDNativeDataDirectory(void){return rootDirectory;}
+static NSURL *mp4FilesFolder(BOOL shared){return [NSURL fileURLWithPath:[rootDirectory stringByAppendingPathComponent:shared?@"Documents/MP4":@"tmp/share"]isDirectory:YES];}
 static NSString *callHost(const char*name,NSString*argument,NSString**error){assert(!strcmp(name,"mp4_configuration"));assert(argument==nil);*error=nil;return JSON(descriptor);}
-''' + section + r'''
+''' + section + watcher + r'''
 static NSDictionary *request(NSDictionary *value){__block NSDictionary *reply=nil;IdolyEmbeddedServerMP4Command(JSON(value),^(NSString*r){reply=[NSJSONSerialization JSONObjectWithData:[r dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];});assert(reply);return reply;}
 static void mkdirs(NSString*p){BOOL good=[NSFileManager.defaultManager createDirectoryAtPath:p withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:NULL];assert(good);assert(chmod(p.fileSystemRepresentation,0700)==0);}
 int main(int argc,char**argv){@autoreleasepool{
@@ -208,6 +220,7 @@ int main(int argc,char**argv){@autoreleasepool{
    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"IdolyMP4ExportOptions.v1"];puts("PASS persistent MP4 preferences relaunch");return 0;
  }
  worker=[TestWorker new];atomic_store(&pythonReady,true);
+ for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1"])[NSUserDefaults.standardUserDefaults removeObjectForKey:key];
  assert([mp4DiagnosticSnapshot()[@"diagnostics_available"]isEqual:@NO]);
  NSString *session=[rootDirectory stringByAppendingPathComponent:@".idoly-mp4-audio-0123456789abcdef0123456789abcdef"];
  NSString *exports=[session stringByAppendingPathComponent:@"exports"],*library=[rootDirectory stringByAppendingPathComponent:@".idoly-mp4-library"];
@@ -287,6 +300,30 @@ int main(int argc,char**argv){@autoreleasepool{
  assert([catalog[@"total"]isEqual:@1]&&[catalog[@"records"][0][@"export_id"]isEqual:row[@"output_id"]]&&catalog[@"records"][0][@"_root"]==nil);
  catalog=request(@{@"id":@51,@"action":@"mp4_completed_status",@"offset":@65536})[@"result"];assert([catalog[@"offset"]isEqual:@65536]&&[catalog[@"records"]count]==0&&[catalog[@"total"]isEqual:@1]&&[catalog[@"has_more"]isEqual:@NO]);
  for(id offset in @[@1,@65568,@YES,@(-32)])assert([request(@{@"id":@51,@"action":@"mp4_completed_status",@"offset":offset})[@"ok"]isEqual:@NO]);
+ // A video that is watched from its start is named after its song and copied to
+ // the Files folder once, without a tap. An older one is offered under its name only.
+ NSURL *folder=mp4FilesFolder(YES);NSArray *(^shared)(void)=^NSArray*{return [[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:NULL]sortedArrayUsingSelector:@selector(compare:)]?:@[];};
+ assert(watches>0&&shared().count==0&&[catalog[@"total"]isEqual:@1]);
+ catalog=request(@{@"id":@51,@"action":@"mp4_completed_status"})[@"result"];
+ assert([catalog[@"records"][0][@"title_localizations"][@"ko"]isEqual:@"한국어 노래"]&&[catalog[@"records"][0][@"width"]isEqual:@1920]&&!catalog[@"records"][0][@"file_copy"]);
+ IdolyEmbeddedServerMP4BeginSave(row[@"job_id"],nil,^(NSURL*u,NSString*error,uint64_t token){assert(!error);lease=token;chosen=u;});IdolyEmbeddedServerMP4EndSave(lease);
+ assert([chosen.lastPathComponent isEqual:@"한국어 노래 1920x1080 60fps.mp4"]&&[[NSString stringWithContentsOfURL:chosen encoding:NSUTF8StringEncoding error:NULL]isEqual:@"finished"]);
+ nativeExport=@"dddddddddddddddddddddddddddddddd";nativeSessionPhase=@"rendering";
+ r=request(@{@"id":@51,@"action":@"mp4_status"})[@"result"];
+ assert([r[@"remaining_ms"]isEqual:@61000]&&[r[@"title_localizations"][@"en"]isEqual:@"English song"]&&!r[@"timeline"]&&!r[@"file_copy"]&&shared().count==0);
+ NSString *made=[exports stringByAppendingPathComponent:[nativeExport stringByAppendingString:@".mp4"]];
+ assert([@"one shot"writeToFile:made atomically:NO encoding:NSUTF8StringEncoding error:NULL]&&chmod(made.fileSystemRepresentation,0600)==0);
+ request(@{@"id":@51,@"action":@"mp4_status"});assert(shared().count==0); // Not before the encoder says so.
+ assert([request(@{@"id":@51,@"action":@"mp4_files"})[@"result"][@"enabled"]isEqual:@YES]);
+ for(id bad in @[@1,@"true",NSNull.null])assert([request(@{@"id":@51,@"action":@"mp4_files",@"enabled":bad})[@"ok"]isEqual:@NO]);
+ assert([request(@{@"id":@51,@"action":@"mp4_files",@"enabled":@NO})[@"result"][@"enabled"]isEqual:@NO]);
+ nativeSessionPhase=@"completed";request(@{@"id":@51,@"action":@"mp4_status"});assert(shared().count==0);
+ assert([request(@{@"id":@51,@"action":@"mp4_files",@"enabled":@YES})[@"result"][@"enabled"]isEqual:@YES]);
+ for(unsigned i=0;i<3;++i)r=request(@{@"id":@51,@"action":i?@"mp4_status":@"mp4_queue_status"})[@"result"];
+ assert([shared()isEqual:@[@"한국어 노래 1280x720 30fps.mp4"]]&&[r[@"file_copy"]isEqual:shared()[0]]);
+ assert([[NSString stringWithContentsOfURL:[folder URLByAppendingPathComponent:shared()[0]]encoding:NSUTF8StringEncoding error:NULL]isEqual:@"one shot"]&&[NSFileManager.defaultManager fileExistsAtPath:made]);
+ assert(mp4NoteOutputs()==NO);nativeExport=nil;nativeSessionPhase=@"rendering";assert(mp4NoteOutputs()==YES);
+ assert([NSFileManager.defaultManager removeItemAtPath:made error:NULL]);
  // History and explicit Save remain available while Python/server is stopped.
  atomic_store(&pythonReady,false);
  assert([request(@{@"id":@52,@"action":@"mp4_completed_status"})[@"result"][@"total"]isEqual:@1]);
@@ -303,6 +340,15 @@ int main(int argc,char**argv){@autoreleasepool{
  NSMutableDictionary *rotated=[descriptor mutableCopy];rotated[@"epoch"]=@8;descriptor=rotated;assert([request(@{@"id":@11,@"action":@"mp4_queue_status"})[@"ok"]isEqual:@YES]);assert(configurations==2&&queueConfigurations==2);
  NSString *original=[queue stringByAppendingString:@"-original"];assert(rename(queue.fileSystemRepresentation,original.fileSystemRepresentation)==0);assert(symlink(original.fileSystemRepresentation,queue.fileSystemRepresentation)==0);
  assert([request(@{@"id":@12,@"action":@"mp4_queue_status"})[@"ok"]isEqual:@NO]);assert(configurations==2&&queueConfigurations==2);
+ // With the menu closed and the progress view hidden nobody asks, and the
+ // watcher finds the next one. Last here, as it goes on in another thread.
+ assert([appFilesFolder(YES).path hasSuffix:@"/Documents/MP4"]&&[appFilesFolder(NO).lastPathComponent isEqual:@"idoly-mp4-share"]);
+ nativeExport=@"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";request(@{@"id":@51,@"action":@"mp4_status"});
+ made=[exports stringByAppendingPathComponent:[nativeExport stringByAppendingString:@".mp4"]];
+ assert([@"two shot"writeToFile:made atomically:NO encoding:NSUTF8StringEncoding error:NULL]&&chmod(made.fileSystemRepresentation,0600)==0);
+ nativeSessionPhase=@"completed";appWatchOutputs();
+ for(unsigned i=0;i<80&&shared().count<2;++i)[NSThread sleepForTimeInterval:0.1];
+ assert([shared().lastObject isEqual:@"한국어 노래 1280x720 30fps.mp4"]&&[shared()containsObject:@"한국어 노래 1280x720 30fps (2).mp4"]);
  puts("PASS Foundation queue host requests and private outputs");
 }return 0;}
 ''')
@@ -312,10 +358,10 @@ int main(int argc,char**argv){@autoreleasepool{
                                   stderr=subprocess.STDOUT,text=True).strip()
     compiled = subprocess.run([compiler,"-isysroot",sdk,"-mmacosx-version-min=12.0",
                                "-fobjc-arc","-fblocks","-Wall","-Wextra","-Werror",
-                               "-I",str(ROOT / "ios-unified/native"),str(source),str(ROOT / "ios-unified/native/IdolyMP4Library.m"),"-framework","Foundation","-o",str(output)],
+                               "-I",str(ROOT / "ios-unified/native"),str(source),str(ROOT / "ios-unified/native/IdolyMP4Library.m"),str(ROOT / "ios-unified/native/IdolyMP4Files.m"),"-framework","Foundation","-o",str(output)],
                               check=False,capture_output=True,text=True,timeout=60)
     assert compiled.returncode == 0, "Foundation queue host compilation failed:\n" + compiled.stdout + compiled.stderr
-    result = subprocess.run([str(output),str(tmp_path)],check=False,capture_output=True,text=True,timeout=10)
+    result = subprocess.run([str(output),str(tmp_path)],check=False,capture_output=True,text=True,timeout=20)
     assert result.returncode == 0, "Foundation queue host execution failed:\n" + result.stdout + result.stderr
     assert result.stdout.strip() == "PASS Foundation queue host requests and private outputs"
     for phase,expected in (("prefs-write","PASS persistent MP4 preferences write"),("prefs-read","PASS persistent MP4 preferences relaunch")):

@@ -31,7 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = "android-unified/mp4-save-qa"
 PRODUCTION = "android-server/app/src/main/java/game/qualiarts/idolypride/localserver"
 PRODUCTION_JAVA = ("UnifiedMP4Export.java", "Mp4CompletedExports.java", "Mp4ExportSettings.java",
-                   "Mp4TitleCatalog.java", "Mp4QueueUiState.java", "DocumentPickerHistory.java")
+                   "Mp4TitleCatalog.java", "Mp4QueueUiState.java", "DocumentPickerHistory.java",
+                   "Mp4OutputNames.java", "UnifiedMP4Gallery.java")
 PRODUCTION_RES = tuple("android-server/app/src/main/res/values-en/" + name for name in ("strings_mp4.xml", "strings_mp4_queue.xml"))
 CONTROLLER = PRODUCTION + "/UnifiedMP4Export.java"
 MANIFEST = BASE + "/AndroidManifest.xml"

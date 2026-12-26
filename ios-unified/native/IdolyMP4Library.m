@@ -115,7 +115,7 @@ static NSArray *IDMP4LibraryFiles(NSString *exports,BOOL *valid) {
 static NSArray *IDMP4LibraryCollect(NSString *root,IDMP4LibraryIndex *index,NSArray *queueJobs,NSString *queueExports,
                                    NSString *protectedRoot,BOOL pruneEmpty,NSString **error) {
     NSMutableArray *records=[NSMutableArray new],*retained=[NSMutableArray new];BOOL changed=NO;
-    if(queueJobs.count>8){*error=@"mp4_catalog_unavailable";return nil;}
+    if(queueJobs.count>24){*error=@"mp4_catalog_unavailable";return nil;}
     for(NSString *leaf in index.roots){BOOL valid=NO;NSString *exports=[[root stringByAppendingPathComponent:leaf]stringByAppendingPathComponent:@"exports"];
         NSArray *files=IDMP4LibraryFiles(exports,&valid);if(!valid){*error=@"mp4_catalog_unavailable";return nil;}
         if(files.count||!pruneEmpty||[exports isEqual:protectedRoot]){[retained addObject:leaf];[records addObjectsFromArray:files];}else changed=YES;
@@ -136,7 +136,7 @@ static NSArray *IDMP4LibraryCollect(NSString *root,IDMP4LibraryIndex *index,NSAr
     }
     if(records.count>IDMP4LibraryFileLimit){*error=@"mp4_catalog_capacity";return nil;}
     if(changed){index.roots=retained;if(![index save]){*error=@"mp4_catalog_unavailable";return nil;}}
-    // The one-shot cap is separate from the existing at-most-eight queue jobs.
+    // The one-shot cap is separate from the existing queue jobs, at most 24.
     // No scan of queue exports or adoption of unjournaled queue files occurs.
     for(id item in queueJobs){
         if(![item isKindOfClass:NSDictionary.class]||![item[@"state"]isEqual:@"completed"]||!queueExports)continue;
