@@ -2404,10 +2404,16 @@ class ActualRun:
                     # its disposable MV had then ended (source unavailable) and the driver left
                     # before the file was complete. The fresh pipeline's own phases are followed
                     # without a selected source, and a completed movie is kept first.
+                    # A job of the list opens its MV before the export itself begins (run 52016556979).
+                    queue = payload.get("queue") if type(payload) is dict else None
+                    opening = (type(queue) is dict and queue.get("running") is True and queue.get("phase") == "replaying"
+                               and fresh_pipeline(state) and state.get("phase") == "idle")
+                    if opening:
+                        need(queue.get("error_code") == "none", "queue_job_did_not_open")
                     fresh_phase = fresh_pipeline(state) and state.get("phase") in ("rendering", "finishing", "completed")
                     if (str(error) not in ("normal_3d_source_unavailable", "source_observation_invalid")
                             or type(state) is not dict
-                            or (state.get("phase") not in PREPARING_PHASES and not fresh_phase)):
+                            or (state.get("phase") not in PREPARING_PHASES and not fresh_phase and not opening)):
                         if type(state) is dict and state.get("phase") == "failed":
                             self.salvage_movie(state)
                             need(False, "native_export_failed_" + str(state.get("error_code", "unknown")))

@@ -648,6 +648,30 @@ def test_the_export_starts_at_once_or_from_the_list(tmp_path, monkeypatch, queue
     assert pressed == ["true", "options", *(["mp4_queue_add", "queued-mv", "mp4_queue_run"] if queue_first else ["mp4_queue_immediate"])]
 
 
+@pytest.mark.parametrize("change,error", [
+    ({}, None), ({"error_code": "queue_replay_failed"}, "queue_job_did_not_open"), ({"running": False}, "normal_3d_source_unavailable"),
+])
+def test_a_job_of_the_list_may_open_its_mv_first(tmp_path, monkeypatch, change, error):
+    opening, rendering = playing_snapshot(), playing_snapshot(150, 1.0)
+    opening["native"].update(phase="idle", pipeline_mode="fresh_original_scene")
+    opening["native"]["observation"]["source_valid"] = False
+    opening["queue"] = {"running": True, "phase": "replaying", "error_code": "none", **change}
+    rendering["native"].update(phase="rendering", pipeline_mode="fresh_original_scene", frames=qa.START_FRAMES, total_frames=200)
+    rendering["native"]["observation"].update(coordinator_active=True, native_clock_owned=True, simulation_tick=2, accepted_frames=2)
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.proof, run.report, run.journal = SimpleNamespace(start_only=True), tmp_path, {}, []
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=lambda *args, **kwargs: "4000")
+    run.export_deadline, payloads = qa.time.monotonic() + 10, iter((opening, rendering))
+    run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
+    run.capture_mp4_diagnostics = run.salvage_movie = run.picture = lambda *args, **kwargs: None
+    monkeypatch.setattr(qa.time, "sleep", lambda _: None)
+    if error:
+        with pytest.raises(qa.Rejected, match=error):
+            run.await_export(playing_snapshot())
+    else:
+        assert run.await_export(playing_snapshot())[0] is None and run.journal[-1]["phase"] == "export_renders_frames"
+
+
 def export_overlay(buttons=((2, 18), (22, 38)), rows=range(6, 13), header=16):
     """A raw screencap: a dark screen with light buttons whose middle row carries their labels."""
     width, height, screen = 80, 20, bytearray(b"\x22\x26\x30\xff" * 80 * 20)
