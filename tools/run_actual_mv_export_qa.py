@@ -2042,7 +2042,8 @@ class ActualRun:
             return None
         self.wait(idols, 600, "home_character_page_control_unavailable")
         if cast in ("panorama", "panorama-same"):
-            return self.open_panorama(cast == "panorama-same")
+            self.open_panorama(cast == "panorama-same")
+            return None if self.args.look_only else self.playing_mv()
         self.route(r"撮影\s*[・·･]\s*鑑賞|촬영\s*[・·･]\s*감상|Shooting.*Viewing|Photography", r"^(Photography|PhotoButton)$",
                    arrived=lambda snap: any(PHOTOGRAPHY_TABS in b["path"] for b in self.ui.buttons(snap)))
         # Only the Photography screen's own tab: on a slow guest the previous
@@ -2062,6 +2063,10 @@ class ActualRun:
         if cast == "film":
             return self.watch_film()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
+        return self.playing_mv()
+
+    def playing_mv(self):
+        """Wait until the export's own observer sees a normal 3D MV that plays."""
         def scene_ready():
             # Watching a song can first ask for its data (run 11: "다운로드
             # 확인", 89 MB, over the song list); answer the game's own sheet.
@@ -2661,7 +2666,7 @@ def main():
     need(not args.guest_cast or args.viewing_mode and args.descriptor_set is not None
          and args.descriptor_set.is_file(), "guest_cast_needs_viewing_mode_and_descriptor_set")
     need(args.guest_cast or not args.look_only, "look_only_needs_guest_cast")
-    need(args.guest_cast not in ("panorama", "panorama-same", "film") or args.look_only, "cast_has_no_export")
+    need(args.guest_cast not in ("panorama-same", "film") or args.look_only, "cast_has_no_export")
     if args.prepare_completed_opening:
         need(args.descriptor_set is not None and args.descriptor_set.is_file() and args.master_dir is not None
              and all((args.master_dir / name).is_file() for name in FIXTURE_TABLES), "profile_fixture_inputs_required")

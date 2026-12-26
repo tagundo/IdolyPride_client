@@ -72,7 +72,7 @@ on:
         default: original
         type: choice
         options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
-                  panorama-same-look-only, film-look-only,
+                  panorama-same-look-only, film-look-only, panorama,
                   guests-export-start]
 
 permissions:
@@ -685,6 +685,7 @@ jobs:
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             film-look-only) SETUP+=(--guest-cast film --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            panorama) SETUP+=(--guest-cast panorama --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             panorama-look-only) SETUP+=(--guest-cast panorama --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             *) echo "::error::unknown cast $CAST"; exit 2 ;;
