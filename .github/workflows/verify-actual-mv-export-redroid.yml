@@ -74,6 +74,7 @@ on:
         options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
                   panorama-same-look-only, film-look-only, panorama, panorama-dolly, panorama-stage,
                   panorama-start, panorama-dolly-start, panorama-stage-start,
+                  panorama-drone-start, panorama-oshi-start,
                   guests-export-start]
       bench:
         description: >-
@@ -738,9 +739,10 @@ jobs:
             film-look-only) SETUP+=(--guest-cast film --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             # The menu of a 360 LIVE draws a stage behind its buttons, too slow for touches at half size.
-            panorama|panorama-start|panorama-dolly|panorama-dolly-start|panorama-stage|panorama-stage-start) SETUP+=(--guest-cast panorama --render-scale 0.25
+            panorama|panorama-start|panorama-dolly|panorama-dolly-start|panorama-stage|panorama-stage-start|panorama-drone-start|panorama-oshi-start) SETUP+=(--guest-cast panorama --render-scale 0.25
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb")
-              case "$CAST" in *-dolly*) SETUP+=(--panorama-camera Dolly) ;; *-stage*) SETUP+=(--panorama-camera Stage) ;; esac
+              case "$CAST" in *-dolly*) SETUP+=(--panorama-camera Dolly) ;; *-stage*) SETUP+=(--panorama-camera Stage) ;;
+                *-drone*) SETUP+=(--panorama-camera Drone) ;; *-oshi*) SETUP+=(--panorama-camera Oshi) ;; esac
               case "$CAST" in *-start) SETUP+=(--start-only) ;; esac ;;
             panorama-look-only) SETUP+=(--guest-cast panorama --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;

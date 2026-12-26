@@ -32,6 +32,8 @@ CASTS = {
 }
 # A whole song takes more than an hour on the software GPU; faults show in the first pictures.
 CASTS.update({name + "-start": [*CASTS[name], "--start-only"] for name in ("panorama", "panorama-dolly", "panorama-stage")})
+CASTS.update({f"panorama-{name.lower()}-start": [*CASTS["panorama"], "--panorama-camera", name, "--start-only"]
+              for name in ("Drone", "Oshi")})
 
 
 def need(condition, code):
