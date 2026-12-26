@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -56,6 +57,13 @@ def test_the_fixture_has_every_text_the_production_java_uses():
     used = {name for path in compiled() for name in re.findall(r"\bR\.string\.(\w+)", code(path))}
     present = {name for path in STRINGS for name in re.findall(r'<string name="(\w+)"', path.read_text())}
     assert used and used <= present
+
+
+def test_turning_the_screen_does_not_recreate_the_fixture():
+    """The export turns the screen itself; a new Activity would cancel it, which the game's never is."""
+    activity = ET.parse(ROOT / fixture.MANIFEST).find("application/activity")
+    changes = activity.get("{http://schemas.android.com/apk/res/android}configChanges", "").split("|")
+    assert {"orientation", "screenSize", "smallestScreenSize", "screenLayout"} <= set(changes)
 
 
 def test_the_fixture_compiles_against_the_real_android_api(tmp_path):
