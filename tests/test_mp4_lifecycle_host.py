@@ -32,6 +32,8 @@ def lifecycle_host(tmp_path_factory):
     types += "\nnamespace idoly_mp4_runtime {\n" + definition(runtime, "struct FreshFactoryRequest") + ";\n}\n"
     (directory / "lifecycle_types.inc").write_text(types)
     signatures = ["template<class Observer> void mp4_lifecycle_observe_noexcept",
+                  "void mp4_photography_source_changes", "void mp4_photography_root_initializing",
+                  "void mp4_photography_player_initializing", "void mp4_photography_root_ending",
                   "Mp4UniTask mp4_player_initialize_hook", "Mp4UniTask mp4_presenter_end_hook",
                   "Mp4UniTask mp4_photography_initialize_hook", "Mp4UniTask mp4_photography_player_initialize_hook",
                   "void mp4_photography_end_hook"]

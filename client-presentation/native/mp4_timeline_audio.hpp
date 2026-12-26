@@ -27,6 +27,8 @@ struct Api {
     bool (*track_muted_hierarchy)(void*, Method*) = nullptr;
     double (*director_get_duration)(void*, Method*) = nullptr;
     bool (*active_enabled)(void*, Method*) = nullptr;
+    // UnityEngine.Playables.DirectorWrapMode: 0 hold, 1 loop, 2 none.
+    int32_t (*director_get_wrap)(void*, Method*) = nullptr;
 };
 struct Layout {
     idoly_mp4_timeline_camera::Layout owned{};
@@ -38,6 +40,10 @@ struct Layout {
         control_prefab = 0x28, control_update_director = 0x38,
         control_search_hierarchy = 0x3a;
 };
+// SolisLiveBinder.BindAudio names two tracks, "BGM" and "Voice". Another one
+// (the crowd of a 360 LIVE is "Voice (1)" in hsm-018) keeps the AudioSource
+// that its timeline scene brings, and the original plays it there.
+inline constexpr const char* own_track = "Own";
 struct TrackRef {
     void* director = nullptr;
     void* track = nullptr;
@@ -73,7 +79,8 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
     const auto owned = idoly_mp4_timeline_camera::collect(timeline, api.owned, layout.owned);
     if (!owned.ok()) return fail(owned.error);
     void* game_objects[idoly_mp4_timeline_camera::max_directors + 1]{};
-    struct Edge { size_t parent = 0, child = 0; const char* error = nullptr; };
+    // end: where a child stops before the export does, otherwise the export's own end.
+    struct Edge { size_t parent = 0, child = 0; const char* error = nullptr; double end = 0; };
     Edge edges[max_control_edges]{};
     size_t edge_count = 0;
     for (size_t i = 0; i < owned.count; ++i) {
@@ -107,14 +114,11 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
                 const size_t length = api.string_utf8(api.object_get_name(track, nullptr), name, sizeof name);
                 if (!length || length >= sizeof name) return fail("audio_track_name_out_of_bounds");
                 const bool bgm = !::strcmp(name, "BGM"), voice = !::strcmp(name, "Voice");
-                if (!bgm && !voice) {
-                    if (require_complete_audio) return fail("selected_audio_track_unsupported");
-                    continue;
-                }
+                if (!bgm && !voice && (!require_complete_audio || api.track_muted_hierarchy(track, nullptr))) continue;
                 if (bgm && bgm_found) return fail("ambiguous_bgm_track");
                 bgm_found = bgm_found || bgm;
                 if (result.count == max_audio_tracks) return fail("too_many_audio_tracks");
-                result.tracks[result.count++] = {owner, track, bgm ? "BGM" : "Voice"};
+                result.tracks[result.count++] = {owner, track, bgm ? "BGM" : voice ? "Voice" : own_track};
                 continue;
             }
             if (!typed(track, "UnityEngine.Timeline.ControlTrack")) continue;
@@ -155,7 +159,7 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
                 if (target == owned.count) continue;
                 ++result.resolved_controls;
                 if (edge_count == max_control_edges) return fail("audio_control_edges_out_of_bounds");
-                Edge edge{i, target, nullptr};
+                Edge edge{i, target, nullptr, duration};
                 if (api.track_muted_hierarchy(track, nullptr))
                     edge.error = "audio_control_track_muted";
                 else if (field<void*>(control, layout.control_prefab)
@@ -167,15 +171,23 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
                     scale = field<double>(clip, layout.clip_scale),
                     length = field<double>(clip, layout.clip_duration),
                     child_duration = api.director_get_duration(owned.values[target], nullptr);
-                // The original local clock is (t-start)*scale+clipIn. This
-                // first implementation accepts only the proven identity case,
-                // covering the entire export and never reaching child wrap.
+                // The original local clock is (t-start)*scale+clipIn. Only the
+                // proven identity case is accepted, covering the entire export.
+                // Some songs end their sound a frame or more before the rest:
+                // the original then holds or stops that child at its own end,
+                // which is silence. A child that starts over is refused.
                 if (!edge.error && (!std::isfinite(start) || std::fabs(start) > 1e-9
                     || !std::isfinite(in) || std::fabs(in) > 1e-9
                     || !std::isfinite(scale) || std::fabs(scale - 1) > 1e-9
                     || !std::isfinite(length) || length + 1e-6 < duration
-                    || !std::isfinite(child_duration) || child_duration + 1e-6 < duration))
+                    || !std::isfinite(child_duration) || child_duration <= 0))
                     edge.error = "audio_control_clock_unsupported";
+                if (!edge.error && child_duration + 1e-6 < duration) {
+                    const int32_t wrap = api.director_get_wrap
+                        ? api.director_get_wrap(owned.values[target], nullptr) : 1;
+                    if (wrap == 0 || wrap == 2) edge.end = child_duration;
+                    else edge.error = "audio_control_clock_unsupported";
+                }
                 const size_t fades[] = {layout.clip_ease_in, layout.clip_ease_out,
                     layout.clip_blend_in, layout.clip_blend_out};
                 for (size_t offset : fades) {
@@ -192,6 +204,7 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
         size_t current = 0;
         while (current < owned.count && owned.values[current] != result.tracks[i].director) ++current;
         bool visited[idoly_mp4_timeline_camera::max_directors + 1]{};
+        double end = duration;
         while (current) {
             if (current >= owned.count || visited[current]) return fail("audio_control_clock_cycle");
             visited[current] = true;
@@ -207,7 +220,22 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
             }
             if (!incoming) return fail("selected_audio_clock_not_owned");
             if (incoming->error) return fail(incoming->error);
+            if (incoming->end < end) end = incoming->end;
             current = incoming->parent;
+        }
+        if (end < duration) {
+            // The export writes whole clips, so none may outlast its child.
+            void* clips = api.track_get_clips(result.tracks[i].track, nullptr);
+            if (!typed(clips, "UnityEngine.Timeline.TimelineClip[]")) return fail("audio_clip_array_invalid");
+            const size_t clip_count = api.owned.array_length(clips);
+            auto** clip_values = static_cast<void**>(api.owned.array_data(clips));
+            if (clip_count > max_control_clips || (clip_count && !clip_values)) return fail("audio_clip_array_invalid");
+            for (size_t k = 0; k < clip_count; ++k) {
+                if (!typed(clip_values[k], "UnityEngine.Timeline.TimelineClip")) return fail("audio_clip_array_invalid");
+                const double last = field<double>(clip_values[k], layout.clip_start)
+                    + field<double>(clip_values[k], layout.clip_duration);
+                if (!std::isfinite(last) || last > end + 1e-6) return fail("audio_control_clock_unsupported");
+            }
         }
     }
     result.error = "none";

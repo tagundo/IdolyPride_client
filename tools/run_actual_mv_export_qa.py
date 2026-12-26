@@ -729,6 +729,13 @@ SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 
     ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
 # The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
 GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
+DEFAULT_SONG = "Bittersweet Echo"
+START_FRAMES = 90  # Three seconds: the writer keeps up to one of them in memory.
+CANCEL_LOOKS = 3
+PANORAMA_SONG_CELL, PANORAMA_SONG_NAME = "/PanoramaMusicListCell(Clone)/", "/PanoramaMusicList/MusicName/Root/MusicName1"
+PANORAMA_CAMERAS = ("Auto", "Drone", "Dolly", "Oshi", "Stage")
+PANORAMA_CAMERA_SHEET = "/PanoramaCameraSelectSheet(Clone)/"
+PANORAMA_CAMERA_LABEL = "/PhotographyConfirmSheet(Clone)/Canvas/Root/UIContentArea/SheetContainer/ContentContainer/ContentMask/ContentViewport/Content/Labels/TargetPanoramaCamera/Name"
 PANORAMA_LABEL, PANORAMA_CELL_PATH = r"360.*LIVE|LIVE.*360", re.compile(r"/PanoramaCharacterThumbnail\(Clone\)")
 # The title and the song page before the sheet with the members, then that sheet itself (prefabs of 6.1.1).
 PANORAMA_NEXT = re.compile(r"/PanoramaTitleScreen\(Clone\)/.*/TitleTouchArea$|/PanoramaMusicSelectScreen\(Clone\)/.*/LargeFloatingActionButton(/Base/TouchArea)?$")
@@ -820,6 +827,29 @@ def labels(name):
                 found.add(node.text)
     need(found, "source_ui_resource_missing_" + name)
     return found
+
+
+def overlay_last_button(raw, buttons):
+    """The middle of the last button in a raw screencap of the export's screen, whose only light areas they are."""
+    need(len(raw) >= 16, "display_capture_unavailable")
+    width, height, kind = struct.unpack_from("<3I", raw)
+    need(kind == 1 and 0 < width <= 8192 and 0 < height <= 8192 and len(raw) - width * height * 4 in (12, 16), "display_capture_format_unknown")
+    start, rows = len(raw) - width * height * 4, []
+    for y in range(height):
+        row, runs, x = raw[start + y * width * 4:start + (y + 1) * width * 4], [], 0
+        light = bytes(min(row[i:i + 3]) >= 200 for i in range(0, len(row), 4))
+        while (left := light.find(1, x)) >= 0:
+            x = light.find(0, left)
+            x = width if x < 0 else x
+            if x - left > width // 8:
+                runs.append((left, x))
+        rows.append(runs if len(runs) == buttons else None)
+    # A row through the labels has gaps, so the rows above and below them count.
+    found = [y for y, runs in enumerate(rows) if runs]
+    need(found and all(abs(a - b) <= 4 for y in found for run, first in zip(rows[y], rows[found[0]]) for a, b in zip(run, first)),
+         "native_export_overlay_control_unavailable")
+    left, right = rows[found[0]][-1]
+    return (left + right) // 2, (found[0] + found[-1]) // 2
 
 
 class Device:
@@ -1340,6 +1370,12 @@ class ActualRun:
             return None
         self.wait(closed, 180, "costume_sheet_still_open")
 
+    def panorama_places(self, snap, buttons):
+        """The places of the sheet, and how many are taken. The slow guest drops many touches here, so only this counts."""
+        places = sum(1 for b in buttons if PANORAMA_PLACE.search(b["path"]))
+        need(2 <= places <= len(PANORAMA_SAME), "panorama_places_not_shown")
+        return places, places - sum(1 for node in snap["nodes"] if PANORAMA_FREE.search(node.get("path", "")) and node.get("text"))
+
     def pick_same_in_panorama(self):
         """Two idols twice and others in the rest of the places; the middle place gets another outfit."""
         state, seen = {"picked": 0, "at": 0.0}, []
@@ -1356,10 +1392,7 @@ class ActualRun:
                 if ahead is not None and self.route_touch(snap, ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]}):
                     state["at"] = time.monotonic()
                 return None
-            places = sum(1 for b in buttons if PANORAMA_PLACE.search(b["path"]))
-            need(2 <= places <= len(PANORAMA_SAME), "panorama_places_not_shown")
-            # The slow guest drops about every second touch of this sheet, so the places count, not the touches.
-            taken = places - sum(1 for node in snap["nodes"] if PANORAMA_FREE.search(node.get("path", "")) and node.get("text"))
+            places, taken = self.panorama_places(snap, buttons)
             need(state["picked"] <= taken <= state["picked"] + 1, "panorama_place_was_emptied")
             state["picked"] = taken
             if taken == places:
@@ -1368,13 +1401,34 @@ class ActualRun:
             if index < len(tiles) and self.route_touch(snap, tiles[index], "qa_mv_panorama_same", {"tile": index, "taken": taken}):
                 state["at"] = time.monotonic()
             return None
-        self.wait(attempt, 420, "panorama_same_step_unavailable")
+        self.wait(attempt, 900, "panorama_same_step_unavailable")
         self.dress_guest(outfit_touches=3)  # Choosing the same outfit again changes nothing.
         return state["picked"]
 
+    def panorama_song(self, snap, buttons, state, touch):
+        """Bring the asked song to the middle of the 360 LIVE list; true once it is there."""
+        wanted = getattr(self.args, "song_label", DEFAULT_SONG)
+        if wanted == DEFAULT_SONG:  # Not a 360 LIVE: play the one that the game offers.
+            return True
+        shown = [n.get("text") or "" for n in snap["nodes"] if n["path"].endswith(PANORAMA_SONG_NAME)]
+        if wanted in shown:
+            return True
+        cells = [b for b in buttons if PANORAMA_SONG_CELL in b["path"] and b["bounds"][2] > b["bounds"][0]]
+        # A long name ends in an ellipsis and a control character.
+        short = lambda label: re.sub(r"[…\x00-\x1f]+$", "", label)
+        found = [b for b in cells if short(b["label"]) and wanted.startswith(short(b["label"]))]
+        if found:
+            touch(found[0], "qa_mv_panorama_song", {"label": found[0]["label"]})
+        elif cells:
+            need(state["songs"] < 24, "panorama_song_not_in_list")
+            self.unity_list_swipe(snap, cells, 1 if state["songs"] < 12 else -1)
+            state.update(songs=state["songs"] + 1, at=time.monotonic())
+        return False
+
     def open_panorama(self, same=False):
         """360 LIVE from the Idols page: the four guests, then idols until the song has its members, then watch."""
-        state, seen = {"picked": 0, "at": 0.0, "decided": False}, []
+        state, seen = {"at": 0.0, "titles": 0, "backs": 0, "cameras": 0, "songs": 0}, []
+        camera = getattr(self.args, "panorama_camera", None)
         names = [] if same else [name for _, name in GUEST_TILE_STEPS[:4]]
         def attempt():
             snap = self.route_snapshot()
@@ -1389,42 +1443,73 @@ class ActualRun:
                 return False
             view = choose_route_button(self.ui, snap, VIEW_LABEL, VIEW_NAME, prefer=OVERLAY_PATH)
             if view is not None:
+                if camera and not state.get("viewed"):
+                    named = [n.get("text") for n in snap["nodes"] if n["path"].endswith(PANORAMA_CAMERA_LABEL)]
+                    need(len(named) == 1 and named[0] and named[0] != "AUTO", "panorama_camera_not_chosen")
+                    self.report["panorama_camera"] = {"asked": camera, "shown": named[0][:40]}
                 state["viewed"] = touch(view, "qa_mv_view", {"label": view["label"]}) or state.get("viewed")
                 return None  # A dropped touch leaves the sheet open, so its end counts.
             if state.get("viewed") and not any("/PhotographyConfirmSheet" in b["path"] for b in buttons):
                 return True
+            sheet = [b for b in buttons if PANORAMA_CAMERA_SHEET in b["path"]]
+            if camera and sheet:
+                wanted = f"/CameraRoot/{camera}Camera"
+                marked = any(f"{wanted}/SetRoot/" in n["path"] for n in snap["nodes"])
+                # The mark of the choice is a picture that the observer cannot read, and "세트" stays on the
+                # former camera until the decision. A slow guest drops touches (run 51975693523: three of three).
+                if marked or state["cameras"] >= 8:
+                    state["camera"] = touch(next((b for b in sheet if b["path"].endswith("/Actions/Execute/TextButtonNormal")), None),
+                                            "qa_mv_panorama_camera_decided", {"camera": camera, "marked": marked}) or state.get("camera")
+                elif touch(next((b for b in sheet if b["path"].endswith(wanted)), None), "qa_mv_panorama_camera", {"camera": camera}):
+                    state["cameras"] += 1
+                return None
             tiles = sorted((b for b in buttons if PANORAMA_CELL_PATH.search(b["path"])),
                            key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
-            if tiles and state["picked"] < len(names):
-                name = names[state["picked"]]
+            if not tiles:
+                if any(b["path"].endswith(IDOLS_PHOTOGRAPHY) for b in buttons):
+                    touch(choose_route_button(self.ui, snap, PANORAMA_LABEL, r"Panorama"), "qa_mv_panorama_opened_again", None)
+                    return None
+                ahead = next((b for b in buttons if PANORAMA_NEXT.search(b["path"])), None)
+                if ahead is not None and ahead["path"].endswith("/TitleTouchArea"):
+                    # The title draws a stage of its own choice. A heavy one takes more than
+                    # half a second a frame, where every touch counts as a long one (run
+                    # 51947180944: 67 touches). Opening the page again draws another stage.
+                    if state["titles"] >= 6 and state["backs"] < 8:
+                        self.device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+                        self.record("qa_mv_panorama_title_left", {"touches": state["titles"]})
+                        state.update(titles=0, backs=state["backs"] + 1, at=time.monotonic())
+                        return None
+                    state["titles"] += 1
+                elif ahead is not None and not self.panorama_song(snap, buttons, state, touch):
+                    return None
+                touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
+                return None
+            places, taken = self.panorama_places(snap, buttons)
+            if taken == places and camera and not state.get("camera"):
+                touch(next((b for b in buttons if b["path"].endswith("/SheetContainer/Header/CameraButton")), None),
+                      "qa_mv_panorama_camera_sheet", None)
+            elif taken == places:
+                touch(next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None), "qa_mv_panorama_decided", {"members": taken})
+            elif taken < len(names):
+                name = names[taken]
                 named = [b for b in tiles if name in b["label"] and b["bounds"][3] < snap["screen"]["height"] * 0.95]
                 if not named:
                     self.unity_list_swipe(snap, tiles, 1)
                     state["at"] = time.monotonic()
-                elif touch(named[0], "qa_mv_panorama_guest", {"name": name}):
-                    state["picked"] += 1
-                return None
-            if not tiles:
-                ahead = next((b for b in buttons if PANORAMA_NEXT.search(b["path"])), None)
-                touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
-                return None
-            execute = next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None)
-            if execute is not None and not state["decided"]:
-                state["decided"] = touch(execute, "qa_mv_panorama_decided", {"members": state["picked"]})
+                else:
+                    touch(named[0], "qa_mv_panorama_guest", {"name": name, "taken": taken})
             else:  # The song has more members than there are guests.
-                state["decided"] = False
-                if same:
-                    return None  # Every place is taken: only decide again.
                 idols = [b for b in tiles if not any(name in b["label"] for name in names)]
-                index = state["picked"] - len(names)
-                if index < len(idols) and touch(idols[index], "qa_mv_panorama_idol", {"index": index}):
-                    state["picked"] += 1
+                index = taken - len(names)
+                touch(idols[index] if index < len(idols) else None, "qa_mv_panorama_idol", {"index": index, "taken": taken})
             return None
         self.route(PANORAMA_LABEL, r"Panorama", arrived=lambda snap: not any(b["path"].endswith(IDOLS_PHOTOGRAPHY) for b in self.ui.buttons(snap)))
         if same:
-            state["picked"] = self.pick_same_in_panorama()
-        self.wait(attempt, 420, "panorama_step_unavailable")
-        for _ in range(18):  # The scene loads its models; there is no observer for it.
+            self.pick_same_in_panorama()
+        self.wait(attempt, 900, "panorama_step_unavailable")
+        if getattr(self.args, "look_only", False) is not True:
+            return  # The song goes back to the menu at its end, so the export must not lose any of it.
+        for _ in range(18):  # The scene loads its models, and the pictures only need it to play.
             snap = self.explorer._snapshot()
             if snap.get("ok") is True and not self.handle_dialog(snap):
                 self.tap_to_start(snap)
@@ -1637,10 +1722,33 @@ class ActualRun:
         else:
             self.record(role + "_input_skipped")
 
+    def install_app(self):
+        """Install the app on the empty guest, or with --keep-data over the one whose downloads stay."""
+        present = self.device.adb("shell", "pm", "path", PACKAGE, check=False).strip()
+        keep = getattr(self.args, "keep_data", False) is True
+        need(keep or not present, "fresh_disposable_install_required")
+        if keep and present:
+            self.device.adb("shell", "am", "force-stop", PACKAGE)
+            base = present.splitlines()[0].strip().removeprefix("package:")
+            need(re.fullmatch(r"/data/app/[A-Za-z0-9_.=~/-]+/base\.apk", base), "installed_package_path_invalid")
+            same = self.device.adb("shell", "sha256sum", base, check=False).split()[:1] == [sha(self.args.apk)]
+        else:
+            same = False
+        if same:
+            return
+        limit = GUESTS[self.guest()]["install_timeout"]
+        if keep and present:
+            try:
+                self.device.adb("install", "-r", str(self.args.apk), timeout=limit)
+                return
+            except Rejected:  # Another signature. The downloads go with the old app.
+                self.report["former_app_removed"] = True
+                self.device.adb("uninstall", PACKAGE, timeout=limit)
+        self.device.adb("install", str(self.args.apk), timeout=limit)
+
     def launch(self):
         self.report["target"] = self.device.identity()
-        need(not self.device.adb("shell", "pm", "path", PACKAGE, check=False).strip(), "fresh_disposable_install_required")
-        self.device.adb("install", str(self.args.apk), timeout=GUESTS[self.guest()]["install_timeout"])
+        self.install_app()
         if self.guest() == REDROID_GUEST:
             self.grant_redroid_notification_permission()
         # The preceding environment probe is our own disposable QA app. End
@@ -2042,7 +2150,8 @@ class ActualRun:
             return None
         self.wait(idols, 600, "home_character_page_control_unavailable")
         if cast in ("panorama", "panorama-same"):
-            return self.open_panorama(cast == "panorama-same")
+            self.open_panorama(cast == "panorama-same")
+            return None if self.args.look_only else self.playing_mv()
         self.route(r"撮影\s*[・·･]\s*鑑賞|촬영\s*[・·･]\s*감상|Shooting.*Viewing|Photography", r"^(Photography|PhotoButton)$",
                    arrived=lambda snap: any(PHOTOGRAPHY_TABS in b["path"] for b in self.ui.buttons(snap)))
         # Only the Photography screen's own tab: on a slow guest the previous
@@ -2062,6 +2171,26 @@ class ActualRun:
         if cast == "film":
             return self.watch_film()
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
+        return self.playing_mv()
+
+    def record_waiting_source(self, payload, error):
+        """Journal why the export does not take the MV yet, once per change, with the picture."""
+        native = payload.get("native") if type(payload) is dict else None
+        native = native if type(native) is dict else {}
+        seen = native.get("observation")
+        seen = seen if type(seen) is dict else {}
+        fact = {key: native.get(key) for key in ("readiness_error", "selection_error", "selected_mv",
+                                                 "source_width", "source_height")}
+        fact.update({key: seen.get(key) for key in ("source_valid", "source_kind", "source_identity")})
+        fact["rejected"] = str(error)[:96]
+        facts = self.__dict__.setdefault("waiting_sources", [])
+        if len(facts) < 40 and (not facts or facts[-1] != fact):
+            facts.append(fact)
+            self.record("mv_source_waiting", dict(fact, tick=native.get("unity_ticks")))
+            self.device.screenshot(f"mv-source-waiting-{len(facts):02d}")
+
+    def playing_mv(self):
+        """Wait until the export's own observer sees a normal 3D MV that plays."""
         def scene_ready():
             # Watching a song can first ask for its data (run 11: "다운로드
             # 확인", 89 MB, over the song list); answer the game's own sheet.
@@ -2071,11 +2200,13 @@ class ActualRun:
                     return None
             except (ValueError, OSError):
                 pass
+            payload = None
             try:
                 payload = self.mp4()
                 state, obs = native_payload(payload)
                 return payload if obs["source_kind"] == "photography_3d" else None
-            except (Rejected, ValueError, OSError):
+            except (Rejected, ValueError, OSError) as error:
+                self.record_waiting_source(payload, error)
                 return None
         first = self.wait(scene_ready, 600, "actual_normal_3d_mv_not_observed")
         self.device.screenshot("real-mv-playing")
@@ -2143,18 +2274,23 @@ class ActualRun:
         self.disable_orientation_wait("true")
         self.device.scroll_to_top()
         time.sleep(15)  # The client reads the setting every few seconds.
+        if getattr(self.args, "queue_first", False):
+            return self.enqueue_and_start()
         self.configure_options()
         self.device.press_resource("mp4_queue_immediate")
         self.record("normal_direct_export_button_pressed")
 
     def enqueue_and_start(self):
         self.configure_options()
+        # A guest that stays on may have a job of a former pass in its list, which runs first.
+        before = self.mp4().get("queue", {}).get("job_count", 0)
+        need(before == 0 or getattr(self.args, "keep_data", False), "queue_not_empty_before_enqueue")
         self.device.press_resource("mp4_queue_add")
         def enqueued():
             payload = self.mp4()
             queue = payload.get("queue", {})
             need(queue.get("error_code") in ("none", "queue_not_configured"), "queue_enqueue_failed")
-            if queue.get("command_pending") is False and queue.get("job_count") == 1:
+            if queue.get("command_pending") is False and queue.get("job_count") == before + 1:
                 need(queue.get("available") is True and queue.get("running") is False,
                      "queue_snapshot_invalid")
                 return payload
@@ -2165,6 +2301,7 @@ class ActualRun:
         need(self.device.android_control(labels("mp4_queue_run"), cls="android.widget.Button", scroll=False)
              is not None, "server_menu_lost_after_enqueue")
         self.record("current_mv_queued_without_hiding_menu", queued)
+        self.device.screenshot("queued-mv")
         self.report["queue_entry_verified_without_menu_handoff"] = True
         self.device.press_resource("mp4_queue_run")
         self.record("normal_queue_export_button_pressed")
@@ -2180,6 +2317,38 @@ class ActualRun:
                     and (n.get("text") in names or n.get("content-desc") in names)]
         need(len(controls) == 1, "native_export_overlay_control_unavailable")
         self.device.touch(controls[0])
+
+    def press_overlay(self, buttons, phase):
+        # The picture under the export's screen never rests, and uiautomator waits for that (runs 52003830596 and 52012163253).
+        x, y = overlay_last_button(self.device.adb("exec-out", "screencap", binary=True), buttons)
+        self.device.adb("shell", "input", "touchscreen", "swipe", str(x), str(y), str(x), str(y), "150")
+        self.record(phase, {"x": x, "y": y})
+
+    def cancel_and_return(self):
+        """A cancelled export gives its owner's MV back with the code of a completed one, an hour earlier."""
+        self.press_overlay(2, "actual_export_overlay_cancel_pressed")  # Pause and Cancel
+        def returned():
+            payload = self.mp4()
+            state = payload.get("native") if type(payload) is dict else None
+            need(type(state) is dict and state.get("phase") not in ("failed", "completed"), "export_ended_before_cancel")
+            need(state.get("restoration_error", "none") == "none",
+                 "cancelled_export_restoration_failed_" + str(state.get("restoration_error"))[:64])
+            need(bool(self.device.adb("shell", "pidof", PACKAGE, check=False).strip()), "game_process_exited")
+            if state.get("phase") != "cancelled" or state.get("ready") is not True:
+                return None
+            try:
+                native_payload(payload)
+            except Rejected:
+                return None
+            return payload
+        self.record("cancelled_export_returned_to_the_source", self.wait(returned, 1200, "cancelled_export_did_not_return"))
+        self.device.screenshot("cancelled-export")
+        # The message covers the stage until its owner has read it.
+        self.press_overlay(1, "actual_export_overlay_dismiss_pressed")
+        for number in range(CANCEL_LOOKS):
+            self.device.screenshot(f"after-cancel-{number:02}")
+            time.sleep(GUEST_LOOK_SECONDS)
+        self.report["cancelled_export_returned_to_the_source"] = True
 
     def exercise_export_pause(self):
         # Exercise the shipping native overlay, keeping Unity's Activity and
@@ -2238,10 +2407,16 @@ class ActualRun:
                     # its disposable MV had then ended (source unavailable) and the driver left
                     # before the file was complete. The fresh pipeline's own phases are followed
                     # without a selected source, and a completed movie is kept first.
+                    # A job of the list opens its MV before the export itself begins (run 52016556979).
+                    queue = payload.get("queue") if type(payload) is dict else None
+                    opening = (type(queue) is dict and queue.get("running") is True and queue.get("phase") == "replaying"
+                               and fresh_pipeline(state) and state.get("phase") == "idle")
+                    if opening:
+                        need(queue.get("error_code") == "none", "queue_job_did_not_open")
                     fresh_phase = fresh_pipeline(state) and state.get("phase") in ("rendering", "finishing", "completed")
                     if (str(error) not in ("normal_3d_source_unavailable", "source_observation_invalid")
                             or type(state) is not dict
-                            or (state.get("phase") not in PREPARING_PHASES and not fresh_phase)):
+                            or (state.get("phase") not in PREPARING_PHASES and not fresh_phase and not opening)):
                         if type(state) is dict and state.get("phase") == "failed":
                             self.salvage_movie(state)
                             need(False, "native_export_failed_" + str(state.get("error_code", "unknown")))
@@ -2310,9 +2485,13 @@ class ActualRun:
                     else:
                         previous_tick = validate_running(payload, previous_tick)
                     observed_running = True
-                    if getattr(self.args, "start_only", False) and state.get("frames", 0) >= 60:
+                    if getattr(self.args, "start_only", False) and state.get("frames", 0) >= START_FRAMES:
                         self.record("export_renders_frames", payload)
+                        self.salvage_movie(state, ".partial.mp4", "partial-actual-game.mp4")
+                        self.device.screenshot("export-started")
                         self.capture_mp4_diagnostics("export_started", force=True)
+                        if getattr(self.args, "cancel_started", False):
+                            self.cancel_and_return()
                         return None, baseline
                     if fresh_pipeline(state):
                         # No acquired-source baseline and no pause exercise exist for the fresh
@@ -2346,28 +2525,29 @@ class ActualRun:
             stalls = 0
         raise Rejected("actual_full_export_timeout")
 
-    def salvage_movie(self, state):
-        """Best-effort copy of the just completed export into the movie evidence folder."""
+    def salvage_movie(self, state, suffix=".mp4", name="salvaged-before-verdict-actual-game.mp4"):
+        """Best-effort copy of the export into the movie evidence folder; a running one has no index yet."""
         try:
             identifier = state.get("export_id")
             if type(identifier) is not str or not HEX32.fullmatch(identifier):
                 raise Rejected("salvage_export_identity_invalid")
-            raw = self.device.adb("exec-out", "run-as", PACKAGE, "find", "files", "-type", "f", "-name", identifier + ".mp4")
+            raw = self.device.adb("exec-out", "run-as", PACKAGE, "find", "files", "-type", "f", "-name", identifier + suffix)
             paths = [line for line in raw.splitlines() if line.strip()]
             need(len(paths) == 1, "salvage_source_not_unique")
             path = PurePosixPath(paths[0])
             need(path.parts[0] == "files" and all(p not in (".", "..") for p in path.parts)
-                 and path.name == identifier + ".mp4", "salvage_source_path_invalid")
+                 and path.name == identifier + suffix, "salvage_source_path_invalid")
             size = self.device.adb("exec-out", "run-as", PACKAGE, "stat", "-c", "%s", str(path)).strip()
             need(size.isdigit() and 1 <= int(size) <= MAX_MOVIE, "salvage_size_out_of_bounds")
             folder = self.proof.parent / "video"
             folder.mkdir(exist_ok=True)
-            movie = folder / "salvaged-before-verdict-actual-game.mp4"
+            movie = folder / name
             with movie.open("wb") as output:
                 result = subprocess.run(self.device.base + ["exec-out", "run-as", PACKAGE, "cat", str(path)],
                                         stdout=output, stderr=subprocess.PIPE, timeout=300)
-            need(result.returncode == 0 and movie.stat().st_size == int(size), "salvage_transfer_failed")
-            self.report["movie_salvaged_before_verdict"] = {"bytes": int(size), "sha256": sha(movie)}
+            grown = movie.stat().st_size
+            need(result.returncode == 0 and (grown == int(size) or suffix != ".mp4" and grown > int(size)), "salvage_transfer_failed")
+            self.report["movie_salvaged_before_verdict"] = {"bytes": grown, "sha256": sha(movie)}
         except Exception as error:  # never let the salvage itself end the run
             self.report["movie_salvage_error"] = str(error)[:200]
 
@@ -2526,8 +2706,12 @@ class ActualRun:
     def run(self):
         try:
             need(HEX40.fullmatch(self.args.source_commit), "exact_source_commit_required")
-            need(subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-                 == self.args.source_commit, "runtime_source_checkout_differs")
+            head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+            if getattr(self.args, "keep_data", False) is True:
+                # A pass on a guest that stayed on may use a newer driver with the same app.
+                self.report.update(installed_over_former_app=True, driver_commit=head)
+            else:
+                need(head == self.args.source_commit, "runtime_source_checkout_differs")
             evidence = json.loads(self.args.qa_evidence.read_bytes())
             verified_observer_manifest(evidence)
             marker = evidence.get("qa_ui", {})
@@ -2628,7 +2812,7 @@ def main():
     parser.add_argument("--guest", choices=tuple(GUESTS), default=TRANSLATED_GUEST,
                         help="translated-emulator (default, official API35 ARM-translation emulator) or redroid "
                              "(native ARM64 container on a loopback adb serial; separate evidence scope)")
-    parser.add_argument("--song-label", default="Bittersweet Echo")
+    parser.add_argument("--song-label", default=DEFAULT_SONG)
     parser.add_argument("--fps", type=int, choices=(30, 60), default=30)
     parser.add_argument("--width", type=int, default=256)
     parser.add_argument("--height", type=int, default=144)
@@ -2648,7 +2832,13 @@ def main():
                         help="QA ONLY: select the app's own custom 3D render scale before Start (slow software GPU)")
     parser.add_argument("--guest-cast", choices=tuple(GUEST_CASTS),
                         help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
-    parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 60 frames")
+    parser.add_argument("--panorama-camera", choices=PANORAMA_CAMERAS[1:], help="open the 360 LIVE with this camera instead of its own work")
+    parser.add_argument("--keep-data", action="store_true",
+                        help="QA ONLY: play on a guest that already has the app and its downloads; the app is installed "
+                             "over the old one. For finding faults, never the check of a release")
+    parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 90 frames; they are kept without an index")
+    parser.add_argument("--queue-first", action="store_true", help="add the MV to the list and run that, instead of the immediate export")
+    parser.add_argument("--cancel-started", action="store_true", help="with --start-only: then cancel, and wait for the MV that was open before")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
     parser.add_argument("--master-dir", type=Path, help="server master-json directory for the fixture")
@@ -2656,12 +2846,13 @@ def main():
     need(16 <= args.width <= 4096 and 16 <= args.height <= 4096 and not args.width % 2 and not args.height % 2,
          "requested_render_geometry_invalid")
     need(1 <= len(args.song_label) <= 128 and not any(ord(c) < 32 for c in args.song_label), "song_label_invalid")
+    need(args.start_only or not args.cancel_started, "cancel_needs_start_only")
     need(1 <= args.startup_timeout <= 3600 and 1 <= args.export_timeout <= 18000, "driver_deadline_invalid")
     need(not (args.viewing_mode and args.prepare_completed_opening), "viewing_mode_and_fixture_are_exclusive")
     need(not args.guest_cast or args.viewing_mode and args.descriptor_set is not None
          and args.descriptor_set.is_file(), "guest_cast_needs_viewing_mode_and_descriptor_set")
     need(args.guest_cast or not args.look_only, "look_only_needs_guest_cast")
-    need(args.guest_cast not in ("panorama", "panorama-same", "film") or args.look_only, "cast_has_no_export")
+    need(args.guest_cast not in ("panorama-same", "film") or args.look_only, "cast_has_no_export")
     if args.prepare_completed_opening:
         need(args.descriptor_set is not None and args.descriptor_set.is_file() and args.master_dir is not None
              and all((args.master_dir / name).is_file() for name in FIXTURE_TABLES), "profile_fixture_inputs_required")

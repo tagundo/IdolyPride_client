@@ -174,9 +174,14 @@ def test_actual_host_selection_lifetime_and_native_mode_are_strict(host_binary, 
 
 def test_photography_replacement_restores_shader_before_original_or_data_replacement():
     bridge=(NATIVE/'bridge.cpp').read_text()
-    for signature,original in (("Mp4UniTask mp4_photography_initialize_hook(","mp4_photography_initialize_original("),
-                               ("Mp4UniTask mp4_photography_player_initialize_hook(","mp4_photography_player_initialize_original(")):
-        body=function(bridge,signature)
-        assert body.index('mp4_scene_will_change(self)')<body.index('observe_source_will_change(self)')<body.index(original)
-    body=function(bridge,'Mp4UniTask mp4_photography_player_initialize_hook(')
+    # The ordinary Photography MV and the 360 LIVE share what happens before each original.
+    assert 'mp4_scene_will_change(self)' in function(bridge,'void mp4_photography_source_changes(')
+    for name,what in (("initialize","root"),("player_initialize","player")):
+        shared=f"mp4_photography_{what}_initializing("
+        for scene in ("photography","panorama"):
+            body=function(bridge,f"Mp4UniTask mp4_{scene}_{name}_hook(")
+            assert body.index(shared)<body.index(f"mp4_{scene}_{name}_original(")
+        body=function(bridge,"void "+shared)
+        assert body.index('mp4_photography_source_changes(self)')<body.index('observe_source_will_change(self)')
+    body=function(bridge,'void mp4_photography_player_initializing(')
     assert body.index('observe_source_will_change(self)')<body.index('mp4_normalize_photography_descriptors(data)')

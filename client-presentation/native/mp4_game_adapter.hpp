@@ -48,7 +48,8 @@ struct Layout {
     size_t brain_update_mode=0x30,brain_blend_update_mode=0x34,
         player_binder=0x58,binder_actors=0x40,actor_animation_player=0x20,animation_player_graph=0x28,
         presenter_player=0xe0, player_director_controller=0x38,
-        photo_root_mode=0x30,photo_mode_player=0x20,photo_mode_data=0x30,player_built=0x70,
+        photo_root_mode=0x30,photo_mode_player=0x20,photo_mode_data=0x30,
+        panorama_player=0x30,panorama_data=0x80,player_built=0x70,
         player_duration=0x20, player_bgm_source=0x28, player_voice_source=0x30,
         controller_master=0x20, controller_directors=0x28, camera_main=0x50, camera_captured=0xa0,
         wrapper_texture=0x10, wrapper_identifier=0x18, pass_identifier=0x88,
@@ -99,6 +100,7 @@ struct Api {
     void* (*director_get_asset)(void*,Method*)=nullptr;
     double (*director_get_time)(void*,Method*)=nullptr;
     double (*director_get_duration)(void*,Method*)=nullptr;
+    int32_t (*director_get_wrap)(void*,Method*)=nullptr;
     int32_t (*director_get_mode)(void*,Method*)=nullptr;
     void (*director_set_mode)(void*,int32_t,Method*)=nullptr;
     void (*director_set_time)(void*,double,Method*)=nullptr;
@@ -160,7 +162,7 @@ inline idoly_mp4_timeline_camera::Api timeline_camera_api(const Api& api) {
 inline idoly_mp4_timeline_audio::Api timeline_audio_api(const Api& api) {
     return {timeline_camera_api(api),api.track_get_clips,api.object_get_name,api.string_utf8,
         api.director_get_reference,api.component_game_object,api.track_muted_hierarchy,
-        api.director_get_duration,api.active_enabled};
+        api.director_get_duration,api.active_enabled,api.director_get_wrap};
 }
 inline idoly_mp4_timeline_audio::Layout timeline_audio_layout(const Layout& layout) {
     idoly_mp4_timeline_audio::Layout output{};
@@ -353,8 +355,9 @@ public:
     // null while its graph owns the audible clip position.
     bool selected_audio_output(void* source)const{
         if(!source||!source_identity_current()||!api_.director_get_binding)return false;
-        if(source!=get(bgm_source_)&&source!=get(voice_source_))return false;
+        const bool named=source==get(bgm_source_)||source==get(voice_source_);
         for(size_t i=0;i<audio_scope_count_;++i){const auto& track=audio_scope_[i];
+            if(!named&&std::strcmp(track.name,idoly_mp4_timeline_audio::own_track))continue;
             void* director=get(track.director);void* asset=get(track.asset);void* key=get(track.track);
             if(!director||!asset||!key||api_.director_get_asset(director,nullptr)!=asset)return false;
             if(api_.director_get_binding(director,key,nullptr)==source)return source_identity_current();
@@ -427,7 +430,7 @@ private:
     Result fail(Result code,const char* message) { error_=message;return code; }
     bool valid_api() const;
     Result snapshot_selected(Snapshot& output);
-    Result append_track(void* track,const char* track_name,AudioProgram& output,float mixer_gain=1);
+    Result append_track(void* track,const char* track_name,void* source,AudioProgram& output,float mixer_gain=1);
     Result collect_audio_tracks(void* timeline,double duration,AudioProgram& output);
     void drop_audio_scope();
     bool audio_scope_current(void* timeline) const;
@@ -514,7 +517,8 @@ inline bool GameAdapter::valid_api() const {
 }
 inline void GameAdapter::observe_presenter(void* value) {
     const SceneKind kind=type(value,"Solis.OutGame.LivePlayerScreenPresenter")?SceneKind::out_game
-        :type(value,"Solis.Photography.PhotographyLivePresenter")?SceneKind::photography:SceneKind::none;
+        :type(value,"Solis.Photography.PhotographyLivePresenter")||type(value,"Solis.Photography.Photography360LiveControlPresenter")
+            ?SceneKind::photography:SceneKind::none;
     if(!value||kind==SceneKind::none)return;
     if(manual_&&(get(presenter_)!=value||scene_kind_!=kind)){
         release_shader_lease();
@@ -528,7 +532,8 @@ inline void GameAdapter::observe_presenter_ended(void* value) {
     // retains its Built player, transition and enabled component hierarchy.
     // A retained wrapper is therefore not evidence that its MV is still open.
     if(!value||get(presenter_)!=value)return;
-    const bool photography=scene_kind_==SceneKind::photography&&type(value,"Solis.Photography.PhotographyLivePresenter");
+    const bool photography=scene_kind_==SceneKind::photography&&(type(value,"Solis.Photography.PhotographyLivePresenter")
+        ||type(value,"Solis.Photography.Photography360LiveControlPresenter"));
     const bool ordinary=scene_kind_==SceneKind::out_game&&type(value,"Solis.OutGame.LivePlayerScreenPresenter");
     if(!photography&&!ordinary)return;
     invalidate_owned_scene(value);
@@ -571,6 +576,22 @@ inline void* GameAdapter::resolve_selected_player(bool require_ready,void** mode
         void* player=field<void*>(owner,layout_.presenter_player);
         return type(player,"Solis.Common.SolisLivePlayer")&&live(player)?player:reject("selected_mv_not_loaded");
     }
+    if(scene_kind_==SceneKind::photography&&type(owner,"Solis.Photography.Photography360LiveControlPresenter")){
+        // A 360 LIVE plays 3D MVs only, and its presenter holds the player and
+        // the transition itself. There is no mode between them.
+        void* transition=field<void*>(owner,layout_.panorama_data);
+        if(!type(transition,"Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData"))
+            return reject("selected_photography_data_not_loaded");
+        if(!api_.active_enabled)return reject("photography_scene_api_unavailable");
+        void* player=field<void*>(owner,layout_.panorama_player);
+        if(!type(player,"Solis.Common.Photography.Photography360Live3DPresenter")||!live(player))
+            return reject("selected_photography_3d_not_loaded");
+        if(require_ready&&(field<uint8_t>(player,layout_.player_built)!=1||!api_.active_enabled(owner,nullptr)
+            ||!api_.active_enabled(player,nullptr)))return reject("selected_photography_3d_not_built");
+        if(mode)*mode=owner;
+        if(data)*data=transition;
+        return player;
+    }
     if(scene_kind_!=SceneKind::photography||!type(owner,"Solis.Photography.PhotographyLivePresenter"))
         return reject("selected_presenter_missing");
     void* selected_mode=field<void*>(owner,layout_.photo_root_mode);
@@ -596,7 +617,7 @@ inline void* GameAdapter::resolve_selected_player(bool require_ready,void** mode
     if(data)*data=selected_data;
     return player;
 }
-inline Result GameAdapter::append_track(void* track,const char* track_name,AudioProgram& output,float mixer_gain) {
+inline Result GameAdapter::append_track(void* track,const char* track_name,void* source,AudioProgram& output,float mixer_gain) {
     void* props=field<void*>(track,layout_.audio_track_properties);
     if(!type(props,"UnityEngine.Timeline.AudioMixerProperties"))return fail(Result::invalid,"invalid_audio_track_properties");
     const float gain=field<float>(props,layout_.properties_gain);
@@ -604,7 +625,6 @@ inline Result GameAdapter::append_track(void* track,const char* track_name,Audio
     if(!std::isfinite(gain)||gain<0||gain>16||!std::isfinite(pan)||!std::isfinite(spatial))
         return fail(Result::unsupported,"unsupported_audio_mixer_values");
     const bool muted=api_.track_muted_hierarchy?api_.track_muted_hierarchy(track,nullptr):field<uint8_t>(track,layout_.track_muted)!=0;
-    void* source=get(std::strcmp(track_name,"BGM")==0?bgm_source_:voice_source_);
     const float source_gain=source?api_.audio_source_get_volume(source,nullptr):0;
     if(!std::isfinite(source_gain)||source_gain<0||source_gain>1)return fail(Result::invalid,"invalid_source_gain");
     // A verified silent track contributes no samples. Its clip may be an
@@ -728,7 +748,10 @@ inline Result GameAdapter::collect_audio_tracks(void* timeline,double duration,A
         if(!keep(scope.director,ref.director)||!keep(scope.asset,asset)||!keep(scope.track,ref.track))
             return fail(Result::failed,"selected_audio_scope_handle_failed");
         void* source=api_.director_get_binding(ref.director,ref.track,nullptr);
-        if(complete_audio_&&source!=get(std::strcmp(ref.name,"BGM")==0?bgm_source_:voice_source_))
+        // No song has a track of another name without its own source.
+        const bool own=!std::strcmp(ref.name,idoly_mp4_timeline_audio::own_track);
+        void* expected=own?source:get(std::strcmp(ref.name,"BGM")==0?bgm_source_:voice_source_);
+        if(complete_audio_&&(source!=expected||(own&&!source)))
             return fail(Result::unsupported,"selected_audio_binding_mismatch");
         scope.mixer_gain=1;
         if(complete_audio_){
@@ -745,7 +768,7 @@ inline Result GameAdapter::collect_audio_tracks(void* timeline,double duration,A
         else drop(scope.source); // Explicitly unbound is different from a lost retained source.
         if(api_.director_get_binding(ref.director,ref.track,nullptr)!=source)
             return fail(Result::stale,"selected_audio_binding_changed");
-        const Result appended=append_track(ref.track,ref.name,output,scope.mixer_gain);
+        const Result appended=append_track(ref.track,ref.name,expected,output,scope.mixer_gain);
         if(appended!=Result::ok)return appended;
     }
     return output.count?Result::ok:fail(Result::unsupported,"selected_music_not_found");

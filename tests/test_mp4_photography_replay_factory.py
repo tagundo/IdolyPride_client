@@ -40,6 +40,7 @@ std::map<uint32_t,Object*> handles;
 uint32_t serial=1;
 Class *actor_class,*transition_class,*screen_class,*base_class,*list_class,*array_class,*string_class;
 Class *stage_class,*music_class,*costume_class,*hair_class,*tree_class,*wrong_class;
+Class *panorama_class,*panorama_music_class,*panorama_stage_class;
 Class *stage_master_class,*music_master_class,*costume_master_class,*hair_master_class;
 Field* actor_list_field;
 Object *stage_master_object,*music_master_object,*costume_master_object,*hair_master_object;
@@ -47,6 +48,7 @@ Object *stage_rows_object,*music_rows_object,*stage_row,*music_row;
 std::map<std::string,Object*> costumes,hairs;
 int allocation_fail=-1,retain_fail=-1;
 int allocations=0,retains=0,list_constructor_calls=0,list_add_calls=0,transition_calls=0,screen_calls=0,tree_calls=0;
+int panorama_calls=0,last_camera=-1,last_position=-1;bool panorama_unlocked=false,panorama_wrong_stage=false,panorama_trimmed_id=false;
 int last_stage_sort=-1,last_music_sort=-1,display_mode=0;
 bool fail_stage_master=false,fail_music_master=false,fail_costume_master=false,fail_hair_master=false;
 bool fallback_hair=false,throw_actor=false,throw_list_ctor=false,throw_list_add=false,throw_transition=false,throw_tree=false;
@@ -112,7 +114,7 @@ void actor_ctor(void* p,void* c,void* h,Method* m){assert(!m);Object* actor=stat
 void* actor_costume_id(void* p,Method* m){assert(!m);return managed_id(read<Object*>(static_cast<Object*>(p),0x10));}
 void* actor_hair_id(void* p,Method* m){assert(!m);return managed_id(read<Object*>(static_cast<Object*>(p),0x18));}
 void construct_transition(Object* self,Object* stage,Object* music,Object* actors,bool preview,bool screen,bool original){
-    collect();assert(self->alive&&stage->alive&&music->alive&&actors->alive);assert(stage==stage_row&&music==music_row);if(throw_transition)throw std::runtime_error("transition ctor");
+    collect();assert(self->alive&&stage->alive&&music->alive&&actors->alive);assert(panorama_calls||(stage==stage_row&&music==music_row));if(throw_transition)throw std::runtime_error("transition ctor");
     last_preview=preview;last_original=original;ref(self,0x68,stage);ref(self,0x70,music);ref(self,0x40,actors);write<uint8_t>(self,0x10,preview);write<uint8_t>(self,0x28,display_mode==4);if(screen)write<uint8_t>(self,0x80,original);
     Object* display=allocate(list_class);if(!display)throw std::runtime_error("display allocation");ref(self,0x48,display);initialize_list(display);
     const int n=count(actors);for(int i=0;i<n-(display_mode==1?1:0);++i)append(display,item(actors,display_mode==2?n-i-1:i));
@@ -120,13 +122,22 @@ void construct_transition(Object* self,Object* stage,Object* music,Object* actor
 }
 void transition_ctor(void* p,void* s,void* m,void* a,bool preview,Method* mi){assert(!mi&&object_class(p)==transition_class);++transition_calls;construct_transition(static_cast<Object*>(p),static_cast<Object*>(s),static_cast<Object*>(m),static_cast<Object*>(a),preview,false,false);}
 void screen_ctor(void* p,void* s,void* m,void* a,bool preview,bool original,Method* mi){assert(!mi&&object_class(p)==screen_class);++screen_calls;construct_transition(static_cast<Object*>(p),static_cast<Object*>(s),static_cast<Object*>(m),static_cast<Object*>(a),preview,true,original);}
+void panorama_music_ctor(void* p,Method* m){assert(!m&&object_class(p)==panorama_music_class);auto* o=static_cast<Object*>(p);for(size_t at:{0x18,0x20,0x38})ref(o,at,static_cast<Object*>(new_string("")));}
+template<size_t at>void panorama_set(void* p,void* v,Method* m){assert(!m&&object_class(p)==panorama_music_class);collect();auto* value=static_cast<Object*>(v);assert(value->alive&&object_class(value)==string_class);if(panorama_trimmed_id&&at==0x20)value=static_cast<Object*>(new_string("other"));ref(static_cast<Object*>(p),at,value);}
+void panorama_set_unlocked(void* p,bool v,Method* m){assert(!m&&object_class(p)==panorama_music_class);panorama_unlocked=v;}
+void* panorama_stage(void* p,Method* m){assert(!m&&object_class(p)==panorama_music_class);collect();auto* music=static_cast<Object*>(p);assert(music->alive);Object* o=allocate(panorama_wrong_stage?wrong_class:panorama_stage_class);if(!o)return nullptr;ref(o,0x10,music);return o;}
+void panorama_ctor(void* p,void* s,void* m,void* a,int32_t camera,void* idol,int32_t position,bool preview,bool original,bool sheet,Method* mi){
+    assert(!mi&&!idol&&!sheet&&object_class(p)==panorama_class&&object_class(s)==panorama_stage_class&&object_class(m)==panorama_music_class);
+    ++panorama_calls;last_camera=camera;last_position=position;construct_transition(static_cast<Object*>(p),static_cast<Object*>(s),static_cast<Object*>(m),static_cast<Object*>(a),preview,true,original);
+}
 void* create_tree(void* p,Method* m){assert(!m);Object* trans=static_cast<Object*>(p);collect();assert(trans->alive);++tree_calls;if(throw_tree)throw std::runtime_error("tree");Object* tree=allocate(bad_tree_class?wrong_class:tree_class);if(tree)ref(tree,0x10,trans);return tree;}
 Calls calls(){Calls a{};auto& m=a.managed;m.object_class=object_class;m.class_name=class_name;m.class_namespace=class_namespace;m.class_parent=class_parent;m.field=find_field;m.field_type=field_type;m.class_from_type=class_from_type;m.object_new=object_new;m.method=method;m.strong_new=retain;m.target=target;m.release=release;
-    a.new_string=new_string;a.string_utf8=string_utf8;a.stage_master=stage_master;a.music_master=music_master;a.costume_master=costume_master;a.hair_master=hair_master;a.stage_rows=stage_rows;a.music_rows=music_rows;a.find_costume=find_costume;a.find_hair=find_hair;a.actor_ctor=actor_ctor;a.actor_costume_id=actor_costume_id;a.actor_hair_id=actor_hair_id;a.transition_ctor=transition_ctor;a.screen_transition_ctor=screen_ctor;a.expected_list_ctor=reinterpret_cast<uintptr_t>(original_list_ctor);a.expected_list_add=reinterpret_cast<uintptr_t>(original_list_add);a.stage_sort=7;a.music_sort=9;return a;}
-Classes types(){return {actor_class,transition_class,screen_class};}
+    a.new_string=new_string;a.string_utf8=string_utf8;a.stage_master=stage_master;a.music_master=music_master;a.costume_master=costume_master;a.hair_master=hair_master;a.stage_rows=stage_rows;a.music_rows=music_rows;a.find_costume=find_costume;a.find_hair=find_hair;a.actor_ctor=actor_ctor;a.actor_costume_id=actor_costume_id;a.actor_hair_id=actor_hair_id;a.transition_ctor=transition_ctor;a.screen_transition_ctor=screen_ctor;a.panorama_music_ctor=panorama_music_ctor;a.panorama_set_music=panorama_set<0x18>;a.panorama_set_stage=panorama_set<0x20>;a.panorama_set_asset=panorama_set<0x38>;a.panorama_set_unlocked=panorama_set_unlocked;a.panorama_stage=panorama_stage;a.panorama_transition_ctor=panorama_ctor;a.expected_list_ctor=reinterpret_cast<uintptr_t>(original_list_ctor);a.expected_list_add=reinterpret_cast<uintptr_t>(original_list_add);a.stage_sort=7;a.music_sort=9;return a;}
+Classes types(){return {actor_class,transition_class,screen_class,panorama_music_class,panorama_class};}
 Object* make_row(Class* type,const char* name){Object* row=permanent(type);Object* text=static_cast<Object*>(new_string(name));assert(text);ref(row,0x18,text);return row;}
 void setup(){
     actor_class=klass("Solis.Common.Data","ActorCostume");base_class=klass("Solis.Photography.Data","AbstPhotographyTransitionData");transition_class=klass("Solis.Photography.Data","PhotographyLiveTransitionData",base_class);screen_class=klass("Solis.Photography.Data","PhotographyLiveScreenTransitionData",transition_class);
+    panorama_class=klass("Solis.OutGame","PanoramaPhotographyLiveScreenTransitionData",screen_class);panorama_music_class=klass("Solis.Common.Proto.Api","PhotoPanoramaMusic");panorama_stage_class=klass("Solis.Common.Proto.Api","PhotoPanoramaStage");
     list_class=klass("System.Collections.Generic","List`1");array_class=klass("Test","ReferenceArray");string_class=klass("System","String");wrong_class=klass("Test","WrongClass");tree_class=klass("Qua.UI","TransitionTree");
     stage_class=klass("Solis.Common.Proto.Master","PhotoQuestStage");music_class=klass("Solis.Common.Proto.Master","PhotoQuestMusic");costume_class=klass("Solis.Common.Proto.Master","Costume");hair_class=klass("Solis.Common.Proto.Master","Hair");
     stage_master_class=klass("Solis.Common.Master","PhotoQuestStageMaster");music_master_class=klass("Solis.Common.Master","PhotoQuestMusicMaster");costume_master_class=klass("Solis.Common.Master","CostumeMaster");hair_master_class=klass("Solis.Common.Master","HairMaster");
@@ -150,6 +161,30 @@ void positive(const std::string& mode){
         collect();assert(tree->alive&&trans->alive&&display->alive&&item(display,0)->alive); // only owned tree roots this new graph
     }
     no_roots();
+}
+idoly_mp4_queue::PhotoSelection panorama_selection(){auto p=selection();p.source_kind=2;p.screen_transition=1;std::strcpy(p.music_id,"music-only-here");std::strcpy(p.stage_id,"stage-only-here");p.camera.type=1;p.camera.index=3;p.camera.target=1;return p;}
+// The music and the stage of a 360 LIVE are in no master; the original gets
+// objects like those of the server's answer.
+void panorama(const std::string& mode){
+    {
+        Factory f;assert(f.configure(calls(),types()));auto p=panorama_selection();const char* error=nullptr;
+        if(mode=="auto"){p.camera={};p.camera.type=5;}
+        else if(mode=="camera"){p.camera.type=0;error="photography_selection_invalid";}
+        else if(mode=="stage"){panorama_wrong_stage=true;error="photography_stage_not_found";}
+        else if(mode=="id"){panorama_trimmed_id=true;error="photography_panorama_music_changed";}
+        else if(mode=="missing-api"){Calls a=calls();a.panorama_stage=nullptr;assert(!f.configure(a,types()));error="photography_factory_unavailable";}
+        else if(mode=="missing-class"){Classes t=types();t.panorama_music=wrong_class;assert(!f.configure(calls(),t)&&!std::strcmp(f.error(),"photography_factory_class_mismatch"));error="photography_factory_unavailable";}
+        if(error){failed(f,p,error);return;}
+        Object* made=static_cast<Object*>(f.build_transition(p));assert(made&&made->alive&&handles.size()==1&&object_class(made)==panorama_class);
+        assert(panorama_calls==1&&!transition_calls&&!screen_calls&&panorama_unlocked&&last_camera==p.camera.type&&last_position==(mode=="auto"?0:3));
+        Object* music=read<Object*>(made,0x70);collect();assert(music->alive&&read<Object*>(music,0x18)->value=="music-only-here"&&read<Object*>(music,0x20)->value=="stage-only-here"&&read<Object*>(music,0x38)->value.empty());
+        assert(count(read<Object*>(made,0x48))==2&&id(read<Object*>(item(read<Object*>(made,0x48),0),0x10))=="costume-2");
+    }
+    no_roots();
+    if(mode!="auto")return;
+    int allocation_total=0,retain_total=0;{Factory f;assert(f.configure(calls(),types()));int a=allocations,r=retains;assert(f.build_transition(panorama_selection()));allocation_total=allocations-a;retain_total=retains-r;}
+    for(int i=0;i<retain_total;++i){Factory f;assert(f.configure(calls(),types()));retain_fail=i;assert(!f.build_transition(panorama_selection()));retain_fail=-1;assert(handles.empty());}
+    assert(allocation_total>0);
 }
 void lifetime(){
     Object* old=nullptr;{
@@ -182,7 +217,7 @@ void transient_lookup_lifetime(){
     assert(handles.empty()&&!tree->alive&&!selected_stage->alive&&!selected_music->alive);
 }
 void invalid_selection(const std::string& mode){Factory f;assert(f.configure(calls(),types()));auto p=selection();const char* error="photography_selection_invalid";
-    if(mode=="unsupported"){p.source_kind=2;error="photography_source_kind_unsupported";}else if(mode=="zero-actors")p.actor_count=0;else if(mode=="many-actors")p.actor_count=33;else if(mode=="preview")p.is_preview=2;else if(mode=="original")p.is_original=2;else if(mode=="base-original")p.is_original=1;else if(mode=="screen")p.screen_transition=2;else if(mode=="empty-stage")p.stage_id[0]=0;else if(mode=="unterminated-music")std::memset(p.music_id,'x',sizeof p.music_id);else if(mode=="empty-costume"){p.actors[1].costume_id[0]=0;error="photography_actor_selection_invalid";}else assert(false);
+    if(mode=="unsupported"){p.source_kind=3;error="photography_source_kind_unsupported";}else if(mode=="zero-actors")p.actor_count=0;else if(mode=="many-actors")p.actor_count=33;else if(mode=="preview")p.is_preview=2;else if(mode=="original")p.is_original=2;else if(mode=="base-original")p.is_original=1;else if(mode=="screen")p.screen_transition=2;else if(mode=="empty-stage")p.stage_id[0]=0;else if(mode=="unterminated-music")std::memset(p.music_id,'x',sizeof p.music_id);else if(mode=="empty-costume"){p.actors[1].costume_id[0]=0;error="photography_actor_selection_invalid";}else assert(false);
     failed(f,p,error);assert(tree_calls==0);
 }
 void lookup(const std::string& mode){Factory f;assert(f.configure(calls(),types()));auto p=selection();const char* error="photography_stage_not_found";
@@ -205,7 +240,7 @@ void metadata(const std::string& mode){Factory f;Calls a=calls();Classes t=types
     if(mode=="missing-api")a.managed.strong_new=nullptr;else if(mode=="wrong-actor"){t.actor=wrong_class;error="photography_factory_class_mismatch";}else if(mode=="wrong-list-type"){actor_list_field->type.klass=wrong_class;error="photography_actor_list_type_mismatch";}else if(mode=="bad-ctor-pin"){a.expected_list_ctor++;error="photography_actor_list_methods_unverified";}else if(mode=="bad-add-pin"){a.expected_list_add=0;error="photography_actor_list_methods_unverified";}else if(mode=="metadata-exception"){throw_metadata=true;error="photography_factory_metadata_exception";}else if(mode=="missing-field"){actor_list_field->name="WrongField";error="photography_actor_list_type_mismatch";}else assert(false);
     assert(!f.configure(a,t));assert(!std::strcmp(f.error(),error));assert(!f.build_transition(selection())&&!std::strcmp(f.error(),"photography_factory_unavailable"));assert(handles.empty());
 }
-int main(int argc,char** argv){assert(argc==3);setup();const std::string group=argv[1],mode=argv[2];if(group=="positive")positive(mode);else if(group=="lifetime")lifetime();else if(group=="transient-lifetime")transient_lookup_lifetime();else if(group=="selection")invalid_selection(mode);else if(group=="lookup")lookup(mode);else if(group=="construction")construction(mode);else if(group=="failures")failures();else if(group=="metadata")metadata(mode);else assert(false);no_roots();}
+int main(int argc,char** argv){assert(argc==3);setup();const std::string group=argv[1],mode=argv[2];if(group=="positive")positive(mode);else if(group=="panorama")panorama(mode);else if(group=="lifetime")lifetime();else if(group=="transient-lifetime")transient_lookup_lifetime();else if(group=="selection")invalid_selection(mode);else if(group=="lookup")lookup(mode);else if(group=="construction")construction(mode);else if(group=="failures")failures();else if(group=="metadata")metadata(mode);else assert(false);no_roots();}
 '''
 
 
@@ -231,6 +266,7 @@ def photo_factory_binary(tmp_path_factory):
 
 
 SCENARIOS = {
+    "panorama": ["stage-camera", "auto", "camera", "stage", "id", "missing-api", "missing-class"],
     "positive": ["base", "screen-false", "screen-original"],
     "lifetime": ["owned-tree"],
     "transient-lifetime": ["retained-before-master-and-list-release"],

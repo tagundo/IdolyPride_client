@@ -110,7 +110,7 @@ def test_probe_never_blocks_the_game_and_both_use_the_explicit_redroid_guest():
     assert "continue-on-error" not in game and "timeout-minutes: 240" in game
     assert 'run_actual_mv_export_qa.py --guest redroid --serial "$REDROID_SERIAL"' in game
     assert "--fps '${{ matrix.fps }}' --width '${{ matrix.width }}' --height '${{ matrix.height }}'" in game
-    assert "--startup-timeout 3600 --export-timeout 9600 ${{ matrix.extra }}" in game
+    assert "--startup-timeout 3600 --export-timeout 14400 ${{ matrix.extra }}" in game
 
 
 def test_environment_evidence_and_bounded_redacted_logs_are_always_retained():
@@ -138,7 +138,7 @@ def test_workflow_is_valid_yaml_when_a_parser_is_available():
     data = yaml.safe_load(text())
     triggers = data[True]
     assert triggers["push"]["branches"] == ["ccr-135ccacf-oukoym"]
-    assert set(data["jobs"]) == {"current-input", "actual-game-redroid", "game-was-played"}
+    assert set(data["jobs"]) == {"current-input", "bench-request", "actual-game-redroid", "game-was-played"}
     assert data["jobs"]["actual-game-redroid"]["runs-on"] == "ubuntu-24.04-arm"
     assert triggers["workflow_dispatch"]["inputs"]["gapps"] == {
         "description": "Google Play services in the guest (QA environment only; the game is unchanged)",
@@ -398,12 +398,12 @@ def test_game_step_prepares_the_completed_opening_fixture_and_the_x86_workflow_d
     game = runtime[runtime.index("id: game"):runtime.index("Collect bounded container")]
     command = game[game.index("python -B tools/run_actual_mv_export_qa.py"):]
     setup = game[game.index('case "$PROFILE_SETUP" in'):game.index("esac")]
-    assert '"${SETUP[@]}" --no-orientation-wait --render-scale 0.5' in command and "viewing-mode) SETUP=(--viewing-mode)" in setup
+    assert '--no-orientation-wait --render-scale 0.5 "${SETUP[@]}"' in command and "viewing-mode) SETUP=(--viewing-mode)" in setup
     for argument in ("--prepare-completed-opening", '--descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb"',
                      '--master-dir "$FIXTURE_DIR/master-json"'):
         assert setup.count(argument) == 1, argument
     assert "PROFILE_SETUP: ${{ inputs.profile_setup || 'viewing-mode' }}" in WORKFLOW.read_text()
-    assert "--startup-timeout 3600 --export-timeout 9600 ${{ matrix.extra }}" in command
+    assert "--startup-timeout 3600 --export-timeout 14400 ${{ matrix.extra }}" in command
     x86 = X86_WORKFLOW.read_text()
     for absent in ("--prepare-completed-opening", "--descriptor-set", "--master-dir", "actual_mv_fixture_inputs", "grpcio"):
         assert absent not in x86

@@ -271,6 +271,21 @@
       "registration_pointer_slot": "0xa790c90",
       "native_abi": "double(void*,const MethodInfo*)"
     },
+    "director_get_wrap": {
+      "type": "UnityEngine.Playables.PlayableDirector",
+      "name": "get_extrapolationMode",
+      "parameter_count": 0,
+      "static": false,
+      "rva": "0x789c5fc",
+      "prefix": "f44fbea9fd7b01a9fd430091138401b0",
+      "return": "UnityEngine.Playables.DirectorWrapMode",
+      "parameters": [],
+      "metadata_method_index": 222526,
+      "token_row": 3,
+      "module": "UnityEngine.DirectorModule.dll",
+      "registration_pointer_slot": "0xa790c08",
+      "native_abi": "int32_t(void*,const MethodInfo*)"
+    },
     "director_get_binding": {
       "type": "UnityEngine.Playables.PlayableDirector",
       "name": "GetGenericBinding",

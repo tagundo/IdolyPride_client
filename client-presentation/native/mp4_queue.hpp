@@ -59,10 +59,22 @@ struct Actor {
 struct PhotoCostume {
     char costume_id[name_capacity]{},hair_id[name_capacity]{};
 };
+// The camera of a 360 LIVE as its owner had set it when the MV was queued.
+// type: 1 stage, 2 dolly, 3 idol, 4 drone, 5 the MV's own camera work.
+struct PanoramaCamera {
+    int32_t type=0,index=0,target=-1;
+    float rotation[3]{};
+    // The drone's position, or the dolly's place on its rail and its height.
+    float place[3]{};
+};
 struct PhotoSelection {
-    // 0 is the original OutGame scene; 1 is normal master-data Photography.
+    // 0 is the original OutGame scene; 1 is normal master-data Photography;
+    // 2 is a 360 LIVE, whose music and stage ids are those of the masters.
     // Keep this logical transition distinct from its resolved render assets.
     uint32_t source_kind=0;
+    PanoramaCamera camera{};
+    // PhotoPanoramaMusic.assetId; it names the music's pictures only.
+    char panorama_asset[name_capacity]{};
     uint8_t is_preview=0,is_original=0,screen_transition=0;
     char stage_id[name_capacity]{},music_id[name_capacity]{};
     uint32_t actor_count=0;PhotoCostume actors[max_actors]{};
@@ -130,8 +142,23 @@ inline bool name(const char* s){size_t n=length(s,name_capacity);if(!n||n>=name_
 inline bool display_name(const char*s){size_t n=length(s,name_capacity);if(n>=name_capacity)return false;for(size_t i=0;i<n;){uint32_t c=static_cast<uint8_t>(s[i++]);if(c<0x80){if(c<0x20||c==0x7f)return false;continue;}unsigned extra;uint32_t minimum;if(c>=0xc2&&c<=0xdf){extra=1;minimum=0x80;c&=0x1f;}else if(c>=0xe0&&c<=0xef){extra=2;minimum=0x800;c&=0x0f;}else if(c>=0xf0&&c<=0xf4){extra=3;minimum=0x10000;c&=7;}else return false;if(extra>n-i)return false;for(unsigned k=0;k<extra;++k){uint32_t tail=static_cast<uint8_t>(s[i++]);if((tail&0xc0)!=0x80)return false;c=(c<<6)|(tail&0x3f);}if(c<minimum||c>0x10ffff||(c>=0xd800&&c<=0xdfff)||(c>=0x80&&c<0xa0))return false;}return true;}
 inline bool code(const char* s){size_t n=length(s,65);if(!n||n>=65)return false;for(size_t i=0;i<n;++i)if(!((s[i]>='a'&&s[i]<='z')||(s[i]>='0'&&s[i]<='9')||s[i]=='_'))return false;return true;}
 inline bool empty_photo_name(const char* value){for(size_t i=0;i<name_capacity;++i)if(value[i])return false;return true;}
+inline bool panorama_camera(const PanoramaCamera& c){
+    if(c.type<1||c.type>5||c.index<0||c.index>63||c.target<-1||c.target>=static_cast<int32_t>(max_actors))return false;
+    for(size_t i=0;i<3;++i)if(!__builtin_isfinite(c.rotation[i])||c.rotation[i]<-1e6f||c.rotation[i]>1e6f
+        ||!__builtin_isfinite(c.place[i])||c.place[i]<-1e4f||c.place[i]>1e4f)return false;
+    return true;
+}
+inline bool no_panorama_camera(const PanoramaCamera& c){
+    const PanoramaCamera none{};
+    if(c.type!=none.type||c.index!=none.index||c.target!=none.target)return false;
+    for(size_t i=0;i<3;++i)if(c.rotation[i]!=0||c.place[i]!=0)return false;
+    return true;
+}
 inline bool photo(const PhotoSelection& p,uint32_t actor_count){
-    if(p.source_kind>1||p.is_preview>1||p.is_original>1||p.screen_transition>1||p.actor_count>max_actors)return false;
+    if(p.source_kind==2){
+        if(!panorama_camera(p.camera)||!p.screen_transition||(p.panorama_asset[0]&&!name(p.panorama_asset)))return false;
+    }else if(!no_panorama_camera(p.camera)||!empty_photo_name(p.panorama_asset))return false;
+    if(p.source_kind>2||p.is_preview>1||p.is_original>1||p.screen_transition>1||p.actor_count>max_actors)return false;
     if(p.source_kind==0){
         if(p.is_preview||p.is_original||p.screen_transition||p.actor_count
             ||!empty_photo_name(p.stage_id)||!empty_photo_name(p.music_id))return false;
@@ -191,6 +218,7 @@ struct Writer {
     void raw(const void* p,size_t n){if(!ok||n>cap-at){ok=false;return;}memcpy(bytes+at,p,n);at+=n;}
     void u32(uint32_t n){uint8_t b[4];put32(b,n);raw(b,4);}
     void u64(uint64_t n){uint8_t b[8];put64(b,n);raw(b,8);}
+    void f32(float v){uint32_t n=0;memcpy(&n,&v,4);u32(n);}
     void str(const char*s,size_t cap){size_t n=length(s,cap);if(n>=cap||n>65535){ok=false;return;}uint8_t b[2]={static_cast<uint8_t>(n),static_cast<uint8_t>(n>>8)};raw(b,2);raw(s,n);}
 };
 struct Reader {
@@ -198,10 +226,18 @@ struct Reader {
     void raw(void*p,size_t n){if(!ok||n>cap-at){ok=false;return;}memcpy(p,bytes+at,n);at+=n;}
     uint32_t u32(){uint8_t b[4]{};raw(b,4);return get32(b);}
     uint64_t u64(){uint8_t b[8]{};raw(b,8);return get64(b);}
+    float f32(){const uint32_t n=u32();float v=0;memcpy(&v,&n,4);return v;}
     void str(char*s,size_t cap){uint8_t b[2]{};raw(b,2);size_t n=size_t(b[0])|(size_t(b[1])<<8);if(!ok||n>=cap){ok=false;return;}raw(s,n);if(ok){for(size_t i=0;i<n;++i)if(!s[i]){ok=false;return;}s[n]=0;}}
 };
+// Version 4 only adds the 360 LIVE. A list without one is written as version 3,
+// which the apps before 2026.12.27.1 read too.
+inline uint32_t wire_version(const Store&s){
+    for(size_t i=0;i<s.count;++i)if(s.jobs[i].descriptor.photo.source_kind==2)return 4;
+    return 3;
+}
 inline void encode(Writer&w,const Job&j,uint32_t version=3){
-    if(version<1||version>3||!descriptor(j.descriptor)||(version<3&&j.descriptor.photo.source_kind)){
+    if(version<1||version>4||!descriptor(j.descriptor)||(version<3&&j.descriptor.photo.source_kind)
+        ||(version<4&&j.descriptor.photo.source_kind==2)){
         w.ok=false;return;
     }
     w.str(j.id,33);w.str(j.output_id,33);w.u32(static_cast<uint32_t>(j.state));w.u32(j.attempts);w.str(j.error,65);w.str(j.pause_reason,65);
@@ -214,10 +250,16 @@ inline void encode(Writer&w,const Job&j,uint32_t version=3){
         const PhotoSelection&p=d.photo;w.u32(p.source_kind);w.u32(p.is_preview);w.u32(p.is_original);w.u32(p.screen_transition);
         w.str(p.stage_id,name_capacity);w.str(p.music_id,name_capacity);w.u32(p.actor_count);
         for(size_t i=0;i<p.actor_count;++i){w.str(p.actors[i].costume_id,name_capacity);w.str(p.actors[i].hair_id,name_capacity);}
+        if(p.source_kind==2){
+            const PanoramaCamera&c=p.camera;w.str(p.panorama_asset,name_capacity);
+            w.u32(static_cast<uint32_t>(c.type));w.u32(static_cast<uint32_t>(c.index));w.u32(static_cast<uint32_t>(c.target));
+            for(float v:c.rotation)w.f32(v);
+            for(float v:c.place)w.f32(v);
+        }
     }
 }
 inline bool decode(Reader&r,Job&j,uint32_t version=3){
-    if(version<1||version>3)return false;
+    if(version<1||version>4)return false;
     r.str(j.id,33);r.str(j.output_id,33);uint32_t s=r.u32();if(s<1||s>7)return false;j.state=static_cast<State>(s);j.attempts=r.u32();r.str(j.error,65);r.str(j.pause_reason,65);
     Options&o=j.options;o.fps_num=r.u32();o.fps_den=r.u32();o.codec=r.u32();o.video_bitrate=r.u32();o.audio_bitrate=r.u32();o.width=r.u32();o.height=r.u32();
     if(version>=2){o.output_width=r.u32();o.output_height=r.u32();}
@@ -231,6 +273,13 @@ inline bool decode(Reader&r,Job&j,uint32_t version=3){
         p.is_preview=static_cast<uint8_t>(preview);p.is_original=static_cast<uint8_t>(original);p.screen_transition=static_cast<uint8_t>(screen);
         r.str(p.stage_id,name_capacity);r.str(p.music_id,name_capacity);p.actor_count=r.u32();if(p.actor_count>max_actors)return false;
         for(size_t i=0;i<p.actor_count;++i){r.str(p.actors[i].costume_id,name_capacity);r.str(p.actors[i].hair_id,name_capacity);}
+        if(p.source_kind==2){
+            if(version<4)return false;
+            PanoramaCamera&c=p.camera;r.str(p.panorama_asset,name_capacity);
+            c.type=static_cast<int32_t>(r.u32());c.index=static_cast<int32_t>(r.u32());c.target=static_cast<int32_t>(r.u32());
+            for(float&v:c.rotation)v=r.f32();
+            for(float&v:c.place)v=r.f32();
+        }
     }
     return r.ok&&hex(j.id,32)&&(!j.output_id[0]||hex(j.output_id,32))&&descriptor(d)&&options(o)
         &&(!j.error[0]||code(j.error))&&(!j.pause_reason[0]||code(j.pause_reason))
@@ -261,7 +310,7 @@ public:
         bool stable=::fstat(fd,&after)==0&&detail::same(s,after);::close(fd);
         Error result=Error::corrupt;
         const uint32_t version=detail::get32(bytes+8);
-        if(at==n&&extra==0&&stable&&memcmp(bytes,"IDMPQ001",8)==0&&(version==1||version==2||version==3)&&detail::get32(bytes+12)==header_bytes
+        if(at==n&&extra==0&&stable&&memcmp(bytes,"IDMPQ001",8)==0&&(version>=1&&version<=4)&&detail::get32(bytes+12)==header_bytes
             &&detail::get32(bytes+92)==n-header_bytes&&detail::get32(bytes+88)<=max_jobs
             &&detail::get64(bytes+96)==detail::checksum(bytes+header_bytes,n-header_bytes,detail::checksum(bytes,96))){
             if(memcmp(bytes+16,profile_,64)!=0)result=Error::profile_mismatch;
@@ -316,8 +365,8 @@ private:
     bool current(){int fd=::openat(directory_,filename(),detail::rd|detail::nofollow|detail::nonblock);if(fd<0)return !has_journal_&&detail::error_number()==2;struct stat s{};bool good=has_journal_&&detail::safe_file(fd,s)&&detail::same(identity_,s);::close(fd);return good;}
     Error commit(Store*next){
         if(!state_||blocked_){free(next);return Error::not_open;}if(!current()){free(next);return Error::changed_storage;}if(state_->generation==~uint64_t(0)){free(next);return Error::invalid_state;}next->generation=state_->generation+1;
-        clear_storage_error();uint8_t*bytes=static_cast<uint8_t*>(malloc(max_wire_bytes));if(!bytes){storage_failed("allocate_wire",12);free(next);return Error::io;}memset(bytes,0,header_bytes);detail::Writer w{bytes+header_bytes,max_wire_bytes-header_bytes};for(size_t i=0;i<next->count;++i)detail::encode(w,next->jobs[i]);if(!w.ok){free(bytes);free(next);return Error::invalid_descriptor;}
-        memcpy(bytes,"IDMPQ001",8);detail::put32(bytes+8,3);detail::put32(bytes+12,header_bytes);memcpy(bytes+16,profile_,64);detail::put64(bytes+80,next->generation);detail::put32(bytes+88,next->count);detail::put32(bytes+92,static_cast<uint32_t>(w.at));detail::put64(bytes+96,detail::checksum(bytes+header_bytes,w.at,detail::checksum(bytes,96)));size_t length=header_bytes+w.at;
+        clear_storage_error();uint8_t*bytes=static_cast<uint8_t*>(malloc(max_wire_bytes));if(!bytes){storage_failed("allocate_wire",12);free(next);return Error::io;}memset(bytes,0,header_bytes);detail::Writer w{bytes+header_bytes,max_wire_bytes-header_bytes};for(size_t i=0;i<next->count;++i)detail::encode(w,next->jobs[i],detail::wire_version(*next));if(!w.ok){free(bytes);free(next);return Error::invalid_descriptor;}
+        memcpy(bytes,"IDMPQ001",8);detail::put32(bytes+8,detail::wire_version(*next));detail::put32(bytes+12,header_bytes);memcpy(bytes+16,profile_,64);detail::put64(bytes+80,next->generation);detail::put32(bytes+88,next->count);detail::put32(bytes+92,static_cast<uint32_t>(w.at));detail::put64(bytes+96,detail::checksum(bytes+header_bytes,w.at,detail::checksum(bytes,96)));size_t length=header_bytes+w.at;
         uint8_t nonce[16];if(!random_(random_context_,nonce,16)){free(bytes);free(next);return Error::random_failed;}char temp[64];static const char alphabet[]="0123456789abcdef";memcpy(temp,".queue-",7);for(size_t i=0;i<16;++i){temp[7+i*2]=alphabet[nonce[i]>>4];temp[8+i*2]=alphabet[nonce[i]&15];}memcpy(temp+39,".tmp",5);
         int fd=::openat(directory_,temp,detail::wr|detail::create|detail::exclusive|detail::nofollow,0600);struct stat owned{};bool created=false;
         if(fd<0)storage_failed("open_temp",detail::error_number());

@@ -273,6 +273,7 @@ def test_malformed_capability_shape_or_epoch_rejected_before_manifest_io(setup, 
             capability=bytes.fromhex(configuration["capability"]), request_id=request_id)
     target = send(configuration, request_id, raw)
     eventually(lambda: not target.exists())
+    eventually(lambda: broker.status()["rejected_requests"])  # Counted after the file is gone.
     assert broker.status()["received_requests"] == 0 and calls == []
     assert broker.status()["rejected_requests"] == 1
 
@@ -288,6 +289,7 @@ def test_request_accepts_no_paths_or_unaudited_effect_names(setup, name):
     request_id, raw = request(configuration, name=name)
     target = send(configuration, request_id, raw)
     eventually(lambda: not target.exists())
+    eventually(lambda: broker.status()["rejected_requests"])  # Counted after the file is gone.
     assert calls == [] and broker.status()["rejected_requests"] == 1
 
 
@@ -338,6 +340,7 @@ def test_cheers_never_bypasses_manifest_platform_or_session_validation(tmp_path,
         target = send(configuration, request_id, packet)
         if failure == "capability":
             eventually(lambda: not target.exists())
+            eventually(lambda: broker.status()["rejected_requests"])  # Counted after the file is gone.
             assert broker.status()["rejected_requests"] == 1 and calls == []
         else:
             status, prepared = receive(configuration, request_id)
@@ -355,6 +358,7 @@ def test_request_id_in_record_must_equal_private_filename(setup):
     request_id, raw = request(configuration)
     target = send(configuration, secrets.token_bytes(16), raw)
     eventually(lambda: not target.exists())
+    eventually(lambda: broker.status()["rejected_requests"])  # Counted after the file is gone.
     assert calls == [] and broker.status()["rejected_requests"] == 1
 
 
@@ -398,6 +402,7 @@ def test_replay_never_overwrites_an_immutable_bundle(setup):
     before, stamp = prepared.read_bytes(), prepared.stat().st_ino
     replay = send(configuration, request_id, raw)
     eventually(lambda: not replay.exists())
+    eventually(lambda: broker.status()["rejected_requests"])  # Counted after the file is gone.
     assert broker.status()["rejected_requests"] == 1
     assert prepared.read_bytes() == before and prepared.stat().st_ino == stamp and len(calls) == 1
 
@@ -493,6 +498,7 @@ def test_restart_capability_and_epoch_reject_old_requests(setup, tmp_path):
         request_id, raw = request(old)
         target = send(new, request_id, raw)
         eventually(lambda: not target.exists())
+        eventually(lambda: second.status()["rejected_requests"])  # Counted after the file is gone.
         assert second.status()["rejected_requests"] == 1 and calls == []
     finally:
         second.close(); eventually(lambda: not second._fds)

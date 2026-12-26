@@ -15,7 +15,7 @@ from tools import stage_mp4_preview as delivery
 
 SOURCE = "a" * 40
 PHOTOGRAPHY_HEADERS = {"client-presentation/native/" + name for name in (
-    "mp4_photography_replay_factory.hpp", "mp4_photography_replay_profile.hpp",
+    "mp4_photography_replay_factory.hpp", "mp4_photography_replay_profile.hpp", "mp4_panorama.hpp",
     "mp4_camera_owner.hpp", "mp4_timeline_camera.hpp", "mp4_timeline_audio.hpp")}
 OWNED_CLOCK_HEADERS = {"client-presentation/native/" + name for name in (
     "mp4_engine_clock.hpp", "mp4_playback_state.hpp", "mp4_stage_state.hpp",
@@ -446,7 +446,7 @@ def test_stage_reads_back_six_assets_and_keeps_tag_source_in_final_draft_patch(t
     guides = (delivery.ROOT / "docs").glob("restoration-round-*.md")
     assert delivery.ROOT / delivery.GUIDE == max(guides, key=lambda path: int(path.stem.rsplit("-", 1)[1]))
     # What the update does to the accounts depends on the app that the owner has now.
-    assert body.index("2026.12.22.2부터 2026.12.25.2까지에서 올리면") < body.index("2026.12.22.1에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
+    assert body.index("2026.12.22.2부터 2026.12.26.1까지에서 올리면") < body.index("2026.12.22.1에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
     assert delivery.VERSION not in delivery.update_notes(SOURCE), "A new preview needs a version that no owner has yet"
     assert "자동 사본은 만들지 않습니다" in body and "사진이 든 계정 ZIP은 모두 그 앱에서 가져올 수 없습니다" in body
     assert "굿즈 케이스를 저장했거나" in body and "기본 600장까지" in body

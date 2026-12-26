@@ -42,6 +42,7 @@ PACKAGE = "game.qualiarts.idolypride.mp4saveqa"
 JAVA_PACKAGE = "game.qualiarts.idolypride.localserver"
 ACTIVITY = PACKAGE + "/" + JAVA_PACKAGE + ".SaveProbeActivity"
 APK_NAME = "Idoly-MP4-Save-UI-QA.apk"
+APP_LABEL = "Idoly MP4 Save UI QA"
 MIB = 1024 * 1024
 need, regular, sha = common.need, common.regular, common.sha
 REQUIRED = {"no_automatic_picker", "explicit_save_cancel", "activity_recreation", "pending_picker_recreation", "second_explicit_save",
@@ -235,6 +236,25 @@ def validate_runtime_report(value, built):
     return value
 
 
+def centre(node):
+    match = re.fullmatch(r"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]", node.get("bounds", "")); need(match, "Fresh UI bounds required")
+    left, top, right, bottom = map(int, match.groups()); need(right > left and bottom > top, "Nonempty UI bounds required")
+    return (left + right) // 2, (top + bottom) // 2
+
+
+def other_app_dialog(hierarchy):
+    """Title and Wait button of Android's "isn't responding" dialog of another app; None for anything else.
+
+    The emulator's own launcher can be too slow and then lies over the fixture. The same dialog about the
+    fixture itself stays in the way, so that the run fails.
+    """
+    nodes = [node for node in hierarchy.iter("node") if node.get("package") == "android"]
+    titles = [node.get("text", "") for node in nodes if node.get("resource-id") == "android:id/alertTitle"]
+    buttons = [node for node in nodes if node.get("resource-id") == "android:id/aerr_wait" and node.get("clickable") == "true"]
+    if len(titles) != 1 or not titles[0] or APP_LABEL in titles[0] or PACKAGE in titles[0] or len(buttons) != 1: return None
+    return titles[0], buttons[0]
+
+
 def run_device(directory, sdk, serial, timeout, *, root=ROOT, require_committed=False):
     need(re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", serial) and 1 <= timeout <= 300, "Bounded target required")
     built = json.loads(regular(directory / "build-report.json", MIB).read_text()); apk = regular(directory / APK_NAME, 4 * MIB)
@@ -248,7 +268,7 @@ def run_device(directory, sdk, serial, timeout, *, root=ROOT, require_committed=
     challenge = secrets.token_hex(32); deadline = time.monotonic() + timeout; visits = 0
     proof = {"schema": 1, "status": "FAILED", "source_commit": built["source_commit"], "apk_sha256": built["apk_sha256"],
              "package": PACKAGE, "challenge": challenge, "actual_android_save_ui_verified": False, "actual_game_mv_verified": False,
-             "actual_codec_verified": False, "observations": {}, "cases": [], "selinux_enforcement": {"source": "adb_shell_getenforce", "before": None, "after": None}}
+             "actual_codec_verified": False, "observations": {}, "cases": [], "other_app_dialogs": [], "selinux_enforcement": {"source": "adb_shell_getenforce", "before": None, "after": None}}
     error = None
     def command(*args, maximum=MIB, limit=20, allow_false=False):
         process = subprocess.run([*base, *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=limit)
@@ -271,9 +291,10 @@ def run_device(directory, sdk, serial, timeout, *, root=ROOT, require_committed=
         # DocumentsUI window. Wait only for the requested surface, obtaining a
         # fresh dump on every bounded attempt. Preserve malformed/empty captures
         # before parsing so infrastructure failures remain diagnosable.
-        for attempt in range(3):
+        attempt = 0
+        while attempt < 3:
             need(time.monotonic() < deadline, "UI capture deadline exceeded")
-            capture = step + "-attempt" + str(attempt + 1)
+            capture = step + "-attempt" + str(attempt + 1) + ("-dialog" + str(len(proof["other_app_dialogs"])) if proof["other_app_dialogs"] else "")
             temporary = "/data/local/tmp/idoly-save-ui-" + challenge + "-" + capture + ".xml"; owned = False
             last = {"step": step, "attempt": attempt + 1, "expected_surface": "documentsui" if documents else PACKAGE}
             proof["last_ui_capture"] = last
@@ -304,9 +325,14 @@ def run_device(directory, sdk, serial, timeout, *, root=ROOT, require_committed=
                         (directory / ("ui-" + step + ".xml")).write_bytes(raw)
                         (directory / (step + ".png")).write_bytes(png)
                         return hierarchy
+                    dialog = other_app_dialog(hierarchy)
+                    if dialog is not None and len(proof["other_app_dialogs"]) < 5:
+                        proof["other_app_dialogs"].append({"step": step, "title": dialog[0][:128]})
+                        command("shell", "input", "tap", *centre(dialog[1])); attempt -= 1
             finally:
                 if owned: command("shell", "rm", "-f", "--", temporary, maximum=128, limit=3)
-            if attempt < 2: time.sleep(0.5)
+            attempt += 1
+            if attempt < 3: time.sleep(0.5)
         raise ValueError("Expected Android UI surface unavailable after three fresh captures; see last_ui_capture and retained raw evidence")
     def tap(description, step):
         hierarchy = tree(step)
@@ -319,9 +345,7 @@ def run_device(directory, sdk, serial, timeout, *, root=ROOT, require_committed=
                 command("shell", "input", "swipe", (bounds[0] + bounds[2]) // 2, bounds[3] - 30, (bounds[0] + bounds[2]) // 2, bounds[1] + 30, 300)
                 hierarchy = tree(step + "-scrolled"); matches = [node for node in hierarchy.iter("node") if node.get("package") == PACKAGE and node.get("content-desc") == description and node.get("enabled") == "true" and node.get("clickable") == "true"]
         need(len(matches) == 1, "Missing unique actionable QA control: " + description)
-        match = re.fullmatch(r"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]", matches[0].get("bounds", "")); need(match, "Fresh UI bounds required")
-        left, top, right, bottom = map(int, match.groups()); need(right > left and bottom > top, "Nonempty UI bounds required")
-        command("shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
+        command("shell", "input", "tap", *centre(matches[0]))
     def save_cancel(number):
         nonlocal visits
         tap("qa_production_save", "save" + str(number))

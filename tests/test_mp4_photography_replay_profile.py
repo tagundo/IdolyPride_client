@@ -13,7 +13,10 @@ def test_both_profiles_reproduce_header_and_keep_fresh_original_route():
     assert (NATIVE/'mp4_photography_replay_profile.hpp').read_text()==audit.render_header(a,i)
     for profile in (a,i):
         m=profile['methods'];types=profile['runtime_types']
-        assert len(m)==26 and len(types)==7
+        assert len(m)==33 and len(types)==9
+        assert m['panorama_transition_ctor']['native_abi']=='void(void*,void*,void*,void*,int32_t,void*,int32_t,bool,bool,bool,const MethodInfo*)'
+        assert m['panorama_stage']['native_abi']=='void*(void*,const MethodInfo*)' and m['panorama_set_unlocked']['native_abi']=='void(void*,bool,const MethodInfo*)'
+        assert profile['fields']['scene_panorama']['offset']==profile['fields']['scene_photography']['offset']+4
         assert m['stage_master']['native_abi']=='void*(const MethodInfo*)'
         assert m['stage_rows']['native_abi']=='void*(void*,int32_t,const MethodInfo*)'
         assert m['find_costume']['parameters']==[{'name':'key','type':'System.String','metadata_type_index':m['find_costume']['parameters'][0]['metadata_type_index']}]

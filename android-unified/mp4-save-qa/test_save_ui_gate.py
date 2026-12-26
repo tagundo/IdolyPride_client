@@ -1,5 +1,6 @@
 """The actual-device result gate cannot turn build-only or incomplete UI evidence into a pass."""
 import copy
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -129,3 +130,21 @@ def test_actual_required_ui_steps_and_production_document_history_cannot_be_skip
     elif mutation == "wrong_mime": terminal["document_launches"][0]["mime"] = "application/zip"
     else: terminal["document_events"][0]["origin"] = "diagnostics_export"
     with pytest.raises(ValueError): qa.validate_runtime_report(evidence, BUILT)
+
+
+def dialog(title, buttons=("aerr_close", "aerr_wait"), package="android"):
+    rows = [("alertTitle", title, "false", "[509,368][1770,435]")]
+    rows += [(name, name, "true", f"[443,{476 + 132 * index}][1836,{608 + 132 * index}]") for index, name in enumerate(buttons)]
+    return ET.fromstring("<hierarchy>" + "".join(
+        f'<node package="{package}" resource-id="android:id/{name}" text="{text}" clickable="{click}" bounds="{bounds}" />'
+        for name, text, click, bounds in rows) + "</hierarchy>")
+
+
+def test_only_the_dialog_of_another_app_is_answered():
+    title, button = qa.other_app_dialog(dialog("Pixel Launcher isn't responding"))
+    assert title == "Pixel Launcher isn't responding" and qa.centre(button) == (1139, 674)
+    strings = ET.parse(qa.ROOT / qa.BASE / "res/values/strings.xml")
+    assert [row.text for row in strings.iter("string") if row.get("name") == "qa_app_name"] == [qa.APP_LABEL]
+    for other in (dialog(qa.APP_LABEL + " isn't responding"), dialog("Pixel Launcher keeps stopping", ("aerr_close",)),
+                  dialog(""), dialog("Pixel Launcher isn't responding", package=qa.PACKAGE), ET.fromstring("<hierarchy />")):
+        assert qa.other_app_dialog(other) is None

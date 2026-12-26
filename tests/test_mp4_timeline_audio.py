@@ -25,7 +25,7 @@ struct Object {
     std::string type,name; bool live=true,null_data=false;
     size_t reported=0; double duration=122;
     Object *asset=nullptr,*go=nullptr,*tracks=nullptr,*clips=nullptr;
-    bool muted=false,active=true;
+    bool muted=false,active=true;int32_t wrap=0;
     std::vector<void*> entries;
     void* p(){return bytes;}
 };
@@ -46,7 +46,7 @@ size_t length(void* p){assert(lookup.count(p));return lookup[p]->reported;}
 void* data(void* p){assert(lookup.count(p));auto* o=lookup[p];return o->null_data?nullptr:o->entries.data();}
 void* asset(void* p,Method* m){assert(!m&&type(p,"UnityEngine.Playables.PlayableDirector"));auto* o=lookup[p]->asset;return o?o->p():nullptr;}
 void* tracks(void* p,Method* m){assert(!m&&type(p,"UnityEngine.Timeline.TimelineAsset"));auto* o=lookup[p]->tracks;return o?o->p():nullptr;}
-void* clips(void* p,Method* m){assert(!m&&type(p,"UnityEngine.Timeline.ControlTrack"));auto* o=lookup[p]->clips;return o?o->p():nullptr;}
+void* clips(void* p,Method* m){assert(!m&&(type(p,"UnityEngine.Timeline.ControlTrack")||type(p,"UnityEngine.Timeline.AudioTrack")));auto* o=lookup[p]->clips;return o?o->p():nullptr;}
 void* name(void* p,Method* m){assert(!m&&lookup.count(p));return p;}
 size_t utf8(void* p,char* out,size_t size){assert(lookup.count(p));const auto& n=lookup[p]->name;if(n.size()<size)std::memcpy(out,n.c_str(),n.size()+1);return n.size();}
 void* reference(void* p,PropertyName4 id,bool* valid,Method* m) {
@@ -58,7 +58,12 @@ void* game_object(void* p,Method* m){assert(!m&&type(p,"UnityEngine.Playables.Pl
 bool muted(void* p,Method* m){assert(!m&&lookup.count(p));return lookup[p]->muted;}
 bool active(void* p,Method* m){assert(!m&&lookup.count(p));return lookup[p]->active;}
 double duration(void* p,Method* m){assert(!m&&type(p,"UnityEngine.Playables.PlayableDirector"));return lookup[p]->duration;}
-Api api(){return {{type,live,length,data,asset,tracks,nullptr,nullptr},clips,name,utf8,reference,game_object,muted,duration,active};}
+int32_t wrap(void* p,Method* m){assert(!m&&type(p,"UnityEngine.Playables.PlayableDirector"));return lookup[p]->wrap;}
+Object* sound(double start,double length){
+    auto* c=make("UnityEngine.Timeline.TimelineClip");put(c,0x18,start);put(c,0x30,length);
+    return array("UnityEngine.Timeline.TimelineClip[]",{c});
+}
+Api api(){return {{type,live,length,data,asset,tracks,nullptr,nullptr},clips,name,utf8,reference,game_object,muted,duration,active,wrap};}
 Object *timeline,*list,*owned_array,*master,*audio,*other,*control_track,*control_clip,*control_asset,*root_tracks,*audio_tracks,*bgm,*voice;
 void director(Object*& out,const char* n) {
     out=make("UnityEngine.Playables.PlayableDirector",n);out->go=make("UnityEngine.GameObject",n);
@@ -79,6 +84,7 @@ void setup() {
     list=make("System.Collections.Generic.List`1");owned_array=array("UnityEngine.Playables.PlayableDirector[]",{master,audio,other});
     put(list,0x10,owned_array->p());put(list,0x18,int32_t(3));put(timeline,0x20,master->p());put(timeline,0x28,list->p());
     bgm=make("UnityEngine.Timeline.AudioTrack","BGM");voice=make("UnityEngine.Timeline.AudioTrack","Voice");
+    bgm->clips=sound(2,110);voice->clips=sound(0,6);
     audio_tracks=array("UnityEngine.Timeline.TrackAsset[]",{bgm,voice});audio->asset->tracks=audio_tracks;
     control_track=add_control(master,audio,17);control_clip=lookup[control_track->clips->entries[0]];
     control_asset=lookup[field<void*>(control_clip->p(),0x28)];root_tracks=master->asset->tracks;
@@ -87,7 +93,7 @@ int main(int argc,char** argv) {
     assert(argc==2);std::string s=argv[1];setup();auto calls=api();double root_duration=122;
     bool success=s=="actual_bittersweet_echo"||s=="identity_child"||s=="direct_master"||s=="multi_hop"||s=="default_reference"||s=="invalid_reference_uses_default"
         ||s=="duplicate_owned_entries"||s=="null_unused_asset"||s=="unrelated_unsupported_control"||s=="duration_roundoff"
-        ||s=="inactive_unrelated"||s=="silent_voice_no_clip_read"||s=="unrelated_audio_name"||s=="strict_supported_audio";
+        ||s=="short_child"||s=="short_child_stops"||s=="inactive_unrelated"||s=="silent_voice_no_clip_read"||s=="unrelated_audio_name"||s=="strict_supported_audio"||s=="strict_unknown_muted_audio";
     if(s=="actual_bittersweet_echo"){root_duration=111.5;master->duration=111.5;audio->duration=111.49999999999899;other->duration=111.5;put(control_clip,0x30,111.5);}
     if(s=="direct_master"){master->asset->tracks=audio_tracks;audio->asset->tracks=array("UnityEngine.Timeline.TrackAsset[]",{});}
     if(s=="multi_hop"){references[{master->p(),17}]={true,other->go};add_control(other,audio,18);}
@@ -144,7 +150,12 @@ int main(int argc,char** argv) {
     if(s=="scaled_control")put(control_clip,0x38,0.5);
     if(s=="nan_clock")put(control_clip,0x38,std::numeric_limits<double>::quiet_NaN());
     if(s=="short_control")put(control_clip,0x30,121.0);
-    if(s=="short_child")audio->duration=121;
+    if(s.rfind("short_child",0)==0)audio->duration=121;
+    if(s=="short_child_stops")audio->wrap=2;
+    if(s=="short_child_loops")audio->wrap=1;
+    if(s=="short_child_wrap_unknown")calls.director_get_wrap=nullptr;
+    if(s=="short_child_cuts_sound")voice->clips=sound(115,6.5);
+    if(s=="empty_child")audio->duration=0;
     if(s=="nan_child")audio->duration=std::numeric_limits<double>::quiet_NaN();
     if(s=="control_blend")put(control_clip,0x58,1.0);
     if(s=="control_ease")put(control_clip,0x48,1.0);
@@ -152,7 +163,7 @@ int main(int argc,char** argv) {
     if(s=="duplicate_clock")add_control(master,audio,18);
     if(s=="clock_cycle"){root_tracks->entries.clear();root_tracks->reported=0;add_control(other,audio,18);add_control(audio,other,19);}
     auto result=scan(timeline->p(),root_duration,calls,{},s.rfind("strict_",0)==0);
-    if(s=="strict_unknown_audio"||s=="strict_unknown_muted_audio")assert(!std::strcmp(result.error,"selected_audio_track_unsupported"));
+    if(s=="strict_unknown_audio"){assert(result.ok()&&result.count==3&&result.tracks[2].name==own_track&&result.tracks[2].director==audio->p());return 0;}
     if(success) {
         assert(result.ok()&&result.count==2);
         assert(result.tracks[0].track==bgm->p()&&!std::strcmp(result.tracks[0].name,"BGM"));
@@ -162,7 +173,8 @@ int main(int argc,char** argv) {
         if(s=="direct_master")assert(reference_calls==0);
     } else {
         assert(!result.ok()&&std::strcmp(result.error,"none"));
-        if(s=="offset_control"||s=="clip_in_control"||s=="scaled_control"||s=="nan_clock"||s=="short_control"||s=="short_child"||s=="nan_child")assert(!std::strcmp(result.error,"audio_control_clock_unsupported"));
+        if(s=="offset_control"||s=="clip_in_control"||s=="scaled_control"||s=="nan_clock"||s=="short_control"||s=="nan_child"||s=="empty_child"
+            ||s=="short_child_loops"||s=="short_child_wrap_unknown"||s=="short_child_cuts_sound")assert(!std::strcmp(result.error,"audio_control_clock_unsupported"));
         if(s=="valid_null_does_not_use_default"||s=="external_reference")assert(!std::strcmp(result.error,"selected_audio_clock_not_owned"));
         if(s=="clock_cycle")assert(!std::strcmp(result.error,"audio_control_clock_cycle"));
         if(s=="duplicate_clock")assert(!std::strcmp(result.error,"ambiguous_audio_control_clock"));
@@ -202,7 +214,8 @@ def audio_binary(tmp_path_factory):
     "wrong_reference_type", "dead_reference", "external_reference", "ambiguous_game_object",
     "valid_null_does_not_use_default", "muted_control", "prefab_control", "update_disabled",
     "hierarchy_control", "offset_control", "clip_in_control", "scaled_control", "nan_clock",
-    "short_control", "short_child", "nan_child", "control_blend", "control_ease", "nan_blend",
+    "short_control", "short_child", "short_child_stops", "short_child_loops", "short_child_wrap_unknown",
+    "short_child_cuts_sound", "empty_child", "nan_child", "control_blend", "control_ease", "nan_blend",
     "duplicate_clock", "clock_cycle", "reference_throws", "dead_audio_track", "dead_control_track",
     "strict_supported_audio", "strict_unknown_audio", "strict_unknown_muted_audio",
 ])

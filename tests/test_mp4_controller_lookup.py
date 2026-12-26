@@ -86,6 +86,7 @@ HARNESS = r"""
 #include "mp4_game_adapter.hpp"
 #include "mp4_camera_owner.hpp"
 #include "mp4_controller_profile.hpp"
+#include "mp4_panorama.hpp"
 namespace mp4game=idoly_mp4_game;
 using Binding=mp4game::Binding;
 using Method=void;

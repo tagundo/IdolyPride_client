@@ -3,6 +3,7 @@ from copy import deepcopy
 import importlib.util
 from pathlib import Path
 import re
+import struct
 import sys
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
@@ -632,6 +633,98 @@ def test_direct_export_returns_the_acquired_checkpoint_to_the_later_save_and_rep
     qa.validate_restored(acquired, actual)
 
 
+@pytest.mark.parametrize("queue_first", [False, True])
+def test_the_export_starts_at_once_or_from_the_list(tmp_path, monkeypatch, queue_first):
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.proof, run.report, run.journal = SimpleNamespace(queue_first=queue_first), tmp_path, {}, []
+    pressed = []
+    run.device = SimpleNamespace(scroll_to_top=lambda: None, press_resource=pressed.append, screenshot=pressed.append,
+                                 android_control=lambda *args, **kwargs: object())
+    run.disable_orientation_wait, run.relieve_system_anr = pressed.append, lambda: None
+    run.configure_options = lambda: pressed.append("options")
+    counts = iter((0, 0, 1))  # Before, while the command waits, and after it.
+    run.mp4 = lambda: {"queue": {"error_code": "none", "command_pending": False, "job_count": next(counts), "available": True, "running": False}}
+    monkeypatch.setattr(qa.time, "sleep", lambda _: None)
+    run.configure_and_start()
+    assert pressed == ["true", "options", *(["mp4_queue_add", "queued-mv", "mp4_queue_run"] if queue_first else ["mp4_queue_immediate"])]
+
+
+@pytest.mark.parametrize("change,error", [
+    ({}, None), ({"error_code": "queue_replay_failed"}, "queue_job_did_not_open"), ({"running": False}, "normal_3d_source_unavailable"),
+])
+def test_a_job_of_the_list_may_open_its_mv_first(tmp_path, monkeypatch, change, error):
+    opening, rendering = playing_snapshot(), playing_snapshot(150, 1.0)
+    opening["native"].update(phase="idle", pipeline_mode="fresh_original_scene")
+    opening["native"]["observation"]["source_valid"] = False
+    opening["queue"] = {"running": True, "phase": "replaying", "error_code": "none", **change}
+    rendering["native"].update(phase="rendering", pipeline_mode="fresh_original_scene", frames=qa.START_FRAMES, total_frames=200)
+    rendering["native"]["observation"].update(coordinator_active=True, native_clock_owned=True, simulation_tick=2, accepted_frames=2)
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.proof, run.report, run.journal = SimpleNamespace(start_only=True), tmp_path, {}, []
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=lambda *args, **kwargs: "4000")
+    run.export_deadline, payloads = qa.time.monotonic() + 10, iter((opening, rendering))
+    run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
+    run.capture_mp4_diagnostics = run.salvage_movie = run.picture = lambda *args, **kwargs: None
+    monkeypatch.setattr(qa.time, "sleep", lambda _: None)
+    if error:
+        with pytest.raises(qa.Rejected, match=error):
+            run.await_export(playing_snapshot())
+    else:
+        assert run.await_export(playing_snapshot())[0] is None and run.journal[-1]["phase"] == "export_renders_frames"
+
+
+def export_overlay(buttons=((2, 18), (22, 38)), rows=range(6, 13), header=16):
+    """A raw screencap: a dark screen with light buttons whose middle row carries their labels."""
+    width, height, screen = 80, 20, bytearray(b"\x22\x26\x30\xff" * 80 * 20)
+    for y in rows:
+        for left, right in buttons:
+            for x in range(left, right):
+                if y != 9 or x % 6:
+                    screen[(y * width + x) * 4:(y * width + x) * 4 + 3] = b"\xd6\xd7\xd7"
+    return struct.pack("<4I", width, height, 1, 0)[:header] + bytes(screen)
+
+
+def test_cancel_is_the_second_button_of_a_running_export():
+    assert qa.overlay_last_button(export_overlay(), 2) == qa.overlay_last_button(export_overlay(header=12), 2) == (30, 9)
+    assert qa.overlay_last_button(export_overlay(buttons=((42, 58),)), 1) == (50, 9)
+    for other in (dict(buttons=()), dict(buttons=((2, 18),)), dict(buttons=((2, 18), (22, 38), (42, 58)))):
+        with pytest.raises(qa.Rejected, match="native_export_overlay_control_unavailable"):
+            qa.overlay_last_button(export_overlay(**other), 2)
+    with pytest.raises(qa.Rejected, match="display_capture_format_unknown"):
+        qa.overlay_last_button(export_overlay()[:-1], 2)
+
+
+@pytest.mark.parametrize("change,error", [
+    ({}, None), ({"phase": "failed"}, "export_ended_before_cancel"),
+    ({"restoration_error": "fresh_release_video_knobs_failed"}, "cancelled_export_restoration_failed_fresh_release_video_knobs_failed"),
+])
+def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, monkeypatch, change, error):
+    cleaning, away, back = playing_snapshot(), playing_snapshot(), playing_snapshot(150, 31.0)
+    cleaning["native"].update(phase="cancelled", ready=False)
+    away["native"].update({"phase": "cancelled", "ready": True, **change})
+    away["native"]["observation"]["source_valid"] = False
+    back["native"].update(phase="cancelled", ready=True)
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.proof, run.report, run.journal = SimpleNamespace(), tmp_path, {}, []
+    pictures, pressed, payloads = [], [], iter((cleaning, away, back))
+    def adb(*args, **kwargs):
+        if "swipe" in args:
+            pressed.append(args[-5:-1])
+        return (export_overlay(buttons=((42, 58),)) if pressed else export_overlay()) if "screencap" in args else "4000"
+    run.device = SimpleNamespace(screenshot=pictures.append, adb=adb)
+    run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
+    monkeypatch.setattr(qa.time, "sleep", lambda _: None)
+    if error:
+        with pytest.raises(qa.Rejected, match=error):
+            run.cancel_and_return()
+        assert not pictures and "cancelled_export_returned_to_the_source" not in run.report
+        return
+    run.cancel_and_return()
+    assert pressed == [("30", "9", "30", "9"), ("50", "9", "50", "9")] and next(payloads, None) is None
+    assert pictures == ["cancelled-export", "after-cancel-00", "after-cancel-01", "after-cancel-02"]
+    assert run.report["cancelled_export_returned_to_the_source"] is True
+
+
 def test_encoded_packet_pts_must_match_rational_frame_schedule_even_with_decode_order_reordering():
     state = snapshot(complete=True)["native"]
     data = probe()
@@ -659,7 +752,7 @@ def test_ffprobe_output_is_not_accepted_merely_because_mp4_is_decodable(change, 
 
 def test_all_runtime_labels_exist_in_current_android_resources():
     for name in ("launch_diagnostic_client", "mp4_fps", "mp4_codec", "mp4_bitrate", "mp4_bitrate_mbps", "mp4_output_resolution", "mp4_custom",
-                 "mp4_width_pixels", "mp4_height_pixels", "mp4_queue_add", "mp4_queue_run", "mp4_save", "mp4_pause", "mp4_resume"):
+                 "mp4_width_pixels", "mp4_height_pixels", "mp4_queue_add", "mp4_queue_run", "mp4_save", "mp4_pause", "mp4_resume", "mp4_cancel", "mp4_dismiss"):
         assert qa.labels(name)
 
 
@@ -2232,19 +2325,24 @@ def test_export_wait_allows_render_setup_before_the_clock_is_owned(tmp_path):
         run.await_export(playing_snapshot())
 
 
-def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch):
+@pytest.mark.parametrize("look_only, camera", [(True, None), (False, None), (False, "Dolly"), (False, "AUTO")])
+def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch, look_only, camera):
     window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
     sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     cell = sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)"
     ahead = [window + "PanoramaTitleScreen(Clone)/ScreenCanvas/ScreenRoot/TitleTouchArea",
              window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
-    page = {"scrolled": False, "cast": [], "sheet": True}
+    page = {"scrolled": False, "cast": [], "sheet": True, "touches": 0, "heavy": not look_only, "idols": False, "camera": "AUTO", "cameras": False}
+    camera_sheet = "SheetSystem/PanoramaCameraSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     views = []
 
     def snapshot():
         nodes = []
-        if ahead:
+        if page["idols"]:
+            nodes.append(ui_node("button", "/Home" + qa.IDOLS_PHOTOGRAPHY, (0, 0, 90, 90), text="촬영", iid=960))
+            nodes.append(ui_node("button", "/Home/CharacterPage/Panorama", (100, 0, 190, 90), text="360° LIVE", iid=961))
+        elif ahead:
             nodes.append(ui_node("button", ahead[0], (0, 0, 540, 1140)))
         elif page["sheet"]:
             for i, label in enumerate(names if page["scrolled"] else ["", "", "", ""]):
@@ -2252,31 +2350,75 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                 nodes.append(ui_node("button", cell, box, iid=900 + i))
                 nodes += [ui_node("text", cell + "/Number(Clone)", box, text=label, iid=920 + i)] if label else []
             nodes.append(ui_node("button", cell, (20, 600, 100, 680), iid=940))
+            for i in range(5):
+                nodes.append(ui_node("button", sheet + "SheetContainer/Content/SelectedCharacterList/PhotographySelectedCharacterCell"
+                                     + (f" ({i})" if i else "") + "/Button", (17 + 99 * i, 178, 107 + 99 * i, 368), iid=800 + i))
+                if i >= len(page["cast"]):
+                    nodes.append({**ui_node("text", nodes[-1]["path"].replace("/Button", "/Root/UnselectedRoot/NumberLabel"),
+                                            (40 + 99 * i, 240, 90 + 99 * i, 290), iid=850 + i), "text": str(i + 1)})
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 800, 400, 850), text="실행", iid=950))
+            nodes.append(ui_node("button", sheet + "SheetContainer/Header/CameraButton", (300, 100, 400, 150), iid=952))
+            if page["cameras"]:
+                nodes.append(ui_node("button", camera_sheet + "SheetContainer/Content/CameraRoot/DollyCamera", (20, 300, 100, 380), iid=953))
+                if page["camera"] != "AUTO":
+                    nodes.append({**ui_node("text", camera_sheet + "SheetContainer/Content/CameraRoot/DollyCamera/SetRoot/Label", (20, 330, 100, 350), iid=956), "text": "세트"})
+                nodes.append(ui_node("button", camera_sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 900, 400, 950), iid=954))
         elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
+            nodes.append({**ui_node("text", "PanoramaWindow(Clone)" + qa.PANORAMA_CAMERA_LABEL, (0, 0, 90, 20), iid=955), "text": page["camera"]})
         return {**live_page(decide=False), "nodes": nodes}
 
     def tap(snap, node, role, index):
-        if role == "qa_mv_panorama_next":
+        if role == "qa_mv_panorama_opened_again":
+            assert node["path"].endswith("/Panorama")
+            page.update(idols=False, heavy=False)
+        elif role == "qa_mv_panorama_next" and page["heavy"]:
+            page["touches"] += 1  # The stage behind the title is too slow for any touch.
+            assert page["touches"] <= 6
+        elif role == "qa_mv_panorama_next":
+            page["touches"] = 0
             assert node["path"] == ahead.pop(0)
         elif role == "qa_mv_panorama_decided":
-            page["sheet"] = len(page["cast"]) < 5
+            assert len(page["cast"]) == 5
+            page["sheet"] = False
+        elif role == "qa_mv_panorama_camera_sheet":
+            page["cameras"] = True
+        elif role == "qa_mv_panorama_camera":
+            assert node["path"].endswith("/DollyCamera")
+            page["camera"] = "레일" if camera == "Dolly" else "AUTO"
+        elif role == "qa_mv_panorama_camera_decided":
+            page["cameras"] = False
         elif role == "qa_mv_view":
             views.append(role)
         else:
-            page["cast"].append(node["label"])
+            page["touches"] += 1
+            if page["touches"] % 3 == 0:  # The slow guest drops the others.
+                page["cast"].append(node["label"])
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
-    run.explorer._tap, run.proof, run.args.guest_cast = tap, tmp_path, "panorama"
+    run.explorer._tap, run.proof, run.args.guest_cast, run.args.look_only = tap, tmp_path, "panorama", look_only
     run.route = lambda *args, **kwargs: True
-    run.device = SimpleNamespace(screenshot=lambda name: None)
+    def adb(*command):
+        assert command == ("shell", "input", "keyevent", "KEYCODE_BACK") and page["heavy"]
+        page["idols"] = True
+    run.device = SimpleNamespace(screenshot=lambda name: None, adb=adb)
     run.unity_list_swipe = lambda *args: page.update(scrolled=True)
-    run.tap_to_start = lambda snap: None
+    looks = []
+    run.tap_to_start = looks.append
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    if camera:
+        run.args.panorama_camera = "Dolly"
+    if camera == "AUTO":  # The sheet did not take the camera.
+        with pytest.raises(qa.Rejected, match="panorama_camera_not_chosen"):
+            run.open_panorama()
+        return
     run.open_panorama()
+    assert [e["phase"] for e in run.journal].count("qa_mv_panorama_camera") == (1 if camera else 0)
+    assert run.report.get("panorama_camera") == ({"asked": "Dolly", "shown": "레일"} if camera else None)
+    assert len(looks) == (18 if look_only else 0), "The export starts while the song still plays"
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()
+    assert [event["phase"] for event in run.journal].count("qa_mv_panorama_title_left") == (0 if look_only else 1)
 
 
 @pytest.mark.parametrize("client", ["adds", "toggles"])
@@ -2474,3 +2616,70 @@ def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     run.dress_guest(outfit_touches=3)
     assert page["at"] == "song" and "ListCell(1)" in page["worn"] and closes == ["keyevent", (True, 250), (True, 900)]
+
+
+def test_every_reason_the_export_waits_for_an_mv_is_journaled_once(tmp_path):
+    runner = object.__new__(qa.ActualRun)
+    runner.journal, runner.proof, pictures = [], tmp_path, []
+    runner.device = SimpleNamespace(screenshot=pictures.append)
+    waiting = {"native": {"readiness_error": "selected_render_controller_missing", "unity_ticks": 5,
+                          "observation": {"source_valid": False, "source_identity": "1"}}}
+    for payload in (waiting, waiting, {"native": {"readiness_error": "none"}}, None):
+        runner.record_waiting_source(payload, qa.Rejected("normal_3d_source_unavailable"))
+    assert [event["observation"]["readiness_error"] for event in runner.journal] == [
+        "selected_render_controller_missing", "none", None]
+    assert runner.journal[0]["observation"]["rejected"] == "normal_3d_source_unavailable"
+    assert pictures == ["mv-source-waiting-01", "mv-source-waiting-02", "mv-source-waiting-03"]
+
+
+@pytest.mark.parametrize("present, keep, installed, expected", [
+    ("", False, "", [("install", "APK")]),
+    ("", True, "", [("install", "APK")]),
+    ("package:/data/app/~~x==/a-b==/base.apk", True, "other", [("install", "-r", "APK")]),
+    ("package:/data/app/~~x==/a-b==/base.apk", True, "same", []),
+    ("package:/data/app/~~x==/a-b==/base.apk", True, "signed otherwise",
+     [("install", "-r", "APK"), ("uninstall", qa.PACKAGE), ("install", "APK")]),
+    ("package:/data/app/~~x==/a-b==/base.apk", False, "same", None),
+])
+def test_only_a_guest_that_stays_on_gets_the_app_over_the_old_one(tmp_path, present, keep, installed, expected):
+    run = object.__new__(qa.ActualRun)
+    apk = tmp_path / "app.apk"
+    apk.write_bytes(b"app")
+    run.args, commands, run.report = SimpleNamespace(apk=apk, keep_data=keep, guest=qa.REDROID_GUEST), [], {}
+
+    def adb(*args, **kwargs):
+        commands.append(tuple("APK" if a == str(apk) else a for a in args))
+        if args[:3] == ("shell", "pm", "path"):
+            return present + "\n"
+        if installed == "signed otherwise" and args[:2] == ("install", "-r"):
+            raise qa.Rejected("adb_operation_failed_install")
+        return (qa.sha(apk) if installed == "same" else "0" * 64) + "  base.apk\n" if args[1:2] == ("sha256sum",) else ""
+    run.device = SimpleNamespace(adb=adb, guest=qa.REDROID_GUEST)
+    if expected is None:
+        with pytest.raises(qa.Rejected, match="fresh_disposable_install_required"):
+            run.install_app()
+        return
+    run.install_app()
+    assert [c for c in commands if c[0] in ("install", "uninstall")] == expected
+    assert (("shell", "am", "force-stop", qa.PACKAGE) in commands) is bool(keep and present)
+
+
+def test_the_asked_360_live_song_is_brought_to_the_middle_first():
+    run = object.__new__(qa.ActualRun)
+    run.args = SimpleNamespace(song_label="Baton of Radiance")
+    swipes, touches, state = [], [], {"songs": 0, "at": 0.0}
+    run.unity_list_swipe = lambda snap, cells, direction: swipes.append(direction)
+    cell = "Panorama/PanoramaMusicList/Scroll" + qa.PANORAMA_SONG_CELL + "ButtonScaleRoot"
+
+    def page(middle, *labels):
+        snap = {"nodes": [{"path": "Panorama" + qa.PANORAMA_SONG_NAME, "text": middle}]}
+        buttons = [{"path": cell, "label": label, "bounds": [0, 0, 9, 9]} for label in labels]
+        return run.panorama_song(snap, buttons, state, lambda node, role, detail: touches.append(detail["label"]))
+    assert page("MELODIES", "MELODIES", "", "Other…") is False and swipes == [1] and not touches
+    assert page("MELODIES", "Baton of Radi…\x03") is False and touches == ["Baton of Radi…\x03"]
+    assert page("Baton of Radiance", "MELODIES") is True
+    run.args.song_label = qa.DEFAULT_SONG
+    assert page("MELODIES", "MELODIES") is True and swipes == [1]
+    run.args.song_label, state["songs"] = "Not there", 24
+    with pytest.raises(qa.Rejected, match="panorama_song_not_in_list"):
+        page("MELODIES", "MELODIES")

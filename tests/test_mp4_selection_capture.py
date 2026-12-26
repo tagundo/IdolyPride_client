@@ -302,8 +302,36 @@ void photography_selection() {
     descriptors->type="Solis.Common.SolisActorDescriptor[]";characters->items.pop_back();
     assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))!=Result::ok);
     characters->items.push_back(ptr(second.character));
+    // The player of a 360 LIVE takes the transition of a 360 LIVE only, whose
+    // music names both masters itself.
     first.player->type="Solis.Common.Photography.Photography360Live3DPresenter";
-    assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))!=Result::ok);
+    assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))==Result::waiting);
+    assert(c.attach_photography_transition(ptr(first.player),ptr(transition))==Result::unsupported);
+    auto* panorama=make("Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData");panorama->memory=transition->memory;
+    auto* panorama_stage=make("Solis.Common.Proto.Api.PhotoPanoramaStage");
+    auto* panorama_music=make("Solis.Common.Proto.Api.PhotoPanoramaMusic");
+    put(panorama_music,0x18,ptr(string("music-tri-004")));put(panorama_music,0x20,ptr(string("stage-010")));
+    put(panorama_music,0x38,ptr(string("")));
+    put(panorama,0x68,ptr(panorama_stage));put(panorama,0x70,ptr(panorama_music));
+    put(panorama,0x84,int32_t(1));put(panorama,0x90,int32_t(3));
+    assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))==Result::waiting);
+    assert(c.attach_photography_transition(ptr(first.player),ptr(panorama))==Result::ok);
+    Descriptor live{};assert(c.selected(ptr(first.player),live)==Result::ok&&c.identity(ptr(first.player)));
+    assert(live.photo.source_kind==2&&live.photo.screen_transition==1&&live.photo.is_preview==1);
+    assert(!std::strcmp(live.photo.music_id,"music-tri-004")&&!std::strcmp(live.photo.stage_id,"stage-010")&&!live.photo.panorama_asset[0]);
+    assert(live.photo.camera.type==1&&live.photo.camera.index==3&&live.photo.camera.target==-1);
+    assert(!std::strcmp(live.photo.actors[1].hair_id,"hair-mana-004"));
+    put(panorama,0x84,int32_t(5));
+    assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))==Result::waiting);
+    assert(c.attach_photography_transition(ptr(first.player),ptr(panorama))==Result::ok);
+    assert(c.selected(ptr(first.player),live)==Result::ok&&live.photo.camera.type==5&&live.photo.camera.index==0);
+    put(panorama,0x84,int32_t(0));
+    assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))==Result::waiting);
+    assert(c.attach_photography_transition(ptr(first.player),ptr(panorama))==Result::ok);
+    assert(c.selected(ptr(first.player),live)==Result::ok&&live.photo.camera.type==5);
+    put(panorama,0x84,int32_t(6));
+    assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))==Result::waiting);
+    assert(c.attach_photography_transition(ptr(first.player),ptr(panorama))==Result::unsupported);
     first.player->type="Solis.Common.Photography.PhotographyLive3DPresenter";
     assert(c.observe_photography(ptr(first.player),ptr(data),ptr(descriptors))==Result::waiting);
     transition->type="Solis.Photography.Data.SpecialPhotographyLiveTransitionData";

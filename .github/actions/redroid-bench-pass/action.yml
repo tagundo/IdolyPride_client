@@ -1,0 +1,72 @@
+name: Play one more request on the redroid guest that is switched on
+description: Waits for a request of a later run (tools/redroid_bench.py) and plays it without a new boot
+inputs:
+  pass:
+    description: Number of this pass
+    required: true
+  token:
+    description: The run's own token, to read this repository's artifacts
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Wait for a request
+      id: request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+      run: python -B tools/redroid_bench.py wait --work "$RUNNER_TEMP/redroid-bench" --input "$INPUT_DIR"
+    - name: Take the requested source
+      if: steps.request.outputs.play == 'yes'
+      shell: bash
+      env:
+        SHA: ${{ steps.request.outputs.sha }}
+      run: |
+        git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY" "$SHA"
+        git checkout --detach -f "$SHA"
+        test "$(git rev-parse HEAD)" = "$SHA"
+        adb connect "$REDROID_SERIAL" >/dev/null 2>&1 || true
+        adb -s "$REDROID_SERIAL" logcat -b all -c || true
+    - name: Play it
+      if: steps.request.outputs.play == 'yes'
+      id: play
+      shell: bash
+      env:
+        CAST: ${{ steps.request.outputs.cast }}
+        SONG: ${{ steps.request.outputs.song }}
+        APP: ${{ steps.request.outputs.input }}
+        PASS: ${{ inputs.pass }}
+      run: |
+        ( while sleep 20; do adb connect "$REDROID_SERIAL" >/dev/null 2>&1 || true; done ) &
+        keepalive=$!
+        trap 'kill "$keepalive" 2>/dev/null || true' EXIT
+        code=0
+        python -B tools/redroid_bench.py play --input "$APP" --cast "$CAST" --song "$SONG" \
+          --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb" \
+          --output "$RUNNER_TEMP/redroid-bench/evidence-$PASS/runtime" || code=$?
+        echo "The pass ended with $code. A failed pass leaves the guest on for the next request."
+        R="$RUNNER_TEMP/redroid-bench/evidence-$PASS/redroid"
+        mkdir -p "$R"
+        timeout 120 adb -s "$REDROID_SERIAL" logcat -d -b all -v threadtime 2>&1 |
+          grep -viE 'authorization|bearer|x-auth-token|password|passwd|cookie|(access|refresh|id|auth|session)[_-]?token' |
+          tail -c 8388608 > "$R/logcat-all-redacted.txt" || true
+    - name: Keep the proof of this pass
+      if: steps.request.outputs.play == 'yes'
+      uses: actions/upload-artifact@v4
+      with:
+        name: redroid-bench-proof-${{ github.run_id }}-${{ inputs.pass }}
+        path: |
+          ${{ runner.temp }}/redroid-bench/evidence-${{ inputs.pass }}/
+          !${{ runner.temp }}/redroid-bench/evidence-${{ inputs.pass }}/video/
+        if-no-files-found: warn
+        retention-days: 7
+    - name: Keep the movie of this pass
+      if: steps.request.outputs.play == 'yes'
+      uses: actions/upload-artifact@v4
+      with:
+        name: redroid-bench-movie-${{ github.run_id }}-${{ inputs.pass }}
+        path: ${{ runner.temp }}/redroid-bench/evidence-${{ inputs.pass }}/video/*.mp4
+        if-no-files-found: ignore
+        compression-level: 0
+        retention-days: 7

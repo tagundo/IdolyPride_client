@@ -22,7 +22,7 @@ def builder():
 def test_catalog_has_real_localized_titles_with_fresh_bounded_maps():
     catalog = title_catalog()
     assert set(catalog) == {"ja", "ko", "en"}
-    assert all(len(rows) == 77 for rows in catalog.values())
+    assert all(len(rows) == 77 + 16 for rows in catalog.values())
     assert len(json.dumps(catalog, ensure_ascii=True, separators=(",", ":")).encode("ascii")) <= 48 * 1024
     assert catalog["ja"]["tln_live_clb-006"] == "君のこころは輝いてるかい？"
     assert catalog["ko"]["tln_live_clb-006"] == "너의 마음은 빛나고 있니?"
@@ -33,6 +33,19 @@ def test_catalog_has_real_localized_titles_with_fresh_bounded_maps():
     catalog["ko"]["tln_live_tri-004"] = "changed"
     catalog.clear()
     assert title_catalog()["ko"]["tln_live_tri-004"] == "lumière"
+
+
+def test_a_360_live_has_its_song_and_says_that_it_is_one():
+    """The export of 2026-12-26 named its first whole 360 LIVE "IDOLY PRIDE MV"."""
+    from idoly_local.panorama_rules import MASTER_PANORAMA_RULES, PANORAMA_RULES
+    for language, rows in title_catalog().items():
+        lives = {timeline: title for timeline, title in rows.items() if timeline.endswith("-360")}
+        assert len(lives) == 16 and all(title.endswith(" (360\u00b0 LIVE)") for title in lives.values())
+        for timeline, title in lives.items():  # A song with both kinds has one name and two titles.
+            assert rows.get(timeline.removesuffix("-360"), title.removesuffix(" (360\u00b0 LIVE)")) + " (360\u00b0 LIVE)" == title
+        assert lives["tln_live_liz-005-360"] == "The Last Chance (360\u00b0 LIVE)"
+        listed = {rule.music_id.removeprefix("music-").removesuffix("-360") for rule in (*PANORAMA_RULES, *MASTER_PANORAMA_RULES)}
+        assert {"tln_live_" + asset + "-360" for asset in listed} < set(lives), language
 
 
 def test_generator_rejects_unpinned_or_linked_payload_before_decoding(tmp_path):
