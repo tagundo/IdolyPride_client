@@ -2333,6 +2333,8 @@ class ActualRun:
                 return None
             return payload
         self.record("cancelled_export_returned_to_the_source", self.wait(returned, 1200, "cancelled_export_did_not_return"))
+        self.device.screenshot("cancelled-export")
+        self.foreground_export_control("mp4_dismiss")  # Its message covers the stage until the owner has read it.
         for number in range(CANCEL_LOOKS):
             self.device.screenshot(f"after-cancel-{number:02}")
             time.sleep(GUEST_LOOK_SECONDS)

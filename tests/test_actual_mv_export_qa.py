@@ -671,6 +671,7 @@ def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, mo
             pressed.append(args[-5:-1])
         return export_overlay() if "screencap" in args else "4000"
     run.device = SimpleNamespace(screenshot=pictures.append, adb=adb)
+    run.foreground_export_control = lambda name: pictures.append(name)
     run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
     monkeypatch.setattr(qa.time, "sleep", lambda _: None)
     if error:
@@ -680,7 +681,7 @@ def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, mo
         return
     run.cancel_and_return()
     assert pressed == [("30", "9", "30", "9")] and next(payloads, None) is None
-    assert pictures == ["after-cancel-00", "after-cancel-01", "after-cancel-02"]
+    assert pictures == ["cancelled-export", "mp4_dismiss", "after-cancel-00", "after-cancel-01", "after-cancel-02"]
     assert run.report["cancelled_export_returned_to_the_source"] is True
 
 
@@ -711,7 +712,7 @@ def test_ffprobe_output_is_not_accepted_merely_because_mp4_is_decodable(change, 
 
 def test_all_runtime_labels_exist_in_current_android_resources():
     for name in ("launch_diagnostic_client", "mp4_fps", "mp4_codec", "mp4_bitrate", "mp4_bitrate_mbps", "mp4_output_resolution", "mp4_custom",
-                 "mp4_width_pixels", "mp4_height_pixels", "mp4_queue_add", "mp4_queue_run", "mp4_save", "mp4_pause", "mp4_resume", "mp4_cancel"):
+                 "mp4_width_pixels", "mp4_height_pixels", "mp4_queue_add", "mp4_queue_run", "mp4_save", "mp4_pause", "mp4_resume", "mp4_cancel", "mp4_dismiss"):
         assert qa.labels(name)
 
 
