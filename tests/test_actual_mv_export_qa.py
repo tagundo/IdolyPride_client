@@ -632,6 +632,34 @@ def test_direct_export_returns_the_acquired_checkpoint_to_the_later_save_and_rep
     qa.validate_restored(acquired, actual)
 
 
+@pytest.mark.parametrize("change,error", [
+    ({}, None), ({"phase": "failed"}, "export_ended_before_cancel"),
+    ({"restoration_error": "fresh_release_video_knobs_failed"}, "cancelled_export_restoration_failed_fresh_release_video_knobs_failed"),
+])
+def test_a_cancelled_export_is_followed_until_the_former_mv_is_back(tmp_path, monkeypatch, change, error):
+    cleaning, away, back = playing_snapshot(), playing_snapshot(), playing_snapshot(150, 31.0)
+    cleaning["native"].update(phase="cancelled", ready=False)
+    away["native"].update({"phase": "cancelled", "ready": True, **change})
+    away["native"]["observation"]["source_valid"] = False
+    back["native"].update(phase="cancelled", ready=True)
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.proof, run.report, run.journal = SimpleNamespace(), tmp_path, {}, []
+    pictures, pressed, payloads = [], [], iter((cleaning, away, back))
+    run.device = SimpleNamespace(screenshot=pictures.append, adb=lambda *args, **kwargs: "4000")
+    run.mp4, run.relieve_system_anr = lambda: next(payloads), lambda: None
+    run.foreground_export_control = pressed.append
+    monkeypatch.setattr(qa.time, "sleep", lambda _: None)
+    if error:
+        with pytest.raises(qa.Rejected, match=error):
+            run.cancel_and_return()
+        assert not pictures and "cancelled_export_returned_to_the_source" not in run.report
+        return
+    run.cancel_and_return()
+    assert pressed == ["mp4_cancel"] and next(payloads, None) is None
+    assert pictures == ["after-cancel-00", "after-cancel-01", "after-cancel-02"]
+    assert run.report["cancelled_export_returned_to_the_source"] is True
+
+
 def test_encoded_packet_pts_must_match_rational_frame_schedule_even_with_decode_order_reordering():
     state = snapshot(complete=True)["native"]
     data = probe()
@@ -659,7 +687,7 @@ def test_ffprobe_output_is_not_accepted_merely_because_mp4_is_decodable(change, 
 
 def test_all_runtime_labels_exist_in_current_android_resources():
     for name in ("launch_diagnostic_client", "mp4_fps", "mp4_codec", "mp4_bitrate", "mp4_bitrate_mbps", "mp4_output_resolution", "mp4_custom",
-                 "mp4_width_pixels", "mp4_height_pixels", "mp4_queue_add", "mp4_queue_run", "mp4_save", "mp4_pause", "mp4_resume"):
+                 "mp4_width_pixels", "mp4_height_pixels", "mp4_queue_add", "mp4_queue_run", "mp4_save", "mp4_pause", "mp4_resume", "mp4_cancel"):
         assert qa.labels(name)
 
 

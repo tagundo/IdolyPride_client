@@ -731,6 +731,7 @@ SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 
 GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
 DEFAULT_SONG = "Bittersweet Echo"
 START_FRAMES = 90  # Three seconds: the writer keeps up to one of them in memory.
+CANCEL_LOOKS = 3
 PANORAMA_SONG_CELL, PANORAMA_SONG_NAME = "/PanoramaMusicListCell(Clone)/", "/PanoramaMusicList/MusicName/Root/MusicName1"
 PANORAMA_CAMERAS = ("Auto", "Drone", "Dolly", "Oshi", "Stage")
 PANORAMA_CAMERA_SHEET = "/PanoramaCameraSelectSheet(Clone)/"
@@ -2288,6 +2289,30 @@ class ActualRun:
         need(len(controls) == 1, "native_export_overlay_control_unavailable")
         self.device.touch(controls[0])
 
+    def cancel_and_return(self):
+        """A cancelled export gives its owner's MV back with the code of a completed one, an hour earlier."""
+        self.foreground_export_control("mp4_cancel")
+        self.record("actual_export_overlay_cancel_pressed")
+        def returned():
+            payload = self.mp4()
+            state = payload.get("native") if type(payload) is dict else None
+            need(type(state) is dict and state.get("phase") not in ("failed", "completed"), "export_ended_before_cancel")
+            need(state.get("restoration_error", "none") == "none",
+                 "cancelled_export_restoration_failed_" + str(state.get("restoration_error"))[:64])
+            need(bool(self.device.adb("shell", "pidof", PACKAGE, check=False).strip()), "game_process_exited")
+            if state.get("phase") != "cancelled" or state.get("ready") is not True:
+                return None
+            try:
+                native_payload(payload)
+            except Rejected:
+                return None
+            return payload
+        self.record("cancelled_export_returned_to_the_source", self.wait(returned, 1200, "cancelled_export_did_not_return"))
+        for number in range(CANCEL_LOOKS):
+            self.device.screenshot(f"after-cancel-{number:02}")
+            time.sleep(GUEST_LOOK_SECONDS)
+        self.report["cancelled_export_returned_to_the_source"] = True
+
     def exercise_export_pause(self):
         # Exercise the shipping native overlay, keeping Unity's Activity and
         # PlayerLoop alive. Opening the server Activity would test a different
@@ -2422,6 +2447,8 @@ class ActualRun:
                         self.salvage_movie(state, ".partial.mp4", "partial-actual-game.mp4")
                         self.device.screenshot("export-started")
                         self.capture_mp4_diagnostics("export_started", force=True)
+                        if getattr(self.args, "cancel_started", False):
+                            self.cancel_and_return()
                         return None, baseline
                     if fresh_pipeline(state):
                         # No acquired-source baseline and no pause exercise exist for the fresh
@@ -2767,6 +2794,7 @@ def main():
                         help="QA ONLY: play on a guest that already has the app and its downloads; the app is installed "
                              "over the old one. For finding faults, never the check of a release")
     parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 90 frames; they are kept without an index")
+    parser.add_argument("--cancel-started", action="store_true", help="with --start-only: then cancel, and wait for the MV that was open before")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
     parser.add_argument("--master-dir", type=Path, help="server master-json directory for the fixture")
@@ -2774,6 +2802,7 @@ def main():
     need(16 <= args.width <= 4096 and 16 <= args.height <= 4096 and not args.width % 2 and not args.height % 2,
          "requested_render_geometry_invalid")
     need(1 <= len(args.song_label) <= 128 and not any(ord(c) < 32 for c in args.song_label), "song_label_invalid")
+    need(args.start_only or not args.cancel_started, "cancel_needs_start_only")
     need(1 <= args.startup_timeout <= 3600 and 1 <= args.export_timeout <= 18000, "driver_deadline_invalid")
     need(not (args.viewing_mode and args.prepare_completed_opening), "viewing_mode_and_fixture_are_exclusive")
     need(not args.guest_cast or args.viewing_mode and args.descriptor_set is not None

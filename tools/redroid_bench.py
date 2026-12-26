@@ -34,6 +34,7 @@ CASTS = {
 CASTS.update({name + "-start": [*CASTS[name], "--start-only"] for name in ("panorama", "panorama-dolly", "panorama-stage")})
 CASTS.update({f"panorama-{name.lower()}-start": [*CASTS["panorama"], "--panorama-camera", name, "--start-only"]
               for name in ("Drone", "Oshi")})
+CASTS["panorama-cancel"] = [*CASTS["panorama-start"], "--cancel-started"]
 
 
 def need(condition, code):
@@ -137,7 +138,7 @@ def play(arguments):
                            "--source-commit", json.loads(evidence.read_text())["qa_ui"]["source_commit"],
                            "--output-directory", str(arguments.output), "--song-label", arguments.song,
                            "--fps", "30", "--width", "256", "--height", "144",
-                           "--startup-timeout", "3600", "--export-timeout", "9600"]).returncode
+                           "--startup-timeout", "3600", "--export-timeout", "14400"]).returncode
 
 
 def main():
