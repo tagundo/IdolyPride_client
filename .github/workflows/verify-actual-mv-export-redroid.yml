@@ -72,7 +72,7 @@ on:
         default: original
         type: choice
         options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
-                  panorama-same-look-only, film-look-only, panorama,
+                  panorama-same-look-only, film-look-only, panorama, panorama-dolly, panorama-stage,
                   guests-export-start]
 
 permissions:
@@ -686,8 +686,9 @@ jobs:
             film-look-only) SETUP+=(--guest-cast film --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             # The menu of a 360 LIVE draws a stage behind its buttons, too slow for touches at half size.
-            panorama) SETUP+=(--guest-cast panorama --render-scale 0.25
-              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            panorama|panorama-dolly|panorama-stage) SETUP+=(--guest-cast panorama --render-scale 0.25
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb")
+              case "$CAST" in *-dolly) SETUP+=(--panorama-camera Dolly) ;; *-stage) SETUP+=(--panorama-camera Stage) ;; esac ;;
             panorama-look-only) SETUP+=(--guest-cast panorama --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             *) echo "::error::unknown cast $CAST"; exit 2 ;;

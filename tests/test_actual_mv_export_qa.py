@@ -2232,15 +2232,16 @@ def test_export_wait_allows_render_setup_before_the_clock_is_owned(tmp_path):
         run.await_export(playing_snapshot())
 
 
-@pytest.mark.parametrize("look_only", [True, False])
-def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch, look_only):
+@pytest.mark.parametrize("look_only, camera", [(True, None), (False, None), (False, "Dolly"), (False, "AUTO")])
+def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch, look_only, camera):
     window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
     sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     cell = sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)"
     ahead = [window + "PanoramaTitleScreen(Clone)/ScreenCanvas/ScreenRoot/TitleTouchArea",
              window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
-    page = {"scrolled": False, "cast": [], "sheet": True, "touches": 0, "heavy": not look_only, "idols": False}
+    page = {"scrolled": False, "cast": [], "sheet": True, "touches": 0, "heavy": not look_only, "idols": False, "camera": "AUTO", "cameras": False}
+    camera_sheet = "SheetSystem/PanoramaCameraSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     views = []
 
     def snapshot():
@@ -2263,8 +2264,13 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                     nodes.append({**ui_node("text", nodes[-1]["path"].replace("/Button", "/Root/UnselectedRoot/NumberLabel"),
                                             (40 + 99 * i, 240, 90 + 99 * i, 290), iid=850 + i), "text": str(i + 1)})
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 800, 400, 850), text="실행", iid=950))
+            nodes.append(ui_node("button", sheet + "SheetContainer/Header/CameraButton", (300, 100, 400, 150), iid=952))
+            if page["cameras"]:
+                nodes.append(ui_node("button", camera_sheet + "SheetContainer/Content/CameraRoot/DollyCamera", (20, 300, 100, 380), iid=953))
+                nodes.append(ui_node("button", camera_sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 900, 400, 950), iid=954))
         elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
+            nodes.append({**ui_node("text", "PanoramaWindow(Clone)" + qa.PANORAMA_CAMERA_LABEL, (0, 0, 90, 20), iid=955), "text": page["camera"]})
         return {**live_page(decide=False), "nodes": nodes}
 
     def tap(snap, node, role, index):
@@ -2280,6 +2286,13 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
         elif role == "qa_mv_panorama_decided":
             assert len(page["cast"]) == 5
             page["sheet"] = False
+        elif role == "qa_mv_panorama_camera_sheet":
+            page["cameras"] = True
+        elif role == "qa_mv_panorama_camera":
+            assert node["path"].endswith("/DollyCamera")
+            page["camera"] = "레일" if camera == "Dolly" else "AUTO"
+        elif role == "qa_mv_panorama_camera_decided":
+            page["cameras"] = False
         elif role == "qa_mv_view":
             views.append(role)
         else:
@@ -2298,7 +2311,14 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     looks = []
     run.tap_to_start = looks.append
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
+    if camera:
+        run.args.panorama_camera = "Dolly"
+    if camera == "AUTO":  # The sheet did not take the camera.
+        with pytest.raises(qa.Rejected, match="panorama_camera_not_chosen"):
+            run.open_panorama()
+        return
     run.open_panorama()
+    assert run.report.get("panorama_camera") == ({"asked": "Dolly", "shown": "레일"} if camera else None)
     assert len(looks) == (18 if look_only else 0), "The export starts while the song still plays"
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()

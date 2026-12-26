@@ -729,6 +729,9 @@ SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 
     ("place", 1), ("tile", 0), ("tile", 1), ("tile", 2))
 # The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
 GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
+PANORAMA_CAMERAS = ("Auto", "Drone", "Dolly", "Oshi", "Stage")
+PANORAMA_CAMERA_SHEET = "/PanoramaCameraSelectSheet(Clone)/"
+PANORAMA_CAMERA_LABEL = "/PhotographyConfirmSheet(Clone)/Canvas/Root/UIContentArea/SheetContainer/ContentContainer/ContentMask/ContentViewport/Content/Labels/TargetPanoramaCamera/Name"
 PANORAMA_LABEL, PANORAMA_CELL_PATH = r"360.*LIVE|LIVE.*360", re.compile(r"/PanoramaCharacterThumbnail\(Clone\)")
 # The title and the song page before the sheet with the members, then that sheet itself (prefabs of 6.1.1).
 PANORAMA_NEXT = re.compile(r"/PanoramaTitleScreen\(Clone\)/.*/TitleTouchArea$|/PanoramaMusicSelectScreen\(Clone\)/.*/LargeFloatingActionButton(/Base/TouchArea)?$")
@@ -1377,7 +1380,8 @@ class ActualRun:
 
     def open_panorama(self, same=False):
         """360 LIVE from the Idols page: the four guests, then idols until the song has its members, then watch."""
-        state, seen = {"at": 0.0, "titles": 0, "backs": 0}, []
+        state, seen = {"at": 0.0, "titles": 0, "backs": 0, "cameras": 0}, []
+        camera = getattr(self.args, "panorama_camera", None)
         names = [] if same else [name for _, name in GUEST_TILE_STEPS[:4]]
         def attempt():
             snap = self.route_snapshot()
@@ -1392,10 +1396,24 @@ class ActualRun:
                 return False
             view = choose_route_button(self.ui, snap, VIEW_LABEL, VIEW_NAME, prefer=OVERLAY_PATH)
             if view is not None:
+                if camera and not state.get("viewed"):
+                    named = [n.get("text") for n in snap["nodes"] if n["path"].endswith(PANORAMA_CAMERA_LABEL)]
+                    need(len(named) == 1 and named[0] and named[0] != "AUTO", "panorama_camera_not_chosen")
+                    self.report["panorama_camera"] = {"asked": camera, "shown": named[0][:40]}
                 state["viewed"] = touch(view, "qa_mv_view", {"label": view["label"]}) or state.get("viewed")
                 return None  # A dropped touch leaves the sheet open, so its end counts.
             if state.get("viewed") and not any("/PhotographyConfirmSheet" in b["path"] for b in buttons):
                 return True
+            sheet = [b for b in buttons if PANORAMA_CAMERA_SHEET in b["path"]]
+            if camera and sheet:
+                wanted = f"/CameraRoot/{camera}Camera"
+                marked = any(f"{wanted}/GridListSelection" in n["path"] for n in snap["nodes"])
+                if marked or state["cameras"] >= 3:
+                    state["camera"] = touch(next((b for b in sheet if b["path"].endswith("/Actions/Execute/TextButtonNormal")), None),
+                                            "qa_mv_panorama_camera_decided", {"camera": camera, "marked": marked}) or state.get("camera")
+                elif touch(next((b for b in sheet if b["path"].endswith(wanted)), None), "qa_mv_panorama_camera", {"camera": camera}):
+                    state["cameras"] += 1
+                return None
             tiles = sorted((b for b in buttons if PANORAMA_CELL_PATH.search(b["path"])),
                            key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
             if not tiles:
@@ -1416,7 +1434,10 @@ class ActualRun:
                 touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
                 return None
             places, taken = self.panorama_places(snap, buttons)
-            if taken == places:
+            if taken == places and camera and not state.get("camera"):
+                touch(next((b for b in buttons if b["path"].endswith("/SheetContainer/Header/CameraButton")), None),
+                      "qa_mv_panorama_camera_sheet", None)
+            elif taken == places:
                 touch(next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None), "qa_mv_panorama_decided", {"members": taken})
             elif taken < len(names):
                 name = names[taken]
@@ -2684,6 +2705,7 @@ def main():
                         help="QA ONLY: select the app's own custom 3D render scale before Start (slow software GPU)")
     parser.add_argument("--guest-cast", choices=tuple(GUEST_CASTS),
                         help="QA only: dress the original singers of the song as guests (needs --viewing-mode)")
+    parser.add_argument("--panorama-camera", choices=PANORAMA_CAMERAS[1:], help="open the 360 LIVE with this camera instead of its own work")
     parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 60 frames")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
