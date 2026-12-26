@@ -14,8 +14,10 @@ on:
       - tests/test_ios_mp4_save_lifecycle.py
       - tests/test_ios_mp4_queue_host.py
       - tests/test_ios_mp4_completed_ui.py
+      - tests/test_ios_mp4_files.py
       - tests/test_ios_unified_web.py
       - ios-unified/native/IdolyMP4Library.*
+      - ios-unified/native/IdolyMP4Files.*
       - ios-unified/native/MP4CompletedFilePolicy.h
       - ios-unified/native/IdolyMP4UI.*
       - ios-unified/native/IdolyEmbeddedServer.*

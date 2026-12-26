@@ -657,6 +657,22 @@
     "영상 저장을 열지 못했습니다. 다시 시도해 주세요.":"動画の保存を開けませんでした。もう一度お試しください。",
     "이전 영상":"前の動画", "다음 영상":"次の動画"
   });
+  Object.assign(UI_TRANSLATIONS.en, {
+    "완성된 영상을 파일 앱에 자동 저장":"Save finished videos in the Files app",
+    "파일 앱의 이 앱 폴더 안 MP4에 곡 제목으로 저장합니다.":"Videos go to the MP4 folder of this app in Files, named after the song.",
+    "남은 시간 약 {0}시간 {1}분":"About {0} h {1} min left",
+    "남은 시간 약 {0}분 {1}초":"About {0} min {1} s left",
+    "남은 시간 약 {0}초":"About {0} s left",
+    "파일 앱에 저장됨":"Saved in the Files app"
+  });
+  Object.assign(UI_TRANSLATIONS.ja, {
+    "완성된 영상을 파일 앱에 자동 저장":"完成した動画を「ファイル」アプリに自動保存",
+    "파일 앱의 이 앱 폴더 안 MP4에 곡 제목으로 저장합니다.":"「ファイル」アプリにあるこのアプリのMP4フォルダーに、曲名で保存します。",
+    "남은 시간 약 {0}시간 {1}분":"残り約{0}時間{1}分",
+    "남은 시간 약 {0}분 {1}초":"残り約{0}分{1}秒",
+    "남은 시간 약 {0}초":"残り約{0}秒",
+    "파일 앱에 저장됨":"「ファイル」アプリに保存しました"
+  });
   const mp4Dimension = value => integer(value) && value >= 16 && value <= 4096 && value % 2 === 0;
   function validMP4ExportOptions(value) {
     return exact(value,["schema","fps","video_codec","bitrate_mode","video_bitrate","resolution_mode","width","height"])
@@ -681,6 +697,7 @@
       || (exact(payload,["export_id"]) && mp4ID(payload.export_id));
     if (["mp4_status","mp4_pause","mp4_resume","mp4_cancel","mp4_save"].includes(action)) return exact(payload, []);
     if (action === "mp4_options") return exact(payload,[]);
+    if (action === "mp4_files") return exact(payload,[]) || exact(payload,["enabled"]) && typeof payload.enabled === "boolean";
     if (action === "mp4_options_save") return exact(payload,["options"]) && validMP4ExportOptions(payload.options);
     if (action === "mp4_start" || action === "mp4_enqueue") return (exact(payload,["fps","video_bitrate","video_codec"])
       || exact(payload,["fps","video_bitrate","video_codec","width","height"]) && ((payload.width === 0 && payload.height === 0) || mp4Dimension(payload.width) && mp4Dimension(payload.height)))
@@ -957,6 +974,7 @@
     let mp4Completed = {available:false,records:[],offset:0,total:0,has_more:false}, mp4CompletedLoaded = false;
     let mp4CompletedLoading = false, mp4CompletedSaving = false, mp4CompletedFeedback = "", mp4CompletedRowsKey = "";
     let mp4OptionBase = {...MP4_OPTION_DEFAULTS}, mp4OptionsLoaded = false, mp4OptionsLoading = false, mp4OptionsVersion = 0, mp4OptionsError = "";
+    let mp4Files = null, mp4FilesPending = false;
     const mp4EditedOptions = new Set(), mp4SavingOptions = new Set();
     const mp4OptionFields = {"mp4-fps":"fps","mp4-codec":"video_codec","mp4-bitrate-mode":"bitrate_mode","mp4-bitrate":"video_bitrate","mp4-resolution-mode":"resolution_mode","mp4-width":"width","mp4-height":"height"};
     let visible = document.visibilityState !== "hidden";
@@ -1031,6 +1049,7 @@
       }).finally(() => {mp4SavingOptions.delete(version);if (!disposed) renderMP4();});
     }
     async function loadMP4Options() {
+      mp4KeepFiles();
       if (mp4OptionsLoaded || mp4OptionsLoading || disposed || !visible) return;
       mp4OptionsLoading = true;
       try {
@@ -1051,6 +1070,30 @@
       const options = draft.options;
       return {fps:options.fps,video_codec:options.video_codec,video_bitrate:options.bitrate_mode === "recommended" ? 0 : options.video_bitrate,
         width:options.resolution_mode === "current" ? 0 : options.width,height:options.resolution_mode === "current" ? 0 : options.height};
+    }
+    // On unless the user turned it off; read once per visit like the options.
+    async function mp4KeepFiles(enabled) {
+      if (!visible || disposed || mp4FilesPending || enabled === undefined && mp4Files !== null) return;
+      const payload = enabled === undefined ? {} : {enabled};if (!validRequest("mp4_files",payload)) return;
+      mp4FilesPending = true;renderMP4Files();
+      try {
+        const result = await bridge.request("mp4_files",payload);
+        if (object(result) && typeof result.enabled === "boolean") mp4Files = result.enabled;
+      } catch (_) { /* The switch shows what is stored. */ }
+      finally { mp4FilesPending = false;if (!disposed) renderMP4Files(); }
+    }
+    function renderMP4Files() {
+      el("mp4-files").checked = mp4Files === true;
+      el("mp4-files").disabled = mp4FilesPending || mp4Files === null;
+    }
+    function mp4Song(row) {
+      const titles = object(row.title_localizations) ? row.title_localizations : {};
+      return plain(titles[language] || titles.ja,192);
+    }
+    function mp4Remaining(milliseconds) {
+      const seconds = Math.ceil(count(milliseconds)/1000), fill = (label,...values) => t(label).replace(/\{(\d)\}/g,(_,at) => String(values[at]));
+      return !seconds ? "" : seconds >= 3600 ? fill("남은 시간 약 {0}시간 {1}분",Math.floor(seconds/3600),Math.floor(seconds%3600/60))
+        : seconds >= 60 ? fill("남은 시간 약 {0}분 {1}초",Math.floor(seconds/60),Math.floor(seconds%60/10)*10) : fill("남은 시간 약 {0}초",seconds);
     }
     function mp4SelectedMV() {
       return mp4Status.selected_mv === true || mp4Status.selected_mv === undefined && mp4QueueStatus.can_add === true;
@@ -1084,6 +1127,8 @@
       const cleanupHint = currentTerminal && cleanupStage ? " · "+t("원본 장면 정리 대기 중")+" · "+plain(cleanupStage,64)+" ("+Math.floor(count(mp4Status.cleanup_wait_ms)/1000)+"s)" : "";
       text("mp4-feedback",mp4Feedback ? t(mp4Feedback) : paused ? t(pauseHint) : phase === "failed" ? plain(mp4Status.error_code,128)+cleanupHint
         : currentTerminal ? plain(mp4Status.error_code,128)+cleanupHint
+        : phase === "rendering" && !queuePreparing ? [mp4Song(mp4Status),mp4Remaining(mp4Status.remaining_ms)].filter(Boolean).join(" · ")
+        : phase === "completed" && mp4Status.file_copy ? t("파일 앱에 저장됨")+" · "+plain(mp4Status.file_copy,300)
         : exportBlocked && mp4Status.readiness_error !== "none" ? plain(mp4Status.readiness_error,128)
         : !queuedReady && !active && mp4Status.selected_mv === false && mp4Status.selection_error !== "none" ? plain(mp4Status.selection_error,128) : "",false);
       el("mp4-progress").hidden = queuePreparing || !active && phase !== "completed";
@@ -1109,10 +1154,11 @@
           || value.has_more !== (offset + value.records.length < value.total)) return false;
       const seen = new Set();
       return value.records.every(row => {
-        if (!object(row) || Object.keys(row).some(key => !["export_id","job_id","bytes","created_ms","width","height","fps_num"].includes(key))
+        if (!object(row) || Object.keys(row).some(key => !["export_id","job_id","bytes","created_ms","width","height","fps_num","title_localizations","file_copy"].includes(key))
             || typeof row.export_id !== "string" || !/^[0-9a-f]{32}$/.test(row.export_id) || seen.has(row.export_id)
             || !integer(row.bytes) || row.bytes === 0 || !integer(row.created_ms)
             || row.job_id !== undefined && (typeof row.job_id !== "string" || !/^[0-9a-f]{32}$/.test(row.job_id))
+            || row.title_localizations !== undefined && !object(row.title_localizations) || row.file_copy !== undefined && typeof row.file_copy !== "string"
             || row.width !== undefined && !mp4Dimension(row.width) || row.height !== undefined && !mp4Dimension(row.height)
             || row.fps_num !== undefined && !choice(row.fps_num,[30,60,120])) return false;
         seen.add(row.export_id);return true;
@@ -1130,7 +1176,9 @@
         label.textContent = new Date(row.created_ms).toLocaleString(language === "system" ? undefined : language) + " · " + formatBytes(row.bytes)
           + (row.width && row.height ? " · "+row.width+" × "+row.height : "") + (row.fps_num ? " · "+row.fps_num+" fps" : "");
         save.type = "button";save.className = "secondary";save.textContent = t("영상 저장");save.disabled = mp4CompletedSaving;
-        const id = row.export_id;save.addEventListener("click",() => saveMP4Completed(id));item.replaceChildren(label,save);return item;
+        const line = (tag,name,value) => {if (!value) return null;const node = document.createElement(tag);node.className = name;node.textContent = value;return node;};
+        const title = line("h3","mp4-job-title",mp4Song(row)), copy = line("p","hint",row.file_copy ? t("파일 앱에 저장됨")+" · "+plain(row.file_copy,300) : "");
+        const id = row.export_id;save.addEventListener("click",() => saveMP4Completed(id));item.replaceChildren(...[title,label,copy,save].filter(Boolean));return item;
       });
       el("mp4-completed-rows").replaceChildren(...rows);
     }
@@ -2331,6 +2379,7 @@
     for (const action of ["run","pause","resume"]) el("mp4-queue-"+action).addEventListener("click",() => mp4Queue(action));
     el("mp4-enqueue").addEventListener("click",() => mp4Queue("enqueue"));
     el("mp4-completed-previous").addEventListener("click",() => loadMP4Completed(Math.max(0,mp4Completed.offset-32)));
+    el("mp4-files").addEventListener("change",() => mp4KeepFiles(el("mp4-files").checked));
     el("mp4-completed-next").addEventListener("click",() => loadMP4Completed(mp4Completed.offset+32));
     el("panel-mp4").addEventListener("toggle",() => { if (selectedCategory === "graphics" && el("panel-mp4").open) loadMP4Options();mp4("status");mp4Queue("status");loadMP4Completed(); });
     updateCopyButton();

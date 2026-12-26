@@ -24,8 +24,9 @@ TESTS = (
     "tests/test_ios_mp4_save_lifecycle.py",
     "tests/test_ios_mp4_queue_host.py",
     "tests/test_ios_mp4_completed_ui.py",
+    "tests/test_ios_mp4_files.py",
 )
-EXPECTED_TESTS = 50
+EXPECTED_TESTS = 52
 SOURCES = TESTS + (
     ".github/workflows/verify-ios-mp4-save.yml",
     "tools/verify_ios_mp4_saved_outputs.py",
@@ -33,6 +34,7 @@ SOURCES = TESTS + (
     "tools/stage_mp4_preview.py", "tests/test_mp4_preview_delivery.py",
     "ios-unified/web/app.js", "ios-unified/web/index.html",
     "ios-unified/native/IdolyMP4Library.m", "ios-unified/native/IdolyMP4Library.h",
+    "ios-unified/native/IdolyMP4Files.m", "ios-unified/native/IdolyMP4Files.h",
     "ios-unified/native/MP4CompletedFilePolicy.h",
     "ios-unified/native/IdolyMP4UI.m", "ios-unified/native/IdolyMP4UI.h",
     "ios-unified/native/IdolyEmbeddedServer.m", "ios-unified/native/IdolyEmbeddedServer.h",
@@ -90,10 +92,10 @@ def validate_ui_receipt(receipt, hashes):
         need(sdk_at < len(command) and sdk in command[sdk_at]
              and target_at < len(command) and (command[target_at] == target if sdk == "iPhoneOS"
                  else command[target_at].endswith(target)), "uikit_target_differs")
-        for name in ("IdolyMP4UI.m", "IdolySettings.m", "IdolyMP4Library.m"):
+        for name in ("IdolyMP4UI.m", "IdolySettings.m", "IdolyMP4Library.m", "IdolyMP4Files.m"):
             need(str(ROOT / "ios-unified/native" / name) in command, "uikit_source_not_compiled")
     for name in ("IdolyMP4UI.m", "IdolyMP4UI.h", "IdolySettings.m", "IdolyMP4Library.m",
-                 "IdolyMP4Library.h", "MP4CompletedFilePolicy.h"):
+                 "IdolyMP4Library.h", "MP4CompletedFilePolicy.h", "IdolyMP4Files.m", "IdolyMP4Files.h"):
         need(pins.get(name) == hashes["ios-unified/native/" + name], "uikit_source_bytes_differ")
 
 

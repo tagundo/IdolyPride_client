@@ -56,6 +56,7 @@ MP4_ANDROID_PROFILES = {"client-presentation/native/" + name for name in (
 MP4_IOS_HOST = {
     "IdolyMP4UI.h", "IdolyMP4UI.m", "IdolyMVEncoder.mm", "IdolyEmbeddedServer.m", "IdolySettings.m",
     "MP4LifecyclePolicy.h", "MP4FinalizationPolicy.h", "IdolyMP4Library.m", "IdolyMP4Library.h",
+    "IdolyMP4Files.m", "IdolyMP4Files.h",
     "MP4CompletedFilePolicy.h", "../../client-presentation/native/mp4_encoder_api.h"}
 MP4_JAVA = {"android-server/app/src/main/java/game/qualiarts/idolypride/localserver/UnifiedMP4Export.java",
             "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/MainActivity.java",
@@ -65,6 +66,8 @@ MP4_JAVA = {"android-server/app/src/main/java/game/qualiarts/idolypride/localser
             "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/UnifiedMP4Service.java",
             "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4QueueUiState.java",
             "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4TitleCatalog.java",
+            "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4OutputNames.java",
+            "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/UnifiedMP4Gallery.java",
             "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4ExportSettings.java",
             "android-server/app/src/main/python/android_server_runtime.py",
             "src/idoly_local/mp4_audio_broker.py", "src/idoly_local/mp4_audio_bundle.py", "src/idoly_local/mp4_export_library.py", "src/idoly_local/mp4_titles.py",
@@ -310,7 +313,8 @@ def ios_files(folder, source):
     need(ui.get("status") == "PASS_APPLE_UIKIT_COMPILE_ONLY" and codec.get("status") == "PASS_SYNTHETIC_CODEC_ONLY"
          and codec.get("exit_code") == 0 and codec.get("codecs_required") == ["h264", "hevc"], "mp4_apple_preflight_failed")
     source_pins(ui.get("source_sha256"), ROOT / "ios-unified/native", {
-        "IdolyMP4UI.h", "IdolyMP4UI.m", "IdolyMP4Library.h", "IdolyMP4Library.m", "MP4CompletedFilePolicy.h"})
+        "IdolyMP4UI.h", "IdolyMP4UI.m", "IdolyMP4Library.h", "IdolyMP4Library.m", "MP4CompletedFilePolicy.h",
+        "IdolyMP4Files.h", "IdolyMP4Files.m"})
     source_pins(codec.get("source_sha256"), ROOT, {"ios-unified/native/IdolyMVEncoder.mm", "client-presentation/native/mp4_encoder_api.h"})
     smoke = read(folder / "simulator-smoke.json")
     need(smoke.get("status") == "PASS" and smoke.get("fresh_local_state_before_launch") is True

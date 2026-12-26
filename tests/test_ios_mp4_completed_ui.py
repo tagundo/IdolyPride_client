@@ -46,6 +46,21 @@ app.dispose();
 ''')
 
 
+def test_saved_exports_show_their_song_and_their_copy():
+    run_js(OPEN+r'''
+e.respond(latest('mp4_completed_status'),catalog([{...record,title_localizations:{ko:'노래',ja:'歌'},width:1920,height:1080,fps_num:60,file_copy:'노래 1920x1080 60fps.mp4'}]));await flush();
+const row=e.elements.get('mp4-completed-rows').children[0].children;assert.equal(row.length,4);
+assert.equal(row[0].textContent,'노래');assert.match(row[2].textContent,/노래 1920x1080 60fps\.mp4/);
+row[3].fire('click');await flush();assert.equal(latest('mp4_save').export_id,id);
+e.respond(latest('mp4_files'),{enabled:true});await flush();
+const box=e.elements.get('mp4-files');assert.equal(box.checked,true);assert.equal(box.disabled,false);
+box.checked=false;box.fire('change');await flush();
+const change=latest('mp4_files');assert.equal(change.enabled,false);assert.equal(box.disabled,true);
+e.respond(change,{enabled:false});await flush();assert.equal(box.checked,false);assert.equal(box.disabled,false);
+app.dispose();
+''')
+
+
 def test_canceled_save_and_new_render_do_not_remove_completed_output():
     run_js(OPEN+r'''
 e.respond(latest('mp4_completed_status'),catalog());await flush();

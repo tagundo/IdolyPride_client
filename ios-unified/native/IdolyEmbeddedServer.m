@@ -9,6 +9,8 @@
 #import "GatePolicy.h"
 #import "MP4LifecyclePolicy.h"
 #import "IdolyMP4Library.h"
+#import "IdolyMP4Files.h"
+#import "IdolyMP4UI.h"
 #if !IDOLY_SMOKE_SIMULATOR
 #import "UnityStartupProfile.h"
 #endif
@@ -53,6 +55,8 @@ static uint64_t mp4ConfiguredEpoch;
 static NSDictionary *mp4TitleCatalog;
 static IDMP4LifecyclePolicy mp4Lifecycle = ID_MP4_LIFECYCLE_POLICY_INITIALIZER;
 static NSDictionary *mp4DiagnosticSnapshot(void);
+static NSURL *mp4FilesFolder(BOOL shared);
+static void mp4WatchOutputs(void);
 
 // Resolve only our bundled presentation bridge. Python has released the GIL
 // before this worker-side configuration; game callbacks never call Python.
@@ -912,7 +916,9 @@ static NSDictionary *mp4SessionStatus(void) {
             NSString *value=[progress[key]isKindOfClass:NSString.class]?progress[key]:nil;
             if(value&&value.length<=63&&[code numberOfMatchesInString:value options:0 range:NSMakeRange(0,value.length)]==1)status[key]=value;
         }
-        for(NSString *key in @[@"cleanup_wait_ms",@"boundary_entries"]){
+        NSString *timeline=[progress[@"timeline"]isKindOfClass:NSString.class]?progress[@"timeline"]:nil;
+        if([timeline hasPrefix:@"tln_live_"]&&[code numberOfMatchesInString:timeline options:0 range:NSMakeRange(0,timeline.length)]==1)status[@"timeline"]=timeline;
+        for(NSString *key in @[@"cleanup_wait_ms",@"boundary_entries",@"remaining_ms"]){
             NSNumber *value=[progress[key]isKindOfClass:NSNumber.class]?progress[key]:nil;
             if(value&&CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()&&value.doubleValue>=0&&value.doubleValue<=9007199254740991.0
                 &&value.doubleValue==value.unsignedLongLongValue)status[key]=value;
@@ -1034,6 +1040,23 @@ static NSDictionary *mp4SanitizeTitleCatalog(id catalog) {
     }
     return [languages copy];
 }
+static NSDictionary *mp4Titles(NSString *timeline) {
+    NSMutableDictionary *titles = [NSMutableDictionary new];
+    if (timeline) for (NSString *language in @[@"ko",@"ja",@"en"]) {
+        NSString *title = mp4TitleCatalog[language][timeline];
+        if (title) titles[language] = title;
+    }
+    return titles;
+}
+// The session as the page and the progress view show it: the song instead of its asset name.
+static NSDictionary *mp4ShownStatus(void) {
+    NSMutableDictionary *status = [mp4SessionStatus() mutableCopy];
+    NSDictionary *titles = mp4Titles(status[@"timeline"]); [status removeObjectForKey:@"timeline"];
+    if (titles.count) status[@"title_localizations"] = titles;
+    NSString *copy = [status[@"phase"] isEqual:@"completed"] ? IDMP4FilesShown(status[@"export_id"])[@"file_copy"] : nil;
+    if (copy) status[@"file_copy"] = copy;
+    return status;
+}
 static NSDictionary *mp4QueueStatus(void) {
     typedef size_t (*Copy)(char *, size_t);
     Copy copy = (Copy)dlsym(RTLD_DEFAULT,"IDMP4QueueStatus");
@@ -1042,9 +1065,9 @@ static NSDictionary *mp4QueueStatus(void) {
     id decoded = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
     NSDictionary *raw = [decoded isKindOfClass:NSDictionary.class] ? decoded : nil;
     NSDictionary *invalid = @{@"schema":@1,@"available":@NO,@"can_run":@NO,@"can_add":@NO,@"command_pending":@NO,@"running":@NO,@"paused":@NO,
-        @"phase":@"unavailable",@"error_code":@"mp4_queue_unavailable",@"capacity":@8,@"jobs":@[],@"session":mp4SessionStatus()};
+        @"phase":@"unavailable",@"error_code":@"mp4_queue_unavailable",@"capacity":@8,@"jobs":@[],@"session":mp4ShownStatus()};
     if (!mp4Choice(raw[@"schema"],@[@1]) || ![raw[@"jobs"] isKindOfClass:NSArray.class] || [raw[@"jobs"] count] > 8) return invalid;
-    NSMutableDictionary *status = [@{@"schema":@1,@"capacity":@8,@"session":mp4SessionStatus()} mutableCopy];
+    NSMutableDictionary *status = [@{@"schema":@1,@"capacity":@8,@"session":mp4ShownStatus()} mutableCopy];
     for (NSString *key in @[@"available",@"can_run",@"command_pending",@"running",@"paused"]) {
         id value = raw[key];
         if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()) return invalid;
@@ -1089,12 +1112,10 @@ static NSDictionary *mp4QueueStatus(void) {
         NSMutableDictionary *safeRow = [@{@"job_id":identifier,@"output_id":output,@"timeline":row[@"timeline"],@"actor_count":row[@"actor_count"],
             @"width":row[@"width"],@"height":row[@"height"],@"fps_num":row[@"fps_num"],@"video_codec":row[@"video_codec"],
             @"state":row[@"state"],@"error_code":errorCode} mutableCopy];
-        NSMutableDictionary *localizedTitles = [NSMutableDictionary new];
-        for (NSString *language in @[@"ko",@"ja",@"en"]) {
-            NSString *title = mp4TitleCatalog[language][row[@"timeline"]];
-            if (title) localizedTitles[language] = title;
-        }
+        NSDictionary *localizedTitles = mp4Titles(row[@"timeline"]);
         if (localizedTitles.count) safeRow[@"title_localizations"] = localizedTitles;
+        NSString *copy = [row[@"state"] isEqual:@"completed"] ? IDMP4FilesShown(output)[@"file_copy"] : nil;
+        if (copy) safeRow[@"file_copy"] = copy;
         [jobs addObject:safeRow];
     }
     status[@"jobs"] = jobs;
@@ -1188,6 +1209,31 @@ static NSDictionary *mp4SavedOptions(void) {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:@"IdolyMP4ExportOptions.v1"];
     return mp4ValidOptions(value) ? value : mp4DefaultOptions();
 }
+static NSURL *mp4ResolveCompleted(NSString *jobID,NSString *exportID,NSString **error,NSString **selectedJob);
+static NSMutableDictionary<NSString *,NSNumber *> *mp4CopyAttempts;
+// Names the videos being made and copies finished ones for the Files app.
+// Runs on the worker. Returns whether an export or the list is still at work.
+static BOOL mp4NoteOutputs(void) {
+    NSDictionary *queue=mp4QueueStatus(),*session=queue[@"session"];NSString *phase=session[@"phase"],*current=session[@"export_id"];
+    BOOL active=[@[@"preparing_audio",@"rendering",@"finishing",@"cancelling",@"pausing",@"paused"]containsObject:phase]
+        ||[queue[@"running"]isEqual:@YES]||[queue[@"paused"]isEqual:@YES]||[queue[@"command_pending"]isEqual:@YES];
+    if(mp4Identifier(current)&&[@[@"rendering",@"finishing"]containsObject:phase])IDMP4FilesNote(current,session,IDMP4FilesWanted());
+    for(NSDictionary *job in queue[@"jobs"])if([job[@"state"]isEqual:@"completed"])IDMP4FilesNote(job[@"output_id"],job,NO);
+    if(!IDMP4FilesWanted())return active;
+    if(!mp4CopyAttempts)mp4CopyAttempts=[NSMutableDictionary new];
+    for(NSString *identifier in IDMP4FilesAwaited()) {
+        NSUInteger attempts=mp4CopyAttempts[identifier].unsignedIntegerValue;
+        // An export that never finished, or a full device: given up until the next start.
+        if(attempts>=60||([identifier isEqual:current]&&![phase isEqual:@"completed"]))continue;
+        NSString *error=nil;NSURL *file=mp4ResolveCompleted(nil,identifier,&error,NULL);
+        if(!file){mp4CopyAttempts[identifier]=@(attempts+1);continue;}
+        NSString *copy=IDMP4FilesCopy(identifier,file,mp4FilesFolder(YES),IDMP4InterfaceLanguage());
+        if(!copy)mp4CopyAttempts[identifier]=@(attempts+20);
+        mp4DiagnosticHostEvent(@"mp4_files_copy",copy?@"copied":@"copy_failed");
+        break;
+    }
+    return active;
+}
 static uint64_t mp4SaveLeaseGeneration,mp4SaveLease;
 static NSString *mp4SaveLeaseJob;
 void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSString *)) {
@@ -1208,6 +1254,9 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
         && mp4Choice(object[@"video_codec"],@[@1,@2]);
     BOOL optionsRead = [action isEqual:@"mp4_options"] && object.count == 2;
     BOOL optionsSave = [action isEqual:@"mp4_options_save"] && object.count == 3 && mp4ValidOptions(object[@"options"]);
+    id keepFiles = object[@"enabled"];
+    BOOL filesOption = [action isEqual:@"mp4_files"] && (object.count == 2 || (object.count == 3
+        && [keepFiles isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)keepFiles) == CFBooleanGetTypeID()));
     BOOL completedStatus = [action isEqual:@"mp4_completed_status"] && (object.count==2
         || (object.count==3 && mp4Integer(object[@"offset"],65536) && [object[@"offset"]unsignedIntValue]%32==0));
     BOOL noFields = object.count == 2 && [@[@"mp4_status",@"mp4_cancel",@"mp4_pause",@"mp4_resume",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume"] containsObject:action];
@@ -1220,7 +1269,7 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
     BOOL move = [action isEqual:@"mp4_queue_move"] && object.count == 4 && mp4Identifier(object[@"job_id"]) && mp4Integer(object[@"position"],7);
     BOOL valid = identifier && CFGetTypeID((__bridge CFTypeRef)identifier) != CFBooleanGetTypeID()
         && identifier.longLongValue >= 1 && identifier.longLongValue <= INT32_MAX && identifier.doubleValue == identifier.longLongValue
-        && (preset || optionsRead || optionsSave || completedStatus || noFields || jobAction || deleteCompleted || move);
+        && (preset || optionsRead || optionsSave || filesOption || completedStatus || noFields || jobAction || deleteCompleted || move);
     NSArray *diagnosticActions=@[@"mp4_start",@"mp4_enqueue",@"mp4_queue_run",@"mp4_queue_resume",@"mp4_queue_retry",@"mp4_cancel",@"mp4_queue_cancel",@"mp4_queue_remove"];
     NSString *diagnosticAction=[diagnosticActions containsObject:action] ? action : @"request";
     void (^reply)(BOOL,NSDictionary *,NSString *) = ^(BOOL ok,NSDictionary *status,NSString *error) {
@@ -1237,30 +1286,40 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
         if (optionsSave) [NSUserDefaults.standardUserDefaults setObject:object[@"options"] forKey:@"IdolyMP4ExportOptions.v1"];
         reply(YES,@{@"options":mp4SavedOptions()},nil); return;
     }
+    if (filesOption) {
+        if (keepFiles) IDMP4FilesSetWanted([keepFiles boolValue]);
+        reply(YES,@{@"enabled":@((BOOL)IDMP4FilesWanted())},nil); return;
+    }
     if (!worker) { reply(NO,nil,@"mp4_unavailable"); return; }
     [worker enqueue:^{
         if(completedStatus) {
             NSArray *jobs=mp4LibraryQueueJobs();NSString *error=nil;
             NSDictionary *status=IDMP4LibraryStatus(IDNativeDataDirectory().stringByResolvingSymlinksInPath,
                 jobs,mp4PersistentExportDirectory,[object[@"offset"]unsignedIntegerValue],&error);
-            reply(status!=nil,status,status?nil:error);return;
+            NSMutableDictionary *named=[status mutableCopy];NSMutableArray *records=[NSMutableArray new];
+            for(NSDictionary *record in status[@"records"]) {
+                NSMutableDictionary *row=[record mutableCopy];[row addEntriesFromDictionary:IDMP4FilesShown(record[@"export_id"])];[records addObject:row];
+            }
+            named[@"records"]=records;
+            reply(status!=nil,named,status?nil:error);return;
         }
         if ([action isEqual:@"mp4_cancel"]) {
             typedef void (*Cancel)(void); Cancel cancel = (Cancel)dlsym(RTLD_DEFAULT,"IDMP4SessionCancel");
-            if (cancel) cancel(); reply(YES,mp4SessionStatus(),nil); return;
+            if (cancel) cancel(); reply(YES,mp4ShownStatus(),nil); return;
         }
         if ([action isEqual:@"mp4_pause"] || [action isEqual:@"mp4_resume"]) {
             BOOL applied = mp4SetUserPaused([action isEqual:@"mp4_pause"]);
-            reply(applied,applied ? mp4SessionStatus() : nil,applied ? nil : @"mp4_unavailable"); return;
+            reply(applied,applied ? mp4ShownStatus() : nil,applied ? nil : @"mp4_unavailable"); return;
         }
-        if (!start && !queueAction) { reply(YES,mp4SessionStatus(),nil); return; }
+        if (!start && !queueAction) { (void)mp4NoteOutputs(); reply(YES,mp4ShownStatus(),nil); return; }
         if(mp4SaveLease && (start || [action isEqual:@"mp4_queue_run"] || [action isEqual:@"mp4_queue_resume"])) {
             reply(NO,nil,@"mp4_save_busy");return;
         }
         NSString *error = nil;
         if (!mp4EnsureConfiguration(queueAction,&error)) { reply(NO,nil,error); return; }
+        mp4WatchOutputs();
         if (queueAction) {
-            if ([action isEqual:@"mp4_queue_status"]) { reply(YES,mp4QueueStatus(),nil); return; }
+            if ([action isEqual:@"mp4_queue_status"]) { (void)mp4NoteOutputs(); reply(YES,mp4QueueStatus(),nil); return; }
             int accepted = -1;
             if (enqueue) {
                 typedef int (*Enqueue)(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
@@ -1294,7 +1353,7 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
         int accepted = begin([object[@"fps"] unsignedIntValue],1,[object[@"video_codec"] unsignedIntValue],[object[@"video_bitrate"] unsignedIntValue],192000,
             dimensions ? [object[@"width"] unsignedIntValue] : 0,dimensions ? [object[@"height"] unsignedIntValue] : 0);
         if (accepted != 0) { reply(NO,nil,accepted > 0 ? @"mp4_busy" : @"mp4_scene_not_ready"); return; }
-        mp4SetUserPaused(NO); reply(YES,mp4SessionStatus(),nil);
+        mp4SetUserPaused(NO); reply(YES,mp4ShownStatus(),nil);
     }];
 }
 static NSURL *mp4ResolveCompleted(NSString *jobID,NSString *exportID,NSString **error,NSString **selectedJob) {
@@ -1336,6 +1395,7 @@ void IdolyEmbeddedServerMP4BeginSave(NSString *jobID,NSString *exportID,void (^c
         uint64_t lease=0;
         if(file){if(++mp4SaveLeaseGeneration==0)++mp4SaveLeaseGeneration;lease=mp4SaveLeaseGeneration;mp4SaveLease=lease;mp4SaveLeaseJob=job;}
         mp4DiagnosticHostEvent(@"mp4_save",file?@"output_resolved":(mp4DiagnosticCode(error)?:@"mp4_export_not_ready"));
+        if(file)file=IDMP4FilesNamed(file.URLByDeletingPathExtension.lastPathComponent,file,mp4FilesFolder(NO),IDMP4InterfaceLanguage());
         dispatch_async(dispatch_get_main_queue(),^{completion(file,file?nil:error ?: @"mp4_export_not_ready",lease);});
     }];
 }
@@ -1344,6 +1404,29 @@ void IdolyEmbeddedServerMP4EndSave(uint64_t lease) {
     [worker enqueue:^{if(mp4SaveLease==lease){mp4SaveLease=0;mp4SaveLeaseJob=nil;}}];
 }
 void IdolyEmbeddedServerMP4Export(void (^completion)(NSURL *,NSString *)) { IdolyEmbeddedServerMP4ExportJob(nil,completion); }
+// Files > On My iPhone > the app > MP4, or a private folder for the share sheet.
+static NSURL *mp4FilesFolder(BOOL shared) {
+    NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return shared?[documents URLByAppendingPathComponent:@"MP4" isDirectory:YES]
+        :[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]URLByAppendingPathComponent:@"idoly-mp4-share" isDirectory:YES];
+}
+// The progress view can be hidden and the menu closed while the list goes on,
+// so finished videos are looked for here until nothing has been at work for a minute.
+static void mp4WatchOutputs(void) {
+    static dispatch_source_t watch;static NSUInteger idle;static atomic_bool waiting;
+    idle=0;if(watch)return;
+    dispatch_source_t timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_global_queue(QOS_CLASS_UTILITY,0));
+    dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),NSEC_PER_SEC,NSEC_PER_SEC/4);
+    dispatch_source_set_event_handler(timer,^{
+        if(atomic_exchange(&waiting,true))return; // The worker is busy with something longer.
+        [worker enqueue:^{
+            atomic_store(&waiting,false);if(!watch)return;
+            idle=mp4NoteOutputs()?0:idle+1;
+            if(idle>=60){dispatch_source_cancel(watch);watch=nil;}
+        }];
+    });
+    watch=timer;dispatch_resume(timer);
+}
 void IdolyEmbeddedServerCryptoSelfTest(void (^completion)(NSString *)) {
     if (!worker || !atomic_load(&pythonReady)) {
         dispatch_async(dispatch_get_main_queue(), ^{ completion(failureReply(@"not_ready", @"서버가 준비되지 않았습니다.")); }); return;
