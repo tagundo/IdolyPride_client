@@ -55,20 +55,30 @@ final class Mp4TitleCatalog {
             if (jobs == null) return copy;
             for (int index = 0; index < Math.min(8, jobs.length()); index++) {
                 JSONObject job = jobs.optJSONObject(index); if (job == null) continue;
-                JSONObject localized = new JSONObject(); String timeline = job.optString("timeline");
-                for (String language : LANGUAGES) {
-                    JSONObject rows = catalog.optJSONObject(language);
-                    String title = rows == null ? "" : rows.optString(timeline);
-                    if (!title.isEmpty()) localized.put(language, title);
-                }
-                job.put("title_localizations", localized);
+                job.put("title_localizations", localizations(job.optString("timeline")));
             }
             return copy;
         } catch (Exception invalid) { return new JSONObject(); }
     }
 
+    private JSONObject localizations(String timeline) {
+        JSONObject localized = new JSONObject();
+        for (String language : LANGUAGES) {
+            JSONObject rows = catalog.optJSONObject(language);
+            String title = rows == null ? "" : rows.optString(timeline);
+            try { if (!title.isEmpty()) localized.put(language, title); }
+            catch (Exception impossible) { /* A string value is always accepted. */ }
+        }
+        return localized;
+    }
+
+    String title(String timeline, Locale locale) { return localizedTitle(localizations(timeline), locale); }
+
     static String title(JSONObject job, Locale locale) {
-        JSONObject localized = job == null ? null : job.optJSONObject("title_localizations");
+        return localizedTitle(job == null ? null : job.optJSONObject("title_localizations"), locale);
+    }
+
+    private static String localizedTitle(JSONObject localized, Locale locale) {
         if (localized == null) return "";
         String language = locale == null ? "ko" : locale.getLanguage();
         if (!language.equals("ja") && !language.equals("en")) language = "ko";

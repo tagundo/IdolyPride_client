@@ -558,11 +558,11 @@ def test_status_keeps_queue_handoffs_distinct_from_idle_or_previous_completion(t
         pytest.skip("JDK required")
     source = SOURCE.read_text()
     production = "\n".join(method(source, name) for name in ("backgroundQueueHasWork", "publicCode", "sessionOwnsCurrentQueueJob",
-                                                             "cleanupText", "statusText", "enqueueFailureText"))
+                                                             "cleanupText", "remainingText", "completedText", "statusText", "enqueueFailureText"))
     resources = sorted(set(re.findall(r"R\.string\.([a-z0-9_]+)", production)))
     declarations = "".join(f"static final int {name}={index};" for index, name in enumerate(resources, 1))
     harness = tmp_path / "QueueStatusHarness.java"
-    harness.write_text(r'''import java.util.*;
+    harness.write_text(r'''import java.io.IOException;import java.util.*;
 public final class QueueStatusHarness {
  static boolean configured=true,saving,pendingQueueRun,mvReady,mvSelected,completedOutput;static int[] pending;static int readyCalls;
  static JSONObject last=new JSONObject(),lastQueue=new JSONObject();
@@ -584,6 +584,12 @@ public final class QueueStatusHarness {
  static boolean selectedMv(){return mvSelected;}
  static JSONObject queueSnapshot(){return lastQueue;}
  static boolean hasCompletedOutput(){return completedOutput;}
+ static String galleryCopying,galleryCopy="";static final class SaveTarget {String outputId="output";}
+ static SaveTarget currentSaveTarget()throws java.io.IOException{if(!completedOutput)throw new java.io.IOException();return new SaveTarget();}
+ static String galleryName(SaveTarget target){return galleryCopy;}
+ static Locale language(Context context){return Locale.KOREAN;}
+ static final class Titles {String title(String timeline,Locale locale){return "tln_live_test".equals(timeline)?"노래":"";}}
+ static final Titles titleCatalog=new Titles();
  static void need(boolean condition,String message){if(!condition)throw new AssertionError(message);}
  static void expect(Context context,int resource,String message){need(statusText(context).startsWith("resource="+resource+"["),message);}
 ''' + production + r'''
@@ -628,6 +634,11 @@ public final class QueueStatusHarness {
   expect(context,R.string.mp4_preparing_audio_progress,"actual soundtrack progress remains visible");
   last.put("phase","rendering").put("frames",18L).put("total_frames",60L).put("width",1920L).put("height",1080L).put("fps_num",60L);
   expect(context,R.string.mp4_rendering,"actual rendering is not relabeled as scene preparation");
+  need(statusText(context).split("\n").length==2,"no time or title is claimed before it is known");
+  last.put("remaining_ms",3_725_000L).put("timeline","tln_live_test");
+  need(statusText(context).contains("\nresource="+R.string.mp4_remaining_hours+"[1, 2]\n노래\n"),"the remaining time and the song are shown");
+  last.put("remaining_ms",754_100L);need(statusText(context).contains("resource="+R.string.mp4_remaining_minutes+"[12, 30]"),"minutes are shown with tens of seconds");
+  last.put("remaining_ms",41_001L);need(statusText(context).contains("resource="+R.string.mp4_remaining_seconds+"[42]"),"the last minute is counted in seconds");
   need(statusText(context).contains("resource="+R.string.mp4_geometry+"[1920, 1080, 60]"),"actual render geometry and frame rate are retained");
   last.put("phase","paused").put("pause_reason","user_paused");expect(context,R.string.mp4_paused,"explicit user pause remains visible");
   last.put("pause_reason","lifecycle_background");expect(context,R.string.mp4_background_paused,"lifecycle pause remains visible");

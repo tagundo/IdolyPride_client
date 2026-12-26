@@ -54,4 +54,12 @@
     <string name="mp4_not_ready_reason">MV 준비를 확인하지 못했습니다. (%1$s)</string>
     <string name="mp4_selected_not_ready">MV를 확인했습니다. 내보내기는 아직 준비되지 않았습니다.</string>
     <string name="mp4_selected_not_ready_reason">MV를 확인했습니다. 내보내기는 아직 준비되지 않았습니다. (%1$s)</string>
+    <string name="mp4_remaining_hours">남은 시간 약 %1$d시간 %2$d분</string>
+    <string name="mp4_remaining_minutes">남은 시간 약 %1$d분 %2$d초</string>
+    <string name="mp4_remaining_seconds">남은 시간 약 %1$d초</string>
+    <string name="mp4_gallery_save">완성된 영상을 갤러리에 자동 저장</string>
+    <string name="mp4_gallery_hint">동영상(Movies) 폴더의 IdolyPride에 곡 제목으로 저장합니다. 앱 안의 원본은 지울 때까지 그대로 남습니다.</string>
+    <string name="mp4_gallery_copying">갤러리에 저장하는 중…</string>
+    <string name="mp4_gallery_saved">갤러리에 저장됨: %1$s</string>
+    <string name="mp4_gallery_failed">갤러리에 저장하지 못했습니다. 남은 저장 공간을 확인하거나 영상 저장으로 직접 저장하세요.</string>
 </resources>

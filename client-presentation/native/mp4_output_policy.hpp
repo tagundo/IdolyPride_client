@@ -53,4 +53,26 @@ inline bool resolved_dimensions(uint32_t source_width,uint32_t source_height,uin
     height=requested_height?requested_height:source_height&~1U;
     return dimensions(width,height);
 }
+// How long the pictures still to come take, from those of the last minute:
+// the scenes of a song differ, and so does a phone that has become warm.
+class RemainingTime {
+public:
+    void reset(){*this=RemainingTime{};}
+    // Milliseconds, or 0 while too little has been seen to tell.
+    uint64_t observe(uint64_t now,uint64_t frames,uint64_t total){
+        if(count_&&(now<at(count_-1).at||frames<at(count_-1).frames))reset();
+        if(!count_||now-at(count_-1).at>=interval){
+            if(count_==marks){first_=(first_+1)%marks;--count_;}
+            ++count_;at(count_-1)={now,frames};
+        }
+        const uint64_t time=now-at(0).at,seen=frames-at(0).frames;
+        return time<least||seen<8||frames>=total?0:(total-frames)*time/seen;
+    }
+private:
+    struct Mark{uint64_t at=0,frames=0;};
+    static constexpr size_t marks=30;
+    static constexpr uint64_t interval=2000,least=5000;
+    Mark& at(size_t index){return ring_[(first_+index)%marks];}
+    Mark ring_[marks]{};size_t first_=0,count_=0;
+};
 } // namespace idoly_mp4_output

@@ -15,6 +15,8 @@ on:
       - android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4ExportSettings.java
       - android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4TitleCatalog.java
       - android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4QueueUiState.java
+      - android-server/app/src/main/java/game/qualiarts/idolypride/localserver/Mp4OutputNames.java
+      - android-server/app/src/main/java/game/qualiarts/idolypride/localserver/UnifiedMP4Gallery.java
       - android-server/app/src/main/res/values-en/strings_mp4*.xml
       - tests/test_android_mp4_save_lifecycle.py
       - tests/test_android_mp4_completed_exports.py

@@ -57,11 +57,26 @@ public class Context {
 import android.net.Uri;import java.io.*;import java.util.*;
 public class ContentResolver {
  public static final Map<String,byte[]> outputs=new HashMap<>();public static boolean failWrites;
+ public static final Map<String,ContentValues> media=new LinkedHashMap<>();
+ public Uri insert(Uri table,ContentValues values){String at=table+"/"+(media.size()+1);media.put(at,new ContentValues(values));return Uri.parse(at);}
+ public int update(Uri at,ContentValues values,String where,String[] args){ContentValues row=media.get(at.toString());if(row==null)return 0;row.data.putAll(values.data);return 1;}
+ public int delete(Uri at,String where,String[] args){return media.remove(at.toString())==null?0:1;}
+ public android.database.Cursor query(Uri at,String[] columns,String where,String[] args,String order){return new android.database.Cursor(String.valueOf(media.get(at.toString()).data.get(columns[0])));}
  public OutputStream openOutputStream(Uri uri,String mode)throws IOException {
   if(failWrites)throw new IOException("fixture provider failure");
   return new ByteArrayOutputStream(){public void close()throws IOException{super.close();outputs.put(uri.toString(),toByteArray());}};
  }
 }''',
+        "android/content/ContentValues.java": r'''package android.content;import java.util.*;
+public class ContentValues {public final Map<String,Object> data=new HashMap<>();public ContentValues(){}public ContentValues(ContentValues from){data.putAll(from.data);}
+ public void put(String k,String v){data.put(k,v);}public void put(String k,Integer v){data.put(k,v);}}''',
+        "android/database/Cursor.java": r'''package android.database;public class Cursor implements AutoCloseable {private final String value;public Cursor(String v){value=v;}
+ public boolean moveToFirst(){return true;}public String getString(int column){return value;}public void close(){}}''',
+        "android/os/Build.java": "package android.os;public class Build {public static class VERSION {public static int SDK_INT=34;}}",
+        "android/os/Environment.java": "package android.os;public class Environment {public static String DIRECTORY_MOVIES=\"Movies\";}",
+        "android/provider/MediaStore.java": r'''package android.provider;import android.net.Uri;
+public class MediaStore {public static class MediaColumns {public static final String DISPLAY_NAME="_display_name",MIME_TYPE="mime_type",RELATIVE_PATH="relative_path",IS_PENDING="is_pending";}
+ public static class Video {public static class Media {public static final Uri EXTERNAL_CONTENT_URI=Uri.parse("content://media/video");}}}''',
         "android/content/Intent.java": r'''package android.content;
 import android.net.Uri;import java.util.*;
 public class Intent {
@@ -86,7 +101,10 @@ public class Activity extends Context {
  public void startActivityForResult(Intent i,int request){if(throwPicker)throw new IllegalStateException("no picker");pickerLaunches++;lastPicker=i;lastRequest=request;}
 }''',
         "android/content/res/Resources.java": r'''package android.content.res;
-public class Resources {public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();}}''',
+public class Resources {public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();}
+ public Configuration getConfiguration(){return new Configuration();}}''',
+        "android/content/res/Configuration.java": r'''package android.content.res;
+public class Configuration {public static class Locales {public java.util.Locale get(int at){return java.util.Locale.KOREAN;}}public Locales getLocales(){return new Locales();}}''',
         "android/util/DisplayMetrics.java": "package android.util;public class DisplayMetrics {public float density=1;}",
         "android/content/pm/ActivityInfo.java": "package android.content.pm;public class ActivityInfo {public static final int SCREEN_ORIENTATION_UNSPECIFIED=-1,SCREEN_ORIENTATION_LANDSCAPE=0;}",
         "android/graphics/Color.java": "package android.graphics;public final class Color {public static final int WHITE=-1;}",
@@ -133,7 +151,7 @@ public class LinearLayout extends ViewGroup {public static final int HORIZONTAL=
         "android/widget/FrameLayout.java": r'''package android.widget;import android.content.Context;import android.view.ViewGroup;
 public class FrameLayout extends ViewGroup {public FrameLayout(Context c){super(c);}public static class LayoutParams extends ViewGroup.LayoutParams {public LayoutParams(int w,int h,int g){super(w,h);}}}''',
         "android/widget/Toast.java": r'''package android.widget;import android.content.Context;
-public class Toast {public static final int LENGTH_LONG=1;public static Toast makeText(Context c,int r,int duration){return new Toast();}public void show(){}}''',
+public class Toast {public static final int LENGTH_LONG=1;public static Toast makeText(Context c,int r,int duration){return new Toast();}public static Toast makeText(Context c,CharSequence s,int duration){return new Toast();}public void show(){}}''',
     }
 
 
@@ -207,12 +225,15 @@ public final class SaveLifecycleHarness {
   .put("jobs",new JSONArray().put(new JSONObject().put("job_id",JOB).put("output_id",OUTPUT).put("state",state).put("timeline","tln_live_test"))).toString();}
  static View saveButton()throws Exception{return (View)field("overlaySave");}
  static void settled()throws Exception{for(int count=0;count<200;count++){Handler.drain();if(!((Boolean)field("saving")))return;Thread.sleep(5);}throw new AssertionError("document copy did not settle");}
+ static void gallerySettled()throws Exception{for(int count=0;count<200;count++){Handler.drain();if(field("galleryCopying")==null)return;Thread.sleep(5);}throw new AssertionError("gallery copy did not settle");}
  static final class BookmarkStore implements Mp4CompletedExports.Store {
   Set<String> saved=new LinkedHashSet<>();boolean fail=true;int writes;
   public Set<String> read(){return new LinkedHashSet<>(saved);}
   public boolean write(Set<String> rows){writes++;if(fail)return false;saved=new LinkedHashSet<>(rows);return true;}
  }
  public static void main(String[]args)throws Exception{
+  // The controller's crash recorder passes a failure on to this handler.
+  Thread.setDefaultUncaughtExceptionHandler((thread,error)->error.printStackTrace());
   System.load(args[0]);File files=new File(args[1]).getCanonicalFile();files.mkdirs();
   File transientRoot=new File(files,"transient"),durable=new File(files,"completed");transientRoot.mkdir();durable.mkdir();
   File source=new File(durable,OUTPUT+".mp4");Files.write(source.toPath(),VIDEO);nativeQueueFixture("running");phase("rendering");
@@ -229,7 +250,16 @@ public final class SaveLifecycleHarness {
   set("completedExports",originalRegistry);allowNativeReady=false;poll();
   View.OnClickListener pendingOldClick=saveButton().click;
   need(first.pickerLaunches==0,"capture progress cannot launch any external document picker");
-  phase("completed");nativeQueueFixture();for(int i=0;i<5;i++)poll();
+  set("titleCatalog",Mp4TitleCatalog.parse(new JSONObject().put("ja",new JSONObject()).put("ko",new JSONObject().put("tln_live_test","별처럼: 밤을")).put("en",new JSONObject())));
+  nativeDiagnosticJson=new JSONObject().put("session_progress",new JSONObject().put("timeline","tln_live_test").put("remaining_ms",90000L)).toString();
+  nativeSession=new JSONObject().put("phase","rendering").put("export_id",OUTPUT).put("ready",false).put("width",1920L).put("height",1080L).put("fps_num",60L).toString();poll();
+  need(ContentResolver.media.isEmpty(),"a video is not copied while it is made");
+  phase("completed");nativeQueueFixture();for(int i=0;i<5;i++)poll();gallerySettled();
+  need(ContentResolver.media.size()==1,"a finished video is copied to the gallery once");
+  ContentValues entry=ContentResolver.media.values().iterator().next();
+  need(entry.data.get("_display_name").equals("별처럼 밤을 1920x1080 60fps.mp4")&&entry.data.get("relative_path").equals("Movies/IdolyPride")
+   &&entry.data.get("is_pending").equals(0)&&entry.data.get("mime_type").equals("video/mp4"),"the copy is published under the song: "+entry.data);
+  need(Arrays.equals(ContentResolver.outputs.get("content://media/video/1"),VIDEO)&&Arrays.equals(Files.readAllBytes(source.toPath()),VIDEO),"the copy is complete and the source stays");
   need(first.pickerLaunches==0,"completion and repeated polls never launch the Downloads picker");
   need(UnifiedMP4Export.canSave()&&saveButton().isEnabled(),"completion exposes an explicit user Save");
   if(pendingOldClick!=null)pendingOldClick.onClick(saveButton());
@@ -238,6 +268,7 @@ public final class SaveLifecycleHarness {
   need(first.pickerLaunches==1&&first.lastRequest==UnifiedMP4Export.SAVE_DOCUMENT,"one deliberate Save opens exactly one document picker");
   UnifiedMP4Export.SaveTarget queuedTarget=UnifiedMP4Export.completedOutputs().get(0);
   need(!UnifiedMP4Export.deleteCompleted(queuedTarget)&&source.isFile()&&queueCommands==0,"a pending picker blocks even an explicit completed-output deletion request");
+  need("별처럼 밤을 1920x1080 60fps.mp4".equals(first.lastPicker.extras.get(Intent.EXTRA_TITLE)),"the picker suggests the song as the file name");
   need(Intent.ACTION_CREATE_DOCUMENT.equals(first.lastPicker.action)&&"video/mp4".equals(first.lastPicker.type),"only explicit MP4 destination selection is launched");
   UnifiedMP4Export.activityResult(new ForeignActivity(files),UnifiedMP4Export.SAVE_DOCUMENT,Activity.RESULT_CANCELED,null);
   need(field("pendingSaveId")!=null&&source.isFile(),"another Activity class cannot consume the live owner's pending picker result");
@@ -252,7 +283,8 @@ public final class SaveLifecycleHarness {
   need(replacement.pickerLaunches==0,"restoring an outstanding picker never launches another picker");
   UnifiedMP4Export.requestSave(replacement,JOB);need(replacement.pickerLaunches==0,"rehydrated pending picker blocks duplicate launch");
   need(UnifiedMP4Export.activityResult(replacement,UnifiedMP4Export.SAVE_DOCUMENT,Activity.RESULT_CANCELED,null),"picker cancellation is handled by the recreated owner");
-  UnifiedMP4Export.gameResumed(replacement);poll();
+  UnifiedMP4Export.gameResumed(replacement);poll();gallerySettled();
+  need(ContentResolver.media.size()==1&&UnifiedMP4Export.galleryName(UnifiedMP4Export.completedOutputs().get(0)).equals("별처럼 밤을 1920x1080 60fps.mp4"),"a restart remembers the gallery copy and makes no second one");
   need(UnifiedMP4Export.canSave()&&saveButton().getVisibility()==View.VISIBLE&&saveButton().isEnabled(),"cancel/return preserves reachable Save despite native completed-to-idle transition");
   need(Arrays.equals(Files.readAllBytes(source.toPath()),VIDEO)&&queueCommands==0,"cancel and Activity destruction never delete the private completed source or durable queue job");
   need(replacement.pickerLaunches==0,"returning from a cancelled picker cannot automatically reopen it");
@@ -268,7 +300,11 @@ public final class SaveLifecycleHarness {
   need(Arrays.equals(Files.readAllBytes(source.toPath()),VIDEO)&&UnifiedMP4Export.canSave(),"provider failure retains the source and retry action");
   ContentResolver.failWrites=false;
   File oneShot=new File(transientRoot,ONE+".mp4");byte[] oneBytes=new byte[]{2,4,6,8};Files.write(oneShot.toPath(),oneBytes);
-  phase("completed",ONE);poll();need(UnifiedMP4Export.completedOutputs().size()==2,"separate completed one-shot joins durable output inventory");
+  phase("rendering",ONE);poll();ContentResolver.failWrites=true;
+  phase("completed",ONE);for(int i=0;i<3;i++){poll();gallerySettled();}ContentResolver.failWrites=false;poll();gallerySettled();
+  need(ContentResolver.media.size()==1&&oneShot.isFile(),"a refused gallery copy leaves nothing behind and is not tried all the time");
+  need(UnifiedMP4Export.diagnostics().optString("last_gallery_failure").equals("IOException"),"the refused copy is told apart in the diagnostics");
+  need(UnifiedMP4Export.completedOutputs().size()==2,"separate completed one-shot joins durable output inventory");
   View.OnClickListener completedClick=saveButton().click;
   int pickerCountBeforeNextJob=replacement.pickerLaunches;
   phase("rendering",SECOND);poll();if(completedClick!=null)completedClick.onClick(saveButton());
@@ -278,6 +314,11 @@ public final class SaveLifecycleHarness {
   UnifiedMP4Export.gameDestroyed(replacement);replacement.destroyed=true;
   set("completedExports",null);set("application",null);set("last",new JSONObject());set("lastQueue",new JSONObject());set("queueConfigured",false);
   Activity reopened=new Activity(files);UnifiedMP4Export.restoreState(reopened,null);UnifiedMP4Export.attachGame(reopened);UnifiedMP4Export.gameResumed(reopened);poll();
+  need(ContentResolver.media.size()==1,"an unfinished gallery copy is the next start's work");
+  ((Set<?>)field("galleryRefused")).clear();UnifiedMP4Export.setGallerySaveEnabled(reopened,false);poll();gallerySettled();
+  need(ContentResolver.media.size()==1,"nothing is copied while the setting is off");
+  UnifiedMP4Export.setGallerySaveEnabled(reopened,true);poll();gallerySettled();
+  need(ContentResolver.media.size()==2&&Arrays.equals(ContentResolver.outputs.get("content://media/video/2"),oneBytes),"the next start copies the video that was left");
   need(UnifiedMP4Export.completedOutputs().size()==2&&UnifiedMP4Export.canSave(),"null Bundle restores completed inventory from durable preferences without a current native completed session");
   UnifiedMP4Export.requestSave(reopened);
   need(reopened.pickerLaunches==1,"restored newest one-shot remains explicitly saveable");
@@ -354,7 +395,7 @@ def test_actual_controller_explicit_save_survives_native_idle_recreation_and_pic
                                      capture_output=True, text=True, timeout=30)
     assert compiled_native.returncode == 0, compiled_native.stderr
     classes = tmp_path / "classes"
-    production = [JAVA / "UnifiedMP4Export.java", *JAVA.glob("Mp4*.java")]
+    production = [JAVA / "UnifiedMP4Export.java", JAVA / "UnifiedMP4Gallery.java", *JAVA.glob("Mp4*.java")]
     if (JAVA / "DocumentPickerHistory.java").exists():
         production.append(JAVA / "DocumentPickerHistory.java")
     compiled = subprocess.run([javac, "-J-Xmx256m", "--release", "17", "-encoding", "UTF-8", "-d", str(classes),

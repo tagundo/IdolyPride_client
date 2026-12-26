@@ -280,6 +280,7 @@ inline Result fresh_prepare_start(){
         if(!queue_replay_available||!replay.begin(queue_descriptor_work,milliseconds(),true)){
             snprintf(fresh_immediate_error,sizeof(fresh_immediate_error),"%s",replay.error());
             fresh_immediate_failed=true;publish_prestart_failure(fresh_immediate_error);return Result::waiting;}
+        set_session_timeline(queue_descriptor_work.timeline_asset);
         fresh_immediate_started=true;
     }
     replay.tick(milliseconds());fresh_factory_dispatched(replay,false);
@@ -629,6 +630,7 @@ inline void queue_execute(){
         snprintf(error,sizeof(error),"%s",!configured_valid?"session_not_configured":control_busy||start_pending?"export_already_owned":!published.ready?readiness_error:"invalid_export_options");
         pthread_mutex_unlock(&control_mutex);queue_preparation_failure(error);return;
     }
+    set_session_timeline(next->descriptor.timeline_asset);
     queue_export_started=true;snprintf(queue_phase,sizeof(queue_phase),"rendering");
 }
 inline void queue_tick(){
