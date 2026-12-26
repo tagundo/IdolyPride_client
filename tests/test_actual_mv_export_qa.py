@@ -642,7 +642,8 @@ def test_the_export_starts_at_once_or_from_the_list(tmp_path, monkeypatch, queue
                                  android_control=lambda *args, **kwargs: object())
     run.disable_orientation_wait, run.relieve_system_anr = pressed.append, lambda: None
     run.configure_options = lambda: pressed.append("options")
-    run.mp4 = lambda: {"queue": {"error_code": "none", "command_pending": False, "job_count": 1, "available": True, "running": False}}
+    counts = iter((0, 0, 1))  # Before, while the command waits, and after it.
+    run.mp4 = lambda: {"queue": {"error_code": "none", "command_pending": False, "job_count": next(counts), "available": True, "running": False}}
     monkeypatch.setattr(qa.time, "sleep", lambda _: None)
     run.configure_and_start()
     assert pressed == ["true", "options", *(["mp4_queue_add", "queued-mv", "mp4_queue_run"] if queue_first else ["mp4_queue_immediate"])]

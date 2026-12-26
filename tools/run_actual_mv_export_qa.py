@@ -2282,12 +2282,15 @@ class ActualRun:
 
     def enqueue_and_start(self):
         self.configure_options()
+        # A guest that stays on may have a job of a former pass in its list, which runs first.
+        before = self.mp4().get("queue", {}).get("job_count", 0)
+        need(before == 0 or getattr(self.args, "keep_data", False), "queue_not_empty_before_enqueue")
         self.device.press_resource("mp4_queue_add")
         def enqueued():
             payload = self.mp4()
             queue = payload.get("queue", {})
             need(queue.get("error_code") in ("none", "queue_not_configured"), "queue_enqueue_failed")
-            if queue.get("command_pending") is False and queue.get("job_count") == 1:
+            if queue.get("command_pending") is False and queue.get("job_count") == before + 1:
                 need(queue.get("available") is True and queue.get("running") is False,
                      "queue_snapshot_invalid")
                 return payload
