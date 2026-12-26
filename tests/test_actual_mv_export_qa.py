@@ -618,13 +618,15 @@ def test_direct_export_returns_the_acquired_checkpoint_to_the_later_save_and_rep
     run.args = SimpleNamespace(width=256, height=144, fps=30)
     run.proof, run.report, run.journal = tmp_path, {}, []
     run.export_deadline = qa.time.monotonic() + 10
-    run.device = SimpleNamespace(adb=lambda *args, **kwargs: "4000")
+    pictures = []
+    run.device = SimpleNamespace(screenshot=lambda name: pictures.append(name), adb=lambda *args, **kwargs: "4000")
     payloads = iter((rendering, final))
     run.mp4 = lambda: next(payloads)
     run.exercise_export_pause = lambda: run.report.update(native_overlay_pause_resume_verified=True,
         native_clock_hold_with_advancing_playerloop_verified=True)
     monkeypatch.setattr(qa.time, "sleep", lambda _: None)
     actual, acquired = run.await_export(before)
+    assert pictures[-1] == "export-finished" and run.report["gallery_copy_error"] == "finished_movie_unavailable"
     assert actual is final and acquired["native"]["observation"]["source_time"] == 30.75
     assert run.journal[0]["phase"] == "native_direct_acquisition_baseline"
     qa.validate_restored(acquired, actual)
