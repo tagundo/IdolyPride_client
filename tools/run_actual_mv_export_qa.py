@@ -2065,6 +2065,22 @@ class ActualRun:
         self.route(r"画面回転|화면\s*회전|Rotate\s*(screen)?", r"^Rotate(Button)?$", optional=True)
         return self.playing_mv()
 
+    def record_waiting_source(self, payload, error):
+        """Journal why the export does not take the MV yet, once per change, with the picture."""
+        native = payload.get("native") if type(payload) is dict else None
+        native = native if type(native) is dict else {}
+        seen = native.get("observation")
+        seen = seen if type(seen) is dict else {}
+        fact = {key: native.get(key) for key in ("readiness_error", "selection_error", "selected_mv",
+                                                 "source_width", "source_height")}
+        fact.update({key: seen.get(key) for key in ("source_valid", "source_kind", "source_identity")})
+        fact["rejected"] = str(error)[:96]
+        facts = self.__dict__.setdefault("waiting_sources", [])
+        if len(facts) < 40 and (not facts or facts[-1] != fact):
+            facts.append(fact)
+            self.record("mv_source_waiting", dict(fact, tick=native.get("unity_ticks")))
+            self.device.screenshot(f"mv-source-waiting-{len(facts):02d}")
+
     def playing_mv(self):
         """Wait until the export's own observer sees a normal 3D MV that plays."""
         def scene_ready():
@@ -2076,11 +2092,13 @@ class ActualRun:
                     return None
             except (ValueError, OSError):
                 pass
+            payload = None
             try:
                 payload = self.mp4()
                 state, obs = native_payload(payload)
                 return payload if obs["source_kind"] == "photography_3d" else None
-            except (Rejected, ValueError, OSError):
+            except (Rejected, ValueError, OSError) as error:
+                self.record_waiting_source(payload, error)
                 return None
         first = self.wait(scene_ready, 600, "actual_normal_3d_mv_not_observed")
         self.device.screenshot("real-mv-playing")

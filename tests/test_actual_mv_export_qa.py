@@ -2486,3 +2486,17 @@ def test_a_dropped_touch_in_the_costume_sheets_is_repeated(tmp_path, monkeypatch
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     run.dress_guest(outfit_touches=3)
     assert page["at"] == "song" and "ListCell(1)" in page["worn"] and closes == ["keyevent", (True, 250), (True, 900)]
+
+
+def test_every_reason_the_export_waits_for_an_mv_is_journaled_once(tmp_path):
+    runner = object.__new__(qa.ActualRun)
+    runner.journal, runner.proof, pictures = [], tmp_path, []
+    runner.device = SimpleNamespace(screenshot=pictures.append)
+    waiting = {"native": {"readiness_error": "selected_render_controller_missing", "unity_ticks": 5,
+                          "observation": {"source_valid": False, "source_identity": "1"}}}
+    for payload in (waiting, waiting, {"native": {"readiness_error": "none"}}, None):
+        runner.record_waiting_source(payload, qa.Rejected("normal_3d_source_unavailable"))
+    assert [event["observation"]["readiness_error"] for event in runner.journal] == [
+        "selected_render_controller_missing", "none", None]
+    assert runner.journal[0]["observation"]["rejected"] == "normal_3d_source_unavailable"
+    assert pictures == ["mv-source-waiting-01", "mv-source-waiting-02", "mv-source-waiting-03"]
