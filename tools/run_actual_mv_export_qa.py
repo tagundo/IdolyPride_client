@@ -730,6 +730,7 @@ SAME_IDOL_STEPS = (("tile", 0),) * 3 + (("members", 0),) * 2 + (("tile", 0),) * 
 # The guests by the name on their tile (guest_performers.GUESTS, Korean), below the idols; Satomi twice.
 GUEST_TILE_STEPS = tuple(("guest", name) for name in ("사토미", "레몬", "라임", "코헤이", "사토미"))
 DEFAULT_SONG = "Bittersweet Echo"
+START_FRAMES = 90  # Three seconds: the writer keeps up to one of them in memory.
 PANORAMA_SONG_CELL, PANORAMA_SONG_NAME = "/PanoramaMusicListCell(Clone)/", "/PanoramaMusicList/MusicName/Root/MusicName1"
 PANORAMA_CAMERAS = ("Auto", "Drone", "Dolly", "Oshi", "Stage")
 PANORAMA_CAMERA_SHEET = "/PanoramaCameraSelectSheet(Clone)/"
@@ -2405,8 +2406,9 @@ class ActualRun:
                     else:
                         previous_tick = validate_running(payload, previous_tick)
                     observed_running = True
-                    if getattr(self.args, "start_only", False) and state.get("frames", 0) >= 60:
+                    if getattr(self.args, "start_only", False) and state.get("frames", 0) >= START_FRAMES:
                         self.record("export_renders_frames", payload)
+                        self.salvage_movie(state, ".partial.mp4", "partial-actual-game.mp4")
                         self.device.screenshot("export-started")
                         self.capture_mp4_diagnostics("export_started", force=True)
                         return None, baseline
@@ -2442,28 +2444,29 @@ class ActualRun:
             stalls = 0
         raise Rejected("actual_full_export_timeout")
 
-    def salvage_movie(self, state):
-        """Best-effort copy of the just completed export into the movie evidence folder."""
+    def salvage_movie(self, state, suffix=".mp4", name="salvaged-before-verdict-actual-game.mp4"):
+        """Best-effort copy of the export into the movie evidence folder; a running one has no index yet."""
         try:
             identifier = state.get("export_id")
             if type(identifier) is not str or not HEX32.fullmatch(identifier):
                 raise Rejected("salvage_export_identity_invalid")
-            raw = self.device.adb("exec-out", "run-as", PACKAGE, "find", "files", "-type", "f", "-name", identifier + ".mp4")
+            raw = self.device.adb("exec-out", "run-as", PACKAGE, "find", "files", "-type", "f", "-name", identifier + suffix)
             paths = [line for line in raw.splitlines() if line.strip()]
             need(len(paths) == 1, "salvage_source_not_unique")
             path = PurePosixPath(paths[0])
             need(path.parts[0] == "files" and all(p not in (".", "..") for p in path.parts)
-                 and path.name == identifier + ".mp4", "salvage_source_path_invalid")
+                 and path.name == identifier + suffix, "salvage_source_path_invalid")
             size = self.device.adb("exec-out", "run-as", PACKAGE, "stat", "-c", "%s", str(path)).strip()
             need(size.isdigit() and 1 <= int(size) <= MAX_MOVIE, "salvage_size_out_of_bounds")
             folder = self.proof.parent / "video"
             folder.mkdir(exist_ok=True)
-            movie = folder / "salvaged-before-verdict-actual-game.mp4"
+            movie = folder / name
             with movie.open("wb") as output:
                 result = subprocess.run(self.device.base + ["exec-out", "run-as", PACKAGE, "cat", str(path)],
                                         stdout=output, stderr=subprocess.PIPE, timeout=300)
-            need(result.returncode == 0 and movie.stat().st_size == int(size), "salvage_transfer_failed")
-            self.report["movie_salvaged_before_verdict"] = {"bytes": int(size), "sha256": sha(movie)}
+            grown = movie.stat().st_size
+            need(result.returncode == 0 and (grown == int(size) or suffix != ".mp4" and grown > int(size)), "salvage_transfer_failed")
+            self.report["movie_salvaged_before_verdict"] = {"bytes": grown, "sha256": sha(movie)}
         except Exception as error:  # never let the salvage itself end the run
             self.report["movie_salvage_error"] = str(error)[:200]
 
@@ -2752,7 +2755,7 @@ def main():
     parser.add_argument("--keep-data", action="store_true",
                         help="QA ONLY: play on a guest that already has the app and its downloads; the app is installed "
                              "over the old one. For finding faults, never the check of a release")
-    parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 60 frames")
+    parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 90 frames; they are kept without an index")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
     parser.add_argument("--master-dir", type=Path, help="server master-json directory for the fixture")
