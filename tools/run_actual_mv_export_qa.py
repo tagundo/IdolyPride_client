@@ -1430,8 +1430,10 @@ class ActualRun:
             sheet = [b for b in buttons if PANORAMA_CAMERA_SHEET in b["path"]]
             if camera and sheet:
                 wanted = f"/CameraRoot/{camera}Camera"
-                marked = any(f"{wanted}/SetRoot/" in n["path"] for n in snap["nodes"])  # "세트" stands on the chosen one.
-                if marked or state["cameras"] >= 3:
+                marked = any(f"{wanted}/SetRoot/" in n["path"] for n in snap["nodes"])
+                # The mark of the choice is a picture that the observer cannot read, and "세트" stays on the
+                # former camera until the decision. A slow guest drops touches (run 51975693523: three of three).
+                if marked or state["cameras"] >= 8:
                     state["camera"] = touch(next((b for b in sheet if b["path"].endswith("/Actions/Execute/TextButtonNormal")), None),
                                             "qa_mv_panorama_camera_decided", {"camera": camera, "marked": marked}) or state.get("camera")
                 elif touch(next((b for b in sheet if b["path"].endswith(wanted)), None), "qa_mv_panorama_camera", {"camera": camera}):
