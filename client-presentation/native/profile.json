@@ -6328,6 +6328,233 @@
       "registration_pointer_slot_rva": "0x9b25e28",
       "prefix16": "ffc302d1fe3b00f9f85f08a9f65709a9",
       "native_abi": "UniTask<String>(int32_t,void*,void*,const MethodInfo*)"
+    },
+    "mp4_panorama_initialize": {
+      "name": "Solis.Photography.Photography360LiveControlPresenter.InitializeAsync",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 231,
+      "metadata_method_index": 1863,
+      "token_row": 1864,
+      "rva": "0x517bc74",
+      "return_type_index": 76686,
+      "parameters": [
+        {
+          "name": "param",
+          "typeindex": 60581,
+          "type": "Solis.Photography.Data.IPhotographyTransition"
+        },
+        {
+          "name": "controller",
+          "typeindex": 68084,
+          "type": "Solis.Photography.PhotographyCaptureController"
+        },
+        {
+          "name": "ct",
+          "typeindex": 50865,
+          "type": "System.Threading.CancellationToken"
+        }
+      ],
+      "parameter_count": 3,
+      "method_flags": 486,
+      "return_type": "Cysharp.Threading.Tasks.UniTask",
+      "registration_pointer_slot_rva": "0x9aae3d0",
+      "prefix16": "ff4302d1fe2b00f9f85f06a9f65707a9",
+      "native_abi": "UniTask(void*,void*,void*,void*,const MethodInfo*)"
+    },
+    "mp4_panorama_player_initialize": {
+      "name": "Solis.Common.Photography.Photography360Live3DPresenter.InitializeAsync",
+      "module": "solis-submodule.Runtime.dll",
+      "type_definition_index": 23484,
+      "metadata_method_index": 160724,
+      "token_row": 3126,
+      "rva": "0x887c578",
+      "return_type_index": 76686,
+      "parameters": [
+        {
+          "name": "data",
+          "typeindex": 68188,
+          "type": "Solis.Common.Photography.PhotographyLiveData"
+        },
+        {
+          "name": "lokName",
+          "typeindex": 74263,
+          "type": "System.String"
+        },
+        {
+          "name": "ct",
+          "typeindex": 50865,
+          "type": "System.Threading.CancellationToken"
+        }
+      ],
+      "parameter_count": 3,
+      "method_flags": 134,
+      "return_type": "Cysharp.Threading.Tasks.UniTask",
+      "registration_pointer_slot_rva": "0x9fc80b8",
+      "prefix16": "ff8302d1fe3300f9f85f07a9f65708a9",
+      "native_abi": "UniTask(void*,void*,void*,void*,const MethodInfo*)"
+    },
+    "mp4_panorama_end": {
+      "name": "Solis.Photography.Photography360LiveControlPresenter.End",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 231,
+      "metadata_method_index": 1879,
+      "token_row": 1880,
+      "rva": "0x517a564",
+      "return_type_index": 78154,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 486,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9aae450",
+      "prefix16": "fe0f1ff8001840f9800000b4e1031faa",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "mp4_panorama_set_mode": {
+      "name": "Solis.Photography.Photography360LiveControlPresenter.SetCurrentCameraMode",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 231,
+      "metadata_method_index": 1885,
+      "token_row": 1886,
+      "rva": "0x5183130",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "panoramaCameraType",
+          "typeindex": 66876,
+          "type": "Solis.Common.Proto.PanoramaCameraType"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9aae480",
+      "prefix16": "fe5fbda9f65701a9f44f02a9d5760290",
+      "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "mp4_panorama_set_target": {
+      "name": "Solis.Photography.Photography360LiveControlPresenter.<SetEvent>b__48_2",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 231,
+      "metadata_method_index": 1908,
+      "token_row": 1909,
+      "rva": "0x5183a10",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "index",
+          "typeindex": 61313,
+          "type": "System.Int32"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9aae538",
+      "prefix16": "fe0f1ef8f44f01a9f30300aa003040f9",
+      "native_abi": "void(void*,int32_t,const MethodInfo*)"
+    },
+    "mp4_panorama_gyro_off": {
+      "name": "Solis.Photography.Photography360LiveControlPresenter.SetGyroOff",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 231,
+      "metadata_method_index": 1904,
+      "token_row": 1905,
+      "rva": "0x5183888",
+      "return_type_index": 78154,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 129,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9aae518",
+      "prefix16": "fe0f1ef8f44f01a9d476029088d67739",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "mp4_panorama_set_camera": {
+      "name": "Solis.Photography.Photography360LiveCamera.SetCurrentCamera",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 188,
+      "metadata_method_index": 1646,
+      "token_row": 1647,
+      "rva": "0x5175554",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "cameraSwitcher",
+          "typeindex": 66897,
+          "type": "Solis.Common.Live.PanoramaLiveCameraSwitcher"
+        },
+        {
+          "name": "index",
+          "typeindex": 61313,
+          "type": "System.Int32"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9aadd08",
+      "prefix16": "fe0f1ef8f44f01a9090040f9e803022a",
+      "native_abi": "void(void*,void*,int32_t,const MethodInfo*)"
+    },
+    "mp4_panorama_dolly_place": {
+      "name": "Solis.Common.Live.SwitchPanoramaLiveCamera.SetTrackedDollyPosition",
+      "module": "solis-submodule.Runtime.dll",
+      "type_definition_index": 23557,
+      "metadata_method_index": 161254,
+      "token_row": 3656,
+      "rva": "0x889108c",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "position",
+          "typeindex": 72837,
+          "type": "System.Single"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 134,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0x9fc9148",
+      "prefix16": "e80f1dfcfe5701a9f44f02a915bf0090",
+      "native_abi": "void(void*,float,const MethodInfo*)"
+    },
+    "mp4_panorama_angles": {
+      "name": "UnityEngine.Transform.get_localEulerAngles",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 24069,
+      "metadata_method_index": 165345,
+      "token_row": 3853,
+      "rva": "0x8f8c214",
+      "return_type_index": 77835,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 2182,
+      "return_type": "UnityEngine.Vector3",
+      "registration_pointer_slot_rva": "0xa0203e8",
+      "prefix16": "fe0f1ff80900009464a2ff974866fc90",
+      "native_abi": "Vector3(void*,const MethodInfo*)"
+    },
+    "mp4_panorama_set_angles": {
+      "name": "UnityEngine.Transform.set_localEulerAngles",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 24069,
+      "metadata_method_index": 165346,
+      "token_row": 3854,
+      "rva": "0x8f8c294",
+      "return_type_index": 78154,
+      "parameters": [
+        {
+          "name": "value",
+          "typeindex": 77835,
+          "type": "UnityEngine.Vector3"
+        }
+      ],
+      "parameter_count": 1,
+      "method_flags": 2182,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": "0xa0203f0",
+      "prefix16": "fe4fbfa92866fcf0038148bdf30300aa",
+      "native_abi": "void(void*,Vector3,const MethodInfo*)"
     }
   },
   "graphics_fields": [
@@ -6981,6 +7208,25 @@
       "size": 24
     },
     "original_firebase_calls_forwarded": false,
+    "runtime_verified": false
+  },
+  "mp4_panorama": {
+    "schema": 1,
+    "scope": "Selection, camera and end of a 360 LIVE for the MP4 export",
+    "field_offsets": {
+      "control_player": 48,
+      "control_camera": 96,
+      "control_transition": 128,
+      "control_initialized": 168,
+      "player_switcher": 144,
+      "camera_switches": 24,
+      "camera_index": 40,
+      "camera_target": 44,
+      "dolly_places": 152,
+      "dolly_rail": 160,
+      "rail_offset": 104
+    },
+    "original_calls_forwarded_once": true,
     "runtime_verified": false
   }
 }

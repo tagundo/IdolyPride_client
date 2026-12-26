@@ -45,7 +45,7 @@ MP4_NATIVE = {"client-presentation/native/" + name for name in (
     "mp4_controller_profile.hpp", "mp4_type_descriptor.hpp",
     "mp4_engine_clock.hpp", "mp4_playback_state.hpp", "mp4_stage_state.hpp",
     "mp4_actor_state.hpp", "mp4_actor_state_profile.hpp",
-    "mp4_photography_replay_factory.hpp", "mp4_photography_replay_profile.hpp",
+    "mp4_photography_replay_factory.hpp", "mp4_photography_replay_profile.hpp", "mp4_panorama.hpp",
     "mp4_camera_owner.hpp", "mp4_timeline_camera.hpp", "mp4_timeline_audio.hpp",
     "shared_cache_core.hpp", "shared_cache_hooks.hpp")}
 # Android's actual builder hashes JSON generator evidence; Darwin's compiled

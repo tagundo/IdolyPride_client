@@ -18,6 +18,10 @@ struct Layout {
     size_t photo_transition_preview=0x10,photo_transition_display=0x48,
         photo_transition_stage=0x68,photo_transition_music=0x70,photo_transition_original=0x80,
         photo_costume_master=0x10,photo_hair_master=0x18,proto_id=0x18;
+    // PanoramaPhotographyLiveScreenTransitionData, and Api.PhotoPanoramaMusic,
+    // which a server answers and no master holds.
+    size_t panorama_camera=0x84,panorama_position=0x90,
+        panorama_music_id=0x18,panorama_stage_id=0x20,panorama_asset_id=0x38;
 };
 // This cache has only ephemeral, bounded Unity player roots. Serialized queue
 // records contain Descriptor values exclusively; no managed pointer is saved.
@@ -75,7 +79,8 @@ public:
     Result observe_photography(void* player,void* data,void* descriptors) {
         if(!api_.is_type)return fail(Result::unsupported,"selection_api_unavailable");
         maintenance();
-        if(!is(player,"Solis.Common.Photography.PhotographyLive3DPresenter")||!api_.alive(player))
+        const bool panorama=is(player,"Solis.Common.Photography.Photography360Live3DPresenter");
+        if((!panorama&&!is(player,"Solis.Common.Photography.PhotographyLive3DPresenter"))||!api_.alive(player))
             return fail(Result::stale,"selection_player_unavailable");
         Entry* slot=nullptr;
         for(auto& entry:entries_)if(entry.handle&&api_.retained(entry.handle)==player){slot=&entry;break;}
@@ -104,7 +109,7 @@ public:
         auto** values=static_cast<void**>(api_.array_data(descriptors));
         if(!ids||!values)return fail_entry(*slot,Result::invalid,"photography_selection_array_invalid");
         scratch_.actor_count=static_cast<uint32_t>(count);
-        scratch_.photo.source_kind=1;
+        scratch_.photo.source_kind=panorama?2:1;
         for(size_t i=0;i<count;++i){
             auto& actor=scratch_.actors[i];
             if(!text(ids[i],actor.character_id))return fail_entry(*slot,Result::invalid,"selection_actor_parameter_invalid");
@@ -122,25 +127,39 @@ public:
         if(!api_.is_type||!api_.exact_type)return fail(Result::unsupported,"photography_selection_api_unavailable");
         Entry* slot=nullptr;
         for(auto& entry:entries_)if(entry.handle&&api_.retained(entry.handle)==player){slot=&entry;break;}
-        if(!slot||slot->descriptor.photo.source_kind!=1||!slot->descriptor.actor_count)
+        if(!slot||!slot->descriptor.photo.source_kind||!slot->descriptor.actor_count)
             return fail(Result::waiting,"photography_initialization_not_observed");
         if(slot->transition){
             if(api_.retained(slot->transition)!=transition){slot->valid=false;return fail_entry(*slot,Result::stale,"photography_selection_changed");}
             return slot->valid?Result::ok:fail(Result::unsupported,slot->error);
         }
-        const bool screen=api_.exact_type(transition,"Solis.Photography.Data.PhotographyLiveScreenTransitionData");
-        if(!screen&&!api_.exact_type(transition,"Solis.Photography.Data.PhotographyLiveTransitionData"))
+        const bool panorama=slot->descriptor.photo.source_kind==2;
+        const bool screen=panorama||api_.exact_type(transition,"Solis.Photography.Data.PhotographyLiveScreenTransitionData");
+        if(panorama?!api_.exact_type(transition,"Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData")
+            :!screen&&!api_.exact_type(transition,"Solis.Photography.Data.PhotographyLiveTransitionData"))
             return fail_entry(*slot,Result::unsupported,"photography_transition_kind_unsupported");
         void* stage=field<void*>(transition,layout_.photo_transition_stage);
         void* music=field<void*>(transition,layout_.photo_transition_music);
-        if(!api_.exact_type(stage,"Solis.Common.Proto.Master.PhotoQuestStage")
-            ||!api_.exact_type(music,"Solis.Common.Proto.Master.PhotoQuestMusic"))
+        if(!api_.exact_type(stage,panorama?"Solis.Common.Proto.Api.PhotoPanoramaStage":"Solis.Common.Proto.Master.PhotoQuestStage")
+            ||!api_.exact_type(music,panorama?"Solis.Common.Proto.Api.PhotoPanoramaMusic":"Solis.Common.Proto.Master.PhotoQuestMusic"))
             return fail_entry(*slot,Result::unsupported,"photography_master_kind_unsupported");
         scratch_=slot->descriptor;auto& photo=scratch_.photo;
         photo.screen_transition=screen?1:0;
         photo.is_preview=field<uint8_t>(transition,layout_.photo_transition_preview);
         photo.is_original=screen?field<uint8_t>(transition,layout_.photo_transition_original):0;
-        if(!text(field<void*>(stage,layout_.proto_id),photo.stage_id)
+        if(panorama){
+            // The stage only wraps its music. The queue asks for the camera
+            // when it takes the MV; until then it is the one chosen in the menu.
+            if(!text(field<void*>(music,layout_.panorama_music_id),photo.music_id)
+                ||!text(field<void*>(music,layout_.panorama_stage_id),photo.stage_id)
+                ||!text(field<void*>(music,layout_.panorama_asset_id),photo.panorama_asset,true))
+                return fail_entry(*slot,Result::invalid,"photography_master_id_invalid");
+            // The original opens with its own camera work when none was chosen.
+            photo.camera.type=field<int32_t>(transition,layout_.panorama_camera);
+            if(!photo.camera.type)photo.camera.type=5;
+            const int32_t position=field<int32_t>(transition,layout_.panorama_position);
+            photo.camera.index=photo.camera.type==1&&position>0?position:0;
+        }else if(!text(field<void*>(stage,layout_.proto_id),photo.stage_id)
             ||!text(field<void*>(music,layout_.proto_id),photo.music_id))
             return fail_entry(*slot,Result::invalid,"photography_master_id_invalid");
         void** costumes=nullptr;size_t count=0;

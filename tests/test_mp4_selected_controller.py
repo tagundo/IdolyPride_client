@@ -15,6 +15,7 @@ NATIVE = ROOT / "client-presentation/native"
 HARNESS = r'''
 #include "mp4_game_adapter.hpp"
 #include "mp4_camera_owner.hpp"
+#include "mp4_panorama.hpp"
 #include <array>
 #include <cassert>
 #include <map>
@@ -123,6 +124,15 @@ int main(int argc,char** argv){
     if(scenario=="mode_inactive")objects.at(mode)->active=false;
     if(scenario=="unbuilt")write(player,0x70,false);
     if(scenario=="360")objects.at(player)->type="Solis.Common.Photography.Photography360Live3DPresenter";
+    // The presenter of a 360 LIVE holds its player and transition itself.
+    if(scenario.rfind("panorama",0)==0){
+        objects.at(root)->type=idoly_mp4_panorama::control_type;objects.at(player)->type=idoly_mp4_panorama::player_type;objects.at(data)->type=idoly_mp4_panorama::transition_type;
+        write(root,0x30,player);write(root,0x80,data);edge(root,player);edge(root,data);
+        if(scenario=="panorama_data")objects.at(data)->type="Solis.Photography.Data.PhotographyLiveScreenTransitionData";
+        if(scenario=="panorama_player")objects.at(player)->type="Solis.Common.Photography.PhotographyLive3DPresenter";
+        if(scenario=="panorama_unbuilt")write(player,0x70,false);
+        if(scenario=="panorama_inactive")objects.at(root)->active=false;
+    }
     if(scenario=="wrong_root")objects.at(root)->type="Other.Presenter";
     if(scenario=="dead_player")objects.at(player)->native_alive=false;
     if(scenario=="unowned_camera"){objects.at(directors)->items={master};write(list,0x18,int32_t(1));}
@@ -144,7 +154,7 @@ int main(int argc,char** argv){
     const std::map<std::string,std::string> errors={
         {"null_mode","selected_photography_mode_not_loaded"},{"null_data","selected_photography_data_not_loaded"},{"wrong_data","selected_photography_data_not_loaded"},
         {"video","selected_video_mv_unsupported"},{"root_inactive","selected_presenter_inactive"},{"mode_inactive","selected_photography_mode_not_loaded"},
-        {"unbuilt","selected_photography_3d_not_built"},{"360","selected_photography_3d_not_built"},{"wrong_root","selected_presenter_missing"},{"dead_player","selected_photography_3d_not_built"},
+        {"unbuilt","selected_photography_3d_not_built"},{"360","selected_photography_3d_not_built"},{"wrong_root","selected_presenter_missing"},{"panorama_data","selected_photography_data_not_loaded"},{"panorama_player","selected_photography_3d_not_built"},{"panorama_unbuilt","selected_photography_3d_not_built"},{"panorama_inactive","selected_presenter_inactive"},{"dead_player","selected_photography_3d_not_built"},
         {"unowned_camera","selected_camera_track_not_found"},{"unbound_camera","selected_camera_binding_not_ready"},{"wrong_camera","selected_output_camera_not_ready"},
         {"multiple_brains","ambiguous_selected_brains"},{"changing_camera","ambiguous_selected_cameras"},
         {"component_absent","selected_camera_controller_absent"},{"component_wrong_type","selected_camera_controller_wrong_type"},{"component_wrong_camera","selected_camera_controller_camera_mismatch"},
@@ -189,6 +199,7 @@ def selected_controller_binary(tmp_path_factory):
 
 
 @pytest.mark.parametrize("scenario", ["main","normal_main","candidate","singleton","component","empty_child",
+    "panorama","panorama_data","panorama_player","panorama_unbuilt","panorama_inactive",
     "null_mode","null_data","wrong_data","video","root_inactive","mode_inactive","unbuilt","360","wrong_root","dead_player",
     "unowned_camera","unbound_camera","wrong_camera","multiple_brains","changing_camera","component_absent","component_wrong_type",
     "component_wrong_camera","lookup_throws","camera_handle_failed","type_handle_failed","result_handle_failed","controller_type_missing"])

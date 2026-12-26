@@ -48,7 +48,8 @@ struct Layout {
     size_t brain_update_mode=0x30,brain_blend_update_mode=0x34,
         player_binder=0x58,binder_actors=0x40,actor_animation_player=0x20,animation_player_graph=0x28,
         presenter_player=0xe0, player_director_controller=0x38,
-        photo_root_mode=0x30,photo_mode_player=0x20,photo_mode_data=0x30,player_built=0x70,
+        photo_root_mode=0x30,photo_mode_player=0x20,photo_mode_data=0x30,
+        panorama_player=0x30,panorama_data=0x80,player_built=0x70,
         player_duration=0x20, player_bgm_source=0x28, player_voice_source=0x30,
         controller_master=0x20, controller_directors=0x28, camera_main=0x50, camera_captured=0xa0,
         wrapper_texture=0x10, wrapper_identifier=0x18, pass_identifier=0x88,
@@ -514,7 +515,8 @@ inline bool GameAdapter::valid_api() const {
 }
 inline void GameAdapter::observe_presenter(void* value) {
     const SceneKind kind=type(value,"Solis.OutGame.LivePlayerScreenPresenter")?SceneKind::out_game
-        :type(value,"Solis.Photography.PhotographyLivePresenter")?SceneKind::photography:SceneKind::none;
+        :type(value,"Solis.Photography.PhotographyLivePresenter")||type(value,"Solis.Photography.Photography360LiveControlPresenter")
+            ?SceneKind::photography:SceneKind::none;
     if(!value||kind==SceneKind::none)return;
     if(manual_&&(get(presenter_)!=value||scene_kind_!=kind)){
         release_shader_lease();
@@ -528,7 +530,8 @@ inline void GameAdapter::observe_presenter_ended(void* value) {
     // retains its Built player, transition and enabled component hierarchy.
     // A retained wrapper is therefore not evidence that its MV is still open.
     if(!value||get(presenter_)!=value)return;
-    const bool photography=scene_kind_==SceneKind::photography&&type(value,"Solis.Photography.PhotographyLivePresenter");
+    const bool photography=scene_kind_==SceneKind::photography&&(type(value,"Solis.Photography.PhotographyLivePresenter")
+        ||type(value,"Solis.Photography.Photography360LiveControlPresenter"));
     const bool ordinary=scene_kind_==SceneKind::out_game&&type(value,"Solis.OutGame.LivePlayerScreenPresenter");
     if(!photography&&!ordinary)return;
     invalidate_owned_scene(value);
@@ -570,6 +573,22 @@ inline void* GameAdapter::resolve_selected_player(bool require_ready,void** mode
         if(!type(owner,"Solis.OutGame.LivePlayerScreenPresenter"))return reject("selected_scene_changed");
         void* player=field<void*>(owner,layout_.presenter_player);
         return type(player,"Solis.Common.SolisLivePlayer")&&live(player)?player:reject("selected_mv_not_loaded");
+    }
+    if(scene_kind_==SceneKind::photography&&type(owner,"Solis.Photography.Photography360LiveControlPresenter")){
+        // A 360 LIVE plays 3D MVs only, and its presenter holds the player and
+        // the transition itself. There is no mode between them.
+        void* transition=field<void*>(owner,layout_.panorama_data);
+        if(!type(transition,"Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData"))
+            return reject("selected_photography_data_not_loaded");
+        if(!api_.active_enabled)return reject("photography_scene_api_unavailable");
+        void* player=field<void*>(owner,layout_.panorama_player);
+        if(!type(player,"Solis.Common.Photography.Photography360Live3DPresenter")||!live(player))
+            return reject("selected_photography_3d_not_loaded");
+        if(require_ready&&(field<uint8_t>(player,layout_.player_built)!=1||!api_.active_enabled(owner,nullptr)
+            ||!api_.active_enabled(player,nullptr)))return reject("selected_photography_3d_not_built");
+        if(mode)*mode=owner;
+        if(data)*data=transition;
+        return player;
     }
     if(scene_kind_!=SceneKind::photography||!type(owner,"Solis.Photography.PhotographyLivePresenter"))
         return reject("selected_presenter_missing");

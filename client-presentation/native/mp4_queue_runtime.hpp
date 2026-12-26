@@ -68,6 +68,8 @@ static void* queue_observed_presenter=nullptr;
 static bool (*queue_graphics_snapshot)(queue_model::Graphics&)=nullptr;
 static bool (*queue_graphics_revision)(int64_t&)=nullptr;
 static bool (*queue_graphics_apply)(const queue_model::Graphics*)=nullptr;
+// Reads the camera that the presenter of a 360 LIVE shows now.
+static bool (*queue_panorama_camera)(void*,queue_model::PanoramaCamera&)=nullptr;
 #ifdef IDOLY_DARWIN_BRIDGE
 static const char* queue_profile_sha=idoly_mp4_game::ios_original_sha256;
 #else
@@ -155,6 +157,11 @@ inline void queue_refresh_candidate(Result readiness){
     if(descriptor_changed&&selection.selected(player,queue_descriptor_work)!=Result::ok){
         invalidate_queue_selection("selected_mv_snapshot_not_ready");pthread_mutex_unlock(&queue_owner_mutex);return;
     }
+    // The owner moves the camera of a 360 LIVE at any time; the MV stays the
+    // same. While its presenter cannot tell, the last camera is kept.
+    queue_model::PanoramaCamera camera{};
+    const bool turned=(descriptor_changed?queue_descriptor_work:queue_candidate.descriptor).photo.source_kind==2
+        &&queue_panorama_camera&&queue_panorama_camera(game.selected_presenter(),camera);
     // Host lifecycle invalidation may race the original Unity getters. Never
     // republish the old scope after a destroy/configuration generation change.
     pthread_mutex_lock(&control_mutex);
@@ -162,6 +169,7 @@ inline void queue_refresh_candidate(Result readiness){
         &&identity==selected_identity&&!control_busy&&!start_pending;
     if(current){
         if(descriptor_changed)queue_candidate.descriptor=queue_descriptor_work;
+        if(turned)queue_candidate.descriptor.photo.camera=camera;
         if(descriptor_changed||queue_candidate.width!=width||queue_candidate.height!=height
             ||!queue_same_graphics(queue_candidate.graphics,graphics)){
             queue_candidate.graphics=graphics;queue_candidate.width=width;queue_candidate.height=height;
@@ -198,6 +206,11 @@ inline bool fresh_factory_receipt(FreshFactoryReceipt*out){
 inline void fresh_factory_dispatched(replay_model::Replay&replay,bool queued){
     static uint64_t observed_serial[2]{};const auto serial=replay.fresh_dispatch_serial();const size_t index=queued?1:0;
     if(serial&&serial!=observed_serial[index]){observed_serial[index]=serial;diagnostic_event("fresh_factory","request_returned");}
+}
+// The camera of the 360 LIVE that the export opens; null for another MV.
+inline const queue_model::PanoramaCamera*fresh_factory_camera(){
+    const auto&target=(queue_active_id[0]?queue_replay():immediate_replay()).target();
+    return target.photo.source_kind==2?&target.photo.camera:nullptr;
 }
 inline bool fresh_factory_request(void*player,FreshFactoryRequest*out){
     if(out)*out={};

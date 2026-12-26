@@ -26,6 +26,7 @@ def function(source, name):
 
 PRELUDE = r'''
 #include "mp4_replay.hpp"
+#include "mp4_panorama.hpp"
 #include <cassert>
 #include <atomic>
 #include <cstring>
@@ -51,9 +52,9 @@ Class manager_class{"Solis.Common.SolisSceneManager"},wrong_class{"Wrong.Manager
 Class transition_class{"Solis.Photography.Data.PhotographyLiveTransitionData"};
 Class source_class{"Async.Source"},targets_class{"Download.Targets"};
 Class presenter_class{"Solis.Photography.PhotographyLivePresenter"},mode_class{"Photo.Mode"},player_class{"Photo.Player"};
-int instance_field,scene_field,allow_field,status_method,awaiter_method,result_method;
+int instance_field,scene_field,panorama_scene_field,allow_field,status_method,awaiter_method,result_method;
 Object *current_manager=nullptr,*last_source=nullptr,*last_targets=nullptr,*last_data=nullptr;
-int32_t scene_index=17,task_state=0;
+int32_t scene_index=17,expected_scene=17,task_state=0;
 uint8_t allow_load=1;
 bool on_unity_thread=true,mp4_api_installed=true,mp4_photography_verified=true;
 bool throw_probe=false,throw_targets=false,throw_pre_download=false,throw_status=false,throw_result=false,throw_set=false,throw_load=false;
@@ -88,7 +89,7 @@ bool mp4_install_gl_observer(){return false;}
 struct Factory {
     uint32_t owned=0;
     void clear(){if(owned)weak_free(owned);owned=0;}
-    void* build_transition(const idoly_mp4_queue::PhotoSelection& p){assert(p.source_kind==1);++build_calls;events.push_back("build");clear();if(factory_failure)return nullptr;last_data=allocate(&transition_class,"transition");owned=mp4_retain(last_data);assert(owned);return last_data;}
+    void* build_transition(const idoly_mp4_queue::PhotoSelection& p){assert(p.source_kind==(expected_scene==18?2u:1u));++build_calls;events.push_back("build");clear();if(factory_failure)return nullptr;last_data=allocate(&transition_class,"transition");owned=mp4_retain(last_data);assert(owned);return last_data;}
     const char* error()const{return "fixture_factory_selection_failed";}
 } factory;
 Factory& mp4_photography_factory(){return factory;}
@@ -98,7 +99,7 @@ uint64_t milliseconds(){return 1;}
 // Observe diagnostics without changing navigation, GC custody or readiness.
 void diagnostic_event(const char*stage,const char*code,uint64_t=0,uint64_t=0,bool=false){assert(stage&&code);}
 struct Game {Object* selected=nullptr;bool built=false;void* selected_player(){return built?selected:nullptr;}} game;
-void observe_presenter(void* p){assert(mp4_type_is(p,"Solis.Photography.PhotographyLivePresenter"));}
+void observe_presenter(void* p){assert(mp4_type_is(p,expected_scene==18?idoly_mp4_panorama::control_type:"Solis.Photography.PhotographyLivePresenter"));}
 void observe_photography_transition(void* p,void* transition){assert(p==game.selected&&mp4_alive(transition));}
 void observe_camera_controller(void*){assert(false);}
 void on_unity_tick();
@@ -112,7 +113,7 @@ void* mp4_selected_controller(void*){return nullptr;}
 AFTER_STRUCTS = r'''
 bool dispatch_paused(){return dispatch_is_paused;}
 namespace idoly_mp4_runtime {void on_unity_tick(){if(tick_cancel_command){mp4_photography_cancel();tick_cancel_command=false;}dispatch_is_paused=tick_pause_command;}}
-void static_get(const void* field,void* out){++probe_calls;if(throw_probe)throw std::runtime_error("static probe");if(field==&instance_field)std::memcpy(out,&current_manager,sizeof current_manager);else if(field==&scene_field)std::memcpy(out,&scene_index,sizeof scene_index);else if(field==&allow_field)std::memcpy(out,&allow_load,sizeof allow_load);else assert(false);}
+void static_get(const void* field,void* out){++probe_calls;if(throw_probe)throw std::runtime_error("static probe");if(field==&instance_field)std::memcpy(out,&current_manager,sizeof current_manager);else if(field==&scene_field)std::memcpy(out,&scene_index,sizeof scene_index);else if(field==&panorama_scene_field){const int32_t other=18;std::memcpy(out,&other,sizeof other);}else if(field==&allow_field)std::memcpy(out,&allow_load,sizeof allow_load);else assert(false);}
 void* download_targets(void* value,Method* info){assert(!info&&value==last_data&&mp4_alive(value));++targets_calls;events.push_back("targets");if(throw_targets)throw std::runtime_error("targets");if(targets_missing)return nullptr;last_targets=allocate(&targets_class,"targets");ref(last_targets,0x10,last_data);return last_targets;}
 Mp4PhotographyBoolTask pre_download(void* targets,idoly_mp4_replay::CancellationToken8 ct,bool blocking,Method* info){assert(targets==last_targets&&mp4_alive(targets)&&ct.source==nullptr&&!blocking&&!info);++preload_calls;events.push_back("preload");if(throw_pre_download)throw std::runtime_error("preload");Mp4PhotographyBoolTask t{};t.result=task_value;t.padding=0x7a;t.token=task_token;if(!source_null){last_source=allocate(&source_class,"task-source");ref(last_source,0x10,last_targets);t.source=last_source;if(task_state==0)engine_roots.push_back(last_source);}return t;}
 void validate_task(const Mp4PhotographyBoolTask* task){assert(task->token==task_token&&task->padding==0x7a);assert(reinterpret_cast<const uint8_t*>(task)[8]==task->result);int16_t token=0;std::memcpy(&token,reinterpret_cast<const uint8_t*>(task)+10,sizeof token);assert(token==task_token);if(task->source)assert(task->source==last_source&&mp4_alive(task->source));}
@@ -120,12 +121,12 @@ int32_t task_status(Mp4PhotographyBoolTask* task,Method* info){assert(info==&sta
 Mp4PhotographyBoolTask task_awaiter(Mp4PhotographyBoolTask* task,Method* info){assert(info==&awaiter_method);validate_task(task);++awaiter_calls;events.push_back("awaiter");return *task;}
 bool task_result(Mp4PhotographyBoolTask* task,Method* info){assert(info==&result_method);validate_task(task);assert(!task->source||task_state!=0);++result_calls;events.push_back("result");if(throw_result||(task->source&&(task_state==2||task_state==3)))throw std::runtime_error("task result");return task->source?task_value:task->result;}
 void set_data(void* manager,void* data,Method* info){assert(!info&&manager==current_manager&&mp4_alive(manager)&&data==last_data&&mp4_alive(data));++set_calls;events.push_back("set-data");if(throw_set)throw std::runtime_error("set-data");ref(static_cast<Object*>(manager),0x28,static_cast<Object*>(data));}
-void load_scene(void* manager,int32_t scene,int32_t mode,Method* info){assert(!info&&manager==current_manager&&scene==scene_index&&mode==0);assert(read<Object*>(manager,0x28)==last_data);assert(!events.empty()&&events.back()=="set-data");++load_calls;events.push_back("load");if(throw_load)throw std::runtime_error("load");}
+void load_scene(void* manager,int32_t scene,int32_t mode,Method* info){assert(!info&&manager==current_manager&&scene==(expected_scene==18?18:scene_index)&&mode==0);assert(read<Object*>(manager,0x28)==last_data);assert(!events.empty()&&events.back()=="set-data");++load_calls;events.push_back("load");if(throw_load)throw std::runtime_error("load");}
 void finish(int32_t status,bool value){task_state=status;task_value=value;engine_roots.clear();collect();}
 void original_built_generation(bool built,bool newer){if(newer)++mp4_photography_navigation.generation;idoly_mp4_runtime::game.built=built;mp4_observe_photography_presenter();}
 void setup(){
     current_manager=permanent(&manager_class,"manager");
-    auto& n=mp4_photography_navigation;n.manager_class=&manager_class;n.instance_field=&instance_field;n.scene_field=&scene_field;n.allow_field=&allow_field;n.static_get=static_get;n.set_data=set_data;n.load_scene=load_scene;n.download_targets=download_targets;n.pre_download=pre_download;n.task_status=task_status;n.task_awaiter=task_awaiter;n.task_result=task_result;n.status_info=&status_method;n.awaiter_info=&awaiter_method;n.result_info=&result_method;n.dispatch_paused=dispatch_paused;n.configured=true;n.generation=5;std::strcpy(n.error,"none");
+    auto& n=mp4_photography_navigation;n.manager_class=&manager_class;n.instance_field=&instance_field;n.scene_field=&scene_field;n.panorama_scene_field=&panorama_scene_field;n.allow_field=&allow_field;n.static_get=static_get;n.set_data=set_data;n.load_scene=load_scene;n.download_targets=download_targets;n.pre_download=pre_download;n.task_status=task_status;n.task_awaiter=task_awaiter;n.task_result=task_result;n.status_info=&status_method;n.awaiter_info=&awaiter_method;n.result_info=&result_method;n.dispatch_paused=dispatch_paused;n.configured=true;n.generation=5;std::strcpy(n.error,"none");
     Object* presenter=permanent(&presenter_class,"presenter");Object* mode=permanent(&mode_class,"mode");Object* player=permanent(&player_class,"player");Object* transition=permanent(&transition_class,"observed-transition");ref(presenter,0x30,mode);ref(mode,0x30,transition);mp4_photography_presenter.value=presenter;idoly_mp4_runtime::game.selected=player;
 }
 idoly_mp4_queue::PhotoSelection selection(){idoly_mp4_queue::PhotoSelection p{};p.source_kind=1;return p;}
@@ -141,6 +142,15 @@ void success(const std::string& mode){
     mp4_advance_photography_navigation();assert(result_calls==1&&awaiter_calls==1&&set_calls==1&&load_calls==1&&n.pending&&n.phase==2);assert(n.task_consumed);error("none");inputs_released();
     for(int i=0;i<3;++i)mp4_advance_photography_navigation();assert(result_calls==1&&load_calls==1&&!mp4_photography_can_route());
     original_built_generation(true,false);assert(n.pending);original_built_generation(false,true);assert(n.pending);original_built_generation(true,false);assert(!n.pending&&mp4_photography_can_route());
+}
+// A 360 LIVE opens its own scene, and its own presenter ends the navigation.
+void panorama(){
+    static Class control_class{idoly_mp4_panorama::control_type},data_class{idoly_mp4_panorama::transition_type};
+    source_null=true;expected_scene=18;auto photo=selection();photo.source_kind=2;assert(mp4_photography_open(photo));mp4_advance_photography_navigation();
+    auto& n=mp4_photography_navigation;assert(load_calls==1&&n.pending&&n.phase==2);inputs_released();
+    Object* control=permanent(&control_class,"control");Object* data=permanent(&data_class,"panorama-data");ref(control,0x80,data);mp4_photography_presenter.value=control;
+    original_built_generation(true,false);assert(n.pending);original_built_generation(true,true);assert(!n.pending&&mp4_photography_can_route());
+    source_null=false;expected_scene=17;assert(mp4_photography_open(selection())&&!n.panorama);finish(3,false);mp4_advance_photography_navigation();assert(!n.pending);
 }
 void recoverable(const std::string& mode){
     if(mode=="source-null-false"){source_null=true;task_value=false;}assert(mp4_photography_open(selection()));
@@ -181,7 +191,7 @@ void paused(const std::string& mode){
     else {dispatch_is_paused=false;mp4_advance_photography_navigation();assert(load_calls==1&&set_calls==1&&result_calls==1&&status_calls==polls);inputs_released();mp4_advance_photography_navigation();assert(load_calls==1&&result_calls==1);}
 }
 void same_tick_commands(const std::string& mode){source_null=true;assert(mp4_photography_open(selection()));if(mode=="cancel")tick_cancel_command=true;else if(mode=="pause")tick_pause_command=true;else assert(false);mp4_unity_tick();assert(result_calls==1&&load_calls==0);if(mode=="cancel"){assert(!mp4_photography_navigation.pending&&mp4_photography_can_route());inputs_released();}else{prepared_roots();tick_pause_command=false;mp4_unity_tick();assert(load_calls==1&&result_calls==1);inputs_released();}}
-int main(int argc,char** argv){assert(argc==3);setup();const std::string group=argv[1],mode=argv[2];if(group=="probe")probe(mode);else if(group=="success")success(mode);else if(group=="recoverable")recoverable(mode);else if(group=="cancel")cancel(mode);else if(group=="scope")scope_changed(mode);else if(group=="load-failure")load_failure(mode);else if(group=="open-failure")open_failure(mode);else if(group=="paused")paused(mode);else if(group=="tick-commands")same_tick_commands(mode);else assert(false);mp4_release_photography_navigation_inputs();factory.clear();engine_roots.clear();collect();assert(handles.empty());}
+int main(int argc,char** argv){assert(argc==3);setup();const std::string group=argv[1],mode=argv[2];if(group=="probe")probe(mode);else if(group=="panorama")panorama();else if(group=="success")success(mode);else if(group=="recoverable")recoverable(mode);else if(group=="cancel")cancel(mode);else if(group=="scope")scope_changed(mode);else if(group=="load-failure")load_failure(mode);else if(group=="open-failure")open_failure(mode);else if(group=="paused")paused(mode);else if(group=="tick-commands")same_tick_commands(mode);else assert(false);mp4_release_photography_navigation_inputs();factory.clear();engine_roots.clear();collect();assert(handles.empty());}
 '''
 
 
@@ -212,6 +222,7 @@ SCENARIOS = {
     "probe": ["unverified", "unconfigured", "api", "thread", "pending", "failed", "missing-manager",
               "wrong-manager", "dead-manager", "allow-false", "allow-invalid", "scene-negative", "scene-overflow", "throws"],
     "success": ["immediate", "asynchronous"],
+    "panorama": ["own-scene"],
     "recoverable": ["source-null-false", "false", "fault", "task-cancel", "get-result-throw", "status-throw", "invalid-status"],
     "cancel": ["before-open", "pending", "fault-after-cancel"],
     "scope": ["generation", "generation-built", "manager", "allow", "scene", "manager-dead", "manager-class", "probe-throw"],

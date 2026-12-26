@@ -15,7 +15,7 @@ from tools import stage_mp4_preview as delivery
 
 SOURCE = "a" * 40
 PHOTOGRAPHY_HEADERS = {"client-presentation/native/" + name for name in (
-    "mp4_photography_replay_factory.hpp", "mp4_photography_replay_profile.hpp",
+    "mp4_photography_replay_factory.hpp", "mp4_photography_replay_profile.hpp", "mp4_panorama.hpp",
     "mp4_camera_owner.hpp", "mp4_timeline_camera.hpp", "mp4_timeline_audio.hpp")}
 OWNED_CLOCK_HEADERS = {"client-presentation/native/" + name for name in (
     "mp4_engine_clock.hpp", "mp4_playback_state.hpp", "mp4_stage_state.hpp",

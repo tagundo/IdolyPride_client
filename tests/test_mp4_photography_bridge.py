@@ -7,6 +7,7 @@ import pytest
 ROOT=Path(__file__).resolve().parents[1]
 
 HARNESS=r'''
+#include "mp4_panorama.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cassert>
@@ -87,6 +88,7 @@ Mp4UniTask original_player(void*p,void*d,Mp4CancellationToken token,Method*m){
  if(available)assert(read<void*>(d,0x20)==ptr(result));
  assert(roots.empty());++originals;order.push_back(4);return {reinterpret_cast<void*>(83),-91,{1,2,3,4,5,6}};
 }
+Mp4UniTask original_panorama_player(void*p,void*d,void*name,Mp4CancellationToken token,Method*m){assert(name==ptr(actor));return original_player(p,d,token,m);}
 void original_end(void*p,Method*){assert(p==ptr(presenter));++originals;order.push_back(5);}
 int main(int argc,char**argv){
  assert(argc==2);scenario=argv[1];
@@ -122,7 +124,18 @@ int main(int argc,char**argv){
  if(scenario=="wrong_thread")unity=false;
  if(scenario=="retain_failure")retain_ok=false;
  if(scenario=="array")set(data,0x20,ptr(result));
- if(scenario=="hook"||scenario=="hook_unavailable"){
+ if(scenario=="panorama_hook"){
+  // A 360 LIVE reports the same three moments through its own classes.
+  mp4_panorama_initialize_original=original_root;mp4_panorama_player_initialize_original=original_panorama_player;mp4_panorama_end_original=original_end;
+  available=true;(void)mp4_panorama_initialize_hook(ptr(presenter),ptr(transition),ptr(capture),{reinterpret_cast<void*>(81)},reinterpret_cast<void*>(82));
+  assert(!mp4_photography_presenter.get()&&originals==1&&mp4_photography_navigation.generation==0); // An ordinary presenter is not one.
+  typed(presenter,"Solis.Photography.Photography360LiveControlPresenter");
+  auto r=mp4_panorama_initialize_hook(ptr(presenter),ptr(transition),ptr(capture),{reinterpret_cast<void*>(81)},reinterpret_cast<void*>(82));
+  assert(r.source==reinterpret_cast<void*>(83)&&r.token==-91&&r.padding[5]==6&&mp4_photography_presenter.get()==ptr(presenter)&&mp4_photography_navigation.generation==1);order.clear();
+  r=mp4_panorama_player_initialize_hook(ptr(player),ptr(data),ptr(actor),{reinterpret_cast<void*>(81)},reinterpret_cast<void*>(82));
+  assert(r.source==reinterpret_cast<void*>(83)&&originals==3&&order==std::vector<int>({1,2,3,4}));
+  order.clear();mp4_panorama_end_hook(ptr(presenter),nullptr);assert(!mp4_photography_presenter.get()&&originals==4&&order==std::vector<int>({6,5}));
+ }else if(scenario=="hook"||scenario=="hook_unavailable"){
   available=scenario=="hook";auto r=mp4_photography_initialize_hook(ptr(presenter),ptr(transition),ptr(capture),{reinterpret_cast<void*>(81)},reinterpret_cast<void*>(82));
   assert(r.source==reinterpret_cast<void*>(83)&&r.token==-91&&r.padding[5]==6);
   assert(mp4_photography_presenter.get()==(available?ptr(presenter):nullptr));order.clear();
@@ -155,11 +168,11 @@ def photography_harness(tmp_path_factory):
     lifecycle+=definition(source,"template<class Observer> void mp4_lifecycle_observe_noexcept")
     work=tmp_path_factory.mktemp('photo-hooks');cpp=work/'photo.cpp';binary=work/'photo'
     cpp.write_text(HARNESS.replace('@@LIFECYCLE@@',lifecycle).replace('@@PRODUCTION@@',code))
-    result=subprocess.run([compiler,'-std=c++17','-Wall','-Wextra','-Werror',str(cpp),'-o',str(binary)],capture_output=True,text=True)
+    result=subprocess.run([compiler,'-std=c++17','-Wall','-Wextra','-Werror','-I',str(ROOT/'client-presentation/native'),str(cpp),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
     return binary
 
-@pytest.mark.parametrize('scenario',('valid','array','wrong_data','wrong_chars','empty','too_many','mismatch','negative','capacity','capacity_large','selector_null','unknown_iterable','method_missing','field_missing','wrong_method','bad_result','bad_result_array','result_count','unverified','replay_unverified','wrong_thread','retain_failure','source_changes','data_changes','throws','hook','hook_unavailable'))
+@pytest.mark.parametrize('scenario',('panorama_hook','valid','array','wrong_data','wrong_chars','empty','too_many','mismatch','negative','capacity','capacity_large','selector_null','unknown_iterable','method_missing','field_missing','wrong_method','bad_result','bad_result_array','result_count','unverified','replay_unverified','wrong_thread','retain_failure','source_changes','data_changes','throws','hook','hook_unavailable'))
 def test_concrete_original_inputs_and_hook_abi(photography_harness,scenario):
     result=subprocess.run([str(photography_harness),scenario],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr

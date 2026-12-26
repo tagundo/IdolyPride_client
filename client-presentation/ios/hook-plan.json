@@ -5,7 +5,7 @@
   "bootstrap_unity_sha256": "2e61bc5754d9b934c1264e294ee2689c9ae9c016d0c197e374882db6f1c529ce",
   "metadata_sha256": "d11a50fd75d1e6744ae10f2a6e7081ea87bcca267a42ba0a72fe497057cd2bda",
   "uuid": "cd2fb04c5a5b3c298383bbc20b923b91",
-  "profile_sha256": "dfc17b18910a619e040256280431a5d9160b4453f5b899827e4485fe2bced29e",
+  "profile_sha256": "a6654d8833440cce59313171be119107f684736ddf089ffd25bcd3864a0401f0",
   "hook_names": [
     "q_set",
     "q_apply",
@@ -213,7 +213,10 @@
     "panorama_figure",
     "panorama_row",
     "panorama_change",
-    "panorama_actor"
+    "panorama_actor",
+    "mp4_panorama_initialize",
+    "mp4_panorama_player_initialize",
+    "mp4_panorama_end"
   ],
   "entries": {
     "q_set": {
@@ -2345,7 +2348,37 @@
       "patched_entry": "45df9115",
       "gateway_hex": "30a0009010a23c9110fedfc8500000b400021fd6f657bda9b6206e16",
       "registration_pointer_slot": 170312832
+    },
+    "mp4_panorama_initialize": {
+      "rva": 44868120,
+      "original16": "ff4302d1f85f05a9f65706a9f44f07a9",
+      "gateway": 158898736,
+      "slot": 179887920,
+      "original_callable": 158898756,
+      "patched_entry": "06feb215",
+      "gateway_hex": "30a0009010c23c9110fedfc8500000b400021fd6ff4302d1f5014d16",
+      "registration_pointer_slot": 169972664
+    },
+    "mp4_panorama_player_initialize": {
+      "rva": 117289832,
+      "original16": "ff8302d1f85f06a9f65707a9f44f08a9",
+      "gateway": 158898768,
+      "slot": 179887928,
+      "original_callable": 158898788,
+      "patched_entry": "bab99e14",
+      "gateway_hex": "30a0009010e23c9110fedfc8500000b400021fd6ff8302d141466117",
+      "registration_pointer_slot": 175317504
+    },
+    "mp4_panorama_end": {
+      "rva": 44861892,
+      "original16": "001840f9600000b4010080d2bd4b1415",
+      "gateway": 158898800,
+      "slot": 179887936,
+      "original_callable": 158898820,
+      "patched_entry": "2b04b315",
+      "gateway_hex": "30a0009010023d9110fedfc8500000b400021fd6001840f9d0fb4c16",
+      "registration_pointer_slot": 169972792
     }
   },
-  "profile_header_sha256": "b350f304f357f4d37f0ffa0c87ca869a6160ab18a222024e052fed62968e5b48"
+  "profile_header_sha256": "3e29941990fbef8a11ecd07a5badd7f6756743a7e9a50b02dab80299428926d3"
 }

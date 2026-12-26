@@ -41,6 +41,11 @@ Descriptor photo_selection(){
     for(size_t i=0;i<p.actor_count;++i){snprintf(p.actors[i].costume_id,name_capacity,"costume-char-%zu",i);snprintf(p.actors[i].hair_id,name_capacity,"hair-char-%zu",i);}
     return d;
 }
+Descriptor panorama_selection(){
+    Descriptor d=photo_selection();PhotoSelection&p=d.photo;p.source_kind=2;strcpy(p.panorama_asset,"tri-004");
+    p.camera.type=2;p.camera.index=1;p.camera.target=0;p.camera.rotation[1]=-12.5f;p.camera.place[0]=.25f;p.camera.place[1]=1.5f;
+    return d;
+}
 Options options(){Options o{};o.width=1280;o.height=720;return o;}
 void exact(Error actual,Error expected){if(actual!=expected){fprintf(stderr,"expected %s got %s\n",error_code(expected),error_code(actual));abort();}}
 void path(char*out,const char*root,const char*name){snprintf(out,4096,"%s/%s",root,name);}
@@ -48,6 +53,25 @@ int main(int argc,char**argv){assert(argc>=3);const char*mode=argv[1];const char
     if(!strcmp(mode,"open")){Error result=q.open(root,argc>3?argv[3]:profile);printf("%s %zu\n",error_code(result),q.count());return 0;}
     exact(q.open(root,profile),Error::ok);
     if(!strcmp(mode,"photo_seed")){char id[33];exact(q.enqueue(photo_selection(),options(),id),Error::ok);printf("photo_seed\n");return 0;}
+    if(!strcmp(mode,"panorama")){
+        // The list is written as the older version until a 360 LIVE is in it, and again once that is gone.
+        const auto version=[&](){char file[4096];path(file,root,"queue-v1.bin");FILE*f=fopen(file,"rb");assert(f);uint8_t head[12];assert(fread(head,1,12,f)==12);fclose(f);return detail::get32(head+8);};
+        char photo[33],id[33];exact(q.enqueue(photo_selection(),options(),photo),Error::ok);assert(version()==3);
+        exact(q.enqueue(panorama_selection(),options(),id),Error::ok);assert(version()==4);
+        q.close();exact(q.open(root,profile),Error::ok);assert(q.count()==2);
+        const PhotoSelection&p=q.find(id)->descriptor.photo;const PanoramaCamera&c=p.camera;
+        assert(p.source_kind==2&&!strcmp(p.panorama_asset,"tri-004")&&!strcmp(p.actors[1].hair_id,"hair-char-1"));
+        assert(c.type==2&&c.index==1&&c.target==0&&c.rotation[0]==0&&c.rotation[1]==-12.5f&&c.place[0]==.25f&&c.place[1]==1.5f&&c.place[2]==0);
+        assert(q.find(photo)->descriptor.photo.source_kind==1&&detail::no_panorama_camera(q.find(photo)->descriptor.photo.camera));
+        exact(q.cancel(id),Error::ok);exact(q.remove(id),Error::ok);assert(version()==3&&q.count()==1);
+        char ignored[33];
+        const auto refused=[&](auto change){Descriptor d=panorama_selection();change(d.photo);exact(q.enqueue(d,options(),ignored),Error::invalid_descriptor);};
+        refused([](PhotoSelection&p){p.camera.type=0;});refused([](PhotoSelection&p){p.camera.type=6;});refused([](PhotoSelection&p){p.camera.index=-1;});
+        refused([](PhotoSelection&p){p.camera.target=32;});refused([](PhotoSelection&p){p.camera.rotation[2]=__builtin_nanf("");});
+        refused([](PhotoSelection&p){p.camera.place[0]=2e4f;});refused([](PhotoSelection&p){p.screen_transition=p.is_original=0;});
+        refused([](PhotoSelection&p){strcpy(p.panorama_asset,"../x");});refused([](PhotoSelection&p){p.source_kind=1;});
+        printf("panorama\n");return 0;
+    }
     if(!strcmp(mode,"photo_same_idol")){
         // One idol in both places, in one outfit: only the place and the track differ.
         Descriptor d=photo_selection();d.actors[1]=d.actors[0];d.actors[1].actor_index=1;d.actors[1].track_index=1;d.photo.actors[1]=d.photo.actors[0];char id[33];
@@ -80,7 +104,7 @@ int main(int argc,char**argv){assert(argc>=3);const char*mode=argv[1];const char
         assert(q.find(id)->descriptor.photo.source_kind==1&&!strcmp(q.find(id)->descriptor.photo.actors[1].hair_id,"hair-char-1"));printf("photo_roundtrip\n");return 0;
     }
     if(!strcmp(mode,"photo_limits")){
-        Options o=options();char id[33];Descriptor d=selection();d.photo.source_kind=2;exact(q.enqueue(d,o,id),Error::invalid_descriptor);
+        Options o=options();char id[33];Descriptor d=selection();d.photo.source_kind=3;exact(q.enqueue(d,o,id),Error::invalid_descriptor);
         d=selection();d.photo.is_preview=1;exact(q.enqueue(d,o,id),Error::invalid_descriptor);
         d=selection();d.photo.actor_count=1;exact(q.enqueue(d,o,id),Error::invalid_descriptor);
         d=selection();d.photo.stage_id[1]='x';exact(q.enqueue(d,o,id),Error::invalid_descriptor);
@@ -175,7 +199,7 @@ def private(tmp_path):
     return folder
 
 
-@pytest.mark.parametrize("mode", ["basic", "limits", "snapshot", "maximum", "maximum_photo", "photo_roundtrip", "photo_same_idol", "photo_limits", "pending_cancel", "random_failure", "replace", "transition_failure", "durability_failure", "inplace", "first_race", "single_owner"])
+@pytest.mark.parametrize("mode", ["basic", "limits", "snapshot", "maximum", "maximum_photo", "photo_roundtrip", "photo_same_idol", "panorama", "photo_limits", "pending_cancel", "random_failure", "replace", "transition_failure", "durability_failure", "inplace", "first_race", "single_owner"])
 def test_queue_executes_transactional_order_and_failures(queue_runner, private, mode):
     assert queue_runner(mode, private) == mode
     assert private.stat().st_mode & 0o777 == 0o700
@@ -286,7 +310,7 @@ def test_v3_photo_transition_corruption_is_rejected_with_valid_checksum(queue_ru
     elif change == "truncated":
         del body[-1:]
     else:
-        struct.pack_into("<I", body, 8, 4)
+        struct.pack_into("<I", body, 8, 5)
     struct.pack_into("<I", body, 92, len(body) - 104)
     struct.pack_into("<Q", body, 96, checksum(body[:96] + body[104:]))
     journal.write_bytes(body)

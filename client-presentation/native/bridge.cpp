@@ -52,6 +52,7 @@
 #include "mp4_replay_factories.hpp"
 #include "mp4_photography_replay_profile.hpp"
 #include "mp4_photography_replay_factory.hpp"
+#include "mp4_panorama.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "mp4_android_encoder.hpp"
 #endif
@@ -1621,6 +1622,7 @@ static_assert(sizeof(Mp4PhotographyBoolTask)==16&&__builtin_offsetof(Mp4Photogra
     &&__builtin_offsetof(Mp4PhotographyBoolTask,token)==10,"Original Boolean UniTask ABI differs");
 struct Mp4PhotographyNavigation {
     void* manager_class=nullptr;void* instance_field=nullptr;void* scene_field=nullptr;void* allow_field=nullptr;
+    void* panorama_scene_field=nullptr; // Of a 360 LIVE, which has a Unity scene of its own.
     void(*static_get)(const void*,void*)=nullptr;
     void(*set_data)(void*,void*,Method*)=nullptr;void(*load_scene)(void*,int32_t,int32_t,Method*)=nullptr;
     void*(*download_targets)(void*,Method*)=nullptr;
@@ -1632,7 +1634,7 @@ struct Mp4PhotographyNavigation {
     bool(*dispatch_paused)()=nullptr;
     Mp4PhotographyBoolTask task{};
     uint32_t manager_handle=0,transition_handle=0,targets_handle=0,source_handle=0;
-    int32_t load_mode=0,phase=0;bool configured=false,pending=false,failed=false,cancel_requested=false,task_consumed=false;
+    int32_t load_mode=0,phase=0;bool configured=false,pending=false,failed=false,cancel_requested=false,task_consumed=false,panorama=false;
     uint64_t generation=0,dispatch_generation=0,request_serial=0;uint32_t navigation_state=0;
     char error[96]="photography_navigation_unavailable";
 } mp4_photography_navigation;
@@ -33530,7 +33532,7 @@ void mp4_advance_photography_navigation(){
     }
     if(nav.dispatch_paused&&nav.dispatch_paused())return;
     void* manager=weak_get(nav.manager_handle);void* current=nullptr;int32_t scene=-1;uint8_t allow=0;
-    try {nav.static_get(nav.instance_field,&current);nav.static_get(nav.scene_field,&scene);nav.static_get(nav.allow_field,&allow);}
+    try {nav.static_get(nav.instance_field,&current);nav.static_get(nav.panorama?nav.panorama_scene_field:nav.scene_field,&scene);nav.static_get(nav.allow_field,&allow);}
     catch(...){failure="photography_navigation_probe_exception";}
     if(failure||nav.generation!=nav.dispatch_generation||!manager||manager!=current||object_class(manager)!=nav.manager_class||!mp4_alive(manager)
         ||scene<0||scene>65535||allow!=1){
@@ -33577,7 +33579,7 @@ bool mp4_photography_open(const idoly_mp4_queue::PhotoSelection& photo){
     try {
         void* targets=nav.download_targets(transition,nullptr);nav.targets_handle=mp4_retain(targets);
         if(!nav.targets_handle){mp4_release_photography_navigation_inputs();snprintf(nav.error,sizeof(nav.error),"%s","photography_asset_targets_unavailable");return without_scene();}
-        nav.pending=true;nav.phase=1;nav.dispatch_generation=nav.generation;nav.cancel_requested=nav.task_consumed=false;
+        nav.pending=true;nav.phase=1;nav.panorama=photo.source_kind==2;nav.dispatch_generation=nav.generation;nav.cancel_requested=nav.task_consumed=false;
         // Original dedicated overload: no confirm sheet, no input-block lease.
         nav.task=nav.pre_download(targets,idoly_mp4_replay::CancellationToken8{},false,nullptr);
         if(nav.task.source){nav.source_handle=mp4_retain(nav.task.source);if(!nav.source_handle){
@@ -33596,6 +33598,25 @@ idoly_mp4_replay::NavigationReceipt mp4_photography_navigation_receipt(){
  return game_call()?idoly_mp4_replay::NavigationReceipt{nav.request_serial,nav.navigation_state}:idoly_mp4_replay::NavigationReceipt{};
 }
 const char* mp4_photography_error(){return !mp4_photography_verified?mp4_photography_binding_error:mp4_photography_navigation.error;}
+idoly_mp4_panorama::Api mp4_panorama_api(){
+    idoly_mp4_panorama::Api a{};
+    if(!mp4_photography_verified||!ready.load(std::memory_order_acquire)||!game_call())return a;
+    a.is_type=mp4_type_is;a.exact_type=mp4_exact_type;a.alive=mp4_alive;a.array_length=mp4_array_length;a.array_data=mp4_array_data;
+    a.transform=panorama_api.component_transform;
+    a.position=reinterpret_cast<decltype(a.position)>(local_position);
+    a.set_position=reinterpret_cast<decltype(a.set_position)>(local_position_set);
+#define MP4_PANORAMA_CALL(name) a.name=reinterpret_cast<decltype(a.name)>(image_base+pin::mp4_panorama_##name.rva)
+    MP4_PANORAMA_CALL(angles);MP4_PANORAMA_CALL(set_angles);MP4_PANORAMA_CALL(set_mode);MP4_PANORAMA_CALL(set_target);
+    MP4_PANORAMA_CALL(set_camera);MP4_PANORAMA_CALL(gyro_off);MP4_PANORAMA_CALL(dolly_place);
+#undef MP4_PANORAMA_CALL
+    return a;
+}
+bool mp4_panorama_camera(void* control,idoly_mp4_queue::PanoramaCamera& camera){
+    try {return !idoly_mp4_panorama::read(mp4_panorama_api(),control,camera);}catch(...){return false;}
+}
+const char* mp4_panorama_turn(void* control,const idoly_mp4_queue::PanoramaCamera& camera){
+    try {return idoly_mp4_panorama::apply(mp4_panorama_api(),control,camera);}catch(...){return "panorama_camera_exception";}
+}
 bool mp4_photography_current(void* root,void* player){
     return idoly_mp4_runtime::game.scene_kind()==mp4game::SceneKind::photography
         &&idoly_mp4_runtime::game.selected_presenter()==root&&idoly_mp4_runtime::game.selected_player()==player;
@@ -33619,7 +33640,9 @@ void mp4_configure_photography_factory(const idoly_mp4_replay_factories::Calls& 
     classes.actor=mp4_resolved_type_class(mp4_photography_profile.actor_type,"Solis.Common.Data","ActorCostume");
     classes.transition=mp4_resolved_type_class(mp4_photography_profile.transition_type,"Solis.Photography.Data","PhotographyLiveTransitionData");
     classes.screen_transition=mp4_resolved_type_class(mp4_photography_profile.screen_transition_type,"Solis.Photography.Data","PhotographyLiveScreenTransitionData");
-    if(!classes.actor||!classes.transition||!classes.screen_transition){
+    classes.panorama_music=mp4_resolved_type_class(mp4_photography_profile.panorama_music_type,"Solis.Common.Proto.Api","PhotoPanoramaMusic");
+    classes.panorama_transition=mp4_resolved_type_class(mp4_photography_profile.panorama_transition_type,"Solis.OutGame","PanoramaPhotographyLiveScreenTransitionData");
+    if(!classes.actor||!classes.transition||!classes.screen_transition||!classes.panorama_music||!classes.panorama_transition){
         snprintf(mp4_photography_binding_error,sizeof(mp4_photography_binding_error),"%s",mp4_binding_error);mp4_photography_verified=false;return;
     }
     photo_replay::Calls calls{};calls.managed=managed;calls.new_string=mp4_string_new;calls.string_utf8=mp4_string_utf8;
@@ -33628,6 +33651,9 @@ void mp4_configure_photography_factory(const idoly_mp4_replay_factories::Calls& 
     MP4_PHOTOGRAPHY_CALL(stage_rows);MP4_PHOTOGRAPHY_CALL(music_rows);MP4_PHOTOGRAPHY_CALL(find_costume);MP4_PHOTOGRAPHY_CALL(find_hair);
     MP4_PHOTOGRAPHY_CALL(actor_ctor);MP4_PHOTOGRAPHY_CALL(actor_costume_id);MP4_PHOTOGRAPHY_CALL(actor_hair_id);
     MP4_PHOTOGRAPHY_CALL(transition_ctor);MP4_PHOTOGRAPHY_CALL(screen_transition_ctor);
+    MP4_PHOTOGRAPHY_CALL(panorama_music_ctor);MP4_PHOTOGRAPHY_CALL(panorama_set_music);MP4_PHOTOGRAPHY_CALL(panorama_set_stage);
+    MP4_PHOTOGRAPHY_CALL(panorama_set_asset);MP4_PHOTOGRAPHY_CALL(panorama_set_unlocked);MP4_PHOTOGRAPHY_CALL(panorama_stage);
+    MP4_PHOTOGRAPHY_CALL(panorama_transition_ctor);
 #undef MP4_PHOTOGRAPHY_CALL
     calls.stage_sort=mp4_photography_profile.stage_sort;calls.music_sort=mp4_photography_profile.music_sort;
     calls.expected_list_ctor=image_base+mp4_photography_profile.list_ctor.rva;
@@ -33644,11 +33670,13 @@ void mp4_configure_photography_factory(const idoly_mp4_replay_factories::Calls& 
     const char* parent_space=parent?class_namespace(parent):nullptr;
     if(!parent_name||!parent_space||std::strcmp(parent_name,"Singleton`1")||std::strcmp(parent_space,"Qua.Utility"))return;
     nav.instance_field=font_field(parent,"_instance");nav.scene_field=font_field(define,"Photography");nav.allow_field=font_field(unity,"s_AllowLoadScene");
-    if(!nav.instance_field||!nav.scene_field||!nav.allow_field)return;
+    nav.panorama_scene_field=font_field(define,"Photography360Live");
+    if(!nav.instance_field||!nav.scene_field||!nav.panorama_scene_field||!nav.allow_field)return;
     const void* instance_type=font_field_type(nav.instance_field);
     const void* scene_type=font_field_type(nav.scene_field);const void* allow_type=font_field_type(nav.allow_field);
-    if(!instance_type||!scene_type||!allow_type||font_class_type(instance_type)!=nav.manager_class
-        ||managed.type_get_type(scene_type)!=8||managed.type_get_type(allow_type)!=2)return;
+    const void* panorama_type=font_field_type(nav.panorama_scene_field);
+    if(!instance_type||!scene_type||!panorama_type||!allow_type||font_class_type(instance_type)!=nav.manager_class
+        ||managed.type_get_type(scene_type)!=8||managed.type_get_type(panorama_type)!=8||managed.type_get_type(allow_type)!=2)return;
     using ClassInit=void(*)(void*);
     auto initialize=reinterpret_cast<ClassInit>(image_base+mp4_photography_profile.runtime_class_init.rva);
     initialize(define);initialize(unity);
@@ -33707,7 +33735,7 @@ struct Mp4FreshOrigin {
     bool configured=false,saved=false,no_mv=false,playing=false,paused=false,queue_override=false;
     bool shader_custom=false,globals_restored=false,shader_superseded=false;
     float shader_time=0;
-    bool reload_started=false,pause_started=false,pause_returned=false,seek_started=false,state_started=false,failed=false;
+    bool camera_turned=false,reload_started=false,pause_started=false,pause_returned=false,seek_started=false,state_started=false,failed=false;
     const char* error="none";
 };
 alignas(Mp4FreshOrigin) uint8_t mp4_fresh_origin_storage[sizeof(Mp4FreshOrigin)]{};
@@ -33737,7 +33765,7 @@ Mp4FreshOriginResult mp4_fresh_origin_retire_failure(){
         o.replay.cancel();o.replay.tick(idoly_mp4_runtime::milliseconds());
         if(o.replay.active())return Mp4FreshOriginResult::waiting;
     }
-    if(o.descriptor.photo.source_kind==1&&mp4_photography_navigation.pending){
+    if(idoly_mp4_replay::photography(o.descriptor)&&mp4_photography_navigation.pending){
         mp4_photography_cancel();return Mp4FreshOriginResult::waiting;
     }
     if(!o.replay.settle_failure())return Mp4FreshOriginResult::waiting;
@@ -33843,7 +33871,7 @@ Mp4FreshOriginResult mp4_fresh_origin_save(void*){
         if(!std::isfinite(o.shader_time))return Mp4FreshOriginResult::unsupported;
         pthread_mutex_lock(&config_mutex);o.queue_override=mp4_queue_graphics_override;o.queue_graphics=mp4_queue_graphics;pthread_mutex_unlock(&config_mutex);
         o.descriptor={};o.seconds=0;o.mode=o.state=0;o.playing=o.paused=false;o.identity=0;o.no_mv=true;o.saved=true;
-        o.failed=o.globals_restored=o.shader_superseded=o.reload_started=o.pause_started=o.pause_returned=o.seek_started=o.state_started=false;
+        o.failed=o.globals_restored=o.shader_superseded=o.camera_turned=o.reload_started=o.pause_started=o.pause_returned=o.seek_started=o.state_started=false;
         o.restore_identity=o.load_serial=o.autoplay_wait_started=o.fence_wait_started=0;o.fence_refreshed=false;o.error="none";return Mp4FreshOriginResult::ok;
     }
     const auto sampled=game.snapshot(o.snapshot,false);if(sampled!=Mp4FreshOriginResult::ok){o.error=game.last_error();return sampled;}
@@ -33852,6 +33880,7 @@ Mp4FreshOriginResult mp4_fresh_origin_save(void*){
     const uint64_t identity=idoly_mp4_runtime::selection.identity(source.player);
     const auto selected=idoly_mp4_runtime::selection.selected(source.player,o.descriptor);
     if(selected!=Mp4FreshOriginResult::ok)return selected;
+    if(o.descriptor.photo.source_kind==2)(void)mp4_panorama_camera(source.presenter,o.descriptor.photo.camera);
     const auto& p=mp4_api.automatic_playback;
     if(!p.director_state||!p.player_playing||!p.player_paused||!p.player_set_playing||!p.player_set_paused
         ||!mp4_api.director_get_mode||!mp4_api.director_set_mode||!mp4_api.player_set_time)
@@ -33863,7 +33892,7 @@ Mp4FreshOriginResult mp4_fresh_origin_save(void*){
     if((state!=0&&state!=1)||mode<0||mode>3||(paused&&state==1))return Mp4FreshOriginResult::waiting;
     // Preserve the live original whole-song coroutine. Initial construction
     // and an already ended Photo source are not stable origins to replace.
-    if(o.descriptor.photo.source_kind==1&&!playing)return Mp4FreshOriginResult::waiting;
+    if(idoly_mp4_replay::photography(o.descriptor)&&!playing)return Mp4FreshOriginResult::waiting;
     if(!mp4_queue_snapshot_graphics(o.graphics))return Mp4FreshOriginResult::waiting;
     {
         Mp4ShaderLock lock;
@@ -33876,7 +33905,7 @@ Mp4FreshOriginResult mp4_fresh_origin_save(void*){
     if(!mp4_fresh_origin_current(source,identity))return Mp4FreshOriginResult::stale;
     pthread_mutex_lock(&config_mutex);o.queue_override=mp4_queue_graphics_override;o.queue_graphics=mp4_queue_graphics;pthread_mutex_unlock(&config_mutex);
     o.seconds=seconds;o.mode=mode;o.state=state;o.playing=playing;o.paused=paused;o.identity=identity;o.no_mv=false;
-    o.saved=true;o.failed=o.globals_restored=o.shader_superseded=o.reload_started=o.pause_started=o.pause_returned=o.seek_started=o.state_started=false;
+    o.saved=true;o.failed=o.globals_restored=o.shader_superseded=o.camera_turned=o.reload_started=o.pause_started=o.pause_returned=o.seek_started=o.state_started=false;
     o.restore_identity=o.load_serial=o.autoplay_wait_started=o.fence_wait_started=0;o.fence_refreshed=false;o.error="none";return Mp4FreshOriginResult::ok;
 }
 bool mp4_fresh_origin_observe(Mp4FreshOrigin& o){
@@ -33931,13 +33960,18 @@ Mp4FreshOriginResult mp4_fresh_origin_restore(void*){
         // Photography root initialization later starts its original whole-song
         // PlayAsync. Wait for that actual start before a saved seek/Pause, so a
         // delayed second Play cannot erase the restored logical state.
-        if(o.descriptor.photo.source_kind==1&&!o.pause_started
+        if(idoly_mp4_replay::photography(o.descriptor)&&!o.pause_started
             &&(!p.player_playing(source.player,nullptr)||p.director_state(source.director,nullptr)!=1)){
             const uint64_t now=idoly_mp4_runtime::milliseconds();
             if(!o.autoplay_wait_started)o.autoplay_wait_started=now;
             else if(now<o.autoplay_wait_started||now-o.autoplay_wait_started>60000)
                 return mp4_fresh_origin_fail("fresh_origin_original_autoplay_not_started");
             return Mp4FreshOriginResult::waiting;
+        }
+        if(!o.camera_turned&&o.descriptor.photo.source_kind==2){
+            // A camera that cannot be set again costs the owner one tap, not the scene.
+            o.camera_turned=true;
+            if(const char* reason=mp4_panorama_turn(source.presenter,o.descriptor.photo.camera))idoly_mp4_runtime::diagnostic_event("fresh_origin",reason);
         }
         if(!o.pause_started){
             const auto fenced=mp4_fresh_origin_fence(o,source);if(fenced!=Mp4FreshOriginResult::ok)return fenced;
@@ -34006,6 +34040,7 @@ void mp4_install_replay_runtime(){
     MP4_REPLAY_CALL(presenter_end);MP4_REPLAY_CALL(task_status);MP4_REPLAY_CALL(task_get_awaiter);MP4_REPLAY_CALL(task_get_result);MP4_REPLAY_CALL(top_screen);MP4_REPLAY_CALL(player_ready);
 #undef MP4_REPLAY_CALL
     (void)mp4_fresh_origin_configure(api);
+    idoly_mp4_runtime::queue_panorama_camera=mp4_panorama_camera;
     idoly_mp4_runtime::install_queue_api(api,mp4_queue_snapshot_graphics,mp4_queue_apply_graphics,
 #ifdef IDOLY_DARWIN_BRIDGE
         mp4game::ios_original_sha256,
@@ -34136,6 +34171,15 @@ void *mp4_selected_controller(void *presenter) {
         if(!mp4_type_is(player,"Solis.Common.Photography.PhotographyLive3DPresenter")
             ||!mp4_alive(player)||!mp4_api.active_enabled(player,nullptr)||!read<bool>(player,0x70))
             return reject("selected_photography_3d_not_built");
+    } else if(mp4_type_is(presenter,idoly_mp4_panorama::control_type)) {
+        const idoly_mp4_panorama::Offsets at{};
+        if(!mp4_alive(presenter)||!mp4_api.active_enabled(presenter,nullptr))return reject("selected_presenter_inactive");
+        if(!mp4_type_is(read<void*>(presenter,at.control_transition),idoly_mp4_panorama::transition_type))
+            return reject("selected_photography_data_not_loaded");
+        player=read<void*>(presenter,at.control_player);
+        if(!mp4_type_is(player,idoly_mp4_panorama::player_type)
+            ||!mp4_alive(player)||!mp4_api.active_enabled(player,nullptr)||!read<bool>(player,0x70))
+            return reject("selected_photography_3d_not_built");
     } else return reject("selected_presenter_missing");
     if(!mp4_alive(player))return reject("selected_mv_not_loaded");
     void* timeline=read<void*>(player,0x38);
@@ -34172,16 +34216,17 @@ void *mp4_selected_controller(void *presenter) {
 Weak mp4_photography_presenter;
 void mp4_observe_photography_presenter() {
     void* presenter=mp4_photography_presenter.get(true);
-    if(!mp4_type_is(presenter,"Solis.Photography.PhotographyLivePresenter")
+    const bool panorama=mp4_type_is(presenter,idoly_mp4_panorama::control_type);
+    if((!panorama&&!mp4_type_is(presenter,"Solis.Photography.PhotographyLivePresenter"))
         ||!mp4_api.active_enabled(presenter,nullptr))return;
     idoly_mp4_runtime::observe_presenter(presenter);
     if(void* player=idoly_mp4_runtime::game.selected_player()){
-        void* mode=read<void*>(presenter,0x30);
-        void* transition=read<void*>(mode,0x30);
+        void* transition=panorama?read<void*>(presenter,idoly_mp4_panorama::Offsets{}.control_transition):read<void*>(read<void*>(presenter,0x30),0x30);
         idoly_mp4_runtime::observe_photography_transition(player,transition);
         auto& nav=mp4_photography_navigation;
         if(((nav.pending&&nav.phase==2)||nav.failed)&&nav.generation>nav.dispatch_generation
             &&(mp4_exact_type(transition,"Solis.Photography.Data.PhotographyLiveTransitionData")
+                ||mp4_exact_type(transition,idoly_mp4_panorama::transition_type)
                 ||mp4_exact_type(transition,"Solis.Photography.Data.PhotographyLiveScreenTransitionData"))){
             nav.pending=nav.failed=nav.cancel_requested=false;nav.phase=0;snprintf(nav.error,sizeof(nav.error),"%s","none");
         }
@@ -34308,31 +34353,34 @@ using Mp4PhotographyPlayerInitialize=Mp4UniTask(*)(void*,void*,Mp4CancellationTo
 Mp4PhotographyInitialize mp4_photography_initialize_original;
 Mp4PhotographyPlayerInitialize mp4_photography_player_initialize_original;
 VoidMethod mp4_photography_end_original;
-Mp4UniTask mp4_photography_initialize_hook(void* self,void* transition,void* capture,Mp4CancellationToken token,Method* method){
-    mp4_lifecycle_observe_noexcept(self,[&]{
+// A 360 LIVE has a presenter, a player and an end of its own, which mean the
+// same to the export as those of the ordinary Photography MV.
+using Mp4PanoramaPlayerInitialize=Mp4UniTask(*)(void*,void*,void*,Mp4CancellationToken,Method*);
+Mp4PhotographyInitialize mp4_panorama_initialize_original;
+Mp4PanoramaPlayerInitialize mp4_panorama_player_initialize_original;
+VoidMethod mp4_panorama_end_original;
+void mp4_photography_source_changes(void* self){
     if(game_call()&&mp4_actor_host.epoch&&(self==mp4_actor_host.player||self==mp4_actor_host.presenter))
         mp4_scene_restore_globals_before_source_change(nullptr);
     mp4_scene_will_change(self);
     mp4_actor_scene_will_change(self);
+}
+void mp4_photography_root_initializing(void* self,const char* type) noexcept {
+    mp4_lifecycle_observe_noexcept(self,[&]{
+    mp4_photography_source_changes(self);
     if(ready.load(std::memory_order_acquire)&&game_call(true))
         idoly_mp4_runtime::observe_source_will_change(self);
-    if(ready.load(std::memory_order_acquire)&&game_call(true)&&mp4_prepare_runtime()
-        &&mp4_type_is(self,"Solis.Photography.PhotographyLivePresenter")){
+    if(ready.load(std::memory_order_acquire)&&game_call(true)&&mp4_prepare_runtime()&&mp4_type_is(self,type)){
         mp4_photography_presenter.set(self);
         auto& nav=mp4_photography_navigation;
         if(nav.generation!=~uint64_t(0))++nav.generation;
         else {nav.failed=true;snprintf(nav.error,sizeof(nav.error),"%s","photography_generation_exhausted");}
     }
     });
-    Mp4LifecycleOriginalDepth original_depth;
-    return mp4_photography_initialize_original(self,transition,capture,token,method);
 }
-Mp4UniTask mp4_photography_player_initialize_hook(void* self,void* data,Mp4CancellationToken token,Method* method){
+void mp4_photography_player_initializing(void* self,void* data) noexcept {
     mp4_lifecycle_observe_noexcept(self,[&]{
-    if(game_call()&&mp4_actor_host.epoch&&(self==mp4_actor_host.player||self==mp4_actor_host.presenter))
-        mp4_scene_restore_globals_before_source_change(nullptr);
-    mp4_scene_will_change(self);
-    mp4_actor_scene_will_change(self);
+    mp4_photography_source_changes(self);
     if(ready.load(std::memory_order_acquire)&&game_call(true))
         idoly_mp4_runtime::observe_source_will_change(self);
     if(ready.load(std::memory_order_acquire)&&game_call(true)&&mp4_prepare_runtime()) {
@@ -34341,15 +34389,10 @@ Mp4UniTask mp4_photography_player_initialize_hook(void* self,void* data,Mp4Cance
         idoly_mp4_runtime::FreshFactoryRequest request{};(void)idoly_mp4_runtime::fresh_factory_request(self,&request);
     }
     });
-    Mp4LifecycleOriginalDepth original_depth;
-    return mp4_photography_player_initialize_original(self,data,token,method);
 }
-void mp4_photography_end_hook(void* self,Method* method){
+void mp4_photography_root_ending(void* self) noexcept {
     mp4_lifecycle_observe_noexcept(self,[&]{
-    if(game_call()&&mp4_actor_host.epoch&&(self==mp4_actor_host.player||self==mp4_actor_host.presenter))
-        mp4_scene_restore_globals_before_source_change(nullptr);
-    mp4_scene_will_change(self);
-    mp4_actor_scene_will_change(self);
+    mp4_photography_source_changes(self);
     if(ready.load(std::memory_order_acquire)&&game_call(true)) {
         if(mp4_photography_presenter.get()==self)mp4_photography_presenter.clear();
         // Original End leaves Built and active fields set. Invalidate the
@@ -34358,8 +34401,36 @@ void mp4_photography_end_hook(void* self,Method* method){
         idoly_mp4_runtime::observe_presenter_ended(self);
     }
     });
+}
+Mp4UniTask mp4_photography_initialize_hook(void* self,void* transition,void* capture,Mp4CancellationToken token,Method* method){
+    mp4_photography_root_initializing(self,"Solis.Photography.PhotographyLivePresenter");
+    Mp4LifecycleOriginalDepth original_depth;
+    return mp4_photography_initialize_original(self,transition,capture,token,method);
+}
+Mp4UniTask mp4_photography_player_initialize_hook(void* self,void* data,Mp4CancellationToken token,Method* method){
+    mp4_photography_player_initializing(self,data);
+    Mp4LifecycleOriginalDepth original_depth;
+    return mp4_photography_player_initialize_original(self,data,token,method);
+}
+void mp4_photography_end_hook(void* self,Method* method){
+    mp4_photography_root_ending(self);
     Mp4LifecycleOriginalDepth original_depth;
     mp4_photography_end_original(self,method);
+}
+Mp4UniTask mp4_panorama_initialize_hook(void* self,void* transition,void* capture,Mp4CancellationToken token,Method* method){
+    mp4_photography_root_initializing(self,idoly_mp4_panorama::control_type);
+    Mp4LifecycleOriginalDepth original_depth;
+    return mp4_panorama_initialize_original(self,transition,capture,token,method);
+}
+Mp4UniTask mp4_panorama_player_initialize_hook(void* self,void* data,void* name,Mp4CancellationToken token,Method* method){
+    mp4_photography_player_initializing(self,data);
+    Mp4LifecycleOriginalDepth original_depth;
+    return mp4_panorama_player_initialize_original(self,data,name,token,method);
+}
+void mp4_panorama_end_hook(void* self,Method* method){
+    mp4_photography_root_ending(self);
+    Mp4LifecycleOriginalDepth original_depth;
+    mp4_panorama_end_original(self,method);
 }
 // END_MP4_PHOTOGRAPHY_HOOKS
 VoidMethod mp4_presenter_update_original;
@@ -55869,6 +55940,9 @@ void *install(void *) {
         HOOK(mp4_photography_initialize,mp4_photography_initialize_hook,mp4_photography_initialize_original),
         HOOK(mp4_photography_player_initialize,mp4_photography_player_initialize_hook,mp4_photography_player_initialize_original),
         HOOK(mp4_photography_end,mp4_photography_end_hook,mp4_photography_end_original),
+        HOOK(mp4_panorama_initialize,mp4_panorama_initialize_hook,mp4_panorama_initialize_original),
+        HOOK(mp4_panorama_player_initialize,mp4_panorama_player_initialize_hook,mp4_panorama_player_initialize_original),
+        HOOK(mp4_panorama_end,mp4_panorama_end_hook,mp4_panorama_end_original),
         HOOK(mp4_presenter_update,mp4_presenter_update_hook,mp4_presenter_update_original),
         HOOK(mp4_capture_pass,mp4_capture_pass_hook,mp4_capture_pass_original),
         HOOK(mp4_end_camera,mp4_end_camera_hook,mp4_end_camera_original),
@@ -57814,6 +57888,9 @@ struct Mp4FreshPlayGate {
  uint64_t play_wait_started=0,wait_started=0,end_wait_started=0;uint32_t play_wait_polls=0,wait_polls=0,end_wait_polls=0;bool wait_expired=false,caller_reported=false,reset_reported=false;
  // The held Play may precede the scene's presenter/controller/camera build.
  bool bind_pending=false;const char*bind_missing=nullptr;
+ // A 360 LIVE opens with the camera of the menu; the queued one comes before
+ // the export looks for the scene's camera. Never inside the original's Play.
+ bool camera_turned=false;
 }mp4_fresh_play_gate;
 // A cleanup may wait for an original Play/Reset callback that can still
 // arrive, never for one that cannot. Both real Unity polls and wall time must
@@ -57843,7 +57920,19 @@ bool mp4_fresh_play_gate_current(){
 bool mp4_fresh_presenter_owns(void*p,void*player){
  void*value=nullptr,*mode=nullptr;if(!p||!player||!mp4_alive(p))return false;
  if(mp4_type_is(p,"Solis.Photography.PhotographyLivePresenter"))return mp4_fresh_field(p,mp4game::Layout{}.photo_root_mode,mode)&&mode&&mp4_fresh_field(mode,mp4game::Layout{}.photo_mode_player,value)&&value==player;
+ if(mp4_type_is(p,idoly_mp4_panorama::control_type))return mp4_fresh_field(p,mp4game::Layout{}.panorama_player,value)&&value==player;
  return mp4_type_is(p,"Solis.OutGame.LivePlayerScreenPresenter")&&mp4_fresh_field(p,mp4game::Layout{}.presenter_player,value)&&value==player;
+}
+// Returns what is missing, or nullptr once the scene shows the queued camera.
+const char*mp4_fresh_turn_camera(void*presenter,bool initial){
+ auto&g=mp4_fresh_play_gate;const auto*camera=idoly_mp4_runtime::fresh_factory_camera();
+ if(!camera)return "camera_request";
+ if(initial)return "camera_turn";
+ const char*error=mp4_panorama_turn(presenter,*camera);
+ if(!error){g.camera_turned=true;idoly_mp4_runtime::diagnostic_event("fresh_prepare","panorama_camera_turned",uint64_t(camera->type),uint64_t(camera->index));return nullptr;}
+ if(!strcmp(error,"panorama_scene_not_ready"))return "camera_scene";
+ g.failed=true;idoly_mp4_runtime::diagnostic_event("fresh_prepare",error,uint64_t(camera->type),uint64_t(camera->index),true);
+ return "camera";
 }
 // The original scheduler can call Play while the Photography 3D presenter,
 // its timeline camera or the render controller are still being built. The
@@ -57862,6 +57951,7 @@ const char*mp4_fresh_play_gate_bind(bool initial,void**owner=nullptr){
  if(owner)*owner=presenter;
  const char*missing=nullptr;void*controller=nullptr,*camera=nullptr;
  if(!presenter)missing="presenter";
+ else if(!g.camera_turned&&mp4_type_is(presenter,idoly_mp4_panorama::control_type)&&(missing=mp4_fresh_turn_camera(presenter,initial))){}
  else if(!(controller=mp4_selected_controller(presenter)))missing="controller";
  else if(!(camera=mp4_fresh_controller_camera(controller)))missing="camera";
  else{const double duration=mp4_api.director_get_duration(g.master,nullptr);if(!std::isfinite(duration)||duration<=0)missing="duration";}
@@ -57885,7 +57975,14 @@ bool mp4_fresh_photo_scheduler(void*self,uintptr_t caller)noexcept{
 #else
  const mp4game::Binding source{0x88803c8,{0xff,0x43,0x01,0xd1,0xfe,0x67,0x01,0xa9,0xf8,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9}};constexpr uintptr_t pc=0x88804a8;constexpr uint32_t branch=0x9426ea0a;
 #endif
- return caller==image_base+pc&&mp4_prefix(source)&&mp4_mapped(caller-4,4,true)&&read<uint32_t>(reinterpret_cast<void*>(caller-4),0)==branch;
+ if(caller==image_base+pc)return mp4_prefix(source)&&mp4_mapped(caller-4,4,true)&&read<uint32_t>(reinterpret_cast<void*>(caller-4),0)==branch;
+ // The same method of the 360 LIVE player.
+#ifdef IDOLY_DARWIN_BRIDGE
+ const mp4game::Binding panorama{0x6fdd9f8,{0xff,0x83,0x01,0xd1,0xfa,0x67,0x01,0xa9,0xf8,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9}};constexpr uintptr_t panorama_pc=0x6fddae8;constexpr uint32_t panorama_branch=0x942fa9c8;
+#else
+ const mp4game::Binding panorama{0x887e9ec,{0xff,0x43,0x01,0xd1,0xfe,0x67,0x01,0xa9,0xf8,0x5f,0x02,0xa9,0xf6,0x57,0x03,0xa9}};constexpr uintptr_t panorama_pc=0x887eacc;constexpr uint32_t panorama_branch=0x9426f081;
+#endif
+ return caller==image_base+panorama_pc&&mp4_prefix(panorama)&&mp4_mapped(caller-4,4,true)&&read<uint32_t>(reinterpret_cast<void*>(caller-4),0)==panorama_branch;
 }
 bool mp4_fresh_base_scheduler(uintptr_t caller){
 #ifdef IDOLY_DARWIN_BRIDGE
@@ -58051,7 +58148,8 @@ Mp4FreshResult mp4_fresh_stop_disposable(){
   ||!mp4_fresh_field(timeline,mp4game::Layout{}.controller_master,master)||!mp4_alive(master))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_terminal_director_changed");
  void*bound=nullptr,*mode=nullptr;
  const bool photo=mp4_type_is(g.presenter,"Solis.Photography.PhotographyLivePresenter");
- const bool same=photo?(mp4_fresh_field(g.presenter,mp4game::Layout{}.photo_root_mode,mode)&&mode&&mp4_fresh_field(mode,mp4game::Layout{}.photo_mode_player,bound)&&bound==g.player)
+ const bool panorama=mp4_type_is(g.presenter,idoly_mp4_panorama::control_type);
+ const bool same=panorama?mp4_fresh_presenter_owns(g.presenter,g.player):photo?(mp4_fresh_field(g.presenter,mp4game::Layout{}.photo_root_mode,mode)&&mode&&mp4_fresh_field(mode,mp4game::Layout{}.photo_mode_player,bound)&&bound==g.player)
   :(mp4_type_is(g.presenter,"Solis.OutGame.LivePlayerScreenPresenter")&&mp4_fresh_field(g.presenter,mp4game::Layout{}.presenter_player,bound)&&bound==g.player);
  if(!same)return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_terminal_presenter_changed");
  Mp4ActorTempRoot player(g.player),presenter(g.presenter),director(master);
@@ -58061,6 +58159,9 @@ Mp4FreshResult mp4_fresh_stop_disposable(){
   if(mp4_type_is(g.presenter,"Solis.Photography.PhotographyLivePresenter")){
    if(!mp4_photography_end_original)return failed();
    mp4_photography_end_original(g.presenter,nullptr);
+  }else if(panorama){
+   if(!mp4_panorama_end_original)return failed();
+   mp4_panorama_end_original(g.presenter,nullptr);
   }else if(mp4_type_is(g.presenter,"Solis.OutGame.LivePlayerScreenPresenter")){
    if(!mp4_prefix(mp4_fresh_origin_pause_pin)||!o.original_api.presenter_end)return failed();
    // Pause source synchronously before allowing its original async End to

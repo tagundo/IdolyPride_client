@@ -141,6 +141,17 @@ int main(int argc,char**argv){assert(argc==2);std::string test=argv[1];Host host
   }else if(test=="photo_failure"){
    h->photo_build_fail=true;assert(r.begin(pb,0));r.tick(0);
    assert(r.phase()==Phase::failed&&std::string(r.error())=="photography_master_missing"&&h->opens==0);
+  }else if(test=="photo_panorama"){
+   // A 360 LIVE has its own presenter and player, and opens by the same route.
+   // It is the same MV whichever camera it shows.
+   Descriptor pc=photo_descriptor('c');pc.photo.source_kind=2;pc.photo.camera.type=4;pc.photo.camera.place[0]=2;
+   assert(idoly_mp4_queue::detail::descriptor(pc));assert(!r.observe(h->photo,h->photo_player,pc,2));
+   assert(r.begin(pc,0));r.tick(0);assert(h->photo_loads==1&&h->opens==0&&h->built_photo.source_kind==2&&h->built_photo.camera.type==4);
+   h->photo_loading=false;h->photo=h->new_obj("Solis.Photography.Photography360LiveControlPresenter");
+   h->photo_player=h->new_obj("Solis.Common.Photography.Photography360Live3DPresenter");
+   Descriptor opened=pc;opened.photo.camera={};opened.photo.camera.type=5;assert(!r.observe(h->photo,h->photo_player,pa,2));
+   assert(r.observe(h->photo,h->photo_player,opened,2));r.tick(1);assert(r.phase()==Phase::ready&&r.player()==h->photo_player);
+   Descriptor other=opened;other.photo.source_kind=1;other.photo.camera={};assert(!descriptor_equal(other,opened));
   }else if(test=="photo_missing_api"){
    Api limited=api();limited.photography_open=nullptr;assert(r.set_api(limited));
    assert(!r.begin(pb,0)&&std::string(r.error())=="photography_replay_api_unavailable");
@@ -203,7 +214,7 @@ def replay_binary(tmp_path_factory):
     return binary
 
 
-@pytest.mark.parametrize("case",["route_ready","close_unready","reuse","distinct","cancel_close","cancel_open","cancel_early","same_pooled","faulted_task","close_exception","construction_failure","allocation_failure","timeout","suspend_clock","wrong_selection","unready_selected","invalid","photo_reuse","photo_route","photo_pool","photo_cancel","photo_failure","photo_missing_api","photo_wrong_selection","photo_cancel_preload","photo_download_error","photo_route_busy"])
+@pytest.mark.parametrize("case",["route_ready","close_unready","reuse","distinct","cancel_close","cancel_open","cancel_early","same_pooled","faulted_task","close_exception","construction_failure","allocation_failure","timeout","suspend_clock","wrong_selection","unready_selected","invalid","photo_reuse","photo_route","photo_pool","photo_cancel","photo_panorama","photo_failure","photo_missing_api","photo_wrong_selection","photo_cancel_preload","photo_download_error","photo_route_busy"])
 def test_original_router_task_and_immutable_scene_contract(replay_binary,case):
     subprocess.run([str(replay_binary),case],check=True,capture_output=True,text=True)
 

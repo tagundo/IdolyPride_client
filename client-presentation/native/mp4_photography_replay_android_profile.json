@@ -383,6 +383,181 @@
       "registration_pointer_slot": "0x9ab1c88",
       "native_abi": "void(void*,void*,void*,void*,bool,bool,const MethodInfo*)"
     },
+    "panorama_music_ctor": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "name": ".ctor",
+      "parameter_count": 0,
+      "static": false,
+      "rva": "0x48e08ac",
+      "prefix": "fe57bea9f44f01a9b4bb0290b58002b0",
+      "return": "System.Void",
+      "parameters": [],
+      "metadata_method_index": 74786,
+      "token_row": 74787,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b3caa8",
+      "native_abi": "void(void*,const MethodInfo*)"
+    },
+    "panorama_set_music": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "name": "set_MusicId",
+      "parameter_count": 1,
+      "static": false,
+      "rva": "0x48e09c4",
+      "prefix": "fe5fbda9f65701a9f44f02a9b5bb0290",
+      "return": "System.Void",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "System.String",
+          "metadata_type_index": 74263
+        }
+      ],
+      "metadata_method_index": 74790,
+      "token_row": 74791,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b3cac8",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "panorama_set_stage": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "name": "set_StageId",
+      "parameter_count": 1,
+      "static": false,
+      "rva": "0x48e0a40",
+      "prefix": "fe5fbda9f65701a9f44f02a9b5bb0290",
+      "return": "System.Void",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "System.String",
+          "metadata_type_index": 74263
+        }
+      ],
+      "metadata_method_index": 74792,
+      "token_row": 74793,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b3cad8",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "panorama_set_asset": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "name": "set_AssetId",
+      "parameter_count": 1,
+      "static": false,
+      "rva": "0x48e0b4c",
+      "prefix": "fe5fbda9f65701a9f44f02a9b5bb0290",
+      "return": "System.Void",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "System.String",
+          "metadata_type_index": 74263
+        }
+      ],
+      "metadata_method_index": 74798,
+      "token_row": 74799,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b3cb08",
+      "native_abi": "void(void*,void*,const MethodInfo*)"
+    },
+    "panorama_set_unlocked": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "name": "set_IsUnlocked",
+      "parameter_count": 1,
+      "static": false,
+      "rva": "0x48e0abc",
+      "prefix": "2800001208a00039c0035fd6001840f9",
+      "return": "System.Void",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "System.Boolean",
+          "metadata_type_index": 50428
+        }
+      ],
+      "metadata_method_index": 74794,
+      "token_row": 74795,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b3cae8",
+      "native_abi": "void(void*,bool,const MethodInfo*)"
+    },
+    "panorama_stage": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "name": "GetPhotoPanoramaStage",
+      "parameter_count": 0,
+      "static": false,
+      "rva": "0x48e1578",
+      "prefix": "fe57bea9f44f01a994bb02f075820290",
+      "return": "Solis.Common.Proto.Api.PhotoPanoramaStage",
+      "parameters": [],
+      "metadata_method_index": 74815,
+      "token_row": 74816,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b3cb90",
+      "native_abi": "void*(void*,const MethodInfo*)"
+    },
+    "panorama_transition_ctor": {
+      "type": "Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData",
+      "name": ".ctor",
+      "parameter_count": 9,
+      "static": false,
+      "rva": "0x5926554",
+      "prefix": "fe5fbda9f65701a9f44f02a9e8c34039",
+      "return": "System.Void",
+      "parameters": [
+        {
+          "name": "questStage",
+          "type": "Solis.Common.Data.IPhotoQuestStage",
+          "metadata_type_index": 60560
+        },
+        {
+          "name": "questMusic",
+          "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+          "metadata_type_index": 67744
+        },
+        {
+          "name": "actorCostumeList",
+          "type": "System.Collections.Generic.List`1<Solis.Common.Data.ActorCostume>",
+          "metadata_type_index": 29970
+        },
+        {
+          "name": "cameraType",
+          "type": "Solis.Common.Proto.PanoramaCameraType",
+          "metadata_type_index": 66876
+        },
+        {
+          "name": "targetCharacter",
+          "type": "Solis.Common.Proto.Master.Character",
+          "metadata_type_index": 51484
+        },
+        {
+          "name": "targetStagePositionIndex",
+          "type": "System.Int32",
+          "metadata_type_index": 61313
+        },
+        {
+          "name": "isPreview",
+          "type": "System.Boolean",
+          "metadata_type_index": 50428
+        },
+        {
+          "name": "isOriginal",
+          "type": "System.Boolean",
+          "metadata_type_index": 50428
+        },
+        {
+          "name": "showLiveEndSheet",
+          "type": "System.Boolean",
+          "metadata_type_index": 50428
+        }
+      ],
+      "metadata_method_index": 44456,
+      "token_row": 44457,
+      "module": "Assembly-CSharp.dll",
+      "registration_pointer_slot": "0x9b016d8",
+      "native_abi": "void(void*,void*,void*,void*,int32_t,void*,int32_t,bool,bool,bool,const MethodInfo*)"
+    },
     "field_static_get": {
       "export": "il2cpp_field_static_get_value",
       "rva": "0x419e1a4",
@@ -460,6 +635,20 @@
     }
   },
   "runtime_types": {
+    "panorama_music_type": {
+      "type": "Solis.Common.Proto.Api.PhotoPanoramaMusic",
+      "rva": "0x9ddc6e0",
+      "prefix": "c6360000000000000000120000000000",
+      "metadata_type_index": 67744,
+      "metadata_type_definition_index": 14022
+    },
+    "panorama_transition_type": {
+      "type": "Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData",
+      "rva": "0x9dd9420",
+      "prefix": "64230000000000000000120000000000",
+      "metadata_type_index": 66921,
+      "metadata_type_definition_index": 9060
+    },
     "downloader_type": {
       "type": "Solis.Common.Octo.ResourceDownloader",
       "rva": "0x9de7830",
@@ -524,6 +713,13 @@
       "offset": 16,
       "type": "System.Int32",
       "metadata_field_index": 60
+    },
+    "scene_panorama": {
+      "owner": ".SceneDefine",
+      "name": "Photography360Live",
+      "offset": 20,
+      "type": "System.Int32",
+      "metadata_field_index": 61
     },
     "scene_allow_load": {
       "owner": "UnityEngine.SceneManagement.SceneManager",

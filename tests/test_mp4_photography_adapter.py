@@ -61,6 +61,17 @@ int main(int argc,char** argv){
     establish_photography();
     if(scenario=="360_root")photo_root->type="Solis.Photography.Photography360LiveContentPresenter";
     if(scenario=="360_player")player->type="Solis.Common.Photography.Photography360Live3DPresenter";
+    // A 360 LIVE: no mode, the presenter holds the player and the transition.
+    const bool panorama=scenario.rfind("panorama",0)==0;
+    if(panorama){
+        photo_root->type="Solis.Photography.Photography360LiveControlPresenter";player->type="Solis.Common.Photography.Photography360Live3DPresenter";
+        photo_data=make("Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData");photo_mode=photo_root;
+        write(photo_root,0x30,ptr(player));write(photo_root,0x80,ptr(photo_data));
+        if(scenario=="panorama_player")player->type="Solis.Common.Photography.PhotographyLive3DPresenter";
+        if(scenario=="panorama_data")photo_data->type="Solis.Photography.Data.PhotographyLiveScreenTransitionData";
+        if(scenario=="panorama_not_built")write(player,0x70,uint8_t(0));
+        if(scenario=="panorama_inactive")component_active[ptr(photo_root)]=false;
+    }
     if(scenario=="not_built")write(player,0x70,uint8_t(0));
     if(scenario=="root_inactive")component_active[ptr(photo_root)]=false;
     if(scenario=="mode_inactive")component_active[ptr(photo_mode)]=false;
@@ -87,6 +98,8 @@ int main(int argc,char** argv){
     }
     assert(game.scene_kind()==SceneKind::photography);
     const std::map<std::string,std::string> rejected={
+        {"panorama_player","selected_photography_3d_not_loaded"},{"panorama_data","selected_photography_data_not_loaded"},
+        {"panorama_not_built","selected_photography_3d_not_built"},{"panorama_inactive","selected_photography_3d_not_built"},
         {"360_player","selected_photography_3d_not_loaded"},{"not_built","selected_photography_3d_not_built"},
         {"root_inactive","selected_photography_3d_not_built"},{"mode_inactive","selected_photography_3d_not_built"},
         {"player_inactive","selected_photography_3d_not_built"},{"video","selected_video_mv_unsupported"},
@@ -106,6 +119,7 @@ int main(int argc,char** argv){
         game.reset_observations();assert(handles.empty());return 0;
     }
     assert(game.snapshot(snapshot)==Result::ok&&game.selected_player()==ptr(player));
+    if(panorama)assert(!mode_queries);
     assert(snapshot.duration_seconds==122&&snapshot.actor_graph_count==1&&snapshot.audio.count==1);
     if(scenario=="ended_before_manual"||scenario=="same_root_reinitialize"){
         game.observe_presenter_ended(ptr(photo_root));assert(!game.selected_presenter()&&!game.selected_player());
@@ -134,13 +148,15 @@ int main(int argc,char** argv){
         game.observe_presenter_ended(ptr(make("Solis.Photography.PhotographyLivePresenter")));
         assert(game.owned_primary_scene_current()&&game.selected_player()==ptr(player));
     }
-    if(scenario=="mode_changed"||scenario=="data_changed"||scenario=="video_changed"||scenario=="owner_changed"||scenario=="ended_during_manual"){
+    if(scenario=="mode_changed"||scenario=="data_changed"||scenario=="video_changed"||scenario=="owner_changed"||scenario=="ended_during_manual"
+        ||scenario=="panorama_ended"||scenario=="panorama_changed"){
         assert(game.set_output_geometry(1920,1080)==Result::ok);const auto before_calls=geometry_calls.size();
         if(scenario=="mode_changed"){photo_mode=mode_with_player(player,photo_data);write(photo_root,0x30,ptr(photo_mode));}
         if(scenario=="data_changed"){photo_data=make("Solis.Photography.Data.PhotographyLiveTransitionData");write(photo_mode,0x30,ptr(photo_data));}
         if(scenario=="video_changed")photo_video=true;
         if(scenario=="owner_changed"){auto* next=make("Solis.Photography.PhotographyLivePresenter");write(next,0x30,ptr(photo_mode));game.observe_presenter(ptr(next));}
-        if(scenario=="ended_during_manual")game.observe_presenter_ended(ptr(photo_root));
+        if(scenario=="panorama_changed")write(photo_root,0x80,ptr(make("Solis.OutGame.PanoramaPhotographyLiveScreenTransitionData")));
+        if(scenario=="ended_during_manual"||scenario=="panorama_ended")game.observe_presenter_ended(ptr(photo_root));
         new_scene_state();assert(!game.owned_primary_scene_current()&&game.evaluate(2)==Result::stale);
         assert(game.restore()==Result::ok&&geometry_calls.size()==before_calls&&geometry_cleanup_calls==1);
         assert(mode==2&&time_value==9&&bgm_volume==.3f&&voice_volume==.7f&&actor_mode==2&&custom&&shader==77);
@@ -173,7 +189,8 @@ def photography_adapter_executable(tmp_path_factory):
 @pytest.mark.parametrize("scenario", ["normal","snapshot","portrait","capture","missing_root","missing_controller","360_root","360_player","not_built",
     "root_inactive","mode_inactive","player_inactive","video","null_data","wrong_data","null_mode","wrong_mode","missing_mode_api","missing_active_api",
     "unrelated_camera","mode_changed","data_changed","video_changed","owner_changed","inactive_during_restore","actor_rebuilt",
-    "ended_before_snapshot","ended_before_manual","ended_during_manual","unrelated_ended","same_root_reinitialize"])
+    "ended_before_snapshot","ended_before_manual","ended_during_manual","unrelated_ended","same_root_reinitialize",
+    "panorama","panorama_player","panorama_data","panorama_not_built","panorama_inactive","panorama_ended","panorama_changed"])
 def test_original_photography_graph_admission_and_strict_ownership(photography_adapter_executable,scenario):
     result=subprocess.run([str(photography_adapter_executable),scenario],capture_output=True,text=True,timeout=5)
     assert result.returncode == 0, result.stderr
