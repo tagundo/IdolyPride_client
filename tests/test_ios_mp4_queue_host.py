@@ -110,6 +110,9 @@ def test_real_foundation_host_validates_queue_commands_and_private_configuration
         pytest.skip("Actual Apple Foundation SDK required")
     host = HOST.read_text()
     section = host[host.index("// BEGIN_IDMP4_DIAGNOSTIC_POLICY"):host.index("static NSURL *mp4FilesFolder(BOOL shared) {")]
+    # The app's folder and its watcher, beside the ones of this test.
+    watcher = host[host.index("static NSURL *mp4FilesFolder(BOOL shared) {"):host.index("void IdolyEmbeddedServerCryptoSelfTest(")]
+    watcher = watcher.replace("mp4FilesFolder", "appFilesFolder").replace("mp4WatchOutputs", "appWatchOutputs")
     source, output = tmp_path / "queue-host.m", tmp_path / "queue-host"
     source.write_text(r'''
 #import <Foundation/Foundation.h>
@@ -190,7 +193,7 @@ static TestWorker *worker;
 static NSString *IDNativeDataDirectory(void){return rootDirectory;}
 static NSURL *mp4FilesFolder(BOOL shared){return [NSURL fileURLWithPath:[rootDirectory stringByAppendingPathComponent:shared?@"Documents/MP4":@"tmp/share"]isDirectory:YES];}
 static NSString *callHost(const char*name,NSString*argument,NSString**error){assert(!strcmp(name,"mp4_configuration"));assert(argument==nil);*error=nil;return JSON(descriptor);}
-''' + section + r'''
+''' + section + watcher + r'''
 static NSDictionary *request(NSDictionary *value){__block NSDictionary *reply=nil;IdolyEmbeddedServerMP4Command(JSON(value),^(NSString*r){reply=[NSJSONSerialization JSONObjectWithData:[r dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];});assert(reply);return reply;}
 static void mkdirs(NSString*p){BOOL good=[NSFileManager.defaultManager createDirectoryAtPath:p withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:NULL];assert(good);assert(chmod(p.fileSystemRepresentation,0700)==0);}
 int main(int argc,char**argv){@autoreleasepool{
@@ -337,6 +340,15 @@ int main(int argc,char**argv){@autoreleasepool{
  NSMutableDictionary *rotated=[descriptor mutableCopy];rotated[@"epoch"]=@8;descriptor=rotated;assert([request(@{@"id":@11,@"action":@"mp4_queue_status"})[@"ok"]isEqual:@YES]);assert(configurations==2&&queueConfigurations==2);
  NSString *original=[queue stringByAppendingString:@"-original"];assert(rename(queue.fileSystemRepresentation,original.fileSystemRepresentation)==0);assert(symlink(original.fileSystemRepresentation,queue.fileSystemRepresentation)==0);
  assert([request(@{@"id":@12,@"action":@"mp4_queue_status"})[@"ok"]isEqual:@NO]);assert(configurations==2&&queueConfigurations==2);
+ // With the menu closed and the progress view hidden nobody asks, and the
+ // watcher finds the next one. Last here, as it goes on in another thread.
+ assert([appFilesFolder(YES).path hasSuffix:@"/Documents/MP4"]&&[appFilesFolder(NO).lastPathComponent isEqual:@"idoly-mp4-share"]);
+ nativeExport=@"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";request(@{@"id":@51,@"action":@"mp4_status"});
+ made=[exports stringByAppendingPathComponent:[nativeExport stringByAppendingString:@".mp4"]];
+ assert([@"two shot"writeToFile:made atomically:NO encoding:NSUTF8StringEncoding error:NULL]&&chmod(made.fileSystemRepresentation,0600)==0);
+ nativeSessionPhase=@"completed";appWatchOutputs();
+ for(unsigned i=0;i<80&&shared().count<2;++i)[NSThread sleepForTimeInterval:0.1];
+ assert([shared().lastObject isEqual:@"한국어 노래 1280x720 30fps.mp4"]&&[shared()containsObject:@"한국어 노래 1280x720 30fps (2).mp4"]);
  puts("PASS Foundation queue host requests and private outputs");
 }return 0;}
 ''')
@@ -349,7 +361,7 @@ int main(int argc,char**argv){@autoreleasepool{
                                "-I",str(ROOT / "ios-unified/native"),str(source),str(ROOT / "ios-unified/native/IdolyMP4Library.m"),str(ROOT / "ios-unified/native/IdolyMP4Files.m"),"-framework","Foundation","-o",str(output)],
                               check=False,capture_output=True,text=True,timeout=60)
     assert compiled.returncode == 0, "Foundation queue host compilation failed:\n" + compiled.stdout + compiled.stderr
-    result = subprocess.run([str(output),str(tmp_path)],check=False,capture_output=True,text=True,timeout=10)
+    result = subprocess.run([str(output),str(tmp_path)],check=False,capture_output=True,text=True,timeout=20)
     assert result.returncode == 0, "Foundation queue host execution failed:\n" + result.stdout + result.stderr
     assert result.stdout.strip() == "PASS Foundation queue host requests and private outputs"
     for phase,expected in (("prefs-write","PASS persistent MP4 preferences write"),("prefs-read","PASS persistent MP4 preferences relaunch")):
