@@ -40,6 +40,7 @@ SELECT = {
  'director_set_mode': ('UnityEngine.Playables.PlayableDirector','set_timeUpdateMode',1),
  'director_evaluate': ('UnityEngine.Playables.PlayableDirector','Evaluate',0),
  'director_get_duration': ('UnityEngine.Playables.PlayableDirector','get_duration',0),
+ 'director_get_wrap': ('UnityEngine.Playables.PlayableDirector','get_extrapolationMode',0),
  'director_get_binding': ('UnityEngine.Playables.PlayableDirector','GetGenericBinding',1),
  'director_get_reference': ('UnityEngine.Playables.PlayableDirector','GetReferenceValue',2,('UnityEngine.PropertyName','System.Boolean&')),
  'component_game_object': ('UnityEngine.Component','get_gameObject',0),

@@ -100,6 +100,7 @@ struct Api {
     void* (*director_get_asset)(void*,Method*)=nullptr;
     double (*director_get_time)(void*,Method*)=nullptr;
     double (*director_get_duration)(void*,Method*)=nullptr;
+    int32_t (*director_get_wrap)(void*,Method*)=nullptr;
     int32_t (*director_get_mode)(void*,Method*)=nullptr;
     void (*director_set_mode)(void*,int32_t,Method*)=nullptr;
     void (*director_set_time)(void*,double,Method*)=nullptr;
@@ -161,7 +162,7 @@ inline idoly_mp4_timeline_camera::Api timeline_camera_api(const Api& api) {
 inline idoly_mp4_timeline_audio::Api timeline_audio_api(const Api& api) {
     return {timeline_camera_api(api),api.track_get_clips,api.object_get_name,api.string_utf8,
         api.director_get_reference,api.component_game_object,api.track_muted_hierarchy,
-        api.director_get_duration,api.active_enabled};
+        api.director_get_duration,api.active_enabled,api.director_get_wrap};
 }
 inline idoly_mp4_timeline_audio::Layout timeline_audio_layout(const Layout& layout) {
     idoly_mp4_timeline_audio::Layout output{};
