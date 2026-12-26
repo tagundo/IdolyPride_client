@@ -2232,7 +2232,8 @@ def test_export_wait_allows_render_setup_before_the_clock_is_owned(tmp_path):
         run.await_export(playing_snapshot())
 
 
-def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch):
+@pytest.mark.parametrize("look_only", [True, False])
+def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path, monkeypatch, look_only):
     window = "WindowSystem/WindowRoot/PanoramaWindow(Clone)/"
     sheet = "SheetSystem/PanoramaCharacterSelectSheet(Clone)/Canvas/Root/UIContentArea/"
     cell = sheet + "SheetContainer/PanoramaCharacterSelectList/PanoramaCharacterThumbnail(Clone)"
@@ -2277,13 +2278,15 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                 page["cast"].append(node["label"])
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
-    run.explorer._tap, run.proof, run.args.guest_cast = tap, tmp_path, "panorama"
+    run.explorer._tap, run.proof, run.args.guest_cast, run.args.look_only = tap, tmp_path, "panorama", look_only
     run.route = lambda *args, **kwargs: True
     run.device = SimpleNamespace(screenshot=lambda name: None)
     run.unity_list_swipe = lambda *args: page.update(scrolled=True)
-    run.tap_to_start = lambda snap: None
+    looks = []
+    run.tap_to_start = looks.append
     monkeypatch.setattr(qa.time, "sleep", lambda seconds: None)
     run.open_panorama()
+    assert len(looks) == (18 if look_only else 0), "The export starts while the song still plays"
     assert page["cast"] == [*names, ""] and run.journal[-1]["phase"] == "qa_mv_view"
     assert (tmp_path / "panorama-01.json").is_file()
 

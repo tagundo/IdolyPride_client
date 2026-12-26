@@ -1422,7 +1422,9 @@ class ActualRun:
         if same:
             self.pick_same_in_panorama()
         self.wait(attempt, 900, "panorama_step_unavailable")
-        for _ in range(18):  # The scene loads its models; there is no observer for it.
+        if getattr(self.args, "look_only", False) is not True:
+            return  # The song goes back to the menu at its end, so the export must not lose any of it.
+        for _ in range(18):  # The scene loads its models, and the pictures only need it to play.
             snap = self.explorer._snapshot()
             if snap.get("ok") is True and not self.handle_dialog(snap):
                 self.tap_to_start(snap)
