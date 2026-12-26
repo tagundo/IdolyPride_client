@@ -17,10 +17,16 @@ struct Calls {
     void*(*actor_costume_id)(void*,Method*)=nullptr;void*(*actor_hair_id)(void*,Method*)=nullptr;
     void(*transition_ctor)(void*,void*,void*,void*,bool,Method*)=nullptr;
     void(*screen_transition_ctor)(void*,void*,void*,void*,bool,bool,Method*)=nullptr;
+    void(*panorama_music_ctor)(void*,Method*)=nullptr;
+    void(*panorama_set_music)(void*,void*,Method*)=nullptr;void(*panorama_set_stage)(void*,void*,Method*)=nullptr;
+    void(*panorama_set_asset)(void*,void*,Method*)=nullptr;void(*panorama_set_unlocked)(void*,bool,Method*)=nullptr;
+    void*(*panorama_stage)(void*,Method*)=nullptr;
+    // stage, music, costumes, camera, idol, place of the camera, preview, original, end sheet
+    void(*panorama_transition_ctor)(void*,void*,void*,void*,int32_t,void*,int32_t,bool,bool,bool,Method*)=nullptr;
     uintptr_t expected_list_ctor=0,expected_list_add=0;
     int32_t stage_sort=0,music_sort=0;
 };
-struct Classes {void*actor=nullptr,*transition=nullptr,*screen_transition=nullptr;};
+struct Classes {void*actor=nullptr,*transition=nullptr,*screen_transition=nullptr,*panorama_music=nullptr,*panorama_transition=nullptr;};
 class Factory {
 public:
     Factory()=default;
@@ -34,10 +40,14 @@ public:
             ||!api_.new_string||!api_.string_utf8||!api_.stage_master||!api_.music_master
             ||!api_.costume_master||!api_.hair_master||!api_.stage_rows||!api_.music_rows
             ||!api_.find_costume||!api_.find_hair||!api_.actor_ctor||!api_.actor_costume_id||!api_.actor_hair_id
-            ||!api_.transition_ctor||!api_.screen_transition_ctor)return false;
+            ||!api_.transition_ctor||!api_.screen_transition_ctor||!api_.panorama_music_ctor||!api_.panorama_set_music
+            ||!api_.panorama_set_stage||!api_.panorama_set_asset||!api_.panorama_set_unlocked||!api_.panorama_stage
+            ||!api_.panorama_transition_ctor)return false;
         if(!named(types_.actor,"Solis.Common.Data","ActorCostume")
             ||!named(types_.transition,"Solis.Photography.Data","PhotographyLiveTransitionData")
-            ||!named(types_.screen_transition,"Solis.Photography.Data","PhotographyLiveScreenTransitionData"))
+            ||!named(types_.screen_transition,"Solis.Photography.Data","PhotographyLiveScreenTransitionData")
+            ||!named(types_.panorama_music,"Solis.Common.Proto.Api","PhotoPanoramaMusic")
+            ||!named(types_.panorama_transition,"Solis.OutGame","PanoramaPhotographyLiveScreenTransitionData"))
             return fail("photography_factory_class_mismatch");
         try {
             void* field=find_field(types_.transition,"<ActorCostumeList>k__BackingField");
@@ -56,15 +66,19 @@ public:
     void*build_transition(const idoly_mp4_queue::PhotoSelection& photo){
         release_owned();
         if(!ready_)return failed("photography_factory_unavailable");
-        if(photo.source_kind!=1)return failed("photography_source_kind_unsupported");
+        if(photo.source_kind!=1&&photo.source_kind!=2)return failed("photography_source_kind_unsupported");
+        const bool panorama=photo.source_kind==2;
         if(photo.is_preview>1||photo.is_original>1||photo.screen_transition>1||(!photo.screen_transition&&photo.is_original)||!photo.actor_count
-            ||photo.actor_count>idoly_mp4_queue::max_actors||!text(photo.stage_id)||!text(photo.music_id))
+            ||photo.actor_count>idoly_mp4_queue::max_actors||!text(photo.stage_id)||!text(photo.music_id)
+            ||(panorama&&(!photo.screen_transition||!idoly_mp4_queue::detail::panorama_camera(photo.camera))))
             return failed("photography_selection_invalid");
         try {
             Root stage(*this,nullptr),music(*this,nullptr);
-            if(!find_row(api_.stage_master,api_.stage_rows,api_.stage_sort,"PhotoQuestStage",photo.stage_id,stage))
+            if(panorama){
+                if(const char*reason=panorama_music(photo,stage,music))return failed(reason);
+            }else if(!find_row(api_.stage_master,api_.stage_rows,api_.stage_sort,"PhotoQuestStage",photo.stage_id,stage))
                 return failed("photography_stage_not_found");
-            if(!find_row(api_.music_master,api_.music_rows,api_.music_sort,"PhotoQuestMusic",photo.music_id,music))
+            else if(!find_row(api_.music_master,api_.music_rows,api_.music_sort,"PhotoQuestMusic",photo.music_id,music))
                 return failed("photography_music_not_found");
             Root costume_master(*this,api_.costume_master(nullptr)),hair_master(*this,api_.hair_master(nullptr));
             if(!costume_master||!exact(costume_master.get(),"Solis.Common.Master","CostumeMaster"))return failed("photography_costume_master_not_ready");
@@ -89,10 +103,14 @@ public:
                     return failed("photography_actor_canonical_selection_changed");
                 pointer<Add>(list_add_)(list.get(),actor.get(),list_add_);
             }
-            Root transition(*this,api_.managed.object_new(photo.screen_transition?types_.screen_transition:types_.transition));
-            if(!transition||api_.managed.object_class(transition.get())!=(photo.screen_transition?types_.screen_transition:types_.transition))
+            void*const kind=panorama?types_.panorama_transition:photo.screen_transition?types_.screen_transition:types_.transition;
+            Root transition(*this,api_.managed.object_new(kind));
+            if(!transition||api_.managed.object_class(transition.get())!=kind)
                 return failed("photography_transition_allocation_failed");
-            if(photo.screen_transition)api_.screen_transition_ctor(transition.get(),stage.get(),music.get(),list.get(),photo.is_preview!=0,photo.is_original!=0,nullptr);
+            // The idol and the turn of the camera follow once the scene stands.
+            if(panorama)api_.panorama_transition_ctor(transition.get(),stage.get(),music.get(),list.get(),photo.camera.type,nullptr,
+                photo.camera.type==1?photo.camera.index:0,photo.is_preview!=0,photo.is_original!=0,false,nullptr);
+            else if(photo.screen_transition)api_.screen_transition_ctor(transition.get(),stage.get(),music.get(),list.get(),photo.is_preview!=0,photo.is_original!=0,nullptr);
             else api_.transition_ctor(transition.get(),stage.get(),music.get(),list.get(),photo.is_preview!=0,nullptr);
             if(field<uint8_t>(transition.get(),0x28)!=0)return failed("photography_video_master_unsupported");
             // The original constructor chooses display actors from the music metadata.
@@ -111,6 +129,7 @@ public:
         }catch(...){return failed("photography_replay_construction_exception");}
     }
 private:
+    struct Text {void(*set)(void*,void*,Method*);const char*value;};
     using Constructor=void(*)(void*,Method*);using Add=void(*)(void*,void*,Method*);
     class Root {
     public:Root(Factory& owner,void* value):owner_(owner),handle_(value?owner.api_.managed.strong_new(value,false):0){}
@@ -141,6 +160,22 @@ private:
         int32_t size=field<int32_t>(list,0x18);void*array=field<void*>(list,0x10);
         if(size<0||size>65536||!array||field<uintptr_t>(array,0x18)<static_cast<uintptr_t>(size)||field<uintptr_t>(array,0x18)>65536)return false;
         *count=static_cast<size_t>(size);*entries=reinterpret_cast<void**>(static_cast<uint8_t*>(array)+0x20);return true;
+    }
+    // What the original keeps of the server's answer for this music.
+    const char*panorama_music(const idoly_mp4_queue::PhotoSelection& photo,Root& stage,Root& music){
+        if(!music.set(api_.managed.object_new(types_.panorama_music))||!music
+            ||api_.managed.object_class(music.get())!=types_.panorama_music)return "photography_panorama_music_allocation_failed";
+        api_.panorama_music_ctor(music.get(),nullptr);
+        for(const auto&[set,value]:{Text{api_.panorama_set_music,photo.music_id},Text{api_.panorama_set_stage,photo.stage_id},Text{api_.panorama_set_asset,photo.panorama_asset}}){
+            Root managed(*this,api_.new_string(value));if(!managed)return "photography_gc_handle_failed";
+            set(music.get(),managed.get(),nullptr);
+        }
+        api_.panorama_set_unlocked(music.get(),true,nullptr);
+        if(!same_text(field<void*>(music.get(),0x18),photo.music_id)||!same_text(field<void*>(music.get(),0x20),photo.stage_id))
+            return "photography_panorama_music_changed";
+        if(!stage.set(api_.panorama_stage(music.get(),nullptr))||!exact(stage.get(),"Solis.Common.Proto.Api","PhotoPanoramaStage"))
+            return "photography_stage_not_found";
+        return nullptr;
     }
     bool find_row(void*(*master)(Method*),void*(*rows)(void*,int32_t,Method*),int32_t sort,const char*type,const char*id,Root& selected){
         Root collection(*this,master(nullptr));

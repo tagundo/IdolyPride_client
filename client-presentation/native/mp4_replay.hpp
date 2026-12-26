@@ -60,6 +60,11 @@ struct Api {
     bool(*photography_current)(void*,void*)=nullptr;
     NavigationReceipt(*photography_navigation_receipt)()=nullptr;
 };
+// Both kinds of Photography open through their own scene, not a menu screen.
+inline bool photography(const Descriptor&d){return d.photo.source_kind!=0;}
+// Whether both are the same MV with the same cast. The camera of a 360 LIVE is
+// not part of that: the scene opens with the one of the menu, and the export
+// sets its own afterwards.
 inline bool descriptor_equal(const Descriptor&a,const Descriptor&b){
     if(strcmp(a.stage_asset,b.stage_asset)||strcmp(a.timeline_asset,b.timeline_asset)
        ||a.actor_count!=b.actor_count||a.stage_max_capacity!=b.stage_max_capacity
@@ -67,6 +72,7 @@ inline bool descriptor_equal(const Descriptor&a,const Descriptor&b){
     const PhotoSelection& p=a.photo;const PhotoSelection& q=b.photo;
     if(p.source_kind!=q.source_kind||p.is_preview!=q.is_preview||p.is_original!=q.is_original
         ||p.screen_transition!=q.screen_transition||strcmp(p.stage_id,q.stage_id)||strcmp(p.music_id,q.music_id)
+        ||strcmp(p.panorama_asset,q.panorama_asset)
         ||p.actor_count!=q.actor_count)return false;
     for(size_t i=0;i<p.actor_count;++i)if(strcmp(p.actors[i].costume_id,q.actors[i].costume_id)
         ||strcmp(p.actors[i].hair_id,q.actors[i].hair_id))return false;
@@ -91,9 +97,10 @@ public:
     bool observe(void*presenter,void*player,const Descriptor&descriptor,uint64_t selection_identity=0){
         if(!valid_api()||!idoly_mp4_queue::detail::descriptor(descriptor))return false;
         try{
-            if(descriptor.photo.source_kind==1){
-                if(!live_type(presenter,"Solis.Photography.PhotographyLivePresenter")
-                    ||!live_type(player,"Solis.Common.Photography.PhotographyLive3DPresenter"))return false;
+            if(photography(descriptor)){
+                const bool panorama=descriptor.photo.source_kind==2;
+                if(!live_type(presenter,panorama?"Solis.Photography.Photography360LiveControlPresenter":"Solis.Photography.PhotographyLivePresenter")
+                    ||!live_type(player,panorama?"Solis.Common.Photography.Photography360Live3DPresenter":"Solis.Common.Photography.PhotographyLive3DPresenter"))return false;
             }else if(!live_type(presenter,"Solis.OutGame.LivePlayerScreenPresenter")
                 ||!live_type(player,"Solis.Common.SolisLivePlayer"))return false;
             if(fresh_source_dispatched()&&selection_identity&&selection_identity!=request_identity_&&descriptor_equal(descriptor,target_)){
@@ -113,11 +120,11 @@ public:
         release_attempt();release_request();error_="none";phase_=Phase::idle;cancel_requested_=false;
         if(!valid_api()){fail("replay_api_unavailable");return false;}
         if(!idoly_mp4_queue::detail::descriptor(descriptor)){fail("invalid_mv_descriptor");return false;}
-        if(descriptor.photo.source_kind==1&&(!api_.photography_open||!api_.photography_can_route
+        if(photography(descriptor)&&(!api_.photography_open||!api_.photography_can_route
             ||!api_.photography_current||!api_.photography_cancel)){
             fail("photography_replay_api_unavailable");return false;
         }
-        if(forceFresh&&descriptor.photo.source_kind==1&&!api_.photography_navigation_receipt){fail("photography_fresh_navigation_unverified");return false;}
+        if(forceFresh&&photography(descriptor)&&!api_.photography_navigation_receipt){fail("photography_fresh_navigation_unverified");return false;}
         if(forceFresh&&(load_sequence_==~uint64_t(0)||request_sequence_==~uint64_t(0))){fail("replay_generation_exhausted");return false;}
         force_fresh_=forceFresh;ready_load_serial_=0;
         request_identity_=observed_identity_;request_serial_=forceFresh?++request_sequence_:0;
@@ -141,9 +148,9 @@ public:
         try{
             if(phase_==Phase::closing){
                 void*presenter=get(observed_presenter_),*player=get(observed_player_);
-                if(target_.photo.source_kind==1){
+                if(photography(target_)){
                     if(!api_.photography_can_route())return;
-                    if(observed_.photo.source_kind==1&&api_.photography_current(presenter,player)
+                    if(photography(observed_)&&api_.photography_current(presenter,player)
                         &&!force_fresh_&&descriptor_equal(observed_,target_)){
                         if(!keep(result_presenter_,presenter)||!keep(result_player_,player)){fail("replay_gc_handle_failed");return;}
                         ready_identity_=observed_identity_;ready_revision_=observed_revision_;phase_=Phase::ready;return;
@@ -188,7 +195,7 @@ public:
                 phase_=Phase::opening;started_=now;
             }
             if(phase_==Phase::opening){
-                if(target_.photo.source_kind==1){
+                if(photography(target_)){
                     if(!api_.photography_can_route())return;
                     phase_=Phase::waiting_for_open;started_=now;opening_revision_=observed_revision_;opening_issued_=true;
                     const uint64_t previous=api_.photography_navigation_receipt?api_.photography_navigation_receipt().serial:0;
@@ -213,14 +220,14 @@ public:
                 api_.open_tree(scene,get(tree_),nullptr,nullptr);return;
             }
             if(phase_==Phase::waiting_for_open){
-                if(target_.photo.source_kind==1){
+                if(photography(target_)){
                     if(cancel_requested_&&api_.photography_can_route()){finish_cancel();return;}
                     const char* reason=api_.photography_error?api_.photography_error():nullptr;
                     if(!cancel_requested_&&reason&&reason[0]&&strcmp(reason,"none")){fail(reason);return;}
                 }
                 void*presenter=get(observed_presenter_),*player=get(observed_player_);
                 if(!presenter||!api_.alive(presenter)||!api_.alive(player))return;
-                if(target_.photo.source_kind==1){
+                if(photography(target_)){
                     if(!api_.photography_can_route()||!api_.photography_current(presenter,player))return;
                     if(force_fresh_&&!fresh_source_dispatched())return;
                 }else{
@@ -230,7 +237,7 @@ public:
                 // Photo's root is nested inside a pooled screen. Until its
                 // new initializer publishes a fresh selection identity, the
                 // old still-active MV cannot satisfy or fail this new route.
-                if((force_fresh_||target_.photo.source_kind==1)&&observed_revision_==opening_revision_)return;
+                if((force_fresh_||photography(target_))&&observed_revision_==opening_revision_)return;
                 // The original pool can reuse a presenter/player pair. The
                 // exact current top screen, ready player and associated frozen
                 // descriptor matter; pointer novelty is not a lifecycle proof.
@@ -250,7 +257,7 @@ public:
     // An original navigation already in flight must settle before the queue
     // starts another job. Cancellation stops export, not the original UI task.
     void cancel(){if(active()&&!cancel_requested_){cancel_requested_=true;
-        if(target_.photo.source_kind==1&&api_.photography_cancel)api_.photography_cancel();
+        if(photography(target_)&&api_.photography_cancel)api_.photography_cancel();
         if(phase_==Phase::closing||phase_==Phase::opening)finish_cancel();}}
     // A failed timeout does not complete an original End/Open already issued.
     // Keep its real task/roots until the owning thread observes completion.
@@ -267,7 +274,7 @@ public:
                 drop(closing_task_source_);closing_task_={};
             }
             if(failure_open_pending_||failure_close_pending_){
-                if(target_.photo.source_kind==1){
+                if(photography(target_)){
                     if(!api_.photography_can_route||!api_.photography_can_route())return false;
                 }else{
                     void*scene=api_.scene_instance(nullptr);
@@ -281,6 +288,7 @@ public:
     Phase phase()const{return phase_;}
     const char*error()const{return error_;}
     bool active()const{return phase_==Phase::closing||phase_==Phase::waiting_for_close||phase_==Phase::opening||phase_==Phase::waiting_for_open;}
+    const Descriptor&target()const{return target_;}
     void*presenter()const{return phase_==Phase::ready?get(result_presenter_):nullptr;}
     void*player()const{return phase_==Phase::ready?get(result_player_):nullptr;}
     bool fresh_ready()const{return phase_==Phase::ready&&force_fresh_&&ready_load_serial_&&ready_identity_
@@ -317,7 +325,7 @@ public:
 private:
     bool request_without_scene()const{
         if(request_no_scene_)return true;
-        if(target_.photo.source_kind==1&&request_navigation_serial_&&api_.photography_navigation_receipt){
+        if(photography(target_)&&request_navigation_serial_&&api_.photography_navigation_receipt){
             const auto receipt=api_.photography_navigation_receipt();
             if(receipt.serial==request_navigation_serial_&&receipt.state==3&&!request_source_identity_&&!request_player_){request_no_scene_=true;return true;}
         }
@@ -325,7 +333,7 @@ private:
     }
     bool fresh_source_dispatched()const{
         if(!force_fresh_||!request_serial_||!opening_issued_||request_without_scene())return false;
-        if(target_.photo.source_kind!=1)return true;
+        if(!photography(target_))return true;
         if(!request_navigation_serial_||!api_.photography_navigation_receipt)return false;
         const auto receipt=api_.photography_navigation_receipt();
         return receipt.serial==request_navigation_serial_&&receipt.state==2;

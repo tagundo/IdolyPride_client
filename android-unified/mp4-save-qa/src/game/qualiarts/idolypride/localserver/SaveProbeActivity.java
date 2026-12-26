@@ -45,15 +45,20 @@ public final class SaveProbeActivity extends Activity {
         super.onCreate(state);
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
         int padding = Math.round(16 * getResources().getDisplayMetrics().density);
-        body.setPadding(padding, padding * 4, padding, padding * 10);
+        body.setPadding(padding, padding * 3, padding, 0);
         label = new TextView(this); label.setTextSize(18); body.addView(label);
+        // The export's own view covers the whole screen, with its text and its
+        // buttons in the middle. One row of controls stays above it at the top.
+        LinearLayout controls = new LinearLayout(this); body.addView(controls);
+        LinearLayout.LayoutParams share = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         Button complete = new Button(this); complete.setText("Complete fixture"); complete.setContentDescription("qa_complete");
-        complete.setOnClickListener(view -> publishFixture()); body.addView(complete);
+        complete.setOnClickListener(view -> publishFixture()); controls.addView(complete, share);
         Button recreate = new Button(this); recreate.setText("Recreate screen"); recreate.setContentDescription("qa_recreate");
-        recreate.setOnClickListener(view -> recreate()); body.addView(recreate);
+        recreate.setOnClickListener(view -> recreate()); controls.addView(recreate, share);
         Button finish = new Button(this); finish.setText("Finish proof"); finish.setContentDescription("qa_finish");
-        finish.setOnClickListener(view -> finishProof()); body.addView(finish);
-        setContentView(body);
+        finish.setOnClickListener(view -> finishProof()); controls.addView(finish, share);
+        setContentView(body, new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
         try {
             preferences = getSharedPreferences("save_ui_qa", MODE_PRIVATE);
             String supplied = getIntent().getStringExtra("challenge");
@@ -89,7 +94,7 @@ public final class SaveProbeActivity extends Activity {
                     .put("export_directory", oneShot.getCanonicalPath()).put("queue_directory", queue.getCanonicalPath())
                     .put("persistent_export_directory", persistent.getCanonicalPath());
             require(UnifiedMP4Export.prepare(this, descriptor.toString()), "production_prepare_failed");
-            UnifiedMP4Export.attachGame(this); attached = true;
+            UnifiedMP4Export.attachGame(this); attached = true; body.bringToFront();
             Field save = UnifiedMP4Export.class.getDeclaredField("overlaySave"); save.setAccessible(true);
             ((Button) save.get(null)).setContentDescription("qa_production_save");
             UnifiedMP4Export.observe(observer); main.post(tick);

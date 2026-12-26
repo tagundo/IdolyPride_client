@@ -31,13 +31,15 @@ namespace idoly_mp4_replay { // SHIPPING_UNITASK_ABI
 }
 using Method=const void;struct MethodInfo {uintptr_t entry=0;};using VoidMethod=void(*)(void*,Method*);
 namespace pin{struct Entry{uintptr_t rva;};constexpr Entry mp4_timeline_play{0x100},mp4_reset_actor_model{0x200},mp4_director_play{0x300};}
-namespace mp4game{struct Layout{size_t player_director_controller=1,camera_main=2,controller_master=3,controller_directors=4,photo_root_mode=5,photo_mode_player=6,presenter_player=7;};struct PlayableGraph{uint64_t handle=0;};struct Binding{uintptr_t rva;uint8_t prefix[16];};}
+namespace mp4game{struct Layout{size_t player_director_controller=1,camera_main=2,controller_master=3,controller_directors=4,photo_root_mode=5,photo_mode_player=6,presenter_player=7,panorama_player=8;};struct PlayableGraph{uint64_t handle=0;};struct Binding{uintptr_t rva;uint8_t prefix[16];};}
+namespace idoly_mp4_queue{struct PanoramaCamera{int32_t type=4,index=0;};}
+namespace idoly_mp4_panorama{constexpr const char*control_type="Solis.Photography.Photography360LiveControlPresenter";}
 enum class Mp4FreshResult{ok,waiting,stale,unsupported,failed};
 struct Object{bool alive=true,playing=true,paused=false;int mode=0,state=1;std::map<size_t,void*>fields;};
 Object player,presenter,timeline,camera,controller,master,child,list,foreign,end_task_source,photo_mode;
 std::vector<void*>directors{&child};std::map<uint32_t,void*>roots;uint32_t next_root=1;
 bool unity_thread=true,request_valid=true,held=false,graph_ready=false,throw_play=false,throw_reset=false;
-bool photo_source=true,end_fails=false,controller_ready=true;int end_status=0;unsigned end_calls=0,end_consumes=0,ended_observers=0;
+bool panorama_source=false,photo_source=true,end_fails=false,controller_ready=true;int end_status=0;unsigned end_calls=0,end_consumes=0,ended_observers=0;
 bool maps_stale=false,camera_lazy=false;unsigned map_refreshes=0;
 bool memory_cell_mapped=true,memory_method_mapped=true,backend_good=true,ios_cell_indirect=false;uintptr_t got_var_offset=0;
 bool continuation_prefix=true,scheduler_prefix=true,caller_mapped=true;unsigned mp4_fresh_injected_reset_depth=0;uint64_t caller_instruction=0xd63f0120u;
@@ -47,14 +49,16 @@ uintptr_t image_base=0x10000000;MethodInfo method{image_base+pin::mp4_reset_acto
 constexpr uintptr_t reset_return=0x75dad28,reset_continuation=0x75dab3c;
 constexpr uintptr_t photo_return=0x6fdf5bc,photo_scheduler=0x6fdf4cc,base_return=0x6feede4,base_scheduler=0x6feed60;
 constexpr uint64_t photo_branch=0x942fa313,base_branch=0x9422b840;
+constexpr uintptr_t panorama_return=0x6fddae8,panorama_scheduler=0x6fdd9f8;constexpr uint64_t panorama_branch=0x942fa9c8;
 #else
 constexpr uintptr_t reset_return=0x8d76594,reset_continuation=0x8d763a4;
 constexpr uintptr_t photo_return=0x88804a8,photo_scheduler=0x88803c8,base_return=0x888dec4,base_scheduler=0x888de44;
 constexpr uint64_t photo_branch=0x9426ea0a,base_branch=0x941c94ae;
+constexpr uintptr_t panorama_return=0x887eacc,panorama_scheduler=0x887e9ec;constexpr uint64_t panorama_branch=0x9426f081;
 #endif
 uintptr_t fixture_caller=image_base+reset_return;
 mp4game::Binding mp4_fresh_origin_pause_pin{};
-bool mp4_prefix(const mp4game::Binding&binding){return (continuation_prefix&&binding.rva==reset_continuation)||(scheduler_prefix&&(binding.rva==photo_scheduler||binding.rva==base_scheduler))||binding.rva==mp4_fresh_origin_pause_pin.rva;}
+bool mp4_prefix(const mp4game::Binding&binding){return (continuation_prefix&&binding.rva==reset_continuation)||(scheduler_prefix&&(binding.rva==photo_scheduler||binding.rva==panorama_scheduler||binding.rva==base_scheduler))||binding.rva==mp4_fresh_origin_pause_pin.rva;}
 bool game_call(){return unity_thread;}bool mp4_source_verified=true;std::atomic<bool>ready{true};
 namespace idoly_mp4_runtime{
 struct FreshFactoryRequest{uint64_t serial=0,identity=0;void*player=nullptr;};
@@ -63,6 +67,7 @@ void*selected_player_value=&::player,*selected_presenter_value=&::presenter;uint
 struct Game{void*selected_player(){return selected_player_value;}void*selected_presenter(){return selected_presenter_value;}}game;
 struct Selection{uint64_t identity(void*p){return p==&::player?selected_identity:0;}}selection;
 bool fresh_factory_request(void*p,FreshFactoryRequest*out){if(out)*out={};if(!request_valid||p!=&::player||!out)return false;*out=request;return true;}
+idoly_mp4_queue::PanoramaCamera panorama_camera;const idoly_mp4_queue::PanoramaCamera*fresh_factory_camera(){return panorama_source?&panorama_camera:nullptr;}
 bool fresh_factory_request_scope(FreshFactoryRequest*out){if(out)*out={};if(!request_valid||!out)return false;*out=request;return true;}
 struct Clock{bool held(){return ::held;}}clock;Clock&native_clock_scope(){return clock;}
 void diagnostic_event(const char*,const char*,uint64_t=0,uint64_t=0,bool=false){++events;}
@@ -79,9 +84,11 @@ bool mp4_actor_refresh_maps(){++map_refreshes;if(maps_truncated)return false;map
 void*(*rt_camera)(void*,Method*)=[](void*c,Method*)->void*{if(c!=&controller)return nullptr;if(!controller.fields.count(2)&&camera_lazy)controller.fields[2]=&camera;return controller.fields.count(2)?controller.fields[2]:nullptr;};
 bool mp4_actor_list(void*object,void***values,size_t*count,size_t max){if(object!=&list||directors.size()>max)return false;*values=directors.data();*count=directors.size();return true;}
 bool mp4_alive(void*object){return object&&static_cast<Object*>(object)->alive;}
-bool mp4_type_is(void*object,const char*type){if(object==&presenter)return !std::strcmp(type,photo_source?"Solis.Photography.PhotographyLivePresenter":"Solis.OutGame.LivePlayerScreenPresenter");if(object==&camera)return !std::strcmp(type,"UnityEngine.Camera");return (object==&master||object==&child)&&!std::strcmp(type,"UnityEngine.Playables.PlayableDirector");}
+bool mp4_type_is(void*object,const char*type){if(object==&presenter)return !std::strcmp(type,panorama_source?idoly_mp4_panorama::control_type:photo_source?"Solis.Photography.PhotographyLivePresenter":"Solis.OutGame.LivePlayerScreenPresenter");if(object==&camera)return !std::strcmp(type,"UnityEngine.Camera");return (object==&master||object==&child)&&!std::strcmp(type,"UnityEngine.Playables.PlayableDirector");}
 struct PhotoWeak{void*get(bool){return photo_source?&presenter:nullptr;}}mp4_photography_presenter;
 void mp4_observe_photography_presenter(){++photo_observations;}
+const char*turn_error="panorama_scene_not_ready";unsigned turns=0;bool inside_play=false;
+const char*mp4_panorama_turn(void*control,const idoly_mp4_queue::PanoramaCamera&wanted){assert(control==&presenter&&!inside_play&&wanted.type==4);++turns;return turn_error;}
 void*mp4_selected_controller(void*p){return p==&presenter&&controller_ready?&controller:nullptr;}
 const char*mp4_fresh_controller_reason(){return "selected_photography_3d_not_built";}
 uint32_t mp4_retain(void*object){const auto id=next_root++;roots[id]=object;return id;}
@@ -91,7 +98,7 @@ struct Mp4ActorTempRoot{uint32_t root;explicit Mp4ActorTempRoot(void*p):root(mp4
 template<class T>struct ScopedValue{T&slot;T old;ScopedValue(T&slot,T value):slot(slot),old(slot){slot=value;}~ScopedValue(){slot=old;}};
 bool mp4_mapped(uintptr_t at,size_t size,bool executable){
  if(at==image_base+reset_return-4&&size==4&&executable)return caller_mapped;
- if((at==image_base+photo_return-4||at==image_base+base_return-4)&&size==4&&executable)return true;
+ if((at==image_base+photo_return-4||at==image_base+panorama_return-4||at==image_base+base_return-4)&&size==4&&executable)return true;
  if(size!=8||executable)return false;
 #ifdef IDOLY_DARWIN_BRIDGE
  if(at==image_base+0xa4712a8||(ios_cell_indirect&&at==image_base+0xa500000))return memory_cell_mapped;
@@ -113,6 +120,7 @@ template<class T>T read(void*p,size_t offset){assert(!offset);T value{};
  constexpr uintptr_t cell=0x99d37a8;
 #endif
  if(reinterpret_cast<uintptr_t>(p)==image_base+photo_return-4)std::memcpy(&value,&photo_branch,sizeof value);
+ else if(reinterpret_cast<uintptr_t>(p)==image_base+panorama_return-4)std::memcpy(&value,&panorama_branch,sizeof value);
  else if(reinterpret_cast<uintptr_t>(p)==image_base+base_return-4)std::memcpy(&value,&base_branch,sizeof value);
  else if(reinterpret_cast<uintptr_t>(p)==image_base+reset_return-4)std::memcpy(&value,&caller_instruction,sizeof value);
  else if(reinterpret_cast<uintptr_t>(p)==image_base+cell){
@@ -152,7 +160,9 @@ struct Origin{struct{
 }original_api;}origin;
 Origin&mp4_fresh_origin_state(){return origin;}
 void photo_end(void*p,Method*){assert(p==&presenter&&held);++end_calls;if(!end_fails){player.playing=false;master.state=0;}}
-VoidMethod mp4_photography_end_original=photo_end;
+void panorama_end(void*p,Method*method){assert(panorama_source);photo_end(p,method);}
+void ordinary_photo_end(void*p,Method*method){assert(!panorama_source);photo_end(p,method);}
+VoidMethod mp4_photography_end_original=ordinary_photo_end,mp4_panorama_end_original=panorama_end;
 void pause_original(void*p,Method*){assert(p==&player&&held&&mp4_fresh_injected_reset_depth);master.state=0;player.paused=true;}
 idoly_mp4_replay::UniTask16 presenter_end(void*p,idoly_mp4_replay::CancellationToken8 token,Method*){assert(p==&presenter&&!token.source&&held&&!player.playing);++end_calls;return {&end_task_source,42};}
 int32_t task_status(idoly_mp4_replay::UniTask16*t,Method*){assert(t->source==&end_task_source&&t->token_and_padding==42);return end_status;}
@@ -184,7 +194,7 @@ bool mp4_fresh_video_static_event_current(const pin::Entry&e,const mp4_bootstrap
 // SHIPPING_STAGE
 // SHIPPING_NO_ORIGIN
 void source_play(Method*given){
- ScopedValue<uintptr_t> caller(fixture_caller,image_base+(photo_source?photo_return:base_return));
+ ScopedValue<uintptr_t> caller(fixture_caller,image_base+(panorama_source?panorama_return:photo_source?photo_return:base_return));ScopedValue<bool> inside(inside_play,true);
  if(photo_source)mp4_timeline_play_hook(&timeline,given);else timeline_original(&timeline,given);
 }
 int main(int argc,char**argv){
@@ -263,6 +273,23 @@ int main(int argc,char**argv){
   assert(roots.size()==6&&mp4_fresh_play_gate.camera==&camera&&mp4_fresh_staged_camera(&camera)&&mp4_fresh_play_gate_current());
   held=true;graph_ready=true;assert(mp4_fresh_release_deferred_play()==Mp4FreshResult::ok&&original_plays==1);
   assert(mp4_fresh_stop_disposable()==Mp4FreshResult::ok&&end_calls==1);
+  mp4_fresh_play_gate_clear();assert(roots.empty());return 0;
+ }
+ if(scenario.rfind("panorama",0)==0){
+  // The player of a 360 LIVE schedules its own Play. The queued camera comes
+  // after that call and before the scene's camera is looked for.
+  panorama_source=true;presenter.fields.clear();presenter.fields[8]=&player;source_play(&method);
+  assert(mp4_fresh_play_gate.deferred&&mp4_fresh_play_gate.bind_pending&&!mp4_fresh_play_gate.failed&&!mp4_fresh_play_gate.await_scheduler&&!original_plays&&!turns);
+  assert(!std::strcmp(mp4_fresh_play_gate_bind(false),"camera_scene")&&turns==1&&!mp4_fresh_play_gate.camera&&!mp4_fresh_play_gate.failed);
+  mp4_reset_actor_model_hook(&player,&method);assert(mp4_fresh_play_gate.reset_returned);
+  if(scenario=="panorama_refused"){
+   turn_error="panorama_camera_index_invalid";assert(mp4_fresh_play_gate_bind(false)&&mp4_fresh_play_gate.failed&&!mp4_fresh_play_gate.camera_turned&&!mp4_fresh_play_gate.camera);
+  }else{
+   turn_error=nullptr;controller_ready=false;assert(!std::strcmp(mp4_fresh_play_gate_bind(false),"controller")&&turns==2&&mp4_fresh_play_gate.camera_turned);
+   controller_ready=true;assert(mp4_fresh_play_gate_bind(false)==nullptr&&turns==2&&mp4_fresh_play_gate.camera==&camera&&mp4_fresh_play_gate_current());
+   held=true;graph_ready=true;assert(mp4_fresh_release_deferred_play()==Mp4FreshResult::ok&&original_plays==1);
+  }
+  held=true;assert(mp4_fresh_stop_disposable()==Mp4FreshResult::ok&&end_calls==1&&ended_observers==1);
   mp4_fresh_play_gate_clear();assert(roots.empty());return 0;
  }
  if(scenario=="late_bind_end"){
@@ -498,7 +525,7 @@ def play_staging_binaries(tmp_path_factory):
     "reset_caller", "reset_caller_unmapped", "reset_instruction", "reset_continuation", "reset_injected",
     "end_photo", "end_outgame", "end_unheld", "end_failed", "end_selected_clear", "end_wrong_binding", "end_wait_reset", "late_play_cleanup",
     "late_play_expired", "late_play_wall_only", "played_not_intercepted", "unknown_first_expired", "end_reset_expired", "end_reset_expired_outgame",
-    "late_bind", "late_bind_end", "late_bind_never", "late_bind_no_owner", "stale_camera_maps", "lazy_camera", "absent_camera", "dead_camera",
+    "panorama", "panorama_refused", "late_bind", "late_bind_end", "late_bind_never", "late_bind_no_owner", "stale_camera_maps", "lazy_camera", "absent_camera", "dead_camera",
     "certificate_source", "certificate_ready", "certificate_backend", "certificate_base", "certificate_hook", "certificate_original", "certificate_stub",
     "certificate_master_hook", "certificate_master_original", "certificate_master_stub",
 ])

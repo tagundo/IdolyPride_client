@@ -24,11 +24,12 @@ def installer(tmp_path_factory):
     rows=[row for row in re.findall(r"HOOK\((\w+),\s*([\w:]+),\s*([\w:]+)\)",body) if row[0]!="entry"]
     assert len(rows)>100 and len({row[0] for row in rows})==len(rows)
     assert len({row[2]for row in rows})==len(rows)
-    assert [row[0]for row in rows[-29:]]==["label_layout","photo_upload","photo_download_url","resource_can_reach",
+    assert [row[0]for row in rows[-32:]]==["label_layout","photo_upload","photo_download_url","resource_can_reach",
         "same_idol_live_initialize","same_idol_tile_click","same_idol_place_reset","same_idol_sheet_button","same_idol_all_reset",
         "same_idol_song","same_idol_row","same_idol_replace","same_idol_change","same_idol_actor",
         "guest_collection_new","guest_tile_new","guest_voice_wait","guest_panorama_list","guest_panorama_tile","guest_panorama_voice","mp4_actor_solis_late",
-        "panorama_open","panorama_click","panorama_reset","panorama_reset_all","panorama_figure","panorama_row","panorama_change","panorama_actor"]
+        "panorama_open","panorama_click","panorama_reset","panorama_reset_all","panorama_figure","panorama_row","panorama_change","panorama_actor",
+        "mp4_panorama_initialize","mp4_panorama_player_initialize","mp4_panorama_end"]
     pins="\n".join(f'Entry {name}{{"{name}",0,0}};'for name,_,_ in rows)
     declarations=[]
     for _,hook,original in rows:
@@ -58,7 +59,7 @@ def installer(tmp_path_factory):
     "missing_image","primary_image","helper_rotation","helper_preview","helper_fallback","helper_list","helper_sound",
     "gateway_first","gateway_middle","gateway_last","slot_first","slot_middle","slot_last",
     "label_rejected","label_unready","label_gateway","photo_rejected","photo_unready","photo_slot",
-    "download_rejected","pick_rejected","pick_gateway","pick_slot","guest_rejected","guest_slot","actor_rejected","actor_gateway","panorama_rejected","panorama_slot","all_extras_rejected",
+    "download_rejected","pick_rejected","pick_gateway","pick_slot","guest_rejected","guest_slot","actor_rejected","actor_gateway","panorama_rejected","panorama_slot","export_rejected","export_slot","all_extras_rejected",
 ])
 def test_static_install_preserves_primary_without_forging_export_certificate(installer,mode):
     result=subprocess.run([str(installer),mode],capture_output=True,text=True,timeout=10)

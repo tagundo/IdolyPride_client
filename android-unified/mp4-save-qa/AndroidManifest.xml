@@ -10,7 +10,9 @@
     </queries>
     <application android:label="@string/qa_app_name" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:debuggable="true" android:allowBackup="false" android:extractNativeLibs="true">
-        <activity android:name="game.qualiarts.idolypride.localserver.SaveProbeActivity" android:exported="true">
+        <!-- Like the game's Activity: the export holds the screen in landscape, and that turn must not end it. -->
+        <activity android:name="game.qualiarts.idolypride.localserver.SaveProbeActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

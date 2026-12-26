@@ -2239,7 +2239,7 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
     ahead = [window + "PanoramaTitleScreen(Clone)/ScreenCanvas/ScreenRoot/TitleTouchArea",
              window + "PanoramaMusicSelectScreen(Clone)/ScreenCanvas/FrontFullscreenRoot/LargeFloatingActionButton"]
     names = ["사토미", "레몬", "라임", "코헤이"]
-    page = {"scrolled": False, "cast": [], "sheet": True}
+    page = {"scrolled": False, "cast": [], "sheet": True, "touches": 0}
     views = []
 
     def snapshot():
@@ -2252,6 +2252,12 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
                 nodes.append(ui_node("button", cell, box, iid=900 + i))
                 nodes += [ui_node("text", cell + "/Number(Clone)", box, text=label, iid=920 + i)] if label else []
             nodes.append(ui_node("button", cell, (20, 600, 100, 680), iid=940))
+            for i in range(5):
+                nodes.append(ui_node("button", sheet + "SheetContainer/Content/SelectedCharacterList/PhotographySelectedCharacterCell"
+                                     + (f" ({i})" if i else "") + "/Button", (17 + 99 * i, 178, 107 + 99 * i, 368), iid=800 + i))
+                if i >= len(page["cast"]):
+                    nodes.append({**ui_node("text", nodes[-1]["path"].replace("/Button", "/Root/UnselectedRoot/NumberLabel"),
+                                            (40 + 99 * i, 240, 90 + 99 * i, 290), iid=850 + i), "text": str(i + 1)})
             nodes.append(ui_node("button", sheet + "ActionBarContainer/AnchorAdjust/Actions/Execute/TextButtonNormal", (300, 800, 400, 850), text="실행", iid=950))
         elif len(views) < 2:  # The first touch on it is lost.
             nodes.append(ui_node("button", "/PhotographyConfirmSheet/ViewingButton", (300, 800, 400, 850), text="감상하기", iid=951))
@@ -2261,11 +2267,14 @@ def test_guests_of_360_live_are_found_by_name_then_idols_fill_the_song(tmp_path,
         if role == "qa_mv_panorama_next":
             assert node["path"] == ahead.pop(0)
         elif role == "qa_mv_panorama_decided":
-            page["sheet"] = len(page["cast"]) < 5
+            assert len(page["cast"]) == 5
+            page["sheet"] = False
         elif role == "qa_mv_view":
             views.append(role)
         else:
-            page["cast"].append(node["label"])
+            page["touches"] += 1
+            if page["touches"] % 3 == 0:  # The slow guest drops the others.
+                page["cast"].append(node["label"])
         return True
     run = route_run(snapshot, monkeypatch, iterations=300)
     run.explorer._tap, run.proof, run.args.guest_cast = tap, tmp_path, "panorama"
