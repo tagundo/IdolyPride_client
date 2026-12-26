@@ -58835,7 +58835,7 @@ const char*mp4_fresh_mixer_gain(void*,void*group,float*gain){
  return idoly_mp4_timeline_audio::default_mixer_gain(api,group,gain);
 }
 struct Mp4FreshAudioRoute{void*source=nullptr,*group=nullptr,*mixer=nullptr;uint32_t source_root=0,group_root=0,mixer_root=0;uintptr_t source_native=0,group_native=0,mixer_native=0;};
-Mp4FreshAudioRoute mp4_fresh_audio_routes[2];uint64_t mp4_fresh_audio_identity=0;
+Mp4FreshAudioRoute mp4_fresh_audio_routes[4];uint64_t mp4_fresh_audio_identity=0;
 const char*mp4_fresh_audio_route(void*source,void*group){
  const auto identity=idoly_mp4_runtime::selection.identity(idoly_mp4_runtime::game.selected_player());
  if(!identity)return "fresh_audio_source_identity_unavailable";

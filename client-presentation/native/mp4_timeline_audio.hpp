@@ -40,6 +40,10 @@ struct Layout {
         control_prefab = 0x28, control_update_director = 0x38,
         control_search_hierarchy = 0x3a;
 };
+// SolisLiveBinder.BindAudio names two tracks, "BGM" and "Voice". Another one
+// (the crowd of a 360 LIVE is "Voice (1)" in hsm-018) keeps the AudioSource
+// that its timeline scene brings, and the original plays it there.
+inline constexpr const char* own_track = "Own";
 struct TrackRef {
     void* director = nullptr;
     void* track = nullptr;
@@ -110,14 +114,11 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
                 const size_t length = api.string_utf8(api.object_get_name(track, nullptr), name, sizeof name);
                 if (!length || length >= sizeof name) return fail("audio_track_name_out_of_bounds");
                 const bool bgm = !::strcmp(name, "BGM"), voice = !::strcmp(name, "Voice");
-                if (!bgm && !voice) {
-                    if (require_complete_audio) return fail("selected_audio_track_unsupported");
-                    continue;
-                }
+                if (!bgm && !voice && (!require_complete_audio || api.track_muted_hierarchy(track, nullptr))) continue;
                 if (bgm && bgm_found) return fail("ambiguous_bgm_track");
                 bgm_found = bgm_found || bgm;
                 if (result.count == max_audio_tracks) return fail("too_many_audio_tracks");
-                result.tracks[result.count++] = {owner, track, bgm ? "BGM" : "Voice"};
+                result.tracks[result.count++] = {owner, track, bgm ? "BGM" : voice ? "Voice" : own_track};
                 continue;
             }
             if (!typed(track, "UnityEngine.Timeline.ControlTrack")) continue;

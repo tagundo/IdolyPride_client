@@ -355,8 +355,9 @@ public:
     // null while its graph owns the audible clip position.
     bool selected_audio_output(void* source)const{
         if(!source||!source_identity_current()||!api_.director_get_binding)return false;
-        if(source!=get(bgm_source_)&&source!=get(voice_source_))return false;
+        const bool named=source==get(bgm_source_)||source==get(voice_source_);
         for(size_t i=0;i<audio_scope_count_;++i){const auto& track=audio_scope_[i];
+            if(!named&&std::strcmp(track.name,idoly_mp4_timeline_audio::own_track))continue;
             void* director=get(track.director);void* asset=get(track.asset);void* key=get(track.track);
             if(!director||!asset||!key||api_.director_get_asset(director,nullptr)!=asset)return false;
             if(api_.director_get_binding(director,key,nullptr)==source)return source_identity_current();
@@ -429,7 +430,7 @@ private:
     Result fail(Result code,const char* message) { error_=message;return code; }
     bool valid_api() const;
     Result snapshot_selected(Snapshot& output);
-    Result append_track(void* track,const char* track_name,AudioProgram& output,float mixer_gain=1);
+    Result append_track(void* track,const char* track_name,void* source,AudioProgram& output,float mixer_gain=1);
     Result collect_audio_tracks(void* timeline,double duration,AudioProgram& output);
     void drop_audio_scope();
     bool audio_scope_current(void* timeline) const;
@@ -616,7 +617,7 @@ inline void* GameAdapter::resolve_selected_player(bool require_ready,void** mode
     if(data)*data=selected_data;
     return player;
 }
-inline Result GameAdapter::append_track(void* track,const char* track_name,AudioProgram& output,float mixer_gain) {
+inline Result GameAdapter::append_track(void* track,const char* track_name,void* source,AudioProgram& output,float mixer_gain) {
     void* props=field<void*>(track,layout_.audio_track_properties);
     if(!type(props,"UnityEngine.Timeline.AudioMixerProperties"))return fail(Result::invalid,"invalid_audio_track_properties");
     const float gain=field<float>(props,layout_.properties_gain);
@@ -624,7 +625,6 @@ inline Result GameAdapter::append_track(void* track,const char* track_name,Audio
     if(!std::isfinite(gain)||gain<0||gain>16||!std::isfinite(pan)||!std::isfinite(spatial))
         return fail(Result::unsupported,"unsupported_audio_mixer_values");
     const bool muted=api_.track_muted_hierarchy?api_.track_muted_hierarchy(track,nullptr):field<uint8_t>(track,layout_.track_muted)!=0;
-    void* source=get(std::strcmp(track_name,"BGM")==0?bgm_source_:voice_source_);
     const float source_gain=source?api_.audio_source_get_volume(source,nullptr):0;
     if(!std::isfinite(source_gain)||source_gain<0||source_gain>1)return fail(Result::invalid,"invalid_source_gain");
     // A verified silent track contributes no samples. Its clip may be an
@@ -748,7 +748,10 @@ inline Result GameAdapter::collect_audio_tracks(void* timeline,double duration,A
         if(!keep(scope.director,ref.director)||!keep(scope.asset,asset)||!keep(scope.track,ref.track))
             return fail(Result::failed,"selected_audio_scope_handle_failed");
         void* source=api_.director_get_binding(ref.director,ref.track,nullptr);
-        if(complete_audio_&&source!=get(std::strcmp(ref.name,"BGM")==0?bgm_source_:voice_source_))
+        // No song has a track of another name without its own source.
+        const bool own=!std::strcmp(ref.name,idoly_mp4_timeline_audio::own_track);
+        void* expected=own?source:get(std::strcmp(ref.name,"BGM")==0?bgm_source_:voice_source_);
+        if(complete_audio_&&(source!=expected||(own&&!source)))
             return fail(Result::unsupported,"selected_audio_binding_mismatch");
         scope.mixer_gain=1;
         if(complete_audio_){
@@ -765,7 +768,7 @@ inline Result GameAdapter::collect_audio_tracks(void* timeline,double duration,A
         else drop(scope.source); // Explicitly unbound is different from a lost retained source.
         if(api_.director_get_binding(ref.director,ref.track,nullptr)!=source)
             return fail(Result::stale,"selected_audio_binding_changed");
-        const Result appended=append_track(ref.track,ref.name,output,scope.mixer_gain);
+        const Result appended=append_track(ref.track,ref.name,expected,output,scope.mixer_gain);
         if(appended!=Result::ok)return appended;
     }
     return output.count?Result::ok:fail(Result::unsupported,"selected_music_not_found");

@@ -22,7 +22,8 @@ unsigned voice_clip_reads=0;bool reject_voice_handle=false,voice_muted=false;
 void* nested_asset(void* value,Method*){auto i=selected_assets.find(value);return i==selected_assets.end()?nullptr:i->second;}
 void* nested_tracks(void* value,Method*){auto* a=make("UnityEngine.Timeline.TrackAsset[]");a->array_kind=1;a->pointers=selected_tracks[value];return ptr(a);}
 void* nested_clips(void* value,Method*){if(value==ptr(voice_track))++voice_clip_reads;auto* a=make("UnityEngine.Timeline.TimelineClip[]");a->array_kind=1;a->pointers=selected_clips[value];return ptr(a);}
-void* nested_binding(void* owner,void* tr,Method*){return owner==ptr(camera_child)&&tr==ptr(camera_track)?ptr(brain):nullptr;}
+std::map<void*,void*> selected_sources;std::map<void*,float> source_gains;
+void* nested_binding(void* owner,void* tr,Method*){if(owner==ptr(audio_child)){auto i=selected_sources.find(tr);return i==selected_sources.end()?nullptr:i->second;}return owner==ptr(camera_child)&&tr==ptr(camera_track)?ptr(brain):nullptr;}
 void* nested_reference(void* owner,PropertyName4 key,bool* valid,Method*){assert(owner==ptr(director));auto i=control_references.find(key.id);*valid=i!=control_references.end();return *valid?i->second:nullptr;}
 void* nested_game_object(void* owner,Method*){return selected_game_objects[owner];}
 bool nested_active(void* value,Method*){auto i=enabled.find(value);return i==enabled.end()||i->second;}
@@ -83,6 +84,26 @@ int main(int argc,char** argv){
         }
     }
     if(scenario=="handle_failure")reject_voice_handle=true;
+    if(scenario.rfind("own_voice",0)==0){
+        // hsm-018-360: the crowd is "Voice (1)", which the original leaves on the scene's own source.
+        voice_track->name="Voice (1)";auto* crowd=make("UnityEngine.AudioSource","AudioSource_cheer");
+        selected_sources[ptr(track)]=*reinterpret_cast<void**>(player->mem.data()+0x28);
+        if(scenario=="own_voice")selected_sources[ptr(voice_track)]=ptr(crowd);
+        voice_volume=.25f;source_gains[ptr(crowd)]=.5f;
+        static const auto plain=api_.audio_source_get_volume;
+        api_.audio_source_get_volume=[](void* value,Method* m)->float{auto i=source_gains.find(value);return i==source_gains.end()?plain(value,m):i->second;};
+        GameAdapter own(api_);static int context=0;
+        assert(own.install_fresh_audio_validation(&context,[](void*,void* value,float* gain)->const char*{assert(value);*gain=1;return nullptr;}));
+        own.observe_presenter(ptr(presenter));own.observe_camera_controller(ptr(camera_controller));Snapshot shot{};
+        const Result result=own.snapshot(shot,true);
+        if(scenario=="own_voice_unbound")assert(result==Result::unsupported&&!std::strcmp(own.last_error(),"selected_audio_binding_mismatch"));
+        else{
+            assert(result==Result::ok&&shot.audio.count==3&&!std::strcmp(shot.audio.clips[1].track_name,"Own"));
+            assert(shot.audio.clips[0].source_gain==1&&shot.audio.clips[1].source_gain==.5f&&own.selected_audio_output(ptr(crowd)));
+            source_gains[ptr(crowd)]=.75f;assert(!own.selected_audio_output(ptr(crowd)));
+        }
+        own.reset_observations();assert(handles.empty());return 0;
+    }
     GameAdapter game(api_);clock_game=&game;game.observe_presenter(ptr(presenter));game.observe_camera_controller(ptr(camera_controller));Snapshot snapshot{};
     const Result captured=game.snapshot(snapshot);
     if(scenario=="audible_voice_missing"||scenario=="handle_failure"){
@@ -135,7 +156,7 @@ def nested_audio_adapter(tmp_path_factory):
     assert result.returncode==0,result.stdout+result.stderr
     return binary
 
-@pytest.mark.parametrize('scenario',['actual_bittersweet_echo','silent_voice','muted_voice_hierarchy','silent_voice_clips','audible_voice_missing','handle_failure','changed_audio_reference','changed_audio_control_time','changed_audio_asset','inactive_audio_child','failed_snapshot','reused_during_manual','snapshot_while_manual'])
+@pytest.mark.parametrize('scenario',['actual_bittersweet_echo','own_voice','own_voice_unbound','silent_voice','muted_voice_hierarchy','silent_voice_clips','audible_voice_missing','handle_failure','changed_audio_reference','changed_audio_control_time','changed_audio_asset','inactive_audio_child','failed_snapshot','reused_during_manual','snapshot_while_manual'])
 def test_nested_audio_adapter_clock_lifetime_and_silence(nested_audio_adapter,scenario):
     result=subprocess.run([str(nested_audio_adapter),scenario],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr

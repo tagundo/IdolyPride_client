@@ -93,7 +93,7 @@ int main(int argc,char** argv) {
     assert(argc==2);std::string s=argv[1];setup();auto calls=api();double root_duration=122;
     bool success=s=="actual_bittersweet_echo"||s=="identity_child"||s=="direct_master"||s=="multi_hop"||s=="default_reference"||s=="invalid_reference_uses_default"
         ||s=="duplicate_owned_entries"||s=="null_unused_asset"||s=="unrelated_unsupported_control"||s=="duration_roundoff"
-        ||s=="short_child"||s=="short_child_stops"||s=="inactive_unrelated"||s=="silent_voice_no_clip_read"||s=="unrelated_audio_name"||s=="strict_supported_audio";
+        ||s=="short_child"||s=="short_child_stops"||s=="inactive_unrelated"||s=="silent_voice_no_clip_read"||s=="unrelated_audio_name"||s=="strict_supported_audio"||s=="strict_unknown_muted_audio";
     if(s=="actual_bittersweet_echo"){root_duration=111.5;master->duration=111.5;audio->duration=111.49999999999899;other->duration=111.5;put(control_clip,0x30,111.5);}
     if(s=="direct_master"){master->asset->tracks=audio_tracks;audio->asset->tracks=array("UnityEngine.Timeline.TrackAsset[]",{});}
     if(s=="multi_hop"){references[{master->p(),17}]={true,other->go};add_control(other,audio,18);}
@@ -163,7 +163,7 @@ int main(int argc,char** argv) {
     if(s=="duplicate_clock")add_control(master,audio,18);
     if(s=="clock_cycle"){root_tracks->entries.clear();root_tracks->reported=0;add_control(other,audio,18);add_control(audio,other,19);}
     auto result=scan(timeline->p(),root_duration,calls,{},s.rfind("strict_",0)==0);
-    if(s=="strict_unknown_audio"||s=="strict_unknown_muted_audio")assert(!std::strcmp(result.error,"selected_audio_track_unsupported"));
+    if(s=="strict_unknown_audio"){assert(result.ok()&&result.count==3&&result.tracks[2].name==own_track&&result.tracks[2].director==audio->p());return 0;}
     if(success) {
         assert(result.ok()&&result.count==2);
         assert(result.tracks[0].track==bgm->p()&&!std::strcmp(result.tracks[0].name,"BGM"));
