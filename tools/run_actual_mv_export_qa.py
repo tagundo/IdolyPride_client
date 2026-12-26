@@ -1340,6 +1340,12 @@ class ActualRun:
             return None
         self.wait(closed, 180, "costume_sheet_still_open")
 
+    def panorama_places(self, snap, buttons):
+        """The places of the sheet, and how many are taken. The slow guest drops many touches here, so only this counts."""
+        places = sum(1 for b in buttons if PANORAMA_PLACE.search(b["path"]))
+        need(2 <= places <= len(PANORAMA_SAME), "panorama_places_not_shown")
+        return places, places - sum(1 for node in snap["nodes"] if PANORAMA_FREE.search(node.get("path", "")) and node.get("text"))
+
     def pick_same_in_panorama(self):
         """Two idols twice and others in the rest of the places; the middle place gets another outfit."""
         state, seen = {"picked": 0, "at": 0.0}, []
@@ -1356,10 +1362,7 @@ class ActualRun:
                 if ahead is not None and self.route_touch(snap, ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]}):
                     state["at"] = time.monotonic()
                 return None
-            places = sum(1 for b in buttons if PANORAMA_PLACE.search(b["path"]))
-            need(2 <= places <= len(PANORAMA_SAME), "panorama_places_not_shown")
-            # The slow guest drops about every second touch of this sheet, so the places count, not the touches.
-            taken = places - sum(1 for node in snap["nodes"] if PANORAMA_FREE.search(node.get("path", "")) and node.get("text"))
+            places, taken = self.panorama_places(snap, buttons)
             need(state["picked"] <= taken <= state["picked"] + 1, "panorama_place_was_emptied")
             state["picked"] = taken
             if taken == places:
@@ -1368,13 +1371,13 @@ class ActualRun:
             if index < len(tiles) and self.route_touch(snap, tiles[index], "qa_mv_panorama_same", {"tile": index, "taken": taken}):
                 state["at"] = time.monotonic()
             return None
-        self.wait(attempt, 420, "panorama_same_step_unavailable")
+        self.wait(attempt, 900, "panorama_same_step_unavailable")
         self.dress_guest(outfit_touches=3)  # Choosing the same outfit again changes nothing.
         return state["picked"]
 
     def open_panorama(self, same=False):
         """360 LIVE from the Idols page: the four guests, then idols until the song has its members, then watch."""
-        state, seen = {"picked": 0, "at": 0.0, "decided": False}, []
+        state, seen = {"at": 0.0}, []
         names = [] if same else [name for _, name in GUEST_TILE_STEPS[:4]]
         def attempt():
             snap = self.route_snapshot()
@@ -1395,35 +1398,30 @@ class ActualRun:
                 return True
             tiles = sorted((b for b in buttons if PANORAMA_CELL_PATH.search(b["path"])),
                            key=lambda b: (round(b["bounds"][1]), b["bounds"][0]))
-            if tiles and state["picked"] < len(names):
-                name = names[state["picked"]]
-                named = [b for b in tiles if name in b["label"] and b["bounds"][3] < snap["screen"]["height"] * 0.95]
-                if not named:
-                    self.unity_list_swipe(snap, tiles, 1)
-                    state["at"] = time.monotonic()
-                elif touch(named[0], "qa_mv_panorama_guest", {"name": name}):
-                    state["picked"] += 1
-                return None
             if not tiles:
                 ahead = next((b for b in buttons if PANORAMA_NEXT.search(b["path"])), None)
                 touch(ahead, "qa_mv_panorama_next", {"path": ahead["path"].rsplit("/", 1)[-1]} if ahead else None)
                 return None
-            execute = next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None)
-            if execute is not None and not state["decided"]:
-                state["decided"] = touch(execute, "qa_mv_panorama_decided", {"members": state["picked"]})
+            places, taken = self.panorama_places(snap, buttons)
+            if taken == places:
+                touch(next((b for b in buttons if PANORAMA_EXECUTE.search(b["path"])), None), "qa_mv_panorama_decided", {"members": taken})
+            elif taken < len(names):
+                name = names[taken]
+                named = [b for b in tiles if name in b["label"] and b["bounds"][3] < snap["screen"]["height"] * 0.95]
+                if not named:
+                    self.unity_list_swipe(snap, tiles, 1)
+                    state["at"] = time.monotonic()
+                else:
+                    touch(named[0], "qa_mv_panorama_guest", {"name": name, "taken": taken})
             else:  # The song has more members than there are guests.
-                state["decided"] = False
-                if same:
-                    return None  # Every place is taken: only decide again.
                 idols = [b for b in tiles if not any(name in b["label"] for name in names)]
-                index = state["picked"] - len(names)
-                if index < len(idols) and touch(idols[index], "qa_mv_panorama_idol", {"index": index}):
-                    state["picked"] += 1
+                index = taken - len(names)
+                touch(idols[index] if index < len(idols) else None, "qa_mv_panorama_idol", {"index": index, "taken": taken})
             return None
         self.route(PANORAMA_LABEL, r"Panorama", arrived=lambda snap: not any(b["path"].endswith(IDOLS_PHOTOGRAPHY) for b in self.ui.buttons(snap)))
         if same:
-            state["picked"] = self.pick_same_in_panorama()
-        self.wait(attempt, 420, "panorama_step_unavailable")
+            self.pick_same_in_panorama()
+        self.wait(attempt, 900, "panorama_step_unavailable")
         for _ in range(18):  # The scene loads its models; there is no observer for it.
             snap = self.explorer._snapshot()
             if snap.get("ok") is True and not self.handle_dialog(snap):
