@@ -321,9 +321,9 @@ inline void queue_publish(){
     auto append=[&](const char* format,auto... values){if(at>=sizeof(next))return;const int n=snprintf(next+at,sizeof(next)-at,format,values...);if(n<0||static_cast<size_t>(n)>=sizeof(next)-at){at=sizeof(next);return;}at+=static_cast<size_t>(n);};
     pthread_mutex_lock(&control_mutex);const bool command_pending=queue_pause_pending||queue_request.kind!=QueueCommandKind::none;pthread_mutex_unlock(&control_mutex);
     char add_error[96]{};const bool can_add=queue_cached_add(add_error,sizeof add_error);
-    append("{\"schema\":1,\"available\":%s,\"command_pending\":%s,\"error_code\":\"%s\",\"last_added_job_id\":\"%s\",\"running\":%s,\"paused\":%s,\"phase\":\"%s\",\"capacity\":8,\"current_job_id\":\"%s\",\"replay_available\":%s,\"can_run\":%s,\"can_add\":%s,\"add_error\":\"%s\",\"storage_stage\":\"%s\",\"storage_errno\":%d,\"jobs\":[",
+    append("{\"schema\":1,\"available\":%s,\"command_pending\":%s,\"error_code\":\"%s\",\"last_added_job_id\":\"%s\",\"running\":%s,\"paused\":%s,\"phase\":\"%s\",\"capacity\":%zu,\"current_job_id\":\"%s\",\"replay_available\":%s,\"can_run\":%s,\"can_add\":%s,\"add_error\":\"%s\",\"storage_stage\":\"%s\",\"storage_errno\":%d,\"jobs\":[",
         queue_available?"true":"false",command_pending?"true":"false",queue_error,queue_last_added,
-        queue_running?"true":"false",queue_paused?"true":"false",queue_phase,queue_active_id,queue_replay_available?"true":"false",queue_can_run?"true":"false",can_add?"true":"false",add_error,queue_store().storage_stage(),queue_store().storage_errno());
+        queue_running?"true":"false",queue_paused?"true":"false",queue_phase,queue_model::max_jobs,queue_active_id,queue_replay_available?"true":"false",queue_can_run?"true":"false",can_add?"true":"false",add_error,queue_store().storage_stage(),queue_store().storage_errno());
     for(size_t i=0;i<queue_store().count();++i){const auto* queued=queue_store().at(i);if(!queued)continue;
         append("%s{\"job_id\":\"%s\",\"output_id\":\"%s\",\"timeline\":\"%s\",\"actor_count\":%u,\"width\":%u,\"height\":%u,\"source_width\":%u,\"source_height\":%u,\"fps_num\":%u,\"video_codec\":%u,\"video_bitrate\":%u,\"output_mode\":\"%s\",\"state\":\"%s\",\"error_code\":\"%s\"}",
             i?",":"",queued->id,queued->output_id,queued->descriptor.timeline_asset,queued->descriptor.actor_count,

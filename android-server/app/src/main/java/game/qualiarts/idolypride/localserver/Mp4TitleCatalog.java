@@ -53,7 +53,7 @@ final class Mp4TitleCatalog {
         try {
             JSONObject copy = new JSONObject(snapshot.toString()); JSONArray jobs = copy.optJSONArray("jobs");
             if (jobs == null) return copy;
-            for (int index = 0; index < Math.min(8, jobs.length()); index++) {
+            for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
                 JSONObject job = jobs.optJSONObject(index); if (job == null) continue;
                 job.put("title_localizations", localizations(job.optString("timeline")));
             }

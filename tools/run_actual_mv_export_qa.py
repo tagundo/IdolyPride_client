@@ -19,6 +19,7 @@ import json
 import math
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -2433,6 +2434,18 @@ class ActualRun:
         need(actual == expected, "completed_movie_lost_after_picker_cancel")
         self.report["save_cancel_preserved_source_and_button"] = True
 
+    def gallery_copy(self, expected):
+        """The finished video is in the gallery's folder, named after its song, without a tap."""
+        def copied():
+            listing = self.device.adb("shell", "sha256sum /sdcard/Movies/IdolyPride/*.mp4", check=False)
+            rows = [row.split(maxsplit=1) for row in listing.splitlines()]
+            return [PurePosixPath(row[1]).name for row in rows if len(row) == 2 and row[0] == expected] or None
+        names = self.wait(copied, 90, "gallery_copy_not_observed")
+        need(len(names) == 1, "gallery_copy_not_unique")
+        need(re.fullmatch(r"\S.* [0-9]+x[0-9]+ (30|60|120)fps\.mp4", names[0]), "gallery_copy_not_named_after_song")
+        self.report["gallery_copy_verified"] = {"filename": names[0], "sha256": expected, "location": "Movies/IdolyPride"}
+        self.record("gallery_copy_and_hash_verified")
+
     def save_completed(self, path, expected, identifier):
         self.device.press_resource("mp4_save")
         def save_control():
@@ -2448,16 +2461,16 @@ class ActualRun:
         button = self.wait(save_control, 40, "actual_documentsui_save_control_unavailable")
         self.device.screenshot("actual-save-picker-confirm")
         self.device.touch(button)
-        filename = "IdolyPride-MV-" + identifier + ".mp4"
+        filename = self.report["gallery_copy_verified"]["filename"]
         # The picker chooses the default public Downloads location on this
-        # fresh emulator. The exact completed ID bounds the file readback.
+        # fresh emulator and suggests the name of the gallery copy.
         def saved():
             output = self.device.adb("shell", "find", "/sdcard/Download", "-maxdepth", "1", "-type", "f",
-                "-name", filename, check=False).splitlines()
+                "-name", shlex.quote(filename), check=False).splitlines()
             if not output:
                 return None
             need(output == ["/sdcard/Download/" + filename], "public_saved_movie_path_differs")
-            actual = reported_digest(self.device.adb("shell", "sha256sum", output[0]), "saved_movie_digest_unavailable")
+            actual = reported_digest(self.device.adb("shell", "sha256sum", shlex.quote(output[0])), "saved_movie_digest_unavailable")
             need(actual == expected, "public_saved_movie_hash_differs")
             return output[0]
         self.wait(saved, 120, "public_saved_movie_not_verified")
@@ -2517,6 +2530,7 @@ class ActualRun:
                 self.report["status"] = "PASS_EXPORT_STARTED_ONLY"
                 return True
             path, digest = self.retrieve_and_decode(final, "direct")
+            self.gallery_copy(digest)
             saved = self.save_steps(path, digest, final["native"]["export_id"])
             self.report["direct_playing_source_export_and_restore_verified"] = True
             if self.args.queue_replay:

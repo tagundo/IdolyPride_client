@@ -28,8 +28,10 @@ inline void operator delete(void*,idoly_mp4_queue_placement::Address)noexcept{}
 #include "mp4_output_policy.hpp"
 
 namespace idoly_mp4_queue {
-constexpr size_t max_jobs=8, max_actors=32, max_assets=16, name_capacity=193;
-constexpr size_t max_wire_bytes=1024*1024, header_bytes=104;
+// The hosts read the whole list from a 16 KiB status text, which holds 24 jobs
+// with names of any length.
+constexpr size_t max_jobs=24, max_actors=32, max_assets=16, name_capacity=193;
+constexpr size_t max_wire_bytes=3*1024*1024, header_bytes=104;
 enum class State : uint32_t { pending=1,running=2,paused=3,completed=4,failed=5,cancelled=6,interrupted=7 };
 enum class Error { ok,not_open,invalid_argument,invalid_descriptor,invalid_options,full,not_found,
     invalid_state,busy,random_failed,unsafe_storage,changed_storage,corrupt,profile_mismatch,io,durability_uncertain };

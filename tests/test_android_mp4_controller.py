@@ -385,6 +385,7 @@ def test_diagnostics_copies_only_bounded_public_state_without_private_payloads(t
     fixture.write_text(r'''
 import java.util.*;import java.lang.ref.WeakReference;
 public class DiagnosticsHarness {
+ static final class Mp4QueueUiState {static final int CAPACITY=24;}
  static boolean configured=true,initialized=true,resumed,gameFocused,stopped=true,foregroundSelectionReady=true,saving;
  static String pendingSaveId;
  static class Activity {boolean isDestroyed(){return false;}boolean isFinishing(){return false;}}
@@ -463,22 +464,22 @@ public class DiagnosticsHarness {
   need(result.map.get("source_width").equals(4095L)&&result.map.get("source_height").equals(2457L),"idle source geometry survives");
   need(result.map.get("video_bitrate").equals(17250000L)&&result.map.get("fps_num").equals(60L),"actual encoder scalars survive");
   need(result.map.get("capture_acks").equals(0L)&&result.map.get("frames").equals(9007199254740991L),"numeric fields bounded");
-  need(result.map.get("queue_job_count").equals(8)&&result.map.get("queue_paused").equals(true),"queue count bounded without job contents");
+  need(result.map.get("queue_job_count").equals(24)&&result.map.get("queue_paused").equals(true),"queue count bounded without job contents");
   need(result.map.get("queue_error_code").equals("queue_install_new_failed")
    &&result.map.get("queue_storage_stage").equals("install_new")&&result.map.get("queue_storage_errno").equals(1L),"queue storage stage and errno survive without paths");
   JSONArray detailedJobs=new JSONArray().put(new JSONObject().put("state","failed")
    .put("error_code","fresh_audio_source_mixer_unsupported").put("job_id","secret-id").put("path","/private/video")
    .put("output_mode","custom").put("width",1280L).put("height",720L).put("source_width",4096L).put("source_height",3690L)
    .put("fps_num",60L).put("video_codec",1L).put("video_bitrate",7740000L));
-  for(int i=1;i<12;i++)detailedJobs.put(new JSONObject().put("state","/private/state").put("error_code","../private/error"));
+  for(int i=1;i<30;i++)detailedJobs.put(new JSONObject().put("state","/private/state").put("error_code","../private/error"));
   queue.put("phase","failed").put("jobs",detailedJobs);
   JSONObject detail=diagnostics();JSONArray states=detail.optJSONArray("queue_job_states");
-  need(detail.map.get("queue_phase").equals("failed")&&states.length()==8,"queue stage and at most eight job observations survive");
+  need(detail.map.get("queue_phase").equals("failed")&&states.length()==24,"queue stage and no more observations than the list has places survive");
   JSONObject failedJob=states.optJSONObject(0);
   need(failedJob.length()==3&&failedJob.map.get("position").equals(0)&&failedJob.map.get("state").equals("failed")
    &&failedJob.map.get("error_code").equals("fresh_audio_source_mixer_unsupported"),"actual per-job failure survives without identity or path");
   JSONArray jobOptions=detail.optJSONArray("queue_job_options");JSONObject firstOptions=jobOptions.optJSONObject(0);
-  need(jobOptions.length()==8&&firstOptions.length()==9&&firstOptions.map.get("output_mode").equals("custom")
+  need(jobOptions.length()==24&&firstOptions.length()==9&&firstOptions.map.get("output_mode").equals("custom")
    &&firstOptions.map.get("width").equals(1280L)&&firstOptions.map.get("height").equals(720L)
    &&firstOptions.map.get("source_width").equals(4096L)&&firstOptions.map.get("video_bitrate").equals(7740000L)
    &&!firstOptions.map.containsKey("job_id"),"each job's requested export size survives without identity");
@@ -564,6 +565,7 @@ def test_status_keeps_queue_handoffs_distinct_from_idle_or_previous_completion(t
     harness = tmp_path / "QueueStatusHarness.java"
     harness.write_text(r'''import java.io.IOException;import java.util.*;
 public final class QueueStatusHarness {
+ static final class Mp4QueueUiState {static final int CAPACITY=24;}
  static boolean configured=true,saving,pendingQueueRun,mvReady,mvSelected,completedOutput;static int[] pending;static int readyCalls;
  static JSONObject last=new JSONObject(),lastQueue=new JSONObject();
  static final class JSONObject {

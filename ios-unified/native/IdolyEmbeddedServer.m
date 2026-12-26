@@ -1065,9 +1065,9 @@ static NSDictionary *mp4QueueStatus(void) {
     id decoded = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL] : nil;
     NSDictionary *raw = [decoded isKindOfClass:NSDictionary.class] ? decoded : nil;
     NSDictionary *invalid = @{@"schema":@1,@"available":@NO,@"can_run":@NO,@"can_add":@NO,@"command_pending":@NO,@"running":@NO,@"paused":@NO,
-        @"phase":@"unavailable",@"error_code":@"mp4_queue_unavailable",@"capacity":@8,@"jobs":@[],@"session":mp4ShownStatus()};
-    if (!mp4Choice(raw[@"schema"],@[@1]) || ![raw[@"jobs"] isKindOfClass:NSArray.class] || [raw[@"jobs"] count] > 8) return invalid;
-    NSMutableDictionary *status = [@{@"schema":@1,@"capacity":@8,@"session":mp4ShownStatus()} mutableCopy];
+        @"phase":@"unavailable",@"error_code":@"mp4_queue_unavailable",@"capacity":@24,@"jobs":@[],@"session":mp4ShownStatus()};
+    if (!mp4Choice(raw[@"schema"],@[@1]) || ![raw[@"jobs"] isKindOfClass:NSArray.class] || [raw[@"jobs"] count] > 24) return invalid;
+    NSMutableDictionary *status = [@{@"schema":@1,@"capacity":@24,@"session":mp4ShownStatus()} mutableCopy];
     for (NSString *key in @[@"available",@"can_run",@"command_pending",@"running",@"paused"]) {
         id value = raw[key];
         if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()) return invalid;
@@ -1266,7 +1266,7 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
     BOOL deleteCompleted = [action isEqual:@"mp4_queue_remove"] && object.count == 4 && mp4Identifier(object[@"job_id"])
         && [deleteOutput isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)deleteOutput) == CFBooleanGetTypeID()
         && [deleteOutput isEqual:@YES];
-    BOOL move = [action isEqual:@"mp4_queue_move"] && object.count == 4 && mp4Identifier(object[@"job_id"]) && mp4Integer(object[@"position"],7);
+    BOOL move = [action isEqual:@"mp4_queue_move"] && object.count == 4 && mp4Identifier(object[@"job_id"]) && mp4Integer(object[@"position"],23);
     BOOL valid = identifier && CFGetTypeID((__bridge CFTypeRef)identifier) != CFBooleanGetTypeID()
         && identifier.longLongValue >= 1 && identifier.longLongValue <= INT32_MAX && identifier.doubleValue == identifier.longLongValue
         && (preset || optionsRead || optionsSave || filesOption || completedStatus || noFields || jobAction || deleteCompleted || move);

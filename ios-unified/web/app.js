@@ -642,6 +642,7 @@
     "MP4 설정을 저장하지 못했습니다. 값을 바꾸면 다시 저장합니다.":"MP4設定を保存できませんでした。値を変更すると再試行します。",
     "MP4 설정을 불러오지 못했습니다.":"MP4設定を読み込めませんでした。","MP4 설정 확인 중…":"MP4設定を確認中…"
   });
+  const MP4_QUEUE_CAPACITY = 24;
   const MP4_OPTION_DEFAULTS = Object.freeze({schema:1,fps:60,video_codec:1,bitrate_mode:"recommended",video_bitrate:16000000,resolution_mode:"current",width:1920,height:1080});
   Object.assign(UI_TRANSLATIONS.en, {
     "보관된 영상":"Saved exports", "보관된 영상을 불러오는 중…":"Loading saved exports…",
@@ -692,7 +693,7 @@
     if (action === "mp4_completed_status") return exact(payload,[]) || (exact(payload,["offset"]) && integer(payload.offset) && payload.offset <= 65536 && payload.offset % 32 === 0);
     if (["mp4_queue_cancel","mp4_queue_retry"].includes(action)) return exact(payload,["job_id"]) && mp4ID(payload.job_id);
     if (action === "mp4_queue_remove") return mp4ID(payload.job_id) && (exact(payload,["job_id"]) || (exact(payload,["job_id","delete_output"]) && payload.delete_output === true));
-    if (action === "mp4_queue_move") return exact(payload,["job_id","position"]) && mp4ID(payload.job_id) && integer(payload.position) && payload.position <= 7;
+    if (action === "mp4_queue_move") return exact(payload,["job_id","position"]) && mp4ID(payload.job_id) && integer(payload.position) && payload.position < MP4_QUEUE_CAPACITY;
     if (action === "mp4_save") return exact(payload,[]) || (exact(payload,["job_id"]) && mp4ID(payload.job_id))
       || (exact(payload,["export_id"]) && mp4ID(payload.export_id));
     if (["mp4_status","mp4_pause","mp4_resume","mp4_cancel","mp4_save"].includes(action)) return exact(payload, []);
@@ -1214,12 +1215,12 @@
       const q = mp4QueueStatus, jobs = q.jobs, pending = jobs.filter(job => job.state === "pending").length;
       const locked = mp4QueuePending || q.command_pending === true || launchFlushing;
       const paused = q.phase === "paused";
-      text("mp4-queue-summary",jobs.length ? t(paused ? "큐 일시 정지" : q.running ? "큐 실행 중" : "작업 목록")+" · "+jobs.length+" / 8" : t("등록한 작업이 없습니다."),false);
+      text("mp4-queue-summary",jobs.length ? t(paused ? "큐 일시 정지" : q.running ? "큐 실행 중" : "작업 목록")+" · "+jobs.length+" / "+MP4_QUEUE_CAPACITY : t("등록한 작업이 없습니다."),false);
       text("mp4-queue-feedback",mp4QueueFeedback ? t(mp4QueueFeedback) : q.error_code && q.error_code !== "none" ? plain(q.error_code,128)
         : q.can_add === false && q.add_error && q.add_error !== "none" ? plain(q.add_error,128) : "",false);
       const canAdd = Object.prototype.hasOwnProperty.call(q,"can_add") ? q.can_add === true : mp4Status.ready === true;
       const exportOwnsSource = ["preparing_audio","rendering","finishing","cancelling","pausing","paused"].includes(mp4Status.phase);
-      el("mp4-enqueue").disabled = !mp4OptionsLoaded || Boolean(mp4DraftOptions().error) || locked || mp4Mutating || exportOwnsSource || q.available !== true || q.running === true || jobs.length >= 8 || !canAdd;
+      el("mp4-enqueue").disabled = !mp4OptionsLoaded || Boolean(mp4DraftOptions().error) || locked || mp4Mutating || exportOwnsSource || q.available !== true || q.running === true || jobs.length >= MP4_QUEUE_CAPACITY || !canAdd;
       el("mp4-queue-run").disabled = locked || q.available !== true || q.can_run !== true || q.running === true || !pending;
       el("mp4-queue-pause").hidden = q.running !== true || paused;
       el("mp4-queue-pause").disabled = locked;
@@ -1277,7 +1278,7 @@
         if (!visible || disposed || visibility !== visibilityVersion) return;
         if (action !== "save") {
           const states = ["pending","running","paused","completed","failed","cancelled","interrupted"];
-          if (!object(result) || !Array.isArray(result.jobs) || result.jobs.length > 8 || result.jobs.some(job => !object(job) || !/^[0-9a-f]{32}$/.test(job.job_id) || !states.includes(job.state))) throw new Error("mp4_unavailable");
+          if (!object(result) || !Array.isArray(result.jobs) || result.jobs.length > MP4_QUEUE_CAPACITY || result.jobs.some(job => !object(job) || !/^[0-9a-f]{32}$/.test(job.job_id) || !states.includes(job.state))) throw new Error("mp4_unavailable");
           mp4QueueStatus = result;
         }
         mp4QueueFeedback = "";

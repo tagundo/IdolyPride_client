@@ -376,7 +376,7 @@ public final class UnifiedMP4Export {
             result.put("queue_available", queueConfigured && queue.optBoolean("available"))
                     .put("queue_running", queue.optBoolean("running"))
                     .put("queue_paused", queue.optBoolean("paused"))
-                    .put("queue_job_count", jobs == null ? 0 : Math.min(8, jobs.length()))
+                    .put("queue_job_count", jobs == null ? 0 : Math.min(Mp4QueueUiState.CAPACITY, jobs.length()))
                     .put("queue_can_add", Boolean.TRUE.equals(queue.opt("can_add")));
             String addError = queue.optString("add_error", "unknown");
             result.put("queue_add_error", addError.matches("[A-Za-z0-9_]{1,96}") ? addError : "unknown");
@@ -385,7 +385,7 @@ public final class UnifiedMP4Export {
             String queuePhase = queue.optString("phase", "unknown");
             result.put("queue_phase", queuePhase.matches("[A-Za-z0-9_]{1,96}") ? queuePhase : "unknown");
             JSONArray jobStates = new JSONArray(), jobOptions = new JSONArray();
-            for (int index = 0; jobs != null && index < Math.min(8, jobs.length()); index++) {
+            for (int index = 0; jobs != null && index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
                 JSONObject job = jobs.optJSONObject(index);
                 if (job == null) continue;
                 String stateCode = job.optString("state", "unknown");
@@ -932,7 +932,7 @@ public final class UnifiedMP4Export {
         String output = last.optString("export_id", ""), current = lastQueue.optString("current_job_id", "");
         JSONArray jobs = lastQueue.optJSONArray("jobs");
         if (output.isEmpty() || current.isEmpty() || jobs == null) return false;
-        for (int index = 0; index < Math.min(8, jobs.length()); index++) {
+        for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
             JSONObject job = jobs.optJSONObject(index);
             if (job != null && current.equals(job.optString("job_id"))) return output.equals(job.optString("output_id"));
         }
@@ -1015,7 +1015,7 @@ public final class UnifiedMP4Export {
                 if (!configured) return context.getString(R.string.mp4_unavailable);
                 JSONArray queued = lastQueue.optJSONArray("jobs");
                 if (lastQueue.optBoolean("can_run") && queued != null)
-                    for (int index = 0; index < Math.min(8, queued.length()); index++) {
+                    for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, queued.length()); index++) {
                         JSONObject item = queued.optJSONObject(index);
                         if (item != null && item.optString("state").equals("pending"))
                             return context.getString(R.string.mp4_queue_ready);
@@ -1103,7 +1103,7 @@ public final class UnifiedMP4Export {
             SaveTarget target = sessionSaveTarget(); registry.remember(target.root, target.outputId, target.jobId);
         } catch (IOException | RuntimeException unavailable) { /* A transient session is never a completed bookmark. */ }
         JSONArray jobs = lastQueue.optJSONArray("jobs");
-        if (jobs != null) for (int index = 0; index < Math.min(8, jobs.length()); index++) {
+        if (jobs != null) for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
             JSONObject job = jobs.optJSONObject(index);
             if (job == null || !"completed".equals(job.optString("state"))) continue;
             try {
@@ -1121,7 +1121,7 @@ public final class UnifiedMP4Export {
             names.note(last.optString("export_id"), titleCatalog.title(last.optString("timeline"), language(context)),
                     last.optLong("width"), last.optLong("height"), last.optLong("fps_num"), gallerySaveEnabled(context));
         JSONArray jobs = lastQueue.optJSONArray("jobs");
-        if (jobs != null) for (int index = 0; index < Math.min(8, jobs.length()); index++) {
+        if (jobs != null) for (int index = 0; index < Math.min(Mp4QueueUiState.CAPACITY, jobs.length()); index++) {
             JSONObject job = jobs.optJSONObject(index);
             if (job != null && "completed".equals(job.optString("state")))
                 names.note(job.optString("output_id"), titleCatalog.title(job.optString("timeline"), language(context)),
