@@ -281,7 +281,11 @@ inline Result fresh_prepare_start(){
     if(player&&presenter&&identity&&selection.selected(player,queue_descriptor_work)==Result::ok)
         (void)replay.observe(presenter,player,queue_descriptor_work,identity);
     if(!fresh_immediate_started){
-        const Result selected=player&&identity?selection.selected(player,queue_descriptor_work):Result::waiting;
+        Result selected=player&&identity?selection.selected(player,queue_descriptor_work):Result::waiting;
+        // The selection only knows the camera of the 360 LIVE menu, without its
+        // turn. The one to export is what the owner looks at now.
+        if(selected==Result::ok&&queue_descriptor_work.photo.source_kind==2
+            &&!(queue_panorama_camera&&queue_panorama_camera(presenter,queue_descriptor_work.photo.camera)))selected=Result::waiting;
         if(selected!=Result::ok){
             const uint64_t now=milliseconds();if(!fresh_immediate_wait_started)fresh_immediate_wait_started=now;
             if(selected!=Result::waiting||(now>=fresh_immediate_wait_started&&now-fresh_immediate_wait_started>15000)){

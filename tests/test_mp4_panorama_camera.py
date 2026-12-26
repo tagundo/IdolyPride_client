@@ -1,5 +1,6 @@
 """Read and set the camera of a 360 LIVE with the real header and a small model of the original's cameras."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -99,3 +100,39 @@ def test_the_exported_scene_shows_the_owners_camera(tmp_path):
     subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "client-presentation/native",
                     source, "-o", program], check=True, capture_output=True, text=True, timeout=60)
     subprocess.run([program], check=True, timeout=20)
+
+
+def test_an_export_that_starts_at_once_takes_the_camera_on_the_screen(tmp_path):
+    """The selection only has the camera of the menu, whose turn is zero: the stage was behind it."""
+    compiler = shutil.which("g++") or shutil.which("clang++")
+    if not compiler:
+        pytest.skip("C++ compiler unavailable")
+    runtime = (ROOT / "client-presentation/native/mp4_queue_runtime.hpp").read_text()
+    start = runtime[runtime.index("inline Result fresh_prepare_start(){"):]
+    choose = re.search(r"        Result selected=player&&identity\?.*?selected=Result::waiting;\n", start, re.S)[0]
+    assert start.index(choose) < start.index("replay.begin(queue_descriptor_work")
+    source = tmp_path / "start.cpp"
+    source.write_text('''#include <cassert>
+enum class Result{ok,waiting};
+struct Camera{int type=1;float rotation[3]{};};
+struct Descriptor{struct{int source_kind=0;Camera camera;}photo;}queue_descriptor_work;
+int kind=2;bool readable=true;
+struct{Result selected(void*,Descriptor&d){d={};d.photo.source_kind=kind;return Result::ok;}}selection;
+bool read(void*presenter,Camera&camera){assert(presenter);if(readable)camera.rotation[1]=180;return readable;}
+bool(*queue_panorama_camera)(void*,Camera&)=read;
+Result choose(void*player,void*presenter,bool identity){
+''' + choose + '''        return selected;
+}
+int main(){
+    int scene=0;
+    assert(choose(&scene,&scene,true)==Result::ok&&queue_descriptor_work.photo.camera.rotation[1]==180);
+    readable=false;assert(choose(&scene,&scene,true)==Result::waiting);
+    queue_panorama_camera=nullptr;assert(choose(&scene,&scene,true)==Result::waiting);
+    kind=1;assert(choose(&scene,&scene,true)==Result::ok&&queue_descriptor_work.photo.camera.rotation[1]==0);
+    assert(choose(&scene,&scene,false)==Result::waiting);
+}
+''')
+    binary = tmp_path / "start"
+    built = subprocess.run([compiler, "-std=c++17", "-Wall", "-Werror", str(source), "-o", str(binary)], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    subprocess.run([str(binary)], check=True)
