@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #import "IdolyMP4Files.h"
+#include <errno.h>
+#include <stdio.h>
+#include <unistd.h>
 
 static NSString *const IDMP4NamesKey=@"IdolyMP4Names.v1",*const IDMP4KeepKey=@"IdolyMP4FilesCopy.v1";
 static NSString *const IDMP4CopyWanted=@"?";
@@ -90,6 +93,13 @@ static NSString *IDMP4FileName(NSString *exportID,NSString *language) {
     if([row[@"fps_num"]unsignedIntValue])[name appendFormat:@" %@fps",row[@"fps_num"]];
     return [name stringByAppendingString:@".mp4"];
 }
+// Never replaces a file. Cocoa would write Hangul letter by letter, which other
+// systems then show that way, so the name goes to the file system as it is.
+static BOOL IDMP4Rename(NSURL *from,NSURL *folder,NSString *name) {
+    const char *target=[folder.path stringByAppendingPathComponent:name].precomposedStringWithCanonicalMapping.UTF8String;
+    if(renamex_np(from.fileSystemRepresentation,target,RENAME_EXCL)==0)return YES;
+    return errno==ENOTSUP&&access(target,F_OK)!=0&&rename(from.fileSystemRepresentation,target)==0;
+}
 NSString *IDMP4FilesCopy(NSString *exportID,NSURL *source,NSURL *folder,NSString *language) {
     NSString *name=IDMP4FileName(exportID,language)?:[exportID stringByAppendingString:@".mp4"];
     NSFileManager *files=NSFileManager.defaultManager;
@@ -103,8 +113,7 @@ NSString *IDMP4FilesCopy(NSString *exportID,NSURL *source,NSURL *folder,NSString
     good=good&&expected&&[made isEqual:expected];
     for(NSUInteger number=1;good&&number<100;++number) {
         NSString *shown=number==1?name:[NSString stringWithFormat:@"%@ (%lu).mp4",name.stringByDeletingPathExtension,(unsigned long)number];
-        // Moving refuses a name that is taken, so nothing in the folder is replaced.
-        if(![files moveItemAtURL:partial toURL:[folder URLByAppendingPathComponent:shown] error:NULL])continue;
+        if(!IDMP4Rename(partial,folder,shown))continue;
         NSMutableDictionary *row=[IDMP4Row(exportID)mutableCopy];
         if(row){row[@"copy"]=shown;IDMP4SaveRow(row);}
         return shown;
@@ -113,8 +122,10 @@ NSString *IDMP4FilesCopy(NSString *exportID,NSURL *source,NSURL *folder,NSString
 }
 NSURL *IDMP4FilesNamed(NSString *exportID,NSURL *source,NSURL *folder,NSString *language) {
     NSString *name=IDMP4FileName(exportID,language);if(!name)return source;
-    NSFileManager *files=NSFileManager.defaultManager;NSURL *named=[folder URLByAppendingPathComponent:name];
+    NSFileManager *files=NSFileManager.defaultManager;NSURL *partial=[folder URLByAppendingPathComponent:@".partial"];
     [files removeItemAtURL:folder error:NULL]; // Only the copy made for the sheet before this one.
-    return [files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]
-        &&[files copyItemAtURL:source toURL:named error:NULL]?named:source;
+    if(![files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]
+            ||![files copyItemAtURL:source toURL:partial error:NULL]||!IDMP4Rename(partial,folder,name))return source;
+    NSString *path=[folder.path stringByAppendingPathComponent:name].precomposedStringWithCanonicalMapping;
+    return [NSURL fileURLWithFileSystemRepresentation:path.UTF8String isDirectory:NO relativeToURL:nil];
 }

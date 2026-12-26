@@ -1,4 +1,5 @@
 """Names and Files-app copies of finished MP4s, on Apple's Foundation and a real file system."""
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -39,6 +40,8 @@ int main(int argc,char **argv){@autoreleasepool{
  assert(IDMP4FilesCopy(one,[root URLByAppendingPathComponent:@"missing.mp4"],folder,@"ko")==nil&&[files contentsOfDirectoryAtPath:folder.path error:NULL].count==3);
  NSURL *share=[root URLByAppendingPathComponent:@"share" isDirectory:YES];
  for(NSString *identifier in @[one,old])assert([IDMP4FilesNamed(identifier,source,share,@"ja").lastPathComponent isEqual:@"歌 1920x1080 60fps.mp4"]);
+ NSURL *korean=IDMP4FilesNamed(one,source,share,@"ko");
+ assert([korean.lastPathComponent isEqual:@"노래 1920x1080 60fps.mp4"]&&[[NSString stringWithContentsOfURL:korean encoding:NSUTF8StringEncoding error:NULL]isEqual:@"video"]);
  assert([files contentsOfDirectoryAtPath:share.path error:NULL].count==1&&[files fileExistsAtPath:source.path]);
  assert([IDMP4FilesNamed(@"44444444444444444444444444444444",source,share,@"ja")isEqual:source]);
  IDMP4FilesSetWanted(NO);assert(!IDMP4FilesWanted());IDMP4FilesSetWanted(YES);assert(IDMP4FilesWanted());
@@ -66,3 +69,6 @@ def test_finished_videos_get_their_song_as_a_name_and_one_copy(tmp_path):
     ran = subprocess.run([str(output), str(tmp_path / "root")], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert ran.stdout.strip() == "PASS"
+    # Whole syllables on the disk, as a computer or an Android phone shows them.
+    assert sorted(os.listdir(tmp_path / "root/MP4")) == sorted([
+        "노래 1920x1080 60fps.mp4", "노래 1920x1080 60fps (2).mp4", "歌 1920x1080 60fps.mp4"])
