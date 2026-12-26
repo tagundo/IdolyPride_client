@@ -34,6 +34,7 @@ CASTS = {
 CASTS.update({name + "-start": [*CASTS[name], "--start-only"] for name in ("panorama", "panorama-dolly", "panorama-stage")})
 CASTS.update({f"panorama-{name.lower()}-start": [*CASTS["panorama"], "--panorama-camera", name, "--start-only"]
               for name in ("Drone", "Oshi")})
+CASTS["panorama-queue"] = [*CASTS["panorama-stage-start"], "--queue-first"]
 CASTS["panorama-cancel"] = [*CASTS["panorama-start"], "--cancel-started"]
 
 

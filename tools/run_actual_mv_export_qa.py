@@ -2274,6 +2274,8 @@ class ActualRun:
         self.disable_orientation_wait("true")
         self.device.scroll_to_top()
         time.sleep(15)  # The client reads the setting every few seconds.
+        if getattr(self.args, "queue_first", False):
+            return self.enqueue_and_start()
         self.configure_options()
         self.device.press_resource("mp4_queue_immediate")
         self.record("normal_direct_export_button_pressed")
@@ -2296,6 +2298,7 @@ class ActualRun:
         need(self.device.android_control(labels("mp4_queue_run"), cls="android.widget.Button", scroll=False)
              is not None, "server_menu_lost_after_enqueue")
         self.record("current_mv_queued_without_hiding_menu", queued)
+        self.device.screenshot("queued-mv")
         self.report["queue_entry_verified_without_menu_handoff"] = True
         self.device.press_resource("mp4_queue_run")
         self.record("normal_queue_export_button_pressed")
@@ -2825,6 +2828,7 @@ def main():
                         help="QA ONLY: play on a guest that already has the app and its downloads; the app is installed "
                              "over the old one. For finding faults, never the check of a release")
     parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 90 frames; they are kept without an index")
+    parser.add_argument("--queue-first", action="store_true", help="add the MV to the list and run that, instead of the immediate export")
     parser.add_argument("--cancel-started", action="store_true", help="with --start-only: then cancel, and wait for the MV that was open before")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")

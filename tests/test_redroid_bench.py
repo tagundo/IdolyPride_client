@@ -101,6 +101,7 @@ def test_the_workflow_offers_the_casts_and_stays_an_ordinary_check_without_them(
     command = next(s["run"] for s in workflow["jobs"]["actual-game-redroid"]["steps"] if s.get("id") == "game")
     assert all(name in command for name in bench.CASTS) and "*-start) SETUP+=(--start-only)" in command
     assert "*-cancel) SETUP+=(--start-only --cancel-started)" in command and {"--start-only", "--cancel-started"} <= set(bench.CASTS["panorama-cancel"])
+    assert "*-queue) SETUP+=(--start-only --queue-first)" in command and {"--start-only", "--queue-first", "Stage"} <= set(bench.CASTS["panorama-queue"])
     assert "--start-only" in bench.options("panorama-dolly-start", "d") and "Dolly" in bench.options("panorama-dolly-start", "d")
 
 

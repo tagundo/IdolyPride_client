@@ -633,6 +633,21 @@ def test_direct_export_returns_the_acquired_checkpoint_to_the_later_save_and_rep
     qa.validate_restored(acquired, actual)
 
 
+@pytest.mark.parametrize("queue_first", [False, True])
+def test_the_export_starts_at_once_or_from_the_list(tmp_path, monkeypatch, queue_first):
+    run = qa.ActualRun.__new__(qa.ActualRun)
+    run.args, run.proof, run.report, run.journal = SimpleNamespace(queue_first=queue_first), tmp_path, {}, []
+    pressed = []
+    run.device = SimpleNamespace(scroll_to_top=lambda: None, press_resource=pressed.append, screenshot=pressed.append,
+                                 android_control=lambda *args, **kwargs: object())
+    run.disable_orientation_wait, run.relieve_system_anr = pressed.append, lambda: None
+    run.configure_options = lambda: pressed.append("options")
+    run.mp4 = lambda: {"queue": {"error_code": "none", "command_pending": False, "job_count": 1, "available": True, "running": False}}
+    monkeypatch.setattr(qa.time, "sleep", lambda _: None)
+    run.configure_and_start()
+    assert pressed == ["true", "options", *(["mp4_queue_add", "queued-mv", "mp4_queue_run"] if queue_first else ["mp4_queue_immediate"])]
+
+
 def export_overlay(buttons=((2, 18), (22, 38)), rows=range(6, 13), header=16):
     """A raw screencap: a dark screen with light buttons whose middle row carries their labels."""
     width, height, screen = 80, 20, bytearray(b"\x22\x26\x30\xff" * 80 * 20)
