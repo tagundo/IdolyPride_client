@@ -12,7 +12,7 @@ import pytest
 from idoly_local import mod_service
 from idoly_local.assets import create_asset_server
 from idoly_local.mod_service import ModService, read_zip, write_zip
-from idoly_local.mods import ModError, ModLayer, ModStore, bundle_name
+from idoly_local.mods import ModError, ModLayer, ModStore, masked_bundle, plain_bundle
 from idoly_local.octo_manifest import Database
 from idoly_local.resource_translation_runtime import select_resource_translation
 
@@ -77,13 +77,13 @@ def test_layer_changes_only_its_rows_and_serves_the_copy(tmp_path):
     layer = ModLayer(store, "android")
     before, after = Database.FromString(original), Database.FromString(layer.apply(original))
     row = after.assetBundleList[0]
-    assert (row.size, row.md5, row.crc, row.objectName) == (len(RAW) + 3, hashlib.md5(RAW + b"new").hexdigest(), 0, "obj001")
+    assert (row.size, row.md5, row.crc, row.objectName) == (len(RAW) + 3, hashlib.md5(masked_bundle(RAW + b"new", BODY)).hexdigest(), 0, "obj001")
     assert row.generation != 1001 and list(after.assetBundleList[1:]) == list(before.assetBundleList[1:])
     assert layer.active == [BODY] and layer.skipped == ["mdl_chr_none-01_hair"]
     record = layer.originals[BODY]
     assert (record.size, record.generation) == (101, 1001) and layer.open_source(record) is None
     with layer.open_source(next(record for record, _ in layer._files.values())) as stream:
-        assert stream.read() == RAW + b"new"
+        assert stream.read() == masked_bundle(RAW + b"new", BODY)
     store.enable(newest["id"], False)
     assert Database.FromString(ModLayer(store, "android").apply(original)).assetBundleList[0].size == len(RAW)
 
@@ -98,13 +98,32 @@ def test_no_mod_keeps_the_same_list_and_every_change_raises_the_revision(tmp_pat
     store.remove(row["id"])
     second, _, still_older = select(ModLayer(store, "android").apply)
     first, second = Database.FromString(first), Database.FromString(second)
-    assert older and still_older and 7 <= first.revision < second.revision
+    assert older and still_older and 7 < first.revision < second.revision
     assert first.assetBundleList[0].size == len(RAW) and second.assetBundleList[0].size == 101
 
 
+def test_copies_of_former_mods_leave_the_cache(tmp_path):
+    store, original, cache = ModStore(tmp_path), catalog(BODY, HAIR), tmp_path / "cache"
+    row = store.add("a", "android", [(BODY, RAW)])
+    layer = ModLayer(store, "android")
+    layer.apply(original)
+    layer.tidy(cache)
+    copy, other = (cache / key[:2] / (key + ".bin") for key in (*layer._files, "ab" * 32))
+    for path in (copy, other):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    layer.tidy(cache)
+    assert copy.exists()
+    store.remove(row["id"])
+    assert store.rows() == []
+    ModLayer(store, "android").tidy(cache)
+    assert not copy.exists() and other.exists()
+
+
 def test_masked_file_is_opened_by_its_name():
-    masked = bundle_name(b"x" + RAW, BODY)
-    assert masked != b"x" + RAW and bundle_name(masked, BODY) == b"x" + RAW and bundle_name(RAW, BODY) is RAW
+    masked = masked_bundle(RAW, BODY)
+    assert masked[:8] != RAW[:8] and masked[256:] == RAW[256:]
+    assert plain_bundle(masked, BODY) == RAW == plain_bundle(RAW, BODY) != plain_bundle(masked, HAIR)
 
 
 def test_zip_round_trip_and_refusals():
@@ -129,7 +148,7 @@ TABLES = {
 class Gateway:
     """The two parts of the real gateway that the service uses."""
     def __init__(self, raw):
-        self.cache, self.manifest = self, self
+        self.cache, self.manifest, self.root = self, self, "none"
         self.objects = {row.name: type("Record", (), {"kind": "assetbundle", "name": row.name, "size": len(RAW)})() for row in Database.FromString(raw).assetBundleList}
 
     def open_verified(self, record):

@@ -22,7 +22,7 @@ from google.protobuf import message_factory
 
 from .master_pack_copy import _decrypt, _aes_cbc
 from .client_master_patch import _read, _replace
-from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, bundle_name, need
+from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, need, plain_bundle
 from .octo_cache import OctoCacheError
 
 ROUTE = "/client/mods"
@@ -89,6 +89,11 @@ class ModService:
     def attach(self, gateway, language):
         """Take the finished list of files, after ``layer`` has changed it."""
         self.gateway, self.language = gateway, language
+        if gateway is not None:
+            try:
+                self.layer.tidy(gateway.cache.root)
+            except OSError:
+                self._log("이전 의상 모드의 사본을 정리하지 못했습니다.")
         if self.layer.active:
             self._log(f"의상 모드 적용: 파일 {len(self.layer.active)}개")
         if self.layer.skipped:
@@ -156,7 +161,7 @@ class ModService:
         need(record.size <= MAX_OBJECT, "mod_size_limit")
         try:
             with self.gateway.cache.open_verified(record) as stream:
-                raw = bundle_name(stream.read(), name)
+                raw = plain_bundle(stream.read(), name)
         except OctoCacheError:
             raise ModError("mod_original_missing") from None
         need(raw.startswith(b"UnityFS\0"), "mod_bundle_invalid")
@@ -213,7 +218,7 @@ class ModService:
                 self._reply(handler, 200, write_zip(row, lambda file: self.store.read(row["id"], file)), "application/zip",
                             (("Content-Disposition", f"attachment; filename=\"idoly-mod-{row['id']}.zip\"; filename*=UTF-8''{quote(name + '.zip')}"),))
             elif parts[0] == "share" and len(parts) == 2 and self._shared is not None and parts[1] == self._shared[0]:
-                self._reply(handler, 200, self._shared[1], "image/png", (("Content-Disposition", 'attachment; filename="texture.png"'),))
+                self._reply(handler, 200, self._shared[1], "image/png", (("Content-Disposition", "attachment"),))
             else:
                 self._json(handler, {"error": "not_found"}, 404)
         except ModError as error:

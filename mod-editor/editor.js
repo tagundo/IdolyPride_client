@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The page: the list of mods, the choice of an outfit, and the editor.
 import {Bundle} from "./bundle.js";
-import {IDENTITY, LIMIT, MEASURES, Model, pictures, sameCut, shape} from "./model.js";
+import {IDENTITY, LIMIT, MEASURES, Model, pictures, sameCut, shape, takePictures} from "./model.js";
 import {View} from "./view.js";
 import {neededFiles} from "./worker.js";
 import {readZip, writeZip} from "./zip.js";
@@ -100,7 +100,7 @@ function pick({kind, title, person = lastPerson ?? catalog.characters[0].id, fix
 
 // ---- The editor ----
 async function reopen(mod) {
-  const recipe = structuredClone(mod.note), images = {}; if (recipe.images?.length) { const model = new Model(new Bundle(new Uint8Array(await (await ask(`item/${mod.id}/mdl_chr_${recipe.asset}_${recipe.kind}`)).arrayBuffer()))); for (const texture of model.textures.values()) if (recipe.images.includes(texture.name)) images[texture.name] = await pixelsOf(texture); recipe.images = undefined; }
+  const recipe = JSON.parse(JSON.stringify(mod.note)), images = {}; if (recipe.images?.length) { const model = new Model(new Bundle(new Uint8Array(await (await ask(`item/${mod.id}/mdl_chr_${recipe.asset}_${recipe.kind}`)).arrayBuffer()))); for (const texture of model.textures.values()) if (recipe.images.includes(texture.name)) images[texture.name] = await pixelsOf(texture); recipe.images = undefined; }
   await edit({recipe, images, mod});
 }
 const pixelsOf = ({raw, levels, width, height, block}) => work("decode", {raw: levels[0].raw.slice(), width, height, block});
@@ -127,7 +127,7 @@ async function edit({recipe, images = {}, mod}) {
       recipe.kind === "body" ? maybe(file(item.hair ?? person.id + "-base-00", "hair")) : maybe(file((catalog.bodies.find(row => row.character === person.id && row.hair === item.asset) ?? catalog.bodies.find(row => row.character === person.id)).asset, "body")), maybe(file(person.face, "face"))]);
     if (here !== screen || turn !== loading) return false; if (paint && !sameCut(main, paint)) throw new Error("editor_cut_differs");
     model = main; wearer = own; face = skin; if (recipe.kind === "body") head = other; else body = other; if (!bodyModel()) throw new Error("mod_original_missing"); body?.reset(); head?.reset(); face?.reset();
-    if (paint) pictures(model).forEach((row, i) => { const from = pictures(paint)[i]; row.base.raw.set(from.base.raw); row.shade?.raw.set(from.shade.raw); });
+    if (paint) takePictures(model, paint);
     shape(model, recipe, wearer); place(true); view.setRules(recipe.colors); await textured(model, true); save.disabled = false; await Promise.all([head, body, face].map(part => part && textured(part, false))); if (turn === loading) hint.textContent = t("끌어서 돌리고 두 손가락으로 확대", "ドラッグで回転、2本指で拡大", "Drag to turn, pinch to zoom"); return true;
   }
   const changed = () => { dirty = true; };
@@ -159,7 +159,7 @@ async function edit({recipe, images = {}, mod}) {
         return h("section", {className: "card"}, h("strong", {}, PARTS[kind]), slide(t("길이", "長さ", "Length"), (recipe.length[kind] ?? 1) - 1, [-.5, .5, .01], percent, value => { recipe.length[kind] = 1 + value; reshape(); }), slide(t("흔들림", "揺れやすさ", "Sway"), swing.soft, [-1, 1, .05], percent, value => { swing.soft = value; }), slide(t("움직이는 폭", "動く幅", "Reach"), swing.range, [-1, 1, .05], percent, value => { swing.range = value; })); })]; }],
     measure: recipe.kind === "body" && [t("치수", "寸法", "Fit"), () => [h("p", {}, t(`옷이 몸에 맞지 않거나 겹칠 때 치수를 맞춥니다. 각각 ${LIMIT * 100}%까지 바꿀 수 있습니다.`, `衣装が体に合わないときに寸法を調整します。それぞれ${LIMIT * 100}%まで変更できます。`, `Adjust the measures when an outfit does not sit well. Each changes by up to ${LIMIT * 100}%.`)), h("section", {className: "card"}, ...Object.keys(MEASURES).map(key => slide(NAMES[key], recipe.measure[key] ?? 0, [-LIMIT, LIMIT, .005], value => (value > 0 ? "+" : "") + (value * 100).toFixed(1) + "%", value => { recipe.measure[key] = value; reshape(); }))), h("button", {type: "button", onclick: () => { recipe.measure = {}; changed(); reshape(); draw(); }}, t("치수 원래대로", "寸法を元に戻す", "Reset measures"))]],
     other: [recipe.kind === "body" ? t("다른 옷", "別の衣装", "Other outfit") : t("다른 머리", "別の髪型", "Other hair"), () => [h("p", {}, recipe.kind === "body" ? t("이 의상 자리에 다른 아이돌의 옷을 넣습니다. 입는 사람의 체형에 자동으로 맞춥니다.", "この衣装の代わりに別のアイドルの服を入れます。着る人の体型に自動で合わせます。", "Put another idol's outfit in place of this one. It is fitted to the wearer automatically.") : t("이 머리 자리에 다른 머리를 넣습니다.", "この髪型の代わりに別の髪型を入れます。", "Put another hairstyle in place of this one.")),
-      recipe.donor && h("p", {}, h("strong", {}, label(recipe.kind, recipe.donor))), h("div", {className: "row"}, h("button", {type: "button", onclick: () => elsewhere({title: t("넣을 옷 고르기", "入れる衣装を選ぶ", "Choose what to put on"), only: row => row.asset !== recipe.asset, done: guard(row => { images = {}; return swap({donor: row.asset, paint: undefined, colors: []}); })})}, t("고르기", "選ぶ", "Choose")), recipe.donor && h("button", {type: "button", onclick: guard(() => { images = {}; return swap({donor: undefined, paint: undefined, colors: []}); })}, t("원래 옷으로", "元に戻す", "Back to the original")))]],
+      recipe.donor && h("p", {}, h("strong", {}, label(recipe.kind, recipe.donor))), h("div", {className: "row"}, h("button", {type: "button", onclick: () => elsewhere({title: t("넣을 옷 고르기", "入れる衣装を選ぶ", "Choose what to put on"), only: row => row.asset !== recipe.asset, done: guard(row => { images = {}; return swap({donor: row.asset, paint: undefined, colors: []}); })})}, t("고르기", "選ぶ", "Choose")), recipe.donor && h("button", {type: "button", onclick: guard(() => { images = {}; return swap({donor: undefined, paint: undefined, colors: []}); })}, t("원래대로", "元に戻す", "Back to the original")))]],
   };
   let tab = "color"; const draw = () => { if (!model) return; const focus = document.activeElement?.dataset?.tab; tabs.replaceChildren(...Object.entries(TABS).filter(([, row]) => row).map(([key, [text]]) => h("button", {type: "button", role: "tab", "data-tab": key, ariaSelected: String(key === tab), onclick: () => { tab = key; draw(); }}, text))); panel.replaceChildren(...TABS[tab][1]().filter(Boolean)); if (focus) tabs.querySelector(`[data-tab=${focus}]`)?.focus(); };
   view.ontap = (x, y) => { if (tab !== "color" || !model || recipe.colors.length >= 8) return; const color = view.pick(x, y); if (!color) return; recipe.colors.push({from: color, to: color, range: .06}); view.setRules(recipe.colors); changed(); draw(); panel.querySelector("section:last-of-type input[type=color]")?.focus(); };

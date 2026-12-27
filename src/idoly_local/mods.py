@@ -51,10 +51,13 @@ def _pairs(items):
     return row
 
 
-def bundle_name(raw, name):
-    """The bundle as Unity reads it: the game hides the first 256 bytes of most files behind their name."""
-    if raw.startswith(b"UnityFS\0"):
-        return raw
+def plain_bundle(raw, name):
+    """The bundle as Unity reads it."""
+    return raw if raw.startswith(b"UnityFS\0") else masked_bundle(raw, name)
+
+
+def masked_bundle(raw, name):
+    """Hide or show the first 256 bytes: every original of a character keeps them behind its name."""
     source, values = name.encode("ascii"), bytearray(len(name) * 2)
     for index, value in enumerate(source):
         values[index * 2], values[len(values) - 1 - index * 2] = value, value ^ 255
@@ -114,10 +117,12 @@ class ModStore:
     def add(self, name, platform, objects, note=None, *, enabled=True, now=None):
         """Store a complete mod. ``objects`` are pairs of an original's name and its changed copy."""
         need(type(objects) in (list, tuple) and 1 <= len(objects) <= MAX_OBJECTS, "mod_invalid")
-        items = []
+        items, copies = [], []
         for original, raw in objects:
             need(type(original) is str and NAME.match(original), "mod_object_unsupported")
             need(type(raw) is bytes and 0 < len(raw) <= MAX_OBJECT and raw.startswith(b"UnityFS\0"), "mod_bundle_invalid")
+            raw = masked_bundle(raw, original)  # The game gets the form of the originals.
+            copies.append(raw)
             items.append({"name": original, "bytes": len(raw), "md5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
                           "sha256": hashlib.sha256(raw).hexdigest()})
         row = _checked({"schema": 1, "id": secrets.token_hex(8), "name": name, "created": int(time.time() * 1000 if now is None else now),
@@ -130,7 +135,7 @@ class ModStore:
             part = self.root / (".part-" + row["id"])
             part.mkdir(mode=0o700)
             try:
-                for item, (_, raw) in zip(items, objects):
+                for item, raw in zip(items, copies):
                     with (part / (item["sha256"] + ".bundle")).open("wb") as target:
                         target.write(raw); target.flush(); os.fsync(target.fileno())
                 self._write(row, part)
@@ -166,7 +171,7 @@ class ModStore:
             need(item is not None, "mod_unknown")
             raw = (self.root / identity / (item["sha256"] + ".bundle")).read_bytes()
         need(hashlib.sha256(raw).hexdigest() == item["sha256"], "mod_bundle_invalid")
-        return raw
+        return plain_bundle(raw, name)
 
 
 class ModLayer:
@@ -197,7 +202,23 @@ class ModLayer:
             used.add(entry.name)
         self.active = sorted(used)
         self.skipped = sorted(set(chosen) - used)
+        # A game that holds the original list must not take the changed one for the same.
+        database.revision = min(database.revision + 1, 2**31 - 1)
         return database.SerializeToString(deterministic=True) if used else manifest
+
+    def tidy(self, cache_root):
+        """Delete the copies of former mods from the cache of the game's files; nothing else names them."""
+        path, now = self._store.root / f"served-{self.platform}.json", set(self._files)
+        try:
+            before = {key for key in json.loads(path.read_text("ascii")) if type(key) is str and _HEX64.match(key)}
+        except (OSError, ValueError, TypeError):
+            before = set()
+        for key in before - now:
+            with suppress(OSError):
+                (Path(cache_root) / key[:2] / (key + ".bin")).unlink()
+        if before != now:
+            self._store.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path.write_text(json.dumps(sorted(now)), "ascii")
 
     def open_source(self, record):
         """The copy of a changed row, as a stream for the cache, which checks its size and MD5 again."""

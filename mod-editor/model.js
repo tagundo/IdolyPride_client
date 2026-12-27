@@ -41,7 +41,7 @@ function readMesh(assets, object) {
   const wide = mesh.m_IndexFormat === 1, index = mesh.m_IndexBuffer, indexView = new DataView(index.buffer, index.byteOffset, index.length);
   const joints = channel(13, 4); let weights = channel(12, 4); if (joints && !weights) { weights = new Float32Array(count * 4); for (let i = 0; i < count; i++) weights[i * 4] = 1; }
   return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), uv: channel(4, 2), weights, joints, blends: mesh.m_Shapes.channels.length,
-    bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
+    bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
 }
@@ -81,12 +81,19 @@ export class Model {
 
   // ---- Edits. ``reset`` returns to the original; ``commit`` writes the present state into the file. ----
 
-  reset() { for (const bone of this.bones.values()) { bone.p = {...bone.node.m_LocalPosition}; bone.q = {...bone.node.m_LocalRotation}; bone.s = {...bone.node.m_LocalScale}; } for (const mesh of this.meshes) mesh.positions = (mesh.original ??= mesh.positions).slice(); }
+  reset() { for (const bone of this.bones.values()) { bone.p = {...bone.node.m_LocalPosition}; bone.q = {...bone.node.m_LocalRotation}; bone.s = {...bone.node.m_LocalScale}; } for (const mesh of this.meshes) { mesh.positions = (mesh.original ??= mesh.positions).slice(); mesh.bind = (mesh.originalBind ??= mesh.bind).map(matrix => matrix.slice()); } }
 
-  /** This outfit on the skeleton of another character: bones that both have take the other's place. */
+  /** This outfit on the skeleton of another character. The body takes the wearer's bones; skirts, ribbons and other parts
+   *  keep the cut of the outfit, in the size of the wearer. The game's own outfits of one kind differ in the same way. */
   fit(wearer) {
-    for (const bone of this.bones.values()) { const other = wearer.byName.get(bone.name); if (!other || !this.bones.has(bone.parent) || /^Geo_/.test(bone.name)) continue;
-      const from = other.node; bone.p = {...from.m_LocalPosition}; bone.q = {...from.m_LocalRotation}; bone.s = {...from.m_LocalScale}; }
+    const height = model => { const world = model.world(), head = model.byName.get("Head"); return head ? world.get(head.id)[13] : 1; }, size = height(wearer) / height(this);
+    const same = (a, b) => ["x", "y", "z"].every(axis => Math.abs(a[axis] - b[axis]) < 1e-4), take = (bone, from) => { bone.p = {...from.m_LocalPosition}; bone.q = {...from.m_LocalRotation}; bone.s = {...from.m_LocalScale}; };
+    for (const bone of this.bones.values()) { const other = wearer.byName.get(bone.name); if (!this.bones.has(bone.parent) || /^Geo_/.test(bone.name)) continue;
+      if (BODY.test(bone.name)) { if (other) take(bone, other.node); continue; }
+      // Some parts hang exactly on a joint of the body, for example a skirt on the hip joints.
+      const joint = [...this.bones.values()].find(item => item !== bone && item.parent === bone.parent && BODY.test(item.name) && wearer.byName.has(item.name) && same(item.node.m_LocalPosition, bone.node.m_LocalPosition));
+      if (joint && !same(bone.node.m_LocalPosition, {x: 0, y: 0, z: 0})) bone.p = {...wearer.byName.get(joint.name).node.m_LocalPosition}; else for (const axis of ["x", "y", "z"]) bone.p[axis] *= size; }
+    for (const mesh of this.meshes) { mesh.positions = mesh.positions.map(value => value * size); for (const matrix of mesh.bind) for (const at of [12, 13, 14]) matrix[at] *= size; } // The cloth around the bones, too.
     this.wearer = wearer;
   }
 
@@ -115,7 +122,7 @@ export class Model {
 
   /** The parts that swing, by kind: a skirt, a ribbon and so on. */
   swings() {
-    const groups = new Map(); for (const row of this.scripts) if (row.kind === "ActorSwingDynamicBone" && !/Bust|Breast/i.test(row.bone)) { const key = swingKind(row.bone); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); } return groups;
+    const groups = new Map(); for (const row of this.scripts) if (row.kind === "ActorSwingDynamicBone" && !/Bust|Breast|^(Left|Right)Hip\d/.test(row.bone)) { const key = swingKind(row.bone); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); } return groups;
   }
 
   /** Longer or shorter hanging parts: the chains of bones and the cloth between them. ``values``: kind to factor. */
@@ -140,6 +147,7 @@ export class Model {
   commit() {
     let changed = false; for (const bone of this.bones.values()) for (const [key, now] of [["m_LocalPosition", bone.p], ["m_LocalRotation", bone.q], ["m_LocalScale", bone.s]]) for (const axis of Object.keys(now)) if (bone.node[key][axis] !== now[axis]) { this.assets.set(bone.node[key], axis, now[axis]); changed = true; }
     for (const mesh of this.meshes) { if (mesh.original && mesh.positions.some((v, i) => v !== mesh.original[i])) { mesh.write(mesh.positions); changed = true; }
+      if (this.wearer) mesh.bind.forEach((matrix, i) => ["e03", "e13", "e23"].forEach((key, r) => this.assets.set(mesh.bindRows[i], key, matrix[12 + r])));
       const box = mesh.renderer.m_AABB; if (changed) for (const axis of ["x", "y", "z"]) this.assets.set(box.m_Extent, axis, box.m_Extent[axis] * 1.2); } // A larger box: the game hides what is outside the picture.
     if (this.wearer) for (const row of this.scripts) if (row.kind === "ActorSwingStaticBone") { // The cloth must keep off the body of the wearer.
       const other = this.wearer.scripts.find(item => item.kind === row.kind && item.bone === row.bone); if (!other) continue; const to = row.value.staticCollider, from = other.value.staticCollider;
@@ -153,13 +161,16 @@ export class Model {
   }
 }
 
+// The bones of the body itself. All characters have them; every other bone belongs to the outfit.
+const BODY = /^(Reference|Move|LookAt|Hips|Pelvis|Spine\d?|Neck|Head|IK.*|.*_DIS|(Left|Right)(Shoulder|Arm|ForeArm|Hand|Hand\d?_?[EIH]?|Hand(Thumb|Index|Middle|Ring|Pinky)\d|UpLeg|Leg|Foot|ToeBase|Bust\d.*|Hip\d.*)(_[HEI])?)$/;
+
 export const MEASURES = {
-  chest: {around: /^(Spine2|(Left|Right)Bust\d.*)$/, bone: "Spine2"}, waist: {around: /^(Spine|Spine1)$/, bone: "Spine"}, hip: {around: /^(Hips|Pelvis|.*Skirt.*)$/, bone: "Pelvis"},
+  chest: {around: /^(Spine2|(Left|Right)Bust\d.*)$/, bone: "Spine2"}, waist: {around: /^(Spine|Spine1)$/, bone: "Spine"}, hip: {around: /^(Hips|Pelvis|(Left|Right)Hip\d.*|.*Skirt.*)$/, bone: "Pelvis"},
   shoulder: {along: /^(Left|Right)Arm$/}, upperArm: {around: /^(Left|Right)Arm(_H)?$/}, lowerArm: {around: /^(Left|Right)ForeArm(_H)?$/}, thigh: {around: /^(Left|Right)UpLeg$/}, calf: {around: /^(Left|Right)Leg(_H)?$/},
   torso: {along: /^(Spine\d?|Neck)$/}, arm: {along: /^(Left|Right)(ForeArm|Hand)$/}, leg: {along: /^(Left|Right)(Leg|Foot)$/},
 };
 
-const KINDS = [["skirt", /Skirt/i], ["ribbon", /Bow|Ribbon|Lace/i], ["hair", /Hair|Bang|Pony|Braid|Twin/i], ["sleeve", /Sleeve|Cuff/i], ["coat", /Coat|Jacket|Cape|Mant|Cloak|Haori/i], ["shirt", /Shirt|Blouse|Hem|Frill/i], ["tie", /Tie|Scarf|Muffler/i], ["tail", /Tail/i], ["ear", /Ear/i]];
+const KINDS = [["skirt", /Skirt/i], ["ribbon", /Bow|Ribbon|Lace/i], ["hair", /Hair|Bang|Pony|Braid|Twin/i], ["sleeve", /Sleeve|Cuff|Furisode/i], ["coat", /Coat|Jacket|Cape|Mant|Cloak|Haori|Hood/i], ["shirt", /Shirt|Blouse|Hem|Frill/i], ["tie", /Tie|Scarf|Muffler/i], ["tail", /Tail/i], ["ear", /Ear/i]];
 export const swingKind = bone => KINDS.find(([, test]) => test.test(bone))?.[0] ?? "other";
 
 // ---- Colours. The same rule runs here for the file and in the shader for the preview. ----
@@ -210,7 +221,7 @@ const smaller = (pixels, width, height) => { const w = Math.max(1, width >> 1), 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) { const at = (a, b) => pixels[(Math.min(b, height - 1) * width + Math.min(a, width - 1)) * 4 + c]; out[(y * w + x) * 4 + c] = (at(x * 2, y * 2) + at(x * 2 + 1, y * 2) + at(x * 2, y * 2 + 1) + at(x * 2 + 1, y * 2 + 1) + 2) >> 2; } return out; };
 
 /** The colour pictures of a model: each with its shade picture. */
-export const pictures = model => { const seen = new Set(), rows = []; for (const material of model.materials) { const base = material.slots._BaseMap, shade = material.slots._ShadeMap; if (base?.block && !seen.has(base)) { seen.add(base); rows.push({key: base.name.replace(/^t_chr_.*?-\d\d_/, ""), base, shade: shade?.block ? shade : null}); } } return rows; };
+export const pictures = model => { const seen = new Set(), rows = []; for (const material of model.materials) { const base = material.slots._BaseMap, shade = material.slots._ShadeMap; if (base?.block && !seen.has(base)) { seen.add(base); rows.push({key: base.name.replace(/^t_chr_.*?-\d\d_/, ""), base, shade: shade?.block ? shade : null}); } } return rows.sort((a, b) => a.key < b.key ? -1 : 1); }; // By name: the order in the file differs.
 
 /** Writes new pictures and colour changes into all sizes of the textures. ``images`` holds RGBA pictures by texture name. */
 export function paint(model, {rules = [], images = {}}, progress = () => {}) {
@@ -226,9 +237,11 @@ export function paint(model, {rules = [], images = {}}, progress = () => {}) {
 
 /** Whether two outfits are the same cut, so that the pictures of one fit the other. */
 export function sameCut(a, b) {
-  const x = pictures(a), y = pictures(b), u = a.meshes[0].uv, v = b.meshes[0].uv; if (x.length !== y.length || !u || !v || u.length !== v.length) return false;
-  for (let i = 0; i < u.length; i++) if (Math.abs(u[i] - v[i]) > 1e-3) return false;
-  return x.every((row, i) => [["base"], ["shade"]].every(([key]) => (row[key]?.raw.length ?? 0) === (y[i][key]?.raw.length ?? 0) && row[key]?.width === y[i][key]?.width && row[key]?.block === y[i][key]?.block));
+  const x = pictures(a), y = pictures(b), u = a.meshes[0].uv, v = b.meshes[0].uv; if (x.length !== y.length || !u || !v) return false;
+  // The bodies differ in a few points, so the places on the picture are compared, not the points themselves.
+  const cells = 400, known = new Set(), cell = (p, q) => p * 4096 + q; for (let i = 0; i < v.length; i += 2) { const p = Math.floor(v[i] * cells), q = Math.floor(v[i + 1] * cells); for (let k = 0; k < 9; k++) known.add(cell(p - 1 + k % 3, q - 1 + (k / 3 | 0))); }
+  let found = 0; for (let i = 0; i < u.length; i += 2) if (known.has(cell(Math.floor(u[i] * cells), Math.floor(u[i + 1] * cells)))) found++; if (found < u.length / 2 * 0.97) return false;
+  return x.every((row, i) => row.key === y[i].key && ["base", "shade"].every(key => row[key]?.raw.length === y[i][key]?.raw.length && row[key]?.width === y[i][key]?.width && row[key]?.block === y[i][key]?.block));
 }
 export const takePictures = (model, other) => pictures(model).forEach((row, i) => { const from = pictures(other)[i]; row.base.raw.set(from.base.raw); row.shade?.raw.set(from.shade.raw); });
 
