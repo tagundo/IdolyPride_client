@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {grow, held, limitOf} from "../mod-editor/figure.js";
 import {standing} from "../mod-editor/body.js";
-import {ownerOf, times} from "../mod-editor/model.js";
+import {ownerOf, relight, times} from "../mod-editor/model.js";
 
 const near = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`), turned = ([x, y, z, w], [a, b, c]) => { const p = 2 * (y * c - z * b), q = 2 * (z * a - x * c), r = 2 * (x * b - y * a); return [a + w * p + y * r - z * q, b + w * q + z * p - x * r, c + w * r + x * q - y * p]; };
 const JOINTS = [["Hips", null, 0, .84, 0], ["Spine", "Hips", 0, .9, 0], ["Spine1", "Spine", 0, .98, 0], ["Spine2", "Spine1", 0, 1.05, 0], ["LeftBust1_S", "Spine2", .05, 1.075, .05], ["Head", "Spine2", 0, 1.4, 0], ["LeftUpLeg", "Hips", .07, .8, 0], ["LeftLeg", "LeftUpLeg", .07, .43, 0], ["LeftBackSkirt1_S", "Hips", .03, .9, -.1], ["LeftBackSkirt2_S", "LeftBackSkirt1_S", .03, .8, -.12], ["LeftBackSkirt3_S", "LeftBackSkirt2_S", .03, .6, -.12]];
@@ -33,6 +33,12 @@ const change = (rings, shares, asset = "ktn-idol-02") => { const before = standi
 { for (const [key, rings, small] of [["chest", [["Spine2", 1.07]], .22], ["hip", [["Hips", .8]], .15]]) { const near0 = change(rings, {[key]: small}), far = change(rings, {[key]: .4}), by = k => { const a = near0.move(0, k), b = far.move(0, k), way = [Math.sin(k / 12 * Math.PI), 0, Math.cos(k / 12 * Math.PI)]; return b.reduce((sum, v, r) => sum + (v - a[r]) * way[r], 0); }, all = [2, 6, 10, 12, 18, 22].map(by); all.forEach(v => near(v, all[0], .002)); assert.ok(all[0] > .01, String(all)); assert.ok(Math.abs(change(rings, {[key]: -.3}).move(0, 6)[0]) > .008); } }
 { assert.deepEqual(limitOf("thigh"), [-.7, 1]); const [low, high] = limitOf("chest"), largest = Math.exp(.249) - 1; assert.ok(high >= largest && low <= 1 / (1 + largest) - 1); // Every outfit can be brought to the girth of every wearer by hand.
   assert.equal(held("arm", 9), 1); assert.equal(held("chest", "x"), 0); assert.equal(held("hip", -9), -.3); assert.equal(ownerOf({asset: "hrk-casl-00", donor: "suz-idol-02"}, null), "suz-idol-02"); assert.equal(ownerOf({asset: "hrk-casl-00", donor: "suz-idol-02"}, {}), "hrk-casl-00"); }
+// The order in which the sliders were moved does not matter, and a small body is no large one: the same place of the body is found on both.
+{ const rings = [["Spine1", .945], ["Spine2", 1.07]], one = figure(rings), two = figure(rings), start = two.meshes[0].positions.slice(); grow(one, {chest: .1, waist: .1}, "ktn-idol-02"); grow(two, {waist: .3}, "ktn-idol-02"); two.meshes[0].positions = start.slice(); grow(two, {chest: .1, waist: .1}, "ktn-idol-02"); one.meshes[0].positions.forEach((v, i) => near(v, two.meshes[0].positions[i], 1e-6));
+  const small = change([["Spine2", 1.07]], {chest: .1}, "suz-idol-02"), large = change([["Spine2", 1.07]], {chest: .1}, "hrk-idol-02"); assert.ok(small.move(0, 1).some((v, r) => Math.abs(v - large.move(0, 1)[r]) > 1e-4)); }
+// The light follows the form: a flat cloth that is bent faces another way, with its own difference kept, and an untouched one stays as it is.
+{ const flat = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], lean = [Math.sin(.2), 0, Math.cos(.2)], mesh = {count: 4, original: Float32Array.from(flat), positions: Float32Array.from(flat), facing: [Float32Array.from([...lean, ...lean, ...lean, ...lean]), Float32Array.from([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1])], parts: [Uint32Array.from([0, 1, 2, 1, 3, 2])]}; [mesh.normals, mesh.tangents] = mesh.facing; relight(mesh); assert.equal(mesh.normals, mesh.facing[0]);
+  mesh.positions = mesh.positions.map((v, i) => i % 3 === 2 ? -mesh.original[i - 2] * Math.tan(.3) : v); relight(mesh); for (let i = 0; i < 4; i++) { near(mesh.normals[i * 3], Math.sin(.5), 1e-4); near(mesh.normals[i * 3 + 2], Math.cos(.5), 1e-4); near(mesh.tangents[i * 4], Math.cos(.3), 1e-4); assert.equal(mesh.tangents[i * 4 + 3], 1); } }
 // Nothing asked, nothing changed; a skeleton without the joints is left alone.
 { const {move} = change([["Spine2", 1.07]], {chest: 0}); assert.deepEqual(move(0, 0), [0, 0, 0]); const model = figure([["Spine2", 1.07]]), before = model.meshes[0].positions.slice(); model.byName.delete("Spine2"); grow(model, {chest: .1}); assert.deepEqual(model.meshes[0].positions, before); }
 console.log("girths hold");

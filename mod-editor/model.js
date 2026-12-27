@@ -45,7 +45,8 @@ function readMesh(assets, object) {
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
     paint: colors => { const c = channels[3]; if (!c?.dimension || c.format !== 2 && c.format !== 0) return; for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { const at = starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format]; if (c.format) view.setUint8(at, Math.round(colors[i * 4 + k] * 255)); else view.setFloat32(at, colors[i * 4 + k], true); } },
     cut: parts => mesh.m_SubMeshes.forEach((part, s) => parts[s].forEach((v, i) => { if (wide) indexView.setUint32(part.firstByte + i * 4, v - part.baseVertex, true); else indexView.setUint16(part.firstByte + i * 2, v - part.baseVertex, true); })),
-    write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
+    write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); },
+    light: (normals, tangents) => { for (const [at, data, width] of [[1, normals, 3], [2, tangents, 4]]) { const c = channels[at]; if (data && c?.dimension && c.format === 0) for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[c.stream] + i * strides[c.stream] + c.offset + k * 4, data[i * width + k], true); } }};
 }
 
 /** The components of an outfit. Their numbers are the same in every file; some files name them in another one only. */
@@ -89,7 +90,7 @@ export class Model {
 
   // ---- Edits. ``reset`` returns to the original; ``commit`` writes the present state into the file. ----
 
-  reset() { for (const bone of this.bones.values()) { bone.p = {...bone.node.m_LocalPosition}; bone.q = {...bone.node.m_LocalRotation}; bone.s = {...bone.node.m_LocalScale}; } for (const mesh of this.meshes) { mesh.positions = (mesh.original ??= mesh.positions).slice(); mesh.bind = (mesh.originalBind ??= mesh.bind).map(matrix => matrix.slice()); } }
+  reset() { for (const bone of this.bones.values()) { bone.p = {...bone.node.m_LocalPosition}; bone.q = {...bone.node.m_LocalRotation}; bone.s = {...bone.node.m_LocalScale}; } for (const mesh of this.meshes) { mesh.positions = (mesh.original ??= mesh.positions).slice(); [mesh.normals, mesh.tangents] = mesh.facing ??= [mesh.normals, mesh.tangents]; mesh.bind = (mesh.originalBind ??= mesh.bind).map(matrix => matrix.slice()); } }
 
   /** This outfit on the skeleton of another character. The body takes the wearer's bones; skirts, ribbons and other parts
    *  keep the cut of the outfit, in the size of the wearer. The game's own outfits of one kind differ in the same way. */
@@ -170,7 +171,7 @@ export class Model {
   // The simple bodies that keep the cloth off (ActorSwingStaticBone) stay those of the outfit: they follow its cut, not the character.
   commit() {
     let changed = false; for (const bone of this.bones.values()) for (const [key, now] of [["m_LocalPosition", bone.p], ["m_LocalRotation", bone.q], ["m_LocalScale", bone.s]]) for (const axis of Object.keys(now)) if (bone.node[key][axis] !== now[axis]) { this.assets.set(bone.node[key], axis, now[axis]); changed = true; }
-    for (const mesh of this.meshes) { if (mesh.original && mesh.positions.some((v, i) => v !== mesh.original[i])) { mesh.write(mesh.positions); changed = true; }
+    for (const mesh of this.meshes) { if (mesh.original && mesh.positions.some((v, i) => v !== mesh.original[i])) { mesh.write(mesh.positions); if (mesh.facing && mesh.normals !== mesh.facing[0]) mesh.light(mesh.normals, mesh.tangents); changed = true; }
       if (this.wearer) mesh.bind.forEach((matrix, i) => ["e03", "e13", "e23"].forEach((key, r) => this.assets.set(mesh.bindRows[i], key, matrix[12 + r])));
       const box = mesh.renderer.m_AABB; if (changed) for (const axis of ["x", "y", "z"]) this.assets.set(box.m_Extent, axis, box.m_Extent[axis] * 1.2); } // A larger box: the game hides what is outside the picture.
   }
@@ -338,10 +339,25 @@ function swayed(value, {soft = 0, range = 0, spring = 0, mass = 0, ball = 0}) {
     limitInfo: wide === 1 ? value.limitInfo : {...value.limitInfo, ...Object.fromEntries(SIDES.map(axis => [axis, {x: end(value.limitInfo[axis].x), y: end(value.limitInfo[axis].y)}]))}};
 }
 
+/** Turns the directions that the light uses along with the surface where a mesh has another form than in its file. The game's own directions are
+ *  not always those of the triangles, so each keeps its difference and turns by as much as the surface around it does. */
+export function relight(mesh) {
+  const {count, positions, original} = mesh; if (!mesh.facing?.[0] || !original || !positions.some((v, i) => v !== original[i])) return; const [normals, tangents] = mesh.facing, lists = mesh.whole ?? mesh.parts;
+  if (!mesh.weld) { const known = new Map(); mesh.weld = Int32Array.from({length: count}, (_, i) => { const key = [...original.subarray(i * 3, i * 3 + 3), ...normals.subarray(i * 3, i * 3 + 3)].map(v => v.toFixed(4)).join(); if (!known.has(key)) known.set(key, i); return known.get(key); }); } // A seam of the picture is no edge of the cloth.
+  const ways = points => { const sum = new Float64Array(count * 3); for (const list of lists) for (let t = 0; t < list.length; t += 3) { const [a, b, c] = [list[t] * 3, list[t + 1] * 3, list[t + 2] * 3], [x, y, z] = [points[b] - points[a], points[b + 1] - points[a + 1], points[b + 2] - points[a + 2]], [u, v, w] = [points[c] - points[a], points[c + 1] - points[a + 1], points[c + 2] - points[a + 2]], n = [y * w - z * v, z * u - x * w, x * v - y * u];
+    for (const at of [a, b, c]) { const to = mesh.weld[at / 3] * 3; sum[to] += n[0]; sum[to + 1] += n[1]; sum[to + 2] += n[2]; } } return sum; };
+  const before = mesh.ways ??= ways(original), after = ways(positions), outN = normals.slice(), outT = tangents?.slice();
+  for (let i = 0; i < count; i++) { const at = mesh.weld[i] * 3, a = [before[at], before[at + 1], before[at + 2]], b = [after[at], after[at + 1], after[at + 2]], one = Math.hypot(...a), two = Math.hypot(...b); if (one < 1e-14 || two < 1e-14) continue;
+    const p = a.map(v => v / one), q = b.map(v => v / two), c = p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; if (c > 1 - 1e-9 || c < -.5) continue; const k = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const turned = v => { const cross = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]], along = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) / (1 + c); return [0, 1, 2].map(r => v[r] * c + cross[r] + k[r] * along); };
+    outN.set(turned(normals.subarray(i * 3, i * 3 + 3)), i * 3); if (outT) outT.set(turned(tangents.subarray(i * 4, i * 4 + 3)), i * 4); }
+  mesh.normals = outN; mesh.tangents = outT ?? tangents;
+}
+
 /** Whose body an outfit has before its measures change: the wearer's, or that of its owner when the two could not be compared. */
 export const ownerOf = ({asset, donor}, body) => donor && !body ? donor : asset;
 export function shape(model, recipe, wearer, body) {
   model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
-  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), asset);
-  const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways;
+  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), asset, recipe.donor ?? recipe.asset);
+  const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways; model.meshes.forEach(relight);
 }

@@ -77,15 +77,15 @@ export class View {
     const gl = this.gl; for (const part of this.parts.filter(part => part.layer === layer)) { [...part.buffers, ...part.source].forEach(buffer => gl.deleteBuffer(buffer)); gl.deleteVertexArray(part.array); gl.deleteVertexArray(part.input); gl.deleteTexture(part.matrices); } this.parts = this.parts.filter(part => part.layer !== layer);
     const fill = (rows, usage) => { const array = gl.createVertexArray(); gl.bindVertexArray(array); return [array, rows.map(([data, width], i) => { const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, usage(i)); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, width, gl.FLOAT, false, 0, 0); return buffer; })]; };
     for (const {count, positions, normals, tangents, colors, uv, uv1, weights, joints, parts, materials} of meshes) { const along = tangents ?? new Float32Array(count * 4), first = () => { const one = new Float32Array(count * 4); for (let i = 0; i < count; i++) one[i * 4] = 1; return one; };
-      const [input, source] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [along, 4], [weights ?? first(), 4], [joints ?? new Float32Array(count * 4), 4]], i => i ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
+      const [input, source] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [along, 4], [weights ?? first(), 4], [joints ?? new Float32Array(count * 4), 4]], i => i > 2 ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
       const [array, buffers] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [uv ?? new Float32Array(count * 2), 2], [uv1 ?? new Float32Array(count * 2), 2], [colors ?? new Float32Array(count * 4).fill(1), 4], [along, 4]], i => i < 2 || i > 4 ? gl.DYNAMIC_COPY : gl.STATIC_DRAW);
       const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0)), ranges = []; let at = 0; parts.forEach((part, i) => { all.set(part, at); if (materials[i]) ranges.push({at, count: part.length, material: materials[i]}); at += part.length; });
       const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.parts.push({layer, count, index: all, array, buffers, input, source, matrices: gl.createTexture(), ranges, tint}); }
     this.order = null; this.#repaint(); this.draw();
   }
 
-  /** New points for a layer whose triangles stay the same. */
-  moveLayer(layer, shapes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (!shapes[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.source[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, shapes[i]); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); }
+  /** New points for a layer whose triangles stay the same, and where they face. */
+  moveLayer(layer, meshes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (meshes[i]) [meshes[i].positions, meshes[i].normals, meshes[i].tangents].forEach((data, k) => { if (!data) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.source[k]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); }); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); }
 
   /** New outline colours for the points of a layer. */
   setLines(layer, colors) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (!colors[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[4]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, colors[i]); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.draw(); }
