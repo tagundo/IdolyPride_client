@@ -1,5 +1,5 @@
 [
   {"name": "QA red", "through": "fbx", "recipe": {"v": 1, "kind": "body", "asset": "kor-idol-02", "colors": [{"from": [240, 239, 248], "to": [214, 40, 57], "range": 0.08}]}},
   {"name": "QA fitted", "recipe": {"v": 1, "kind": "body", "asset": "kan-idol-02", "donor": "ktn-casl-00"}},
-  {"name": "QA long", "recipe": {"v": 1, "kind": "body", "asset": "mhk-idol-02", "colors": [{"from": [240, 239, 248], "to": [38, 52, 110], "range": 0.08}], "length": {"skirt": 1.4}, "swing": {"skirt": {"soft": 0.6, "range": 0.4}}, "measure": {"waist": -0.05}}}
+  {"name": "QA long", "recipe": {"hidden": ["0:2513"], "v": 1, "kind": "body", "asset": "mhk-idol-02", "colors": [{"from": [240, 239, 248], "to": [38, 52, 110], "range": 0.08}], "length": {"skirt": 1.4}, "swing": {"skirt": {"soft": 0.6, "range": 0.4}}, "measure": {"waist": -0.05}}}
 ]

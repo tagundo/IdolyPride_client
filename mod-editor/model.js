@@ -44,6 +44,7 @@ function readMesh(assets, object) {
     bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
     paint: colors => { const c = channels[3]; if (!c?.dimension || c.format !== 2 && c.format !== 0) return; for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { const at = starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format]; if (c.format) view.setUint8(at, Math.round(colors[i * 4 + k] * 255)); else view.setFloat32(at, colors[i * 4 + k], true); } },
+    cut: parts => mesh.m_SubMeshes.forEach((part, s) => parts[s].forEach((v, i) => { if (wide) indexView.setUint32(part.firstByte + i * 4, v - part.baseVertex, true); else indexView.setUint16(part.firstByte + i * 2, v - part.baseVertex, true); })),
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
 }
 
@@ -202,6 +203,7 @@ const smooth = (a, b, v) => { v = Math.max(0, Math.min(1, (v - a) / (b - a))); r
 const SKIN = [[253, 230, 221], [236, 150, 130]].map(color => toLab(...color)), LINE = [SKIN[1][1] - SKIN[0][1], SKIN[1][2] - SKIN[0][2]];
 const skinDistance = (a, b) => { const x = a - SKIN[0][1], y = b - SKIN[0][2], at = Math.max(0, Math.min(1, (x * LINE[0] + y * LINE[1]) / (LINE[0] ** 2 + LINE[1] ** 2))); return Math.hypot(x - at * LINE[0], y - at * LINE[1]); };
 const notSkin = lab => Math.max(smooth(0.012, 0.03, skinDistance(lab[1], lab[2])), 1 - smooth(0.55, 0.68, lab[0]));
+export const isSkin = (r, g, b) => notSkin(toLab(r, g, b)) < .5;
 export const SKIN_LINE = [SKIN[0][1], SKIN[0][2], ...LINE];
 
 /** The numbers of one colour change: ``from`` and ``to`` are [r, g, b], ``range`` 0.01-0.3 says how near a colour must be. */

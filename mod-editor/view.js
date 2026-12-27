@@ -64,6 +64,9 @@ export class View {
   /** Pixels of a texture of the model, once they are decoded. */
   setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height, key.srgb !== false)); this.#repaint(); this.draw(); }
 
+  /** Gives back the room of pictures that no layer uses any more. */
+  forget() { const used = new Set(this.parts.flatMap(part => part.ranges.flatMap(({material}) => Object.values(material.slots)))); for (const [key, texture] of this.textures) if (!used.has(key)) { this.gl.deleteTexture(texture); this.textures.delete(key); } }
+
   /** ``layer`` names a file of the character (body, head, face); ``meshes`` are its meshes as they were made. */
   setLayer(layer, meshes, tint) {
     const gl = this.gl; for (const part of this.parts.filter(part => part.layer === layer)) { [...part.buffers, ...part.source].forEach(buffer => gl.deleteBuffer(buffer)); gl.deleteVertexArray(part.array); gl.deleteVertexArray(part.input); gl.deleteTexture(part.matrices); } this.parts = this.parts.filter(part => part.layer !== layer);
@@ -72,7 +75,7 @@ export class View {
       const [input, source] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [along, 4], [weights ?? first(), 4], [joints ?? new Float32Array(count * 4), 4]], i => i ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
       const [array, buffers] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [uv ?? new Float32Array(count * 2), 2], [uv1 ?? new Float32Array(count * 2), 2], [colors ?? new Float32Array(count * 4).fill(1), 4], [along, 4]], i => i < 2 || i > 4 ? gl.DYNAMIC_COPY : gl.STATIC_DRAW);
       const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0)), ranges = []; let at = 0; parts.forEach((part, i) => { all.set(part, at); if (materials[i]) ranges.push({at, count: part.length, material: materials[i]}); at += part.length; });
-      const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.parts.push({layer, count, array, buffers, input, source, matrices: gl.createTexture(), ranges, tint}); }
+      const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.parts.push({layer, count, index: all, array, buffers, input, source, matrices: gl.createTexture(), ranges, tint}); }
     this.order = null; this.#repaint(); this.draw();
   }
 
@@ -81,6 +84,9 @@ export class View {
 
   /** New outline colours for the points of a layer. */
   setLines(layer, colors) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (!colors[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[4]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, colors[i]); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.draw(); }
+
+  /** Other triangles for a layer, as many as before; one without size is not seen. ``meshes``: the lists of each mesh. */
+  setTriangles(layer, meshes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { let at = 0; for (const list of meshes[i]) { part.index.set(list, at); at += list.length; } gl.bindBuffer(gl.COPY_WRITE_BUFFER, part.buffers[part.buffers.length - 1]); gl.bufferSubData(gl.COPY_WRITE_BUFFER, 0, part.index); }); gl.bindBuffer(gl.COPY_WRITE_BUFFER, null); this.draw(); }
 
   /** Puts a layer on its bones: 16 numbers for each bone of each mesh. */
   poseLayer(layer, matrices) {
@@ -111,7 +117,7 @@ export class View {
     const right = [-c, 0, -s], up = [-s * v, u, c * v], near = [-s * u, v * -1, c * u], position = this.target.map((value, i) => value + near[i] * far), view = new Array(16).fill(0); view[15] = 1;
     [right, up, near].forEach((axis, row) => { axis.forEach((value, column) => { view[column * 4 + row] = value; }); view[12 + row] = -dot(axis, position); });
     const k = 1 / Math.tan(ANGLE / 2 * Math.PI / 180), first = Math.max(.02, far - 3), last = far + 3, projection = [k * height / width, 0, 0, 0, 0, k, 0, 0, 0, 0, (last + first) / (first - last), -1, 0, 0, 2 * last * first / (first - last), 0];
-    const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {right, up, view, both: multiply(projection, view), position, angle: ANGLE, light: light.map(value => value / size)};
+    const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {right, up, near, view, both: multiply(projection, view), position, angle: ANGLE, light: light.map(value => value / size)};
   }
 
   /** Calls ``frame`` with the seconds since the last picture before each new one; ``null`` stops. */
@@ -129,12 +135,20 @@ export class View {
 
   render() {
     const gl = this.gl, canvas = this.canvas, scale = Math.min(2, devicePixelRatio || 1), width = Math.max(1, Math.round(canvas.clientWidth * scale)), height = Math.max(1, Math.round(canvas.clientHeight * scale)); if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-    const stage = this.#targets(width, height), camera = this.#camera(width, height); gl.bindFramebuffer(gl.FRAMEBUFFER, stage.frame); gl.viewport(0, 0, width, height); gl.clearColor(...this.back.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4), 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    this.#scene(width, height); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.#finish();
+  }
+
+  /** Draws everything into a texture of its own. */
+  #scene(width, height) {
+    const gl = this.gl, stage = this.#targets(width, height), camera = this.#camera(width, height); gl.bindFramebuffer(gl.FRAMEBUFFER, stage.frame); gl.viewport(0, 0, width, height); gl.clearColor(...this.back.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4), 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     const textureOf = (material, name, part) => { const key = material.slots[name]; return key && ((part.tint && this.painted.get(key)) || this.textures.get(key)); };
-    if (this.look) try { this.order ??= this.look.plan(this.parts); this.look.draw(this.order, camera, textureOf, this.head); } catch (error) { console.error(error); this.look = null; this.onplain?.(error); return this.render(); } // A graphics chip that refuses a shader still gets a picture.
+    if (this.look) try { this.order ??= this.look.plan(this.parts); this.look.draw(this.order, camera, textureOf, this.head); } catch (error) { console.error(error); this.look = null; this.onplain?.(error); return this.#scene(width, height); } // A graphics chip that refuses a shader still gets a picture.
     else this.#simple(camera, textureOf, false);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage.frame); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, stage.out); gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.useProgram(this.finish.program); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.nothing); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, stage.flat); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+  }
+  /** Brings that texture to the picture that is bound. */
+  #finish() {
+    const gl = this.gl, stage = this.stage; gl.useProgram(this.finish.program); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.nothing); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, stage.flat); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
   }
 
   #simple(camera, textureOf, plain) {
@@ -144,12 +158,37 @@ export class View {
     pass(0, "solid"); pass(0, "cut"); if (!plain) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.frontFace(gl.CW); pass(.0011, "solid"); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); pass(0, "glass"); gl.disable(gl.BLEND); } gl.bindVertexArray(null);
   }
 
+  /** Draws the pictures of the model without light into a buffer that ``read`` may look at. */
+  #flat(width, height, read) {
+    const gl = this.gl, frame = gl.createFramebuffer(), color = gl.createRenderbuffer(), depth = gl.createRenderbuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); [[color, gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0], [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].forEach(([buffer, format, place]) => { gl.bindRenderbuffer(gl.RENDERBUFFER, buffer); gl.renderbufferStorage(gl.RENDERBUFFER, format, width, height); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, buffer); });
+    gl.viewport(0, 0, width, height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); this.#simple(this.#camera(width, height), (material, name) => this.textures.get(material.slots[name]), true); read(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(frame); gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth);
+  }
+
   /** The original colour under a point of the canvas, without light; null beside the character. */
   pick(x, y) {
-    const gl = this.gl, box = this.canvas.getBoundingClientRect(), {width, height} = this.canvas, frame = gl.createFramebuffer(), color = gl.createRenderbuffer(), depth = gl.createRenderbuffer(), out = new Uint8Array(4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); [[color, gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0], [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].forEach(([buffer, format, place]) => { gl.bindRenderbuffer(gl.RENDERBUFFER, buffer); gl.renderbufferStorage(gl.RENDERBUFFER, format, width, height); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, buffer); });
-    gl.viewport(0, 0, width, height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); this.#simple(this.#camera(width, height), (material, name) => this.textures.get(material.slots[name]), true);
-    gl.readPixels(Math.floor((x - box.left) / box.width * width), Math.floor((1 - (y - box.top) / box.height) * height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(frame); gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth); return out[3] ? [...out.subarray(0, 3)] : null;
+    const gl = this.gl, box = this.canvas.getBoundingClientRect(), {width, height} = this.canvas, out = new Uint8Array(4);
+    this.#flat(width, height, () => gl.readPixels(Math.floor((x - box.left) / box.width * width), Math.floor((1 - (y - box.top) / box.height) * height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)); return out[3] ? [...out.subarray(0, 3)] : null;
+  }
+
+  /** The triangle under a point of the canvas, as it stands now: {layer, mesh, triangle}. Only sides that face the viewer count; null beside the character. */
+  hit(x, y) {
+    const gl = this.gl, box = this.canvas.getBoundingClientRect(), {right, up, near, position: eye} = this.#camera(1, 1), half = Math.tan(ANGLE / 2 * Math.PI / 180), h = (1 - 2 * (y - box.top) / box.height) * half, w = (2 * (x - box.left) / box.width - 1) * half * box.width / box.height, [dx, dy, dz] = [0, 1, 2].map(i => right[i] * w + up[i] * h - near[i]), order = new Map(); let best = null, least = Infinity; gl.bindVertexArray(null);
+    for (const part of this.parts) { const mesh = order.get(part.layer) ?? 0; order.set(part.layer, mesh + 1); const p = new Float32Array(part.count * 3), {index} = part; gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[0]); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, p);
+      for (let i = 0; i < index.length; i += 3) { const a = index[i] * 3, b = index[i + 1] * 3, c = index[i + 2] * 3, ex = p[b] - p[a], ey = p[b + 1] - p[a + 1], ez = p[b + 2] - p[a + 2], fx = p[c] - p[a], fy = p[c + 1] - p[a + 1], fz = p[c + 2] - p[a + 2], hx = dy * fz - dz * fy, hy = dz * fx - dx * fz, hz = dx * fy - dy * fx, det = ex * hx + ey * hy + ez * hz; if (det < 1e-14) continue;
+        const qx = eye[0] - p[a], qy = eye[1] - p[a + 1], qz = eye[2] - p[a + 2], u = (qx * hx + qy * hy + qz * hz) / det; if (u < 0 || u > 1) continue; const gx = qy * ez - qz * ey, gy = qz * ex - qx * ez, gz = qx * ey - qy * ex, v = (dx * gx + dy * gy + dz * gz) / det; if (v < 0 || u + v > 1) continue; const far = (fx * gx + fy * gy + fz * gz) / det; if (far > 0 && far < least) { least = far; best = {layer: part.layer, mesh, triangle: i / 3}; } } }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null); return best;
+  }
+
+  /** Some layers alone, from the front, filling a square of ``edge`` pixels up to ``margin`` (a share of it). ``box`` tells where something is on a picture. RGBA from the top, clear beside the layers. */
+  shot(layers, edge, margin, box) {
+    const gl = this.gl, {parts, order, yaw, pitch, size, target, back} = this, shoot = width => { const mask = new Uint8Array(width * width * 4), top = new Uint8Array(width * width * 4); this.#flat(width, width, () => gl.readPixels(0, 0, width, width, gl.RGBA, gl.UNSIGNED_BYTE, mask)); return {mask, top}; };
+    const turn = pixels => { const line = Math.sqrt(pixels.length / 4) * 4, out = new Uint8Array(pixels.length); for (let y = 0; y < pixels.length / line; y++) out.set(pixels.subarray(y * line, (y + 1) * line), pixels.length - (y + 1) * line); return out; };
+    try { Object.assign(this, {parts: parts.filter(part => layers.includes(part.layer)), order: null, yaw: 0, pitch: 0, size: 2, target: [0, .8, 0], back: [.15, .13, .17]}); const small = 256;
+      for (let i = 0; i < 3; i++) { const found = box(turn(shoot(small).mask), small); if (!found) return null; const [left, high, end, low] = found, unit = this.size / small; this.target = [this.target[0] - ((left + end) / 2 - small / 2) * unit, this.target[1] - ((high + low) / 2 - small / 2) * unit, 0]; this.size *= Math.max(end - left, low - high) / small / (1 - 2 * margin); }
+      const {mask, top} = shoot(edge); this.#scene(edge, edge); const frame = gl.createFramebuffer(), color = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.bindRenderbuffer(gl.RENDERBUFFER, color); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, edge, edge); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color); gl.viewport(0, 0, edge, edge); this.#finish(); gl.readPixels(0, 0, edge, edge, gl.RGBA, gl.UNSIGNED_BYTE, top); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(frame); gl.deleteRenderbuffer(color);
+      for (let i = 3; i < top.length; i += 4) top[i] = mask[i]; return turn(top); }
+    finally { Object.assign(this, {parts, order, yaw, pitch, size, target, back}); this.draw(); }
   }
 
   #touch() {

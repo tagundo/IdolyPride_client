@@ -16,6 +16,13 @@ export const turnBack = m => { // The inverse of a matrix of 16 numbers without 
 const mirrored = m => m.map((v, i) => (i % 4 === 0) !== (i < 4) ? -v : v); // Unity counts x to the other side.
 
 
+const whole = part => part.filter((_, i) => { const at = i - i % 3; return part[at] !== part[at + 1] || part[at + 1] !== part[at + 2]; });
+/** A mesh without the points that belong to no triangle, such as those of a piece that was left out. */
+function withoutLoose(row) {
+  const number = new Int32Array(row.count).fill(-1); let count = 0; for (const {indices} of row.primitives) for (const i of indices) if (number[i] < 0) number[i] = 0; number.forEach((v, i) => { if (!v) number[i] = count++; });
+  const keep = (list, width) => { const out = new list.constructor(count * width); number.forEach((to, i) => { if (to >= 0) out.set(list.subarray(i * width, (i + 1) * width), to * width); }); return out; };
+  return {...row, count, position: keep(row.position, 3), normal: keep(row.normal, 3), uv: keep(row.uv, 2), joint: keep(row.joint, 4), weight: keep(row.weight, 4), primitives: row.primitives.map(({material, indices}) => ({material, indices: indices.map(i => number[i])}))};
+}
 /** The outfit as it stands, with its edits: y up, looking along z, x to its left. Bones without use for a 3D program stay out. */
 export function sceneOf(name, model) {
   const world = model.world(), at = new Map(), bones = [], drawn = new Set(model.meshes.map(mesh => mesh.renderer.m_GameObject.m_PathID)), used = new Map(), materials = [];
@@ -27,7 +34,7 @@ export function sceneOf(name, model) {
     for (let i = 0; i < count; i++) { const n = [0, 1, 2].map(r => turns[i * 9 + r] * mesh.normals[i * 3] + turns[i * 9 + 3 + r] * mesh.normals[i * 3 + 1] + turns[i * 9 + 6 + r] * mesh.normals[i * 3 + 2]), length = Math.hypot(...n) || 1;
       for (let r = 0; r < 3; r++) { const sign = r ? 1 : -1; position[i * 3 + r] = sign * points[i * 3 + r]; normal[i * 3 + r] = sign * n[r] / length; } uv[i * 2] = mesh.uv[i * 2]; uv[i * 2 + 1] = mesh.uv[i * 2 + 1];
       let sum = 0; for (let k = 0; k < 4; k++) sum += mesh.weights[i * 4 + k]; for (let k = 0; k < 4; k++) { const w = mesh.weights[i * 4 + k] / (sum || 1); if (w) { weight[i * 4 + k] = w; joint[i * 4 + k] = Math.max(0, at.get(mesh.bones[mesh.joints[i * 4 + k]]) ?? 0); } } }
-    return {name: mesh.name, count, position, normal, uv, joint, weight, primitives: mesh.parts.map((part, i) => ({material: materialOf(mesh.materials[i]), indices: turnedRound(part.slice())})).filter(row => row.indices.length)}; });
+    const parts = mesh.parts.map(part => whole(part)), row = {name: mesh.name, count, position, normal, uv, joint, weight, primitives: parts.map((part, i) => ({material: materialOf(mesh.materials[i]), indices: turnedRound(part)})).filter(row => row.indices.length)}; return parts.some((part, i) => part.length < mesh.parts[i].length) ? withoutLoose(row) : row; });
   return {name: name.replace(/_(body|hair|face)$/, ""), file: name, bones, meshes, materials};
 }
 /** The other side of every triangle: a mirrored model needs it. */

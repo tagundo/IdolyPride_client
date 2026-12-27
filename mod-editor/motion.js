@@ -94,6 +94,9 @@ export class Actor {
 
   still() { for (const node of this.nodes) { node.p = node.p0; node.q = node.q0; } }
 
+  /** Standing straight with both arms ``angle`` radians below the level. */
+  hang(angle) { this.still(); this.#places(); for (const side of ["Left", "Right"]) { const arm = this.named.get(side + "Arm"), next = this.named.get(side + "ForeArm"); if (!arm?.parent || !next) continue; const way = next.place[0] < arm.place[0] ? 1 : -1; arm.q = times(back(arm.parent.turn), times(about([0, 0, way * angle]), arm.turn)); } this.#places(); }
+
   /** Puts the bones where the muscles say. The hips follow from the places of both feet. */
   pose(m) {
     this.still(); const way = new Map(); let hold;

@@ -3,6 +3,7 @@
 import {Bundle} from "./bundle.js";
 import {decodeImage} from "./astc.js";
 import {compareBodies} from "./body.js";
+import {leaveOut} from "./pieces.js";
 import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
 import {readFbx, writeFbx} from "./fbx.js";
@@ -18,18 +19,24 @@ export function neededFiles(recipe) {
   return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, thumb: picture(recipe.asset), ...other && {otherThumb: picture(other)}};
 }
 
-export function build({recipe, files, images, platform, body}, progress) {
+export function build({recipe, files, images, platform, body, icon}, progress) {
   const own = files.donor ?? files.original, bundle = new Bundle(own); let model = new Model(bundle); const rules = (recipe.colors ?? []).map(colorRule);
   if (files.donor) { const letters = crypto.getRandomValues(new Uint8Array(16)); model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, "CAB-" + [...letters].map(v => v.toString(16).padStart(2, "0")).join("")); model = new Model(bundle); }
   if (files.paint) { const other = new Model(new Bundle(files.paint)); if (!sameCut(model, other)) throw new Error("editor_cut_differs"); takePictures(model, other); }
   shape(model, recipe, files.donor ? new Model(new Bundle(files.original)) : null, body); model.swing(recipe.swing ?? {}); model.commit();
+  if (recipe.hidden?.length) model.meshes.forEach((mesh, i) => { if (leaveOut(model, mesh, hiddenIn(recipe, i)).length) mesh.cut(mesh.parts); });
   if (rules.length || files.paint || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   if (rules.length || Object.keys(images).length) paint(model, {rules, images}, progress);
   const out = [[`mdl_chr_${recipe.asset}_${recipe.kind}`, bundle.save(PLATFORM[platform])]];
-  if (files.thumb && (files.otherThumb || rules.length)) { const picture = new Bundle(files.thumb), to = thumbOf(picture), from = files.otherThumb && thumbOf(new Bundle(files.otherThumb));
+  if (files.thumb && icon) { const picture = new Bundle(files.thumb), to = thumbOf(picture); if (to.block) { const {width, height, block} = to, pixels = new Uint8ClampedArray(width * height * 4); // A new picture, from the bottom as Unity keeps it.
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const from = (Math.floor((height - 1 - y) * icon.size / height) * icon.size + Math.floor(x * icon.size / width)) * 4; for (let k = 0; k < 4; k++) pixels[(y * width + x) * 4 + k] = icon.pixels[from + k]; }
+      paint({materials: [{slots: {_BaseMap: {name: "icon", block, levels: [{width, height, raw: to.raw.subarray(0, Math.ceil(width / block) * Math.ceil(height / block) * 16)}]}}}]}, {images: {icon: pixels}}); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); } }
+  else if (files.thumb && (files.otherThumb || rules.length)) { const picture = new Bundle(files.thumb), to = thumbOf(picture), from = files.otherThumb && thumbOf(new Bundle(files.otherThumb));
     if (from && from.raw.length === to.raw.length && from.block === to.block) to.raw.set(from.raw); if (rules.length && to.block) paintThumb(to, rules); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); }
   return out;
 }
+/** The pieces that a recipe leaves out of one mesh: ``hidden`` holds "mesh:piece". */
+export const hiddenIn = (recipe, mesh) => (recipe.hidden ?? []).map(name => name.split(":").map(Number)).filter(([i]) => i === mesh).map(([, id]) => id);
 /** The difference of two bodies (body.js) from the files of the outfit, of the wearer, and of pairs in the same cut. */
 export function compare({donor, original, pairs}) { const open = raw => new Model(new Bundle(raw.slice())), model = open(donor); model.reset(); model.fit(open(original)); return compareBodies(model, pairs.map(pair => pair.map(open))); }
 /** The finished file of an outfit as a GLB or FBX file, with the pictures of its lit side. */
