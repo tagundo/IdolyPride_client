@@ -18,6 +18,9 @@ export function goneIn(recipe, model, number) {
 /** Takes triangles away: they lose their size, and everything else in the file stays where it is. Returns how many. */
 export function apply(mesh, gone) { mesh.whole ??= mesh.parts; let t = 0, count = 0; mesh.parts = mesh.whole.map(part => { const out = part.slice(); for (let i = 0; i < part.length; i += 3, t++) if (gone[t]) { out[i + 1] = out[i + 2] = out[i]; count++; } return out; }); return count; }
 
+/** The text of a set without the triangles of some parts of the mesh, for a file that no longer has them. */
+export function withoutParts(text, mesh, drop) { const set = fromText(text, sizeOf(mesh)), out = []; let t = 0; (mesh.whole ?? mesh.parts).forEach((part, i) => { for (let k = 0; k < part.length; k += 3, t++) if (!drop(i)) out.push(set[t]); }); return out.some(Boolean) ? toText(Uint8Array.from(out)) : null; }
+
 // ---- What belongs together ----
 /** Three corners for each triangle, with points at one place under one number, and the middle of each triangle. */
 function shapeOf(mesh) {

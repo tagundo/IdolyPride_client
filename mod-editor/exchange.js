@@ -48,7 +48,8 @@ export function toUnity(parts) {
 function shadeNormals(points, triangles) { const normals = new Float32Array(points.length); for (let k = 0; k < triangles.length; k += 3) { const [a, b, c] = [triangles[k] * 3, triangles[k + 1] * 3, triangles[k + 2] * 3], p = [0, 1, 2].map(r => points[b + r] - points[a + r]), q = [0, 1, 2].map(r => points[c + r] - points[a + r]), n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]; for (const at of [a, b, c]) for (let r = 0; r < 3; r++) normals[at + r] += n[r]; } return normals; }
 
 const LAYOUT = {0: [0, 0, 0, 3], 1: [0, 12, 0, 3], 2: [0, 24, 0, 4], 3: [1, 0, 2, 4], 4: [1, 4, 1, 2], 12: [2, 0, 0, 4], 13: [2, 16, 10, 4]}, STRIDES = [40, 8, 32]; // The order of the game's own outfits: channel to stream, offset, format, width.
-const halfOf = value => { const sign = value < 0 || Object.is(value, -0) ? 0x8000 : 0, v = Math.abs(value); if (v >= 65520) return sign | 0x7c00; if (v < 2 ** -14) return sign | Math.round(v * 2 ** 24); let e = Math.floor(Math.log2(v)), m = Math.round((v / 2 ** e - 1) * 1024); if (m === 1024) { m = 0; e++; } return sign | e + 15 << 10 | m; };
+export const halfOf = value => { const sign = value < 0 || Object.is(value, -0) ? 0x8000 : 0, v = Math.abs(value); if (v >= 65520) return sign | 0x7c00; if (v < 2 ** -14) return sign | Math.round(v * 2 ** 24); let e = Math.floor(Math.log2(v)), m = Math.round((v / 2 ** e - 1) * 1024); if (m === 1024) { m = 0; e++; } return sign | e + 15 << 10 | m; };
+export const crc32 = text => { let c = ~0; for (const byte of new TextEncoder().encode(text)) { c ^= byte; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; };
 const key = (x, y, z) => `${Math.round(x * 5e3)},${Math.round(y * 5e3)},${Math.round(z * 5e3)}`;
 
 /** Puts the parts of a GLB file in place of the meshes of ``model``. The model must be opened again afterwards.

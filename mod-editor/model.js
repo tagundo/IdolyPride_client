@@ -40,7 +40,7 @@ function readMesh(assets, object) {
   if (channels[0].format !== 0) fail("model_mesh_unsupported");
   const wide = mesh.m_IndexFormat === 1, index = mesh.m_IndexBuffer, indexView = new DataView(index.buffer, index.byteOffset, index.length);
   const joints = channel(13, 4); let weights = channel(12, 4); if (joints && !weights) { weights = new Float32Array(count * 4); for (let i = 0; i < count; i++) weights[i * 4] = 1; }
-  return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length, shapes: mesh.m_Shapes,
+  return {name: mesh.m_Name, count, mixed: strides[0] === 40 && strides[1] === 8 && strides[2] === 32, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length, shapes: mesh.m_Shapes,
     bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
     paint: colors => { const c = channels[3]; if (!c?.dimension || c.format !== 2 && c.format !== 0) return; for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { const at = starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format]; if (c.format) view.setUint8(at, Math.round(colors[i * 4 + k] * 255)); else view.setFloat32(at, colors[i * 4 + k], true); } },
@@ -48,14 +48,18 @@ function readMesh(assets, object) {
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
 }
 
+/** The components of an outfit. Their numbers are the same in every file; some files name them in another one only. */
+export const SCRIPTS = {ActorSwingDynamicBone: -7820338290221315876n, ActorSwingStaticBone: 5248081944033994158n, ActorSwingChain: 1550295825736583386n, ActorSwingBreastBone: 2421588433596668349n, VLActorExpressionBone: -4294375391404955221n};
+const KNOWN = new Map(Object.entries(SCRIPTS).map(([name, id]) => [id, name]));
+
 export class Model {
   constructor(bundle) {
     this.bundle = bundle; const assets = this.assets = bundle.assets[0], of = type => assets.objects.filter(object => object.type === type);
     const names = new Map(of("GameObject").map(object => [object.id, assets.read(object).m_Name])), scripts = new Map(of("MonoScript").map(object => [object.id, assets.read(object).m_ClassName]));
     this.bones = new Map(of("Transform").map(object => { const node = assets.read(object); return [object.id, {id: object.id, name: names.get(node.m_GameObject.m_PathID), parent: node.m_Father.m_PathID, node,
       p: {...node.m_LocalPosition}, q: {...node.m_LocalRotation}, s: {...node.m_LocalScale}}]; }));
-    this.byName = new Map([...this.bones.values()].map(bone => [bone.name, bone])); this.owner = names;
-    this.scripts = of("MonoBehaviour").map(object => [object.id, assets.read(object)]).map(([id, value]) => ({id, kind: scripts.get(value.m_Script.m_PathID), bone: names.get(value.m_GameObject.m_PathID), value})); this.owners = new Map(this.scripts.map(row => [row.id, row.bone]));
+    const holders = new Map([...this.bones.values()].map(bone => [bone.node.m_GameObject.m_PathID, bone.id])); this.byName = new Map([...this.bones.values()].map(bone => [bone.name, bone])); this.owner = names;
+    this.scripts = of("MonoBehaviour").map(object => [object.id, assets.read(object)]).map(([id, value]) => ({id, kind: scripts.get(value.m_Script.m_PathID) ?? KNOWN.get(value.m_Script.m_PathID), bone: names.get(value.m_GameObject.m_PathID), owner: holders.get(value.m_GameObject.m_PathID), value})); this.owners = new Map(this.scripts.map(row => [row.id, row.bone]));
     this.textures = new Map(of("Texture2D").map(object => { const t = assets.read(object), raw = t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"], block = ASTC[t.m_TextureFormat]; const levels = []; let at = 0;
       if (block) for (let level = 0; level < t.m_MipCount; level++) { const width = Math.max(1, t.m_Width >> level), height = Math.max(1, t.m_Height >> level), size = Math.ceil(width / block) * Math.ceil(height / block) * 16; levels.push({width, height, raw: raw.subarray(at, at += size)}); }
       return [object.id, {name: t.m_Name, width: t.m_Width, height: t.m_Height, block, levels, raw, srgb: t.m_ColorSpace === 1}]; }));
@@ -334,8 +338,10 @@ function swayed(value, {soft = 0, range = 0, spring = 0, mass = 0, ball = 0}) {
     limitInfo: wide === 1 ? value.limitInfo : {...value.limitInfo, ...Object.fromEntries(SIDES.map(axis => [axis, {x: end(value.limitInfo[axis].x), y: end(value.limitInfo[axis].y)}]))}};
 }
 
+/** Whose body an outfit has before its measures change: the wearer's, or that of its owner when the two could not be compared. */
+export const ownerOf = ({asset, donor}, body) => donor && !body ? donor : asset;
 export function shape(model, recipe, wearer, body) {
   model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
-  const {measure = {}, asset} = recipe; if (recipe.kind === "body") grow(model, Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key], asset)])));
+  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key], asset)])));
   const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways;
 }

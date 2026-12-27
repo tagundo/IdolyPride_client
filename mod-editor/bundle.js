@@ -97,18 +97,20 @@ class Assets {
     const data = head.size(); head.i64();
     const reader = new Reader(bytes, true); reader.at = head.at; this.unity = reader.zero(); this.platformAt = reader.at;
     this.platform = reader.i32(); need(reader.u8() === 1, "assets_type_tree_missing");
-    const types = Array.from({length: reader.i32()}, () => this.#type(reader)), count = reader.i32();
+    this.typesAt = reader.at; const types = this.types = Array.from({length: reader.i32()}, () => this.#type(reader)); this.countAt = reader.at; const count = reader.i32();
     this.objects = Array.from({length: count}, () => {
-      reader.align(4); const id = reader.i64(), row = reader.at, start = data + reader.size(), size = reader.u32(), type = types[reader.i32()];
+      reader.align(4); const id = reader.i64(), row = reader.at, start = data + reader.size(), size = reader.u32(), number = reader.i32(), type = types[number];
       need(type && start + size <= bytes.length, "assets_object_invalid");
-      return {id, row, start, size, tree: type.tree, type: type.tree.type};
+      return {id, row, start, size, tree: type.tree, type: type.tree.type, number};
     });
+    this.scriptsAt = reader.at; this.scripts = Array.from({length: reader.i32()}, () => { const file = reader.i32(); reader.align(4); return {file, id: reader.i64()}; }); this.filesAt = reader.at;
+    this.files = Array.from({length: reader.i32()}, () => { reader.zero(); reader.at += 20; return reader.zero(); }); // Other files that objects name by their number, from 1.
     this.first = data;
     this.byId = new Map(this.objects.map(row => [row.id, row])); this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   }
 
   #type(reader) {
-    const kind = reader.i32(); reader.u8(); reader.i16(); if (kind === 114) reader.at += 16; reader.at += 16;
+    const from = reader.at, kind = reader.i32(); reader.u8(); const script = reader.i16(); if (kind === 114) reader.at += 16; reader.at += 16;
     const count = reader.i32(), size = reader.i32(), rows = reader.at, strings = rows + count * 32;
     need(count > 0 && count < 65536 && strings + size <= this.bytes.length, "assets_type_tree_invalid");
     const name = offset => {
@@ -123,7 +125,7 @@ class Assets {
       path[level] = node; path.length = level + 1;
     }
     reader.at = strings + size; const others = reader.i32(); reader.at += 4 * others;
-    return {tree: root};
+    return {tree: root, kind, script, from, to: reader.at};
   }
 
   /** The values of an object. ``set`` and ``bytes`` reach the same place in the file again. */
@@ -167,6 +169,19 @@ Object.assign(Assets.prototype, {
     parts.push(this.bytes.subarray(from, end)); const raw = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let to = 0; for (const part of parts) { raw.set(part, to); to += part.length; } this.replace(object, raw);
   },
 
+  /** The file with more objects, as new bytes. ``rows``: {id, type: number of a type, raw}; ``types``: [bytes of a type from another
+   *  file, {file, id} of its script]. The numbers of new types follow those of the old ones. */
+  add(rows, types = []) {
+    const old = this.bytes, first = this.first, number = value => { const out = new Uint8Array(4); new DataView(out.buffer).setInt32(0, value, true); return out; }, pad = at => new Uint8Array(-at & 3), parts = []; let at = 0; const put = (...list) => { for (const raw of list) { parts.push(raw); at += raw.length; } };
+    const blobs = types.map(([raw], i) => { const out = raw.slice(); new DataView(out.buffer).setInt16(5, this.scripts.length + i, true); return out; }); need(this.objects.length, "assets_object_invalid");
+    put(old.subarray(0, this.typesAt), number(this.types.length + types.length), old.subarray(this.typesAt + 4, this.countAt), ...blobs, number(this.objects.length + rows.length)); const places = [];
+    for (const row of [...this.objects, ...rows]) { put(pad(at)); const out = new Uint8Array(24), view = new DataView(out.buffer); view.setBigInt64(0, row.id, true); view.setInt32(20, row.number ?? row.type, true); places.push([row, at]); put(out); }
+    put(number(this.scripts.length + types.length)); for (const {file, id} of [...this.scripts, ...types.map(([, script]) => script)]) { put(number(file), pad(at)); const out = new Uint8Array(8); new DataView(out.buffer).setBigInt64(0, id, true); put(out); }
+    const metadata = new DataView(old.buffer, old.byteOffset).getUint32(20), end = 48 + metadata; need(end >= this.filesAt && end <= first, "assets_metadata_invalid"); put(old.subarray(this.filesAt, end)); const size = at - 48; put(new Uint8Array(-at & 15)); const start = at; put(old.subarray(first));
+    const starts = rows.map(({raw}) => { put(new Uint8Array(-at & 15)); const here = at - start; put(raw); return here; }), out = new Uint8Array(at); let to = 0; for (const raw of parts) { out.set(raw, to); to += raw.length; }
+    const view = new DataView(out.buffer); view.setUint32(20, size); view.setBigInt64(24, BigInt(at)); view.setBigInt64(32, BigInt(start)); places.forEach(([row, place], i) => { const fresh = i - this.objects.length; view.setBigInt64(place + 8, BigInt(fresh < 0 ? row.start - first : starts[fresh]), true); view.setUint32(place + 16, fresh < 0 ? row.size : row.raw.length, true); }); return out;
+  },
+
   /** Other bytes for an object, at the end of the file. */
   replace(object, raw) {
     const size = raw.length, start = this.bytes.length + (-this.bytes.length & 15), bytes = new Uint8Array(start + size); bytes.set(this.bytes); bytes.set(raw, start); bytes.fill(0, object.start, object.start + object.size); // The old place packs to nothing.
@@ -176,7 +191,7 @@ Object.assign(Assets.prototype, {
 
   /** The bytes of an object with other values: the way back from ``read``. Arrays may have any length. */
   pack(object, value) {
-    let bytes = new Uint8Array(object.size + 65536), view = new DataView(bytes.buffer), at = 0;
+    let bytes = new Uint8Array((object.size ?? 0) + 65536), view = new DataView(bytes.buffer), at = 0;
     const room = count => { if (at + count <= bytes.length) return; const next = new Uint8Array(Math.max(bytes.length * 2, at + count)); next.set(bytes); bytes = next; view = new DataView(bytes.buffer); };
     const align = () => { room(4); at += -at & 3; }, count = size => { room(4 + size); view.setInt32(at, size, true); at += 4; }, raw = data => { count(data.length); bytes.set(data, at); at += data.length; };
     const write = (node, item) => {

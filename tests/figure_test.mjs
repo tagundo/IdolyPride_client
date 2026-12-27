@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {grow, held, limitOf} from "../mod-editor/figure.js";
 import {standing} from "../mod-editor/body.js";
-import {times} from "../mod-editor/model.js";
+import {ownerOf, times} from "../mod-editor/model.js";
 
 const near = (a, b, by) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`), turned = ([x, y, z, w], [a, b, c]) => { const p = 2 * (y * c - z * b), q = 2 * (z * a - x * c), r = 2 * (x * b - y * a); return [a + w * p + y * r - z * q, b + w * q + z * p - x * r, c + w * r + x * q - y * p]; };
 const JOINTS = [["Hips", null, 0, .84, 0], ["Spine", "Hips", 0, .9, 0], ["Spine1", "Spine", 0, .98, 0], ["Spine2", "Spine1", 0, 1.05, 0], ["LeftBust1_S", "Spine2", .05, 1.075, .05], ["Head", "Spine2", 0, 1.4, 0], ["LeftUpLeg", "Hips", .07, .8, 0], ["LeftLeg", "LeftUpLeg", .07, .43, 0], ["LeftBackSkirt1_S", "Hips", .03, .9, -.1], ["LeftBackSkirt2_S", "LeftBackSkirt1_S", .03, .8, -.12], ["LeftBackSkirt3_S", "LeftBackSkirt2_S", .03, .6, -.12]];
@@ -31,6 +31,8 @@ const change = (rings, shares) => { const before = standing(figure(rings)).point
   const thin = change(rings, {thigh: -.5}); assert.deepEqual(thin.move(1, 12).map(Math.abs), [0, 0, 0]); }
 // Chest and hips stay among the bodies of the game; the rest goes as far as the length of a skirt.
 { assert.deepEqual(limitOf("thigh", "ktn-casl-00"), [-.7, 1]); assert.deepEqual(limitOf("chest", "suz-idol-02"), [-.15, .28]); assert.deepEqual(limitOf("chest", "hrk-idol-02"), [-.22, .15]); assert.deepEqual(limitOf("hip", "ktn-casl-00"), [-.15, .15]); const [low, high] = limitOf("chest", "someone-new-00"); assert.ok(low <= -.15 && high >= .15 && high < .28);
+  // Every outfit can be brought to the body of every wearer by hand, also when the two could not be compared.
+  const owner = ownerOf({asset: "hrk-casl-00", donor: "suz-idol-02"}, null); assert.equal(owner, "suz-idol-02"); assert.ok(limitOf("chest", owner)[1] >= Math.exp(.249) - 1 - .005); assert.equal(ownerOf({asset: "hrk-casl-00", donor: "suz-idol-02"}, {}), "hrk-casl-00"); assert.ok(limitOf("chest", ownerOf({asset: "suz-casl-00", donor: "hrk-idol-02"}, null))[0] <= Math.exp(-.249) - 1 + .005);
   assert.equal(held("arm", 9, "ktn"), 1); assert.equal(held("chest", "x", "ktn"), 0); assert.equal(held("chest", -9, "hrk"), -.22); }
 // Nothing asked, nothing changed; a skeleton without the joints is left alone.
 { const {move} = change([["Spine2", 1.07]], {chest: 0}); assert.deepEqual(move(0, 0), [0, 0, 0]); const model = figure([["Spine2", 1.07]]), before = model.meshes[0].positions.slice(); model.byName.delete("Spine2"); grow(model, {chest: .1}); assert.deepEqual(model.meshes[0].positions, before); }

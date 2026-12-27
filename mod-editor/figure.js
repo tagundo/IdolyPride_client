@@ -15,7 +15,7 @@ const GIRTHS = {
 
 // How much larger the chest of an idol is than the smallest one, as a logarithm, measured in the same cut.
 const CHESTS = {ai: .199, aoi: .092, chs: .082, hrk: .249, kan: .113, kkr: .058, kor: .159, ktn: .049, mei: .204, mhk: .192, mna: .139, ngs: .18, rei: .179, rio: .18, rui: .141, ski: .172, skr: .132, smr: .057, suz: 0, szk: .067, yu: .235};
-/** The least and the most of a measure. Chest and hips stay among the bodies of the game, where the table above comes from; most of the idols are pupils. */
+/** The least and the most of a measure. Chest and hips stay among the bodies of the game, where the table above comes from. */
 export function limitOf(key, asset = "") {
   const own = CHESTS[asset.split("-")[0]] ?? CHESTS.rui, share = other => Math.round((Math.exp(other - own) - 1) * 100) / 100; if (key === "chest") return [Math.min(-.15, share(CHESTS.suz)), Math.max(.15, share(CHESTS.hrk))]; return key === "hip" ? [-.15, .15] : key === "waist" ? [-.4, .7] : [-.7, 1];
 }
