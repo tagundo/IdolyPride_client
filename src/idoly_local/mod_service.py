@@ -42,6 +42,7 @@ SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"glTF\x02\0\0\0", "model/gltf-b
 LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
 _SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
 PRESENT, STARTING = 10, 60  # Seconds: a game that has asked within the first is running, and after the second it has started.
+AGAIN = 30  # Seconds after a change was sent, in which a game that did not get it may ask once more.
 _CONFLICTS, _MISSING = {"mod_too_many"}, {"mod_unknown", "mod_original_unknown"}
 
 
@@ -103,7 +104,7 @@ class ModService:
         self.layer = ModLayer(self.store, platform)
         self.gateway, self._tables, self._names, self._log = None, tables, names, log or (lambda text: None)
         self._catalog, self._shared, self._lock = None, None, threading.Lock()
-        self._change, self._asked, self._since = threading.Lock(), None, None
+        self._change, self._asked, self._since, self._sent = threading.Lock(), None, None, (None, 0)
 
     def attach(self, gateway, language):
         """Take the finished list of files, after ``layer`` has changed it."""
@@ -151,7 +152,15 @@ class ModService:
         if self._asked is None or now - self._asked > PRESENT:
             self._since = now
         self._asked = now
-        return self.gateway.manifest.revision if self._live() == "sent" else 0
+        live, wanted = self._live(), getattr(self.gateway.manifest, "revision", 0)
+        if live == "sent":
+            return wanted
+        if live != "done":
+            return 0
+        # Sent is not yet received: the connection may have broken. A client whose game holds this list does nothing.
+        if self._sent[0] != wanted:
+            self._sent = wanted, now
+        return wanted if now - self._sent[1] < AGAIN else 0
 
     def status(self):
         rows = self.store.rows()

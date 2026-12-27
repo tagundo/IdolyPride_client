@@ -6,6 +6,7 @@ import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
 import {stages} from "../mod-editor/look.js";
 import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
+import {View} from "../mod-editor/view.js";
 import {neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
 import {CAB, encode, person} from "./made_up_outfit.mjs";
@@ -64,4 +65,7 @@ for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(
 
 assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original: "mdl_chr_a_hair", donor: "mdl_chr_b_hair", thumb: "img_hair_thumb_a", otherThumb: "img_hair_thumb_b"});
 { const files = new Map([["mod.json", encode("{}")], ["한글.bundle", Uint8Array.from({length: 999}, (_, i) => i)]]), raw = writeZip(files); assert.deepEqual([...await readZip(raw)].map(([name, data]) => [name, [...data]]), [...files].map(([name, data]) => [name, [...data]])); await assert.rejects(readZip(raw.slice(0, 80)), /mod_invalid/); if (process.argv[2]) writeFileSync(`${process.argv[2]}/mod.zip`, raw); }
+// Points that move reach the graphics chip: with their directions for a changed outfit, alone for a face that smiles.
+{ const sent = [], gl = {ARRAY_BUFFER: 1, bindBuffer: (_, buffer) => { sent.at = buffer; }, bufferSubData: (_, start, data) => sent.push([sent.at, data])}, view = {gl, parts: [{layer: "face", source: ["points", "ways", "along"]}, {layer: "body", source: ["other"]}]}, positions = new Float32Array(3), normals = new Float32Array(3), tangents = new Float32Array(4);
+  View.prototype.moveLayer.call(view, "face", [{positions}]); assert.deepEqual(sent.slice(), [["points", positions]]); View.prototype.moveLayer.call(view, "face", [{positions, normals, tangents}]); assert.deepEqual(sent.slice(1).map(row => row[0]), ["points", "ways", "along"]); }
 console.log("editor rules hold");

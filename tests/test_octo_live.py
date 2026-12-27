@@ -169,13 +169,21 @@ def test_the_page_and_the_client_of_the_game_follow_a_change(tmp_path, monkeypat
     service.apply()
     assert state() == ("waiting", False) and service.revision() == 0  # The game starts and reads its list by itself.
     game = Game(); game.update(manifest)
-    assert state() == ("done", False) and service.revision() == 0
+    assert state() == ("done", False) and service.revision() == game.revision  # The client compares it with what the game holds.
+    clock[0] += mod_service.AGAIN
+    assert service.revision() == 0
     service.store.add("b", "android", [(BODY, RAW + b"b")], now=2); service.apply()
     assert state() == ("sent", False) and service.revision() == manifest.revision
     clock[0] += mod_service.PRESENT + 1
     assert state() == ("waiting", False)  # No game has asked lately.
     assert service.revision() == manifest.revision
+    manifest.manifest_response(LIST % game.revision, HEADERS)  # The connection breaks: the game still has the list from before.
+    assert state() == ("done", False) and service.revision() == manifest.revision != game.revision
+    clock[0] += 12
+    assert service.revision() == manifest.revision
     game.update(manifest)
+    assert game.revision == manifest.revision
+    clock[0] += mod_service.AGAIN
     assert state() == ("done", False) and service.revision() == 0
     # After a restart of the server alone, the game does not read its list again by itself.
     manifest.delivered = None

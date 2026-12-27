@@ -84,7 +84,7 @@ export class View {
     this.order = null; this.#repaint(); this.draw();
   }
 
-  /** New points for a layer whose triangles stay the same, and where they face. */
+  /** New points for a layer whose triangles stay the same, and where they face. ``meshes``: {positions, normals, tangents} each; what is missing stays. */
   moveLayer(layer, meshes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (meshes[i]) [meshes[i].positions, meshes[i].normals, meshes[i].tangents].forEach((data, k) => { if (!data) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.source[k]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); }); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); }
 
   /** New outline colours for the points of a layer. */
