@@ -170,16 +170,17 @@ Object.assign(Assets.prototype, {
   },
 
   /** The file with more objects, as new bytes. ``rows``: {id, type: number of a type, raw}; ``types``: [bytes of a type from another
-   *  file, {file, id} of its script]. The numbers of new types follow those of the old ones. */
+   *  file, {file, id} of its script]. The numbers of new types follow those of the old ones. The game searches the list of objects by halves,
+   *  so it has to stay sorted by their ids. */
   add(rows, types = []) {
     const old = this.bytes, first = this.first, number = value => { const out = new Uint8Array(4); new DataView(out.buffer).setInt32(0, value, true); return out; }, pad = at => new Uint8Array(-at & 3), parts = []; let at = 0; const put = (...list) => { for (const raw of list) { parts.push(raw); at += raw.length; } };
     const blobs = types.map(([raw], i) => { const out = raw.slice(); new DataView(out.buffer).setInt16(5, this.scripts.length + i, true); return out; }); need(this.objects.length, "assets_object_invalid");
-    put(old.subarray(0, this.typesAt), number(this.types.length + types.length), old.subarray(this.typesAt + 4, this.countAt), ...blobs, number(this.objects.length + rows.length)); const places = [];
-    for (const row of [...this.objects, ...rows]) { put(pad(at)); const out = new Uint8Array(24), view = new DataView(out.buffer); view.setBigInt64(0, row.id, true); view.setInt32(20, row.number ?? row.type, true); places.push([row, at]); put(out); }
+    put(old.subarray(0, this.typesAt), number(this.types.length + types.length), old.subarray(this.typesAt + 4, this.countAt), ...blobs, number(this.objects.length + rows.length)); const places = [], known = this.objects.length;
+    for (const [i, row] of [...this.objects, ...rows].map((row, i) => [i, row]).sort(([, a], [, b]) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) { put(pad(at)); const out = new Uint8Array(24), view = new DataView(out.buffer); view.setBigInt64(0, row.id, true); view.setInt32(20, row.number ?? row.type, true); places.push([row, at, i - known]); put(out); }
     put(number(this.scripts.length + types.length)); for (const {file, id} of [...this.scripts, ...types.map(([, script]) => script)]) { put(number(file), pad(at)); const out = new Uint8Array(8); new DataView(out.buffer).setBigInt64(0, id, true); put(out); }
     const metadata = new DataView(old.buffer, old.byteOffset).getUint32(20), end = 48 + metadata; need(end >= this.filesAt && end <= first, "assets_metadata_invalid"); put(old.subarray(this.filesAt, end)); const size = at - 48; put(new Uint8Array(-at & 15)); const start = at; put(old.subarray(first));
     const starts = rows.map(({raw}) => { put(new Uint8Array(-at & 15)); const here = at - start; put(raw); return here; }), out = new Uint8Array(at); let to = 0; for (const raw of parts) { out.set(raw, to); to += raw.length; }
-    const view = new DataView(out.buffer); view.setUint32(20, size); view.setBigInt64(24, BigInt(at)); view.setBigInt64(32, BigInt(start)); places.forEach(([row, place], i) => { const fresh = i - this.objects.length; view.setBigInt64(place + 8, BigInt(fresh < 0 ? row.start - first : starts[fresh]), true); view.setUint32(place + 16, fresh < 0 ? row.size : row.raw.length, true); }); return out;
+    const view = new DataView(out.buffer); view.setUint32(20, size); view.setBigInt64(24, BigInt(at)); view.setBigInt64(32, BigInt(start)); places.forEach(([row, place, fresh]) => { view.setBigInt64(place + 8, BigInt(fresh < 0 ? row.start - first : starts[fresh]), true); view.setUint32(place + 16, fresh < 0 ? row.size : row.raw.length, true); }); return out;
   },
 
   /** Other bytes for an object, at the end of the file. */
