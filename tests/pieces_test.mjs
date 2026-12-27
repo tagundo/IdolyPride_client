@@ -2,7 +2,7 @@
 // Taking pieces of an outfit away, and its picture for the lists, on made-up data; tests/test_mod_editor.py runs it.
 import assert from "node:assert/strict";
 import {ICON, boxOf, clothOnly, sticker} from "../mod-editor/icon.js";
-import {apply, area, covers, fromText, goneIn, island, mirrored, piece, screenOf, sizeOf, toText, under, wider} from "../mod-editor/cut.js";
+import {apply, area, fromText, goneIn, island, mirrored, piece, screenOf, sizeOf, toText, under, wider} from "../mod-editor/cut.js";
 import {piecesOf, together} from "../mod-editor/pieces.js";
 
 // A figure of rings: an inner dress, a skirt around it, an apron over the skirt, a button on the apron, legs of skin and a sock.
@@ -29,16 +29,10 @@ const colour = (mesh, piece) => Math.round(mesh.colors[piece.id * 4] * 255), all
   const pair = {count: 6, positions: Float32Array.from([.1, 1, 0, .12, 1, 0, .1, 1.02, 0, -.1, 1, 0, -.12, 1, .001, -.1, 1.02, 0]), parts: [Uint32Array.from([0, 1, 2, 3, 5, 4])]}; assert.deepEqual(mirrored(pair, [0]), [1]); assert.deepEqual(mirrored(pair, [1]), [0]); assert.deepEqual(mirrored({...pair, form: undefined, sides: undefined, positions: pair.positions.map((v, i) => i > 8 && i % 3 === 1 ? v + .1 : v)}, [0]), []);
   // The picture shows the cloth without skin and socks.
   const only = clothOnly(model, mesh)[0]; for (let t = 0; t < size; t++) assert.equal(only[t * 3] !== only[t * 3 + 1], ![leg, sock].includes(of[t])); }
-{ const mesh = figure([DRESS]); mesh.colors = null; assert.equal(piecesOf(model, mesh).list.length, 0); assert.deepEqual(piece(model, mesh, 5), [5]); assert.deepEqual(covers(model, mesh, new Uint8Array(sizeOf(mesh)).fill(1)), []); assert.deepEqual(clothOnly(model, mesh), mesh.parts); }
+{ const mesh = figure([DRESS]); mesh.colors = null; assert.equal(piecesOf(model, mesh).list.length, 0); assert.deepEqual(piece(model, mesh, 5), [5]); assert.deepEqual(clothOnly(model, mesh), mesh.parts); }
 
-// Whatever leaves a hole or other cloth may go. A piece that alone covers the skin of the chest or the hips stays, and stays whole: no scraps.
-{ const line = 20, gone = rows => { const mesh = figure(rows), {list, of} = piecesOf(model, mesh), place = list.findIndex(row => colour(mesh, row) === line); return {kept: covers(model, mesh, setOf(of.length, [...of].flatMap((p, t) => p === place ? [t] : []))), of, place}; };
-  for (const rows of [[SKIRT], [DRESS, SKIRT], [{...SKIRT, low: .3, high: .7}, {...LEG, low: .2, high: .75}]]) assert.equal(gone(rows).kept.length, 0); const {kept, of, place} = gone([{...DRESS, skin: true, high: 1.04}, SKIRT]); assert.deepEqual(kept, [...of].flatMap((p, t) => p === place ? [t] : [])); assert.equal(gone([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]).kept.length, 0);
-  // Two layers at once: the inner one stays, the outer one goes. A ribbon on a garment deleted earlier goes, too: the garment comes back whole.
-  const mesh = figure([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]), pieces = piecesOf(model, mesh), at = line => pieces.list.findIndex(row => colour(mesh, row) === line), set = (...lines) => setOf(pieces.of.length, [...pieces.of].flatMap((p, t) => lines.some(line => p === at(line)) ? [t] : [])), inner = [...pieces.of].flatMap((p, t) => p === at(11) ? [t] : []);
-  assert.deepEqual(covers(model, mesh, set(11, 20)), inner); assert.deepEqual(covers(model, mesh, set(11)), []); assert.deepEqual(covers(model, mesh, set(20)), []);
-  // Scraps that an older version left of a piece: chosen and deleted once more, the piece is whole again.
-  const most = set(11, 20); for (const t of inner.slice(0, 5)) most[t] = 0; assert.deepEqual(covers(model, mesh, most), inner); }
+// The editor deletes what it is told to, garments as well as what sits on them.
+{ const mesh = figure([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]), size = sizeOf(mesh), all = new Uint8Array(size).fill(1); apply(mesh, all); assert.equal(sizeOf(mesh), size); assert.ok((mesh.parts ?? []).every(part => { for (let i = 0; i < part.length; i += 3) if (part[i] !== part[i + 1] || part[i + 1] !== part[i + 2]) return false; return true; })); }
 
 
 // Two squares seen from the front, one behind the other, and one that shows its back.

@@ -9,7 +9,7 @@ import {Actor, Motion} from "./motion.js";
 import {decodePng} from "./png.js";
 import {View} from "./view.js";
 import {ICON, boxOf, clothOnly, sticker} from "./icon.js";
-import {apply, area, covers, goneIn, island, mirrored, piece as pieceAt, screenOf, fromText, sizeOf, toText, under, wider, withoutParts} from "./cut.js";
+import {apply, area, goneIn, island, mirrored, piece as pieceAt, screenOf, fromText, sizeOf, toText, under, wider, withoutParts} from "./cut.js";
 import {askOf} from "./even.js";
 import {PLACE, nextNumber, numberOf, prepare, preview} from "./graft.js";
 import {neededFiles} from "./worker.js";
@@ -210,8 +210,8 @@ async function edit({recipe, images = {}, mod, base}) {
   /** Writes the cut triangles into the recipe. */
   const keepCut = sets => { recipe.cut = Object.fromEntries(sets.flatMap((set, i) => set.some(Boolean) ? [[i, toText(set)]] : [])); delete recipe.hidden; };
   function removeChosen() {
-    const sets = knife.away.map((set, i) => set.map((on, n) => on || knife.chosen[i][n] ? 1 : 0)); let kept = 0; if (recipe.kind === "body") sets.forEach((set, i) => { for (const n of covers(model, model.meshes[i], set)) { if (!knife.chosen[i][n] && !knife.away[i][n]) continue; set[n] = 0; kept++; } }); const count = countOf(sets) - countOf(knife.away); if (count) recipe.even ??= {under: true, by: 1}; keepCut(sets); cut(); knife.chosen.forEach(set => set.fill(0)); marked(); changed(); draw(); evenNow();
-    const stays = t("가슴이나 골반의 맨살이 드러나는 부위는 지울 수 없어 온전한 모습으로 두었습니다.", "胸や腰の素肌が見えてしまう部位は削除できないため、元の形のまま残しました。", "Pieces without which bare skin of the chest or hips would show cannot be deleted, so they stay whole."); say(count > 0 || !kept ? t(`면 ${count.toLocaleString()}개를 지웠습니다.`, `面を${count.toLocaleString()}個削除しました。`, `${count.toLocaleString()} triangles deleted.`) + (kept ? " " + stays : "") : stays);
+    const sets = knife.away.map((set, i) => set.map((on, n) => on || knife.chosen[i][n] ? 1 : 0)), count = countOf(sets) - countOf(knife.away); if (count) recipe.even ??= {under: true, by: 1}; keepCut(sets); cut(); knife.chosen.forEach(set => set.fill(0)); marked(); changed(); draw(); evenNow();
+    say(t(`면 ${count.toLocaleString()}개를 지웠습니다.`, `面を${count.toLocaleString()}個削除しました。`, `${count.toLocaleString()} triangles deleted.`));
   }
   function bringBack(all) { keepCut(knife.away.map((set, i) => all ? new Uint8Array(set.length) : set.map((on, n) => on && !knife.chosen[i][n] ? 1 : 0))); cut(); knife.chosen.forEach(set => set.fill(0)); if (!countOf(knife.away)) knife.ghost = false; marked(); changed(); draw(); evenNow(); }
   const evenNow = guard(() => recipe.even || evened.size ? light3() : undefined), evenSet = change => { recipe.even = {under: false, by: 1, ...recipe.even, ...change}; changed(); evenNow(); };
