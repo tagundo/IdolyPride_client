@@ -29,7 +29,7 @@ REPO = "tagundo/IdolyPride_client"
 WORKFLOW = ".github/workflows/build-mp4-preview.yml"
 CODEC_WORKFLOW = ".github/workflows/verify-mp4-codecs.yml"
 BRANCH = "refs/heads/feat/ios-unified-server"
-VERSION = "2026.12.27.1"
+VERSION = "2026.12.27.2"
 APK = "IdolyPride-Unified-" + VERSION + "-prototype.apk"
 APK_REPORT = APK.removesuffix(".apk") + ".provenance.json"
 VERIFICATION = "MP4-PREVIEW-VERIFICATION.json"
@@ -79,7 +79,15 @@ def update_notes(source):
     """What an owner must read before installing; the guide has the details."""
     return ("**업데이트 전에 지금 쓰는 앱에서 계정 ZIP을 내보내세요.** 일반 계정과 감상 계정을 각각 저장합니다. "
             "앱을 삭제하지 말고 위에 덮어 설치하세요.\n\n"
-            "**새로 넣은 것:** 360° LIVE를 MP4로 내보냅니다. 보고 있는 카메라(AUTO, 드론 뷰, 스테이지, 전용, 관객)로 곡 전체를 찍은 평면 영상이고, 360도 영상 파일은 아닙니다. "
+            "**새로 넣은 것:** 앱 안에서 의상과 머리를 고치는 의상 모드 편집기입니다. 서버 메뉴의 콘텐츠 → 의상 모드에서 엽니다.\n\n"
+            "- 게임의 셰이더와 의상룸 동작으로 움직이는 3D 화면을 보면서 색, 그림, 길이와 흔들림, 치수를 바꾸고, 리본이나 신발 같은 부분을 뺍니다. 모든 수정은 되돌릴 수 있습니다.\n"
+            "- 다른 아이돌의 옷을 입는 사람의 뼈대와 몸 둘레에 맞춰 입힙니다.\n"
+            "- 모델을 GLB나 FBX로 꺼내 블렌더 같은 3D 프로그램에서 고친 뒤 다시 넣습니다.\n"
+            "- 저장한 모드는 켜고 끄고 ZIP으로 주고받습니다. 게임을 다시 시작하면 적용되고, 원본은 바뀌지 않아 끄면 원래 의상으로 돌아옵니다.\n\n"
+            "쓰는 방법과 한계는 [의상 모드 안내](https://github.com/" + REPO + "/blob/" + source + "/docs/mods.md)에 있습니다. "
+            "가상 Android 기기에서 고친 의상이 3D MV에 나오는 것까지 확인했습니다. 실제 휴대폰과 iPhone, iPad, Mac에서는 아직 확인하지 않았습니다. "
+            "**이전 버전으로 되돌리려면 먼저 모드를 모두 끄고 게임을 한 번 실행하세요.** 그러지 않으면 고친 의상이 남을 수 있습니다.\n\n"
+            "**2026.12.27.1부터 있는 것:** 360° LIVE를 MP4로 내보냅니다. 보고 있는 카메라(AUTO, 드론 뷰, 스테이지, 전용, 관객)로 곡 전체를 찍은 평면 영상이고, 360도 영상 파일은 아닙니다. "
             "전용 카메라는 맨 처음 0.2초쯤 아이돌에게 따라붙는 모습이 들어갑니다. 가상 Android 기기에서 AUTO와 관객 카메라로 한 곡을 끝까지 만들어 확인했고, 나머지 세 카메라는 앞부분을 확인했습니다. "
             "실제 휴대폰과 iPhone, iPad, Mac에서는 아직 확인하지 않았습니다. "
             "목록에 360° LIVE가 있으면 이전 버전은 그 목록을 읽지 못하니, 되돌리려면 먼저 그 작업을 지우세요.\n\n"
@@ -111,7 +119,7 @@ def update_notes(source):
             "입힐 수 있습니다. 쓰는 방법은 [게스트 출연 안내](https://github.com/" + REPO + "/blob/" + source
             + "/docs/guest-performers.md)에 있습니다. IPA에서 3D MV를 열어도 MP4 내보내기가 준비되지 않던 문제를 고쳤습니다(기기에서는 아직 확인하지 않았습니다). 2026.12.23.2에서 아이돌에게 입혀 둔 네 사람의 의상과 메인 아이돌의 옷은 사라지므로, "
             "MP4 내보내기 대기열에 그 옷이 든 항목은 업데이트하기 전에 끝내세요.\n\n"
-            "- **2026.12.22.2부터 2026.12.26.1까지에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
+            "- **2026.12.22.2부터 2026.12.27.1까지에서 올리면** 계정이 그대로 이어지고 그 앱으로 되돌릴 수도 있습니다. 자동 사본은 만들지 않습니다. "
             "굿즈 케이스를 저장했거나 직접 찍은 포토를 이미지 트레이닝의 소재로 쓰는 계정의 ZIP은 그 앱에서 가져올 수 없습니다. "
             "포토는 이제 원본처럼 기본 600장까지입니다. 한도에 이르면 촬영과 외출이 열리지 않으므로 팔거나 한도를 늘리세요.\n"
             "- **2026.12.22.1에서 올리면** 위와 같지만, 사진이 든 계정 ZIP은 모두 그 앱에서 가져올 수 없습니다.\n"
@@ -354,7 +362,7 @@ def ios_files(folder, source):
                 need(hashlib.file_digest(incoming, "sha256").hexdigest() == members[row.filename], "ipa_member_bytes_differ")
         app = "Payload/IDOLY PRIDE.app/"
         info = plistlib.loads(archive.read(app + "Info.plist"))
-        need(info.get("CFBundleVersion") == "2026.1227.1", "ipa_preview_version_differs")
+        need(info.get("CFBundleVersion") == "2026.1227.2", "ipa_preview_version_differs")
         need(members[app + "Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer"] == native["post_sign_binary_sha256"]
              and members[app + "Frameworks/IdolyPresentation.dylib"] == presentation["sha256"], "ipa_native_source_binding_differs")
         need(members[app + "LocalServer/ServerData.zip"] == korean.output_pin()["sha256"], "ipa_server_data_pin_differs")
