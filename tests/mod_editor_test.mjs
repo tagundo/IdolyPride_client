@@ -9,7 +9,7 @@ import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, to
 import {View} from "../mod-editor/view.js";
 import {neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
-import {CAB, encode, person} from "./made_up_outfit.mjs";
+import {CAB, encode, outfit, person} from "./made_up_outfit.mjs";
 
 const near = (a, b, by = 1e-5) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`), points = model => { // The points of the mesh on the present bones.
   const [mesh] = model.meshes, world = model.world(); return Array.from({length: mesh.count}, (_, i) => { const joint = mesh.joints[i * 4], m = multiply(world.get(mesh.bones[joint]), mesh.bind[joint]), [x, y, z] = mesh.positions.subarray ? mesh.positions.subarray(i * 3, i * 3 + 3) : mesh.positions.slice(i * 3, i * 3 + 3); return [0, 1, 2].map(k => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]); }).flat(); };
@@ -68,4 +68,18 @@ assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original:
 // Points that move reach the graphics chip: with their directions for a changed outfit, alone for a face that smiles.
 { const sent = [], gl = {ARRAY_BUFFER: 1, bindBuffer: (_, buffer) => { sent.at = buffer; }, bufferSubData: (_, start, data) => sent.push([sent.at, data])}, view = {gl, parts: [{layer: "face", source: ["points", "ways", "along"]}, {layer: "body", source: ["other"]}]}, positions = new Float32Array(3), normals = new Float32Array(3), tangents = new Float32Array(4);
   View.prototype.moveLayer.call(view, "face", [{positions}]); assert.deepEqual(sent.slice(), [["points", positions]]); View.prototype.moveLayer.call(view, "face", [{positions, normals, tangents}]); assert.deepEqual(sent.slice(1).map(row => row[0]), ["points", "ways", "along"]); }
+// What else moves: flesh of the body, the balls of the body and the links of a skirt. Flesh swings less, or as on another outfit, never more.
+{ const raw = outfit({strands: ["LeftHip", "LeftUpLegOutSideSkin", "LeftBackBow"]}), open = () => new Model(new Bundle(raw)), value = (model, bone, kind = "ActorSwingDynamicBone") => model.scripts.find(row => row.kind === kind && row.bone === bone).value;
+  const saved = (sway, feel) => { const model = open(); if (feel) model.feel = feel; model.swing(sway); model.commit(); return new Model(new Bundle(model.bundle.save())); };
+  assert.deepEqual(open().others().map(({kind, name, rows}) => [kind, name, rows.length]), [["hip", "LeftHip1_S", 3], ["flesh", "LeftUpLegOutSideSkin1_S", 3], ["collider", "Hips", 1], ["link", "Hips", 1]]); assert.deepEqual(open().strands().map(row => row.kind), ["ribbon"]);
+  let model = saved({hip: {soft: 1, spring: 1, range: 1}}); near(value(model, "LeftHip1_S").damping, .4); near(value(model, "LeftHip1_S").spring, .5); assert.equal(value(model, "LeftHip1_S").limitInfo.axisX.y, 30);
+  model = saved({hip: {soft: -.5, spring: -.5}}); near(value(model, "LeftHip1_S").damping, .2); near(value(model, "LeftHip1_S").stiffness, .08); near(value(model, "LeftHip1_S").spring, .25); near(value(model, "LeftBackBow1_S").damping, .4); near(value(model, "LeftUpLegOutSideSkin1_S").damping, .4);
+  model = saved({hip: {soft: -1}}); assert.deepEqual(["LeftHip1_S", "LeftHip2_S"].map(bone => value(model, bone).m_Enabled), [0, 0]); assert.equal(value(model, "LeftBackBow1_S").m_Enabled, 1);
+  model = saved({"hip/LeftHip1_S": {ball: 1}}); near(value(model, "LeftHip1_S").dynamicCollider.float_A, .02);
+  model = saved({collider: {ball: 1}, link: {ball: -1}}); near(value(model, "Hips", "ActorSwingStaticBone").staticCollider.float_A, .1); assert.equal(value(model, "Hips", "ActorSwingChain").chains.layers[0].active, 0);
+  model = saved({link: {ball: .5}}); near(value(model, "Hips", "ActorSwingChain").chains.layers[0].radius, .04);
+  const other = open(); value(other, "LeftHip1_S").damping = .1; model = saved({}, other); near(value(model, "LeftHip1_S").damping, .1); near(value(model, "LeftHip2_S").damping, .4); near(value(model, "LeftBackBow1_S").damping, .4); model = saved({hip: {soft: -.5}}, other); near(value(model, "LeftHip1_S").damping, .05);
+  const live = open(); live.tuned = {collider: {ball: 1}}; near(live.swayOf(live.scripts.find(row => row.kind === "ActorSwingStaticBone")).staticCollider.float_A, .1); live.tuned = {}; near(live.swayOf(live.scripts.find(row => row.kind === "ActorSwingStaticBone")).staticCollider.float_A, .05);
+  const none = open(); none.swing({}); none.commit(); assert.deepEqual(none.bundle.save(), new Bundle(raw).save()); assert.equal(neededFiles({kind: "body", asset: "aa-idol-00", feel: "bb-idol-00"}).feel, "mdl_chr_bb-idol-00_body"); }
+
 console.log("editor rules hold");

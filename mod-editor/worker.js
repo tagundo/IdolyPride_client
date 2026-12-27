@@ -18,7 +18,7 @@ const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(ass
 /** The files that a recipe needs, by the name under which ``build`` expects them. */
 export function neededFiles(recipe) {
   const model = asset => `mdl_chr_${asset}_${recipe.kind}`, picture = asset => `img_${recipe.kind === "body" ? "cos" : "hair"}_thumb_${asset}`, other = recipe.paint ?? recipe.donor;
-  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), thumb: picture(recipe.asset), ...other && {otherThumb: picture(other)}};
+  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), thumb: picture(recipe.asset), ...other && {otherThumb: picture(other)}};
 }
 
 /** Another idol's outfit and colours in the place of the own ones, still without any other edit. */
@@ -37,7 +37,7 @@ export function assemble({recipe, files, body, bodies = {}}) {
 
 export function build({recipe, files, images, platform, body, bodies, icon}, progress) {
   const parts = recipe.grafts?.length > 0, start = parts ? {bundle: assemble({recipe, files, body, bodies})} : dressed({recipe, files}), {bundle} = start, model = start.model ?? new Model(bundle), rules = (recipe.colors ?? []).map(colorRule);
-  shape(model, recipe, files.donor && !parts ? new Model(new Bundle(files.original)) : null, body); model.swing(swaysOf(recipe)); model.commit();
+  shape(model, recipe, files.donor && !parts ? new Model(new Bundle(files.original)) : null, body); if (files.feel) model.feel = new Model(new Bundle(files.feel)); model.swing(swaysOf(recipe)); model.commit();
   if (recipe.hidden?.length || recipe.cut) model.meshes.forEach((mesh, i) => { if (apply(mesh, goneIn(recipe, model, i))) mesh.cut(mesh.parts); });
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();

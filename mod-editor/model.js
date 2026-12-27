@@ -142,8 +142,25 @@ export class Model {
     return this.hanging = [...found.values()];
   }
 
+  /** What else moves with the outfit: swinging flesh of the body (``chest``, ``hip``, ``flesh`` of arms and legs), the balls of the body that
+   *  cloth meets (``collider``), the links between the strands of a skirt (``link``) and the sleeves of a furisode (``furisode``). */
+  others() {
+    if (this.extra) return this.extra; const out = [], named = new Map(), add = (kind, name, row) => { const key = kind + "/" + name; if (named.has(key)) named.get(key).rows.push(row); else { const group = {name, kind, rows: [row]}; named.set(key, group); out.push(group); } };
+    const rows = new Map(); for (const row of this.scripts) if (row.kind === "ActorSwingDynamicBone" && OWN.test(row.bone)) rows.set(row.bone, row);
+    for (const row of rows.values()) { const kind = fleshOf(row.bone); let top = row.bone; for (let up = this.bones.get(this.byName.get(top)?.parent); up && rows.has(up.name) && fleshOf(up.name) === kind; up = this.bones.get(up.parent)) top = up.name; add(kind, top, row); }
+    for (const row of this.scripts) { const kind = OTHER[row.kind]; if (kind && row.bone) add(kind, kind === "chest" ? "Breast" : row.bone, row); }
+    return this.extra = out;
+  }
+
   /** ``values`` (see ``swaysOf``) for each bone: what is said for its kind and for its strand adds up. */
   #sways(values) { const out = new Map(); for (const {name, kind, rows} of this.strands()) { const [all, own] = [values[kind], values[kind + "/" + name]]; if (!all && !own) continue; const sum = {}; for (const key of Object.keys(SWAY)) sum[key] = Math.max(SWAY[key][0], Math.min(SWAY[key][1], (Number(all?.[key]) || 0) + (Number(own?.[key]) || 0))); if (Object.values(sum).some(Boolean)) for (const row of rows) out.set(row.bone, sum); } return out; }
+
+  /** ``values`` for each script of ``others`` by its id, within what TUNE allows, with the numbers of ``feel`` for flesh where it has them. */
+  #tunes(values) {
+    const out = new Map(); for (const {name, kind, rows} of this.others()) { const sum = {}; for (const [key, [low, high]] of Object.entries(TUNE[kind])) { const v = Math.max(low, Math.min(high, (Number(values[kind]?.[key]) || 0) + (Number(values[kind + "/" + name]?.[key]) || 0))); if (v) sum[key] = v; }
+      for (const row of rows) { const from = FLESH.has(kind) && this.feel ? feelOf(this.feel, row) : null; if (from || Object.keys(sum).length) out.set(row.id, {kind, sum, from}); } }
+    return out;
+  }
 
   /** The shape of the hanging parts: longer, thicker and further out, for the bones and the cloth on them. */
   hang(values) {
@@ -163,10 +180,14 @@ export class Model {
   swing(values) {
     const set = (owner, key, value) => { if (owner[key] !== value) this.assets.set(owner, key, value); }, sways = this.#sways(values);
     for (const {rows} of this.strands()) for (const {bone, value} of rows) { const sway = sways.get(bone); if (!sway) continue; const next = swayed(value, sway); for (const key of ["damping", "stiffness", "spring", "mass"]) if (key in value) set(value, key, next[key]); if (value.dynamicCollider) set(value.dynamicCollider, "float_A", next.dynamicCollider.float_A); for (const axis of SIDES) for (const end of ["x", "y"]) set(value.limitInfo[axis], end, next.limitInfo[axis][end]); }
+    const tunes = this.#tunes(values); for (const row of this.scripts) { const tune = tunes.get(row.id); if (tune) write(row.value, tunedOf(row.value, tune), set); }
   }
 
   /** The numbers of a swinging part with the change that the page shows now; the file keeps its own until ``swing``. */
-  swayOf({bone, value}) { const sway = this.tuned && (this.tunedFor === this.tuned ? this.tunedBones : (this.tunedFor = this.tuned, this.tunedBones = this.#sways(this.tuned))).get(bone); return sway ? {...value, ...swayed(value, sway)} : value; }
+  swayOf({id, kind, bone, value}) {
+    const values = this.tuned ?? {}; if (this.tunedFor !== values || this.feltFor !== this.feel) { this.tunedFor = values; this.feltFor = this.feel; this.tunedBones = this.#sways(values); this.tunedRows = this.#tunes(values); }
+    const tune = this.tunedRows.get(id); if (tune) return tunedOf(value, tune); const sway = kind === "ActorSwingDynamicBone" && this.tunedBones.get(bone); return sway ? {...value, ...swayed(value, sway)} : value;
+  }
 
   // The simple bodies that keep the cloth off (ActorSwingStaticBone) stay those of the outfit: they follow its cut, not the character.
   commit() {
@@ -195,6 +216,11 @@ export const MEASURES = {
 const KINDS = [["charm", /Skirt(Acc|Bow)|HairAcc|HairChain|Decorat|Accessor|Toy|Prop\d|Bell|Ball|Cherry|Flower|Bead|Metal|Object|Zip/], ["skirt", /Skirt/i], ["necklace", /Nec[hk]lace|NeckLet|Pendant|NeckHanging|Stethoscope/i], ["tie", /Tie|Scarf|Muffler/i], ["sock", /Sock|LegWear|Banderole/], ["ear", /^(Left|Right)?(Front|Back|Side|Hair)*Ear/], ["ribbon", /Bow|Ribbon/],
   ["strap", /Strap|String|Rope|[Cc]hain|Hanging|Streamer|[Ll]ace|Belt/], ["hair", /Hair|Bang|Pony|Braid|Twin/i], ["sleeve", /Sleeve|Cuff|Furisode/i], ["coat", /Coat|Jacket|Cape|Mant|Cloak|Haori|Hood/i], ["shirt", /Shirt|Blouse|Hem|Frill|Collar|Cloth/i], ["wing", /Wing/], ["tail", /Tail/i]];
 const OWN = /[Bb]ust|Breast|^(Left|Right)Hip\d|Skin/; // Parts of the body, not of the outfit.
+const fleshOf = bone => /[Bb]ust|Breast/.test(bone) ? "chest" : /^(Left|Right)Hip\d/.test(bone) ? "hip" : "flesh";
+const OTHER = {ActorSwingBreastBone: "chest", ActorSwingStaticBone: "collider", ActorSwingChain: "link", VLActorRigFurisodeBone: "furisode"}, FLESH = new Set(["chest", "hip", "flesh"]);
+/** What can be changed for each kind of ``others``, as in SWAY. Flesh can swing less, down to not at all, and keep more or less distance;
+ *  more swing comes only from another official outfit (``feel``), never beyond what the game itself gives. */
+export const TUNE = {...Object.fromEntries([...FLESH].map(kind => [kind, {soft: [-1, 0], spring: [-1, 0], range: [-1, 0], ball: [-1, 1]}])), collider: {ball: [-1, 1]}, link: {ball: [-1, 1]}, furisode: {soft: [-1, 1], range: [-1, 1]}};
 export const swingKind = bone => KINDS.find(([, test]) => test.test(bone))?.[0] ?? "other";
 /** What can be changed on a hanging part, with the least and the most of each. 0 is the original. */
 export const SWAY = {length: [-.7, 1], thick: [-.7, 1], flare: [-1, 1], soft: [-1, 1], spring: [-1, 1], mass: [-1, 1], range: [-1, 1], ball: [-1, 1]};
@@ -342,6 +368,26 @@ function swayed(value, {soft = 0, range = 0, spring = 0, mass = 0, ball = 0}) {
     ...value.dynamicCollider && {dynamicCollider: {...value.dynamicCollider, float_A: Math.min(Math.max(.1, value.dynamicCollider.float_A), value.dynamicCollider.float_A * 4 ** ball)}},
     limitInfo: wide === 1 ? value.limitInfo : {...value.limitInfo, ...Object.fromEntries(SIDES.map(axis => [axis, {x: end(value.limitInfo[axis].x), y: end(value.limitInfo[axis].y)}]))}};
 }
+
+/** The swing of the same flesh on another outfit: the breast of its body, or the bone of the same name. */
+function feelOf(other, row) {
+  const match = other.scripts.find(item => item.kind === row.kind && item.value.m_Enabled && (row.kind === "ActorSwingBreastBone" || item.bone === row.bone)); if (!match) return null; const v = match.value, out = {};
+  for (const key of ["damping", "stiffness", "spring", "mass", "average"]) if (typeof row.value[key] === "number" && typeof v[key] === "number") out[key] = v[key];
+  out.limitInfo = {...row.value.limitInfo, useLimit: v.limitInfo.useLimit, ...Object.fromEntries(SIDES.map(axis => [axis, {...row.value.limitInfo[axis], x: v.limitInfo[axis].x, y: v.limitInfo[axis].y}]))}; return out;
+}
+/** The numbers of a script of ``others`` after a change, see TUNE. The game pulls flesh home the more, the less its ``damping`` is. */
+function tunedOf(value, {kind, sum: {soft = 0, spring = 0, range = 0, ball = 0}, from}) {
+  const scaled = (c, by) => ({...c, float_A: c.float_A * by, float_B: c.float_B * by});
+  if (FLESH.has(kind)) { const out = {...value, ...from}; if (soft <= -1) return {...out, m_Enabled: 0}; if (soft) { out.damping *= 1 + soft; out.stiffness = Math.min(1, out.stiffness * 4 ** -soft); } if (spring && typeof out.spring === "number") out.spring *= 1 + spring;
+    if (range && out.limitInfo.useLimit) out.limitInfo = {...out.limitInfo, ...Object.fromEntries(SIDES.map(axis => [axis, {...out.limitInfo[axis], x: out.limitInfo[axis].x * (1 + range), y: out.limitInfo[axis].y * (1 + range)}]))};
+    for (const c of ["dynamicCollider", "breastCollider"]) if (ball && out[c]) out[c] = scaled(out[c], 2 ** ball); return out; }
+  if (kind === "collider") return ball ? {...value, staticCollider: scaled(value.staticCollider, 2 ** ball)} : value;
+  if (kind === "link") { const by = ball < 0 ? 1 + ball : 4 ** ball; return {...value, chains: {...value.chains, layers: value.chains.layers.map(layer => ({...layer, radius: layer.radius * by, active: by > 0 ? layer.active : 0}))}}; }
+  if (kind === "furisode") return {...value, ...Object.fromEntries(Object.entries(value).filter(([key, v]) => key.startsWith("_connection") && typeof v?.coefficient === "number").map(([key, v]) => [key, {...v, coefficient: v.coefficient * 2 ** soft, min: Math.max(-180, v.min * 2 ** range), max: Math.min(180, v.max * 2 ** range)}]))};
+  return value;
+}
+/** Writes into a script what ``next`` holds otherwise, number by number. */
+function write(value, next, set) { for (const [key, v] of Object.entries(next)) { const old = value[key]; if (typeof old === "number") { if (typeof v === "number" && v !== old) set(value, key, v); } else if (old && typeof old === "object" && v && typeof v === "object" && v !== old) write(old, v, set); } }
 
 /** Turns the directions that the light uses along with the surface where a mesh has another form than in its file. The game's own directions are
  *  not always those of the triangles, so each keeps its difference and turns by as much as the surface around it does. */

@@ -45,4 +45,9 @@ const ribbon = (more, scripts = []) => { const names = ["A", "B", "C_End"], acto
 { const body = {staticCollider: {type: 1, collisionMask: -1, vector3_A: xyz([0, -.1, .12]), vector3_B: xyz([0, .3, 0]), float_A: .05, float_B: .05}}, free = ribbon({}).move(120), actor = ribbon({}, [["ActorSwingStaticBone", "Hips", body]]), held = actor.move(120); assert.ok(apart(free, held) > .02); assert.ok(length([held[1] - .9, held[2] - .12]) > .068); // The line of the body runs along x.
   body.staticCollider.type = 4; all(ribbon({}, [["ActorSwingStaticBone", "Hips", body]]).move(120), free, 1e-9); }
 { const [same, edited] = [ribbon({}), ribbon({})]; for (const actor of [same, edited]) { actor.move(40); actor.move(2, .1); } edited.renew(); all(edited.move(1, .1), same.move(1, .1), 1e-9); } // An edit goes on from the present swing.
+// The breasts swing like a bone with its end; turned off, they stay where the body holds them.
+{ const rows = [...SKELETON, ["LeftBust1_S", "Spine2", [-.05, 0, .08]], ["LeftBust2_S_End", "LeftBust1_S", [0, 0, .06]]], id = name => BigInt(["root", ...rows.map(row => row[0])].indexOf(name) + 1), limit = {useLimit: 1, axisX: {x: -20, y: 20}, axisY: {x: -20, y: 20}, axisZ: {x: -20, y: 20}};
+  const chest = on => { const actor = new Actor([["body", makeModel(rows, [["ActorSwingBreastBone", "Spine2", {m_Enabled: on, damping: .3, stiffness: .02, spring: 1, limitInfo: limit, leftBreast: {m_PathID: id("LeftBust1_S")}, leftBreastEnd: {m_PathID: id("LeftBust2_S_End")}}]])]]), hips = actor.named.get("Hips"), offset = () => { const [a, b] = ["LeftBust2_S_End", "Spine2"].map(name => actor.named.get(name).place); return a.map((v, i) => v - b[i]); };
+    const move = (steps, shift) => { actor.still(); hips.p = [shift, 1, 0]; actor.finish(steps); return offset(); }, rest = move(60, 0); return apart(move(1, .2), rest); };
+  assert.ok(chest(1) > 1e-3); assert.ok(chest(0) < 1e-9); }
 console.log("motion rules hold");
