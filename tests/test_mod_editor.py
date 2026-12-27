@@ -21,12 +21,13 @@ def test_editor_rules_and_its_files_read_by_python(tmp_path):
         assert archive.testzip() is None and archive.namelist() == ["mod.json", "한글.bundle"]
 
 
-def test_motions_and_swinging_parts():
-    done = subprocess.run(["node", ROOT / "tests/motion_test.mjs"], capture_output=True, text=True, timeout=120)
+@pytest.mark.parametrize("name", ["motion", "body"])
+def test_moving_parts_and_other_bodies(name):
+    done = subprocess.run(["node", ROOT / f"tests/{name}_test.mjs"], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr[-4000:]
 
 
-@pytest.mark.parametrize("name", ["editor.js", "look.js", "motion.js", "old.js", "view.js", "worker.js"])
+@pytest.mark.parametrize("name", ["body.js", "editor.js", "look.js", "motion.js", "old.js", "view.js", "worker.js"])
 def test_page_scripts_parse(name):
     assert shutil.which("node"), "node is part of the test setup"
     assert subprocess.run(["node", "--check", ROOT / "mod-editor" / name]).returncode == 0

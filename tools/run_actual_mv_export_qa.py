@@ -2157,7 +2157,7 @@ class ActualRun:
             self.device.touch(self.page_part("Edit", "고치기", "編集"))  # The 3D view of the first mod.
             time.sleep(60)
             self.device.screenshot("mod-editor-1")
-            self.device.touch(self.page_part("Standing", "대기", "待機"))
+            self.device.touch(self.page_part("Motion", "동작", "動作"))
             time.sleep(3)
             self.device.touch(self.page_part("Motion 1", "동작 1", "動作 1"))
             for number in range(2, 7):

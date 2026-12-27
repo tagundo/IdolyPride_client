@@ -99,6 +99,9 @@ export class Model {
     this.wearer = wearer;
   }
 
+  /** The difference of two bodies, from body.js, on top of ``fit``. */
+  follow({moves, hangs}) { for (const [name, by] of hangs) { const bone = this.byName.get(name); for (const axis of ["x", "y", "z"]) bone.p[axis] += by[axis]; } const [mesh] = this.meshes; for (let i = 0; i < moves.length; i++) mesh.positions[i] += moves[i]; }
+
   /** ``values`` holds a share (-0.15 to 0.15) for each of MEASURES. */
   measure(values) {
     const share = key => Math.max(-LIMIT, Math.min(LIMIT, Number(values[key]) || 0));
@@ -165,7 +168,7 @@ export class Model {
 }
 
 // The bones of the body itself. All characters have them; every other bone belongs to the outfit.
-const BODY = /^(Reference|Move|LookAt|Hips|Pelvis|Spine\d?|Neck|Head|IK.*|.*_DIS|(Left|Right)(Shoulder|Arm|ForeArm|Hand|Hand\d?_?[EIH]?|Hand(Thumb|Index|Middle|Ring|Pinky)\d|UpLeg|Leg|Foot|ToeBase|Bust\d.*|Hip\d.*)(_[HEI])?)$/;
+export const BODY = /^(Reference|Move|LookAt|Hips|Pelvis|Spine\d?|Neck|Head|IK.*|.*_DIS|(Left|Right)(Shoulder|Arm|ForeArm|Hand|Hand\d?_?[EIH]?|Hand(Thumb|Index|Middle|Ring|Pinky)\d|UpLeg|Leg|Foot|ToeBase|Bust\d.*|Hip\d.*)(_[HEI])?)$/;
 
 export const MEASURES = {
   chest: {around: /^(Spine2|(Left|Right)Bust\d.*)$/, bone: "Spine2"}, waist: {around: /^(Spine|Spine1)$/, bone: "Spine"}, hip: {around: /^(Hips|Pelvis|(Left|Right)Hip\d.*|.*Skirt.*)$/, bone: "Pelvis"},
@@ -258,7 +261,7 @@ function softer(value, {soft, range}) {
     limitInfo: wide === 1 ? value.limitInfo : {...value.limitInfo, ...Object.fromEntries(SIDES.map(axis => [axis, {x: end(value.limitInfo[axis].x), y: end(value.limitInfo[axis].y)}]))}};
 }
 
-export function shape(model, recipe, wearer) {
-  model.reset(); if (recipe.donor && wearer) model.fit(wearer);
+export function shape(model, recipe, wearer, body) {
+  model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
   model.lengthen(recipe.length ?? {}); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = recipe.swing;
 }
