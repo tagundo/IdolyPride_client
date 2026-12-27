@@ -7,7 +7,7 @@ import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
 import {readFbx, writeFbx} from "./fbx.js";
 import {readGlb, writeGlb} from "./glb.js";
-import {Model, colorRule, paint, pictures, sameCut, shape, takePictures} from "./model.js";
+import {Model, colorRule, outlines, paint, pictures, reshade, sameCut, shape, takePictures} from "./model.js";
 
 const PLATFORM = {android: 13, ios: 9};
 const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(assets.objects.find(row => row.type === "Texture2D")); return {width: t.m_Width, height: t.m_Height, block: t.m_TextureFormat === 50 ? 6 : t.m_TextureFormat === 48 ? 4 : 0, raw: t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"]}; };
@@ -23,6 +23,7 @@ export function build({recipe, files, images, platform, body}, progress) {
   if (files.donor) { const letters = crypto.getRandomValues(new Uint8Array(16)); model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, "CAB-" + [...letters].map(v => v.toString(16).padStart(2, "0")).join("")); model = new Model(bundle); }
   if (files.paint) { const other = new Model(new Bundle(files.paint)); if (!sameCut(model, other)) throw new Error("editor_cut_differs"); takePictures(model, other); }
   shape(model, recipe, files.donor ? new Model(new Bundle(files.original)) : null, body); model.swing(recipe.swing ?? {}); model.commit();
+  if (rules.length || files.paint || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   if (rules.length || Object.keys(images).length) paint(model, {rules, images}, progress);
   const out = [[`mdl_chr_${recipe.asset}_${recipe.kind}`, bundle.save(PLATFORM[platform])]];
   if (files.thumb && (files.otherThumb || rules.length)) { const picture = new Bundle(files.thumb), to = thumbOf(picture), from = files.otherThumb && thumbOf(new Bundle(files.otherThumb));
@@ -49,6 +50,7 @@ const JOBS = {
   thumb: ({raw}) => { const {width, height, block, raw: data} = thumbOf(new Bundle(raw)); const pixels = decodeImage(data, width, height, block, block); return [{pixels, width, height}, [pixels.buffer]]; },
   compare: data => { const found = compare(data); return [found, found ? [found.moves.buffer] : []]; },
   exportModel: async data => { const file = await exportModel(data); return [file, [file.buffer]]; },
+  reshade: data => { const pixels = reshade(data); return [pixels, [pixels.buffer]]; },
   importModel: data => { const found = importModel(data); return [found, [found.raw.buffer, ...found.pictures.map(row => row.data.buffer)]]; },
   build: (data, progress) => { const objects = build(data, progress); return [objects, objects.map(([, raw]) => raw.buffer)]; },
   convert: ({files, platform}) => { const objects = files.map(([name, raw]) => [name, new Bundle(raw).save(PLATFORM[platform])]); return [objects, objects.map(([, raw]) => raw.buffer)]; },

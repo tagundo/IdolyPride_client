@@ -4,7 +4,7 @@
 // Every edit starts from the untouched original and writes numbers back into the same places of the file.
 // A recipe describes all edits of a mod, so that the preview and the saved file always come from the same rules.
 import {AT} from "./bundle.js";
-import {decodeImage, encodeChanges} from "./astc.js";
+import {decodeBlock, decodeImage, encodeChanges} from "./astc.js";
 
 const ASTC = {48: 4, 49: 5, 50: 6, 51: 8, 66: 4, 67: 5, 68: 6, 69: 8}; // Unity's texture formats and the block size.
 const fail = code => { throw new Error(code); };
@@ -43,6 +43,7 @@ function readMesh(assets, object) {
   return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length, shapes: mesh.m_Shapes,
     bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
+    paint: colors => { const c = channels[3]; if (!c?.dimension || c.format !== 2 && c.format !== 0) return; for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { const at = starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format]; if (c.format) view.setUint8(at, Math.round(colors[i * 4 + k] * 255)); else view.setFloat32(at, colors[i * 4 + k], true); } },
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
 }
 
@@ -184,15 +185,16 @@ export const swingKind = bone => KINDS.find(([, test]) => test.test(bone))?.[0] 
 
 const LINEAR = Float32Array.from({length: 256}, (_, v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const STEPS = 4096, GAMMA = Uint8Array.from({length: STEPS + 1}, (_, i) => { const v = i / STEPS; return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); });
-export function toLab(r, g, b) {
-  r = LINEAR[r]; g = LINEAR[g]; b = LINEAR[b];
+export const toLab = (r, g, b) => labOf(LINEAR[r], LINEAR[g], LINEAR[b]);
+function labOf(r, g, b) {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
 const byte = v => GAMMA[v <= 0 ? 0 : v >= 1 ? STEPS : Math.round(v * STEPS)];
-export function toRgb(L, a, b) {
+export const toRgb = (L, a, b) => linearOf(L, a, b).map(byte);
+function linearOf(L, a, b) {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [byte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), byte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), byte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)];
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 }
 const smooth = (a, b, v) => { v = Math.max(0, Math.min(1, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
 
@@ -223,6 +225,48 @@ export function recolor(pixels, base, rules) {
   return pixels;
 }
 
+/** The shade of a new lit side: every texel changes as its lit colour did, by the rule of a colour change. */
+export function reshade({next, base, shade, size, own}) {
+  const out = shade.slice(), known = new Map(), key = (pixels, i) => pixels[i] | pixels[i + 1] << 8 | pixels[i + 2] << 16;
+  for (let y = 0; y < own.height; y++) for (let x = 0; x < own.width; x++) { const to = (y * own.width + x) * 4, from = (Math.floor(y * size.height / own.height) * size.width + Math.floor(x * size.width / own.width)) * 4; if (Math.abs(next[from] - base[from]) <= 2 && Math.abs(next[from + 1] - base[from + 1]) <= 2 && Math.abs(next[from + 2] - base[from + 2]) <= 2) continue;
+    const id = key(base, from) * 16777216 + key(next, from); let rule = known.get(id); if (!rule) { rule = colorRule({from: base.subarray(from, from + 3), to: next.subarray(from, from + 3)}); if (known.size < 400000) known.set(id, rule); }
+    const [r, g, b] = toRgb(...moved(rule, toLab(shade[to], shade[to + 1], shade[to + 2]), rule.from[0])); out[to] = r; out[to + 1] = g; out[to + 2] = b; }
+  return out;
+}
+
+// ---- The outline. Its colour is kept in the points, one colour for each part of the cloth, so it has to follow the pictures. ----
+
+/** Single texels of a picture, without opening all of it. */
+function texels({levels: [{raw}], width, block}, spots) {
+  const known = new Map(), out = new Uint8ClampedArray(spots.length * 4), across = Math.ceil(width / block);
+  spots.forEach((spot, i) => { const x = spot % width, y = Math.floor(spot / width), cell = Math.floor(y / block) * across + Math.floor(x / block); let square = known.get(cell); if (!square) { square = new Uint8Array(block * block * 4); decodeBlock(raw.subarray(cell * 16, cell * 16 + 16), block, block, square); known.set(cell, square); }
+    const at = (y % block * block + x % block) * 4; for (let k = 0; k < 4; k++) out[i * 4 + k] = square[at + k]; }); return out;
+}
+/** The parts of a mesh that touch and share an outline colour, and the texel in the middle of each triangle as it was made. */
+function clothOf(mesh) {
+  const {count, colors, uv, parts, materials} = mesh, positions = mesh.original ?? mesh.positions, up = Int32Array.from({length: count}, (_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, spot = new Map(), line = Array.from({length: count}, (_, i) => [0, 1, 2].map(k => Math.round(colors[i * 4 + k] * 255)).join());
+  for (let i = 0; i < count; i++) { const place = line[i] + "/" + [0, 1, 2].map(k => positions[i * 3 + k].toFixed(5)).join(), twin = spot.get(place); if (twin === undefined) spot.set(place, i); else up[root(i)] = root(twin); }
+  for (const part of parts) for (let i = 0; i < part.length; i += 3) for (const k of [1, 2]) for (const from of k === 1 ? [0] : [0, 1]) if (line[part[i + from]] === line[part[i + k]]) up[root(part[i + from])] = root(part[i + k]);
+  const at = (value, size) => Math.min(size - 1, Math.floor((value % 1 + 1) % 1 * size));
+  const ranges = parts.map((part, r) => { const texture = materials[r]?.slots._BaseMap; if (!texture?.block) return null; const spots = new Uint32Array(part.length / 3), areas = new Float32Array(part.length / 3);
+    spots.forEach((_, t) => { const [a, b, c] = part.subarray(t * 3, t * 3 + 3), e = [0, 1, 2].map(k => positions[b * 3 + k] - positions[a * 3 + k]), f = [0, 1, 2].map(k => positions[c * 3 + k] - positions[a * 3 + k]); areas[t] = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) + 1e-12;
+      spots[t] = at((uv[a * 2 + 1] + uv[b * 2 + 1] + uv[c * 2 + 1]) / 3, texture.height) * texture.width + at((uv[a * 2] + uv[b * 2] + uv[c * 2]) / 3, texture.width); }); return {part, texture, spots, areas, before: texels(texture, spots)}; }).filter(Boolean);
+  return {ranges, owner: Int32Array.from({length: count}, (_, i) => root(i))};
+}
+/** An outline after its cloth went from one colour to another: turned like the cloth, and always darker than it. */
+function follow(line, from, to) {
+  const d = from[1] ** 2 + from[2] ** 2, dark = line[0] / Math.max(from[0], .05), L = to[0] * Math.min(.85, dark); if (d <= .06 ** 2) { const w = Math.min(1, Math.hypot(to[1], to[2]) / .1); return [L, line[1] * (1 - w) + to[1] * .8 * w, line[2] * (1 - w) + to[2] * .8 * w]; } // Pale cloth says nothing about a turn.
+  let re = (to[1] * from[1] + to[2] * from[2]) / d, im = (to[2] * from[1] - to[1] * from[2]) / d; const size = Math.hypot(re, im); if (size > 2) { re *= 2 / size; im *= 2 / size; } return [L, line[1] * re - line[2] * im, line[1] * im + line[2] * re];
+}
+/** The colours of the points of ``mesh`` with the outline in step with new pictures and changes of colour (as ``paint`` takes them). */
+export function outlines(mesh, {rules = [], images = {}} = {}) {
+  if (!mesh.colors || !mesh.uv) return null; const {ranges, owner} = mesh.cloth ??= clothOf(mesh), sums = new Map(), out = mesh.colors.slice();
+  for (const {part, texture, spots, areas, before} of ranges) { const image = images[texture.name], after = image ? new Uint8ClampedArray(before.length) : texels(texture, spots); if (image) spots.forEach((spot, i) => { for (let k = 0; k < 4; k++) after[i * 4 + k] = image[spot * 4 + k]; }); if (rules.length) recolor(after, after, rules);
+    spots.forEach((_, t) => { const old = toLab(before[t * 4], before[t * 4 + 1], before[t * 4 + 2]), now = toLab(after[t * 4], after[t * 4 + 1], after[t * 4 + 2]), area = areas[t]; for (const id of new Set([owner[part[t * 3]], owner[part[t * 3 + 1]], owner[part[t * 3 + 2]]])) { let sum = sums.get(id); if (!sum) sums.set(id, sum = [0, 0, 0, 0, 0, 0, 0]); for (let k = 0; k < 3; k++) { sum[k] += old[k] * area; sum[k + 3] += now[k] * area; } sum[6] += area; } }); }
+  const next = new Map(); for (const [id, sum] of sums) { const [from, to] = [0, 3].map(k => [0, 1, 2].map(i => sum[k + i] / sum[6])); if (Math.hypot(...from.map((v, k) => v - to[k])) > .02) next.set(id, linearOf(...follow(labOf(...out.subarray(id * 4, id * 4 + 3)), from, to)).map(v => Math.max(0, Math.min(1, v)))); }
+  for (let i = 0; i < mesh.count; i++) next.get(owner[i])?.forEach((v, k) => { out[i * 4 + k] = v; }); return out;
+}
+
 const LEVEL = level => decodeImage(level.raw, level.width, level.height, level.block, level.block);
 const smaller = (pixels, width, height) => { const w = Math.max(1, width >> 1), h = Math.max(1, height >> 1), out = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) { const at = (a, b) => pixels[(Math.min(b, height - 1) * width + Math.min(a, width - 1)) * 4 + c]; out[(y * w + x) * 4 + c] = (at(x * 2, y * 2) + at(x * 2 + 1, y * 2) + at(x * 2, y * 2 + 1) + at(x * 2 + 1, y * 2 + 1) + 2) >> 2; } return out; };
@@ -250,7 +294,7 @@ export function sameCut(a, b) {
   let found = 0; for (let i = 0; i < u.length; i += 2) if (known.has(cell(Math.floor(u[i] * cells), Math.floor(u[i + 1] * cells)))) found++; if (found < u.length / 2 * 0.97) return false;
   return x.every((row, i) => row.key === y[i].key && ["base", "shade"].every(key => row[key]?.raw.length === y[i][key]?.raw.length && row[key]?.width === y[i][key]?.width && row[key]?.block === y[i][key]?.block));
 }
-export const takePictures = (model, other) => pictures(model).forEach((row, i) => { const from = pictures(other)[i]; row.base.raw.set(from.base.raw); row.shade?.raw.set(from.shade.raw); });
+export const takePictures = (model, other) => { for (const mesh of model.meshes) outlines(mesh); return pictures(model).forEach((row, i) => { const from = pictures(other)[i]; row.base.raw.set(from.base.raw); row.shade?.raw.set(from.shade.raw); }); }; // The outline needs the colours from before.
 
 /** All edits of a recipe on a freshly opened model. */
 const SIDES = ["axisX", "axisY", "axisZ"];

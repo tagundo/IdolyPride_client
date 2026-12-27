@@ -79,6 +79,9 @@ export class View {
   /** New points for a layer whose triangles stay the same. */
   moveLayer(layer, shapes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (!shapes[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.source[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, shapes[i]); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); }
 
+  /** New outline colours for the points of a layer. */
+  setLines(layer, colors) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (!colors[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[4]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, colors[i]); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.draw(); }
+
   /** Puts a layer on its bones: 16 numbers for each bone of each mesh. */
   poseLayer(layer, matrices) {
     const gl = this.gl, {program, at} = this.bones; gl.useProgram(program); gl.uniform1i(at("bones"), 0); gl.activeTexture(gl.TEXTURE0); gl.enable(gl.RASTERIZER_DISCARD); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.feedback);
