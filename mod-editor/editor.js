@@ -153,7 +153,7 @@ async function edit({recipe, images = {}, mod, base}) {
     actor.finish(steps + more); const top = actor.facing("Head"); if (top) view.setHead(...top);
     if (face) { const key = JSON.stringify([...shapes]); if (key !== face.shown) { face.shown = key; view.moveLayer("face", face.meshes.map(mesh => face.mold(mesh, shapes))); } } for (const [name, {model: part}] of actor.parts) view.poseLayer(name, part.meshes.map(mesh => actor.matrices(name, mesh)));
   }
-  const run = () => { play.textContent = playing ? "⏸" : "▶"; play.ariaLabel = playing ? t("멈추기", "止める", "Pause") : t("움직이기", "動かす", "Play"); view.play(playing && actor ? by => move(by) : null); view.draw(); };
+  const run = () => { play.textContent = playing ? "❚❚" : "▶\uFE0E"; play.ariaLabel = playing ? t("멈추기", "止める", "Pause") : t("움직이기", "動かす", "Play"); view.play(playing && actor ? by => move(by) : null); view.draw(); };
   play.onclick = () => { playing = !playing; run(); }; moves.onchange = guard(async () => { const key = moves.value; if (!MOTIONS[key]) return; if (!(key in clips) && key !== "still") clips[key] = await clip(`mot_dress_chr_cmn_${key}-${person.motion}_in`); if (here !== screen || moves.value !== key) return; start(key); if (!playing) { playing = true; run(); } });
   const reshape = () => { if (!model) return; shape(model, recipe, wearer, difference); dress(false); };
   const textured = async (part, own) => { const jobs = [...new Set(part.materials.flatMap(material => Object.values(material.slots)))].filter(texture => texture?.block); await Promise.all(jobs.map(async texture => { const pixels = own && images[texture.name] ? images[texture.name] : await pixelsOf(texture); if (here === screen) view.setTexture(texture, pixels, texture.width, texture.height); })); };
