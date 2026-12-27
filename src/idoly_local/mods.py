@@ -89,6 +89,7 @@ class ModStore:
 
     def __init__(self, root):
         self.root, self._lock = Path(root) / DIRECTORY, threading.RLock()
+        self.served = frozenset()  # The mods that the game of this run was told about.
 
     def _write(self, row, directory):
         raw = json.dumps(_checked(row), ensure_ascii=False, sort_keys=True).encode()
@@ -161,9 +162,19 @@ class ModStore:
     def remove(self, identity):
         with self._lock:
             self._row(identity)
+            if identity in self.served:  # The game of this run may still ask for its files.
+                os.replace(self.root / identity, self.root / (".gone-" + identity))
+                return
             part = self.root / (".part-" + identity)
             os.replace(self.root / identity, part)  # Gone at once, also when the deletion is cut short.
             shutil.rmtree(part, ignore_errors=True)
+
+    def serve(self, identities):
+        """A new run of the server: it uses these mods, and nothing needs the deleted ones of the last run any more."""
+        with self._lock:
+            self.served = frozenset(identities)
+            for left in self.root.glob(".gone-*"):
+                shutil.rmtree(left, ignore_errors=True)
 
     def read(self, identity, name):
         with self._lock:
@@ -180,6 +191,7 @@ class ModLayer:
     def __init__(self, store, platform):
         self.platform, self.active, self.skipped, self.originals, self._files, self._store = platform, [], [], {}, {}, store
         self.rows = [row for row in store.rows() if row["enabled"] and row["platform"] == platform]
+        store.serve(row["id"] for row in self.rows)
 
     def apply(self, manifest):
         """The changed list, or the same bytes when no mod is on. The newest mod of a file wins."""
@@ -228,4 +240,7 @@ class ModLayer:
         expected, identity = found
         need(record == expected, "mod_invalid")
         item = next(item for row in self.rows if row["id"] == identity for item in row["objects"] if item["name"] == record.name)
-        return (self._store.root / identity / (item["sha256"] + ".bundle")).open("rb")
+        for directory in (identity, ".gone-" + identity):  # Deleted during this run, it is still there under the second name.
+            with suppress(FileNotFoundError):
+                return (self._store.root / directory / (item["sha256"] + ".bundle")).open("rb")
+        raise FileNotFoundError(record.name)

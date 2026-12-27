@@ -89,6 +89,24 @@ def test_layer_changes_only_its_rows_and_serves_the_copy(tmp_path):
     assert Database.FromString(ModLayer(store, "android").apply(original)).assetBundleList[0].size == len(RAW)
 
 
+def test_a_deleted_mod_serves_the_running_game_until_the_next_start(tmp_path):
+    store, original = ModStore(tmp_path), catalog(BODY, HAIR)
+    used, unused = store.add("used", "android", [(BODY, RAW)], now=1), store.add("off", "android", [(HAIR, RAW)], enabled=False, now=2)
+    layer = ModLayer(store, "android")
+    layer.apply(original)
+    record = next(record for record, _ in layer._files.values())
+    for row in (used, unused):
+        store.remove(row["id"])
+    assert store.rows() == [] and code(store.remove, used["id"]) == "mod_unknown"
+    assert [path.name for path in store.root.iterdir() if path.is_dir()] == [".gone-" + used["id"]]
+    with layer.open_source(record) as stream:
+        assert stream.read() == masked_bundle(RAW, BODY)
+    again = ModLayer(ModStore(tmp_path), "android")
+    assert again.rows == [] and again.apply(original) == original and not [path for path in store.root.iterdir() if path.is_dir()]
+    with pytest.raises(FileNotFoundError):
+        layer.open_source(record)
+
+
 def test_no_mod_keeps_the_same_list_and_every_change_raises_the_revision(tmp_path):
     def select(change):
         return select_resource_translation(original, tmp_path, tmp_path, language="ja", platform="android", change=change)
