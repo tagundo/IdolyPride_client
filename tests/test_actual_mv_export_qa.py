@@ -2664,22 +2664,40 @@ def test_only_a_guest_that_stays_on_gets_the_app_over_the_old_one(tmp_path, pres
     assert (("shell", "am", "force-stop", qa.PACKAGE) in commands) is bool(keep and present)
 
 
-def test_the_asked_360_live_song_is_brought_to_the_middle_first():
+@pytest.mark.parametrize("start", range(0, 16, 3))
+@pytest.mark.parametrize("wanted", ["A song", "H song", "P song"])
+def test_the_asked_360_live_song_is_brought_to_the_middle_step_by_step(start, wanted):
+    """The bounds are those of failure-unity.json of run 52019461900; the list ends at both sides."""
     run = object.__new__(qa.ActualRun)
-    run.args = SimpleNamespace(song_label="Baton of Radiance")
-    swipes, touches, state = [], [], {"songs": 0, "at": 0.0}
-    run.unity_list_swipe = lambda snap, cells, direction: swipes.append(direction)
-    cell = "Panorama/PanoramaMusicList/Scroll" + qa.PANORAMA_SONG_CELL + "ButtonScaleRoot"
+    run.args = SimpleNamespace(song_label=wanted)
+    cell, songs = "Panorama/PanoramaMusicList/Scroll" + qa.PANORAMA_SONG_CELL + "ButtonScaleRoot", [chr(65 + n) + " song" for n in range(16)]
+    places = {-3: (0, 4.2), -2: (23.8, 158.2), -1: (177.8, 312.2), 0: (332.5, 500.5), 1: (519.8, 540)}
+    at, state, roles = [start], {"songs": 0}, []
 
-    def page(middle, *labels):
-        snap = {"nodes": [{"path": "Panorama" + qa.PANORAMA_SONG_NAME, "text": middle}]}
-        buttons = [{"path": cell, "label": label, "bounds": [0, 0, 9, 9]} for label in labels]
-        return run.panorama_song(snap, buttons, state, lambda node, role, detail: touches.append(detail["label"]))
-    assert page("MELODIES", "MELODIES", "", "Other…") is False and swipes == [1] and not touches
-    assert page("MELODIES", "Baton of Radi…\x03") is False and touches == ["Baton of Radi…\x03"]
-    assert page("Baton of Radiance", "MELODIES") is True
-    run.args.song_label = qa.DEFAULT_SONG
-    assert page("MELODIES", "MELODIES") is True and swipes == [1]
-    run.args.song_label, state["songs"] = "Not there", 24
+    def touch(node, role, detail):
+        roles.append(role)
+        assert node["bounds"][2] - node["bounds"][0] >= 10
+        at[0] = songs.index(node["label"].rstrip("…\x03"))
+        return True
+    for _ in range(40):
+        snap = {"nodes": [{"path": "Panorama" + qa.PANORAMA_SONG_NAME, "text": songs[at[0]]}]}
+        buttons = [{"path": cell, "label": songs[at[0] + step] + "…\x03", "bounds": [left, 772.8, right, 907.2]}
+                   for step, (left, right) in places.items() if 0 <= at[0] + step < 16]
+        if run.panorama_song(snap, buttons, state, touch):
+            break
+    assert songs[at[0]] == wanted and set(roles) <= {"qa_mv_panorama_song", "qa_mv_panorama_song_aside"}
+
+
+def test_a_360_live_song_that_the_list_does_not_have_ends_the_search():
+    run = object.__new__(qa.ActualRun)
+    run.args = SimpleNamespace(song_label=qa.DEFAULT_SONG)
+    cell = "Panorama/PanoramaMusicList/Scroll" + qa.PANORAMA_SONG_CELL + "ButtonScaleRoot"
+    snap = {"nodes": [{"path": "Panorama" + qa.PANORAMA_SONG_NAME, "text": "MELODIES"}]}
+    buttons = [{"path": cell, "label": name, "bounds": [left, 0, right, 9]} for name, left, right in (("MELODIES", 100, 200), ("Other", 201, 260))]
+    assert run.panorama_song(snap, buttons, {"songs": 0}, None) is True  # Any song of the game's own choice.
+    run.args.song_label, touched = "Not there", []
     with pytest.raises(qa.Rejected, match="panorama_song_not_in_list"):
-        page("MELODIES", "MELODIES")
+        run.panorama_song(snap, buttons, {"songs": 40}, None)
+    assert run.panorama_song(snap, buttons, {"songs": 0}, lambda *args: touched.append(args[2]["label"])) is False and touched == ["Other"]
+    with pytest.raises(qa.Rejected, match="panorama_song_not_in_list"):
+        run.panorama_song(snap, buttons[:1], {"songs": 0}, None)
