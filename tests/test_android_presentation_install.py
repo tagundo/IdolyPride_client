@@ -78,7 +78,7 @@ CASES = ['normal', 'native_source', 'fixed_source', 'animation_source', 'managed
          'capture_native', 'audio_native', 'queue_bind', 'scene_origin', 'scene_frontends',
          'clock_hook', 'clock_api', 'fixed_hook', 'fixed_api', 'optional_hook', 'optional_receipt',
          'subset_source', 'primary_image', 'primary_hook', 'primary_receipt', 'selection_hook',
-         'base_ready', 'shadow_init', 'missing_image']
+         'base_ready', 'shadow_init', 'late_image']  # The game starts an hour after the app.
 CASES += ['phone_hook', 'phone_unready', 'photo_upload_hook', 'photo_url_hook', 'photo_unready',
           'label_hook', 'label_unready', 'no_extra_hook', 'same_idol_hook', 'guest_hook', 'panorama_hook']
 CASES += ['first_failure_none', 'first_failure_preserved', 'first_failure_bounded']

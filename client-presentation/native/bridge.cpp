@@ -55498,8 +55498,7 @@ void* mp4_install_actor_burst(void*){
     // Burst can be loaded on demand by the first ordinary animation job.
     // Keep graphics/normal playback available while this export route waits.
     Image found;
-    for(unsigned i=0;i<900;++i){dl_iterate_phdr(mp4_find_burst_image,&found);if(found.base)break;pause_ms(200);}
-    if(!found.base){mp4_actor_route_error.store("actor_burst_module_missing",std::memory_order_release);return nullptr;}
+    for(;;){dl_iterate_phdr(mp4_find_burst_image,&found);if(found.base)break;pause_ms(200);} // The title screen may stay for hours.
     mp4_actor_burst_library=dlopen(found.name,RTLD_NOW|RTLD_NOLOAD);
     Image held;if(mp4_actor_burst_library)dl_iterate_phdr(mp4_find_burst_image,&held);
     if(!mp4_actor_burst_library||held.base!=found.base||std::strcmp(held.name,found.name)
@@ -55855,12 +55854,12 @@ bool mp4_optional_offline_hook(const pin::Entry&entry,const char*role){
 }
 void *install(void *) {
     Image image;
-    for (unsigned attempt = 0; attempt < 900; ++attempt) {
+    // The app may show its menu or the outfit editor for hours before the game starts.
+    for (;;) {
         image = {}; dl_iterate_phdr(find_image, &image);
         if (image.base && image.unity) break;
         pause_ms(200);
     }
-    if (!image.base || !image.unity) { mp4_bootstrap_note("image_lookup","game_or_engine_image_missing",true);set_state("unsupported"); return nullptr; }
     held_library = dlopen(image.name, RTLD_NOW | RTLD_NOLOAD);
     Image held;
     if (held_library) dl_iterate_phdr(find_image, &held);

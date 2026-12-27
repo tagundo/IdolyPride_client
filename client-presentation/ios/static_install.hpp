@@ -148,11 +148,7 @@ const void *mapped_unity_header() {
 }
 void *install(void *) {
     const void *header=nullptr;
-    for (unsigned attempt=0;attempt<900 && !header;++attempt) {
-        header=mapped_unity_header();
-        if (!header) pause_ms(200);
-    }
-    if (!header) { mp4_bootstrap_note("primary_image","unity_image_missing",true);set_state("unsupported"); return nullptr; }
+    while (!(header=mapped_unity_header())) pause_ms(200); // The settings may stay open for hours before the game starts.
     image_base=reinterpret_cast<uintptr_t>(header);
     if (!verify_static_image(header)) { mp4_bootstrap_note("primary_image","static_image_or_gateway_mismatch",true);set_state("unsupported"); return nullptr; }
     const bool native_source=mp4_prepare_native_clock(image_base);

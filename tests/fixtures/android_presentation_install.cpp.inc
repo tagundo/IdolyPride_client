@@ -41,7 +41,7 @@ struct Status{bool fps=false,quality=false,resolution=false,aa=false,shadow=fals
 pthread_mutex_t status_mutex=PTHREAD_MUTEX_INITIALIZER;
 struct Image{uintptr_t base=0;bool unity=false;char name[64]{};};
 int find_image(void*,size_t,void*){return 0;}
-int model_iterate(int(*)(void*,size_t,void*),void*out){auto&i=*static_cast<Image*>(out);if(mode!="missing_image"){i.base=0x10000000;i.unity=true;std::strcpy(i.name,"/verified/libil2cpp.so");}return 0;}
+int model_iterate(int(*)(void*,size_t,void*),void*out){auto&i=*static_cast<Image*>(out);static int looks=0;if(mode!="late_image"||++looks>18000){i.base=0x10000000;i.unity=true;std::strcpy(i.name,"/verified/libil2cpp.so");}return 0;}
 void*model_open(const char*,int){return reinterpret_cast<void*>(0x1234);}
 int model_close(void*){return 0;}
 constexpr int RTLD_NOW=1,RTLD_NOLOAD=2,SHADOWHOOK_MODE_UNIQUE=1;
@@ -109,7 +109,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
   mp4_bootstrap_note("last_binding","second_unbound",true);mp4_bootstrap_publish_first_failure();assert(last_error==initial.substr(0,95));return 0;
  }
  install(nullptr);
- const bool refused=mode=="primary_image"||mode=="primary_hook"||mode=="primary_receipt"||mode=="selection_hook"||mode=="base_ready"||mode=="shadow_init"||mode=="missing_image";
+ const bool refused=mode=="primary_image"||mode=="primary_hook"||mode=="primary_receipt"||mode=="selection_hook"||mode=="base_ready"||mode=="shadow_init";
  assert(ready.load()==!refused);
  if(refused){assert(!mp4_export_observer_install_complete.load());assert(!state.fps&&!state.quality&&!state.resolution&&!state.aa&&!state.shadow&&!state.expanded);
   if(mode=="primary_hook"||mode=="shadow_init"){bool exact=false;for(auto&s:notes)if(s==(mode=="primary_hook"?"primary_hook_failed:q_set_errno_73":"shadowhook_initialize:unique_mode_errno_73"))exact=true;assert(exact);}
@@ -122,7 +122,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  const bool phone=mode!="phone_hook"&&mode!="phone_unready"&&mode!="no_extra_hook";
  const bool photo=mode!="photo_upload_hook"&&mode!="photo_url_hook"&&mode!="photo_unready"&&mode!="no_extra_hook";
  const bool label=mode!="label_hook"&&mode!="label_unready"&&mode!="no_extra_hook";
- assert(mp4_export_observer_install_complete.load()==(mode=="normal"||mode=="same_idol_hook"||mode=="guest_hook"||mode=="panorama_hook"||!phone||!photo||!label));
+ assert(mp4_export_observer_install_complete.load()==(mode=="normal"||mode=="late_image"||mode=="same_idol_hook"||mode=="guest_hook"||mode=="panorama_hook"||!phone||!photo||!label));
  assert(same_idol_installs==1); // Tried once after the others; its failure changes nothing above or below.
  const bool same_idol=mode!="same_idol_hook"&&mode!="no_extra_hook"; // It asks for its switch even alone.
  assert(guest_tiles_installs==int(same_idol)&&panorama_installs==int(same_idol)); // Only on top of it, and as harmless.
