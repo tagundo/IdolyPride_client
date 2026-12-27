@@ -11,7 +11,7 @@ import {View} from "./view.js";
 import {ICON, boxOf, clothOnly, sticker} from "./icon.js";
 import {apply, area, covers, goneIn, island, mirrored, piece as pieceAt, screenOf, fromText, sizeOf, toText, under, wider, withoutParts} from "./cut.js";
 import {askOf} from "./even.js";
-import {PLACE, numberOf, prepare, preview} from "./graft.js";
+import {PLACE, nextNumber, numberOf, prepare, preview} from "./graft.js";
 import {neededFiles} from "./worker.js";
 import {readZip, writeZip} from "./zip.js";
 
@@ -235,7 +235,7 @@ async function edit({recipe, images = {}, mod, base}) {
   }
   function closeSource() { leaveCut(false); source = null; knife.chosen = []; dress(true); cut(); tinted(); view.draw(); if (held3) back3(); }
   async function attach() {
-    if (!countOf(knife.chosen)) throw new Error("graft_empty"); const {asset} = source, part = {id: 1 + Math.max(0, ...recipe.grafts.map(row => row.id)), asset, faces: toText(Uint8Array.from(knife.chosen.flatMap(set => [...set]))), place: {}}; closeSource(); draw();
+    if (!countOf(knife.chosen)) throw new Error("graft_empty"); const {asset} = source, part = {id: nextNumber(model, recipe.grafts), asset, faces: toText(Uint8Array.from(knife.chosen.flatMap(set => [...set]))), place: {}}; closeSource(); draw();
     await busy(async () => { const before = recipe.grafts; recipe.grafts = [...before, part]; try { await load(); changed(); } catch (error) { recipe.grafts = before; await load().catch(() => {}); throw error; } finally { draw(); } say(t("붙였습니다. 아래에서 자리와 크기를 맞출 수 있습니다.", "付けました。下で位置と大きさを調整できます。", "Added. Its place and size can be set below.")); }, true)();
   }
   const takeOff = part => busy(async () => { const before = {grafts: recipe.grafts, cut: recipe.cut, even: recipe.even}, sets = Object.entries(recipe.cut).map(([i, text]) => [i, withoutParts(text, model.meshes[i], n => numberOf(model.meshes[i].materials[n]) === part.id)]); recipe.grafts = recipe.grafts.filter(row => row !== part); recipe.cut = Object.fromEntries(sets.filter(([, text]) => text)); if (recipe.even?.more) recipe.even = {...recipe.even, more: Object.fromEntries(Object.entries(recipe.even.more).map(([i, text]) => [i, withoutParts(text, model.meshes[i], n => numberOf(model.meshes[i].materials[n]) === part.id)]).filter(([, text]) => text))}; recipe.sway = Object.fromEntries(Object.entries(recipe.sway).filter(([key]) => !key.endsWith("_g" + part.id)));

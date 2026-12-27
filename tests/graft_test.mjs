@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {standing} from "../mod-editor/body.js";
 import {Bundle} from "../mod-editor/bundle.js";
 import {goneIn, toText, withoutParts} from "../mod-editor/cut.js";
-import {graft, mainOf, numberOf, prepare, preview} from "../mod-editor/graft.js";
+import {graft, mainOf, nextNumber, numberOf, prepare, preview} from "../mod-editor/graft.js";
 import {Model, shape} from "../mod-editor/model.js";
 import {Actor} from "../mod-editor/motion.js";
 import {build, neededFiles} from "../mod-editor/worker.js";
@@ -47,6 +47,9 @@ const put = (raw, ...parts) => { const bundle = new Bundle(raw), told = parts.ma
   const file = new assets.constructor(assets.add([{id: high, type: 0, raw}, {id: low, type: 0, raw: Uint8Array.from([1, 2, 3, 4])}])), ids = file.objects.map(row => row.id); assert.deepEqual(ids, [low, ...own, high]); assert.deepEqual([...file.bytes.subarray(file.objects[0].start, file.objects[0].start + 4)], [1, 2, 3, 4]);
   for (const row of before.objects) { const now = file.byId.get(row.id); assert.deepEqual(file.bytes.slice(now.start, now.start + now.size), before.bytes.slice(row.start, row.start + row.size)); }
   const all = new Bundle(put(plain, one).model.bundle.save()).assets[0].objects.map(row => row.id); all.forEach((id, i) => assert.ok(!i || id > all[i - 1])); assert.ok(all.length > before.objects.length); }
+// A finished file that is opened as a model of its own knows no recipe, but its parts keep their numbers: the next one gets another.
+{ assert.equal(nextNumber(open(plain), []), 1); assert.equal(nextNumber(open(plain), [{id: 4}]), 5); const baked = put(plain, one).model.bundle.save(), number = nextNumber(open(baked), []); assert.equal(number, 2); const twice = put(baked, {...one, number}).model, names = [...twice.bones.values()].map(bone => bone.name); assert.equal(new Set(names).size, names.length);
+  const moved = put(baked, {...one, number}).model, before = spots(moved); preview(moved, number, prepare(open(baked), open(other), {faces: bows}), {x: .2}); const after = spots(moved), first = open(baked).meshes[0].count; for (let i = 0; i < after.length; i++) near(after[i] - before[i], i >= first * 3 && i % 3 === 0 ? .2 : 0, 1e-5); }
 // On a taller person the part goes up with the body and grows with it.
 { const tall = open(put(outfit({strands: [], tall: 1.2}), one).model.bundle.save()), at = tall.world().get(tall.byName.get("LeftBackBow1_S_g1").id); near(at[13], 1.2); near(at[14], -.12); }
 

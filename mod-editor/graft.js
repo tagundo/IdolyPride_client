@@ -88,6 +88,9 @@ export function preview(model, number, prepared, place) {
 /** Which grafted part a material belongs to; 0 for those of the outfit itself. */
 export const numberOf = material => Number(/^g(\d+)_/.exec(material?.name ?? "")?.[1] ?? 0);
 
+/** A number for one more part: no part of the recipe has it, and none that is already in the file, as in a mod that was made from a 3D file. */
+export const nextNumber = (model, grafts) => 1 + Math.max(0, ...grafts.map(row => row.id), ...model.materials.map(numberOf));
+
 /** Puts chosen triangles of the outfit ``raw`` on the outfit of ``bundle``, which is changed. ``place``: see PLACE; ``number`` tells the parts of an outfit
  *  apart. Tells what came along. */
 export function graft(bundle, {raw, faces, place, number, body}) {
