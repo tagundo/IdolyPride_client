@@ -34,11 +34,11 @@ const colour = (mesh, piece) => Math.round(mesh.colors[piece.id * 4] * 255), all
 // Whatever leaves a hole or other cloth may go. A piece that alone covers the skin of the chest or the hips stays, and stays whole: no scraps.
 { const line = 20, gone = rows => { const mesh = figure(rows), {list, of} = piecesOf(model, mesh), place = list.findIndex(row => colour(mesh, row) === line); return {kept: covers(model, mesh, setOf(of.length, [...of].flatMap((p, t) => p === place ? [t] : []))), of, place}; };
   for (const rows of [[SKIRT], [DRESS, SKIRT], [{...SKIRT, low: .3, high: .7}, {...LEG, low: .2, high: .75}]]) assert.equal(gone(rows).kept.length, 0); const {kept, of, place} = gone([{...DRESS, skin: true, high: 1.04}, SKIRT]); assert.deepEqual(kept, [...of].flatMap((p, t) => p === place ? [t] : [])); assert.equal(gone([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]).kept.length, 0);
-  // Two layers at once: the inner one stays, the outer one goes. What went earlier as a whole is not brought back.
-  const mesh = figure([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]), pieces = piecesOf(model, mesh), at = line => pieces.list.findIndex(row => colour(mesh, row) === line), set = (...lines) => setOf(pieces.of.length, [...pieces.of].flatMap((p, t) => lines.some(line => p === at(line)) ? [t] : []));
-  assert.deepEqual(covers(model, mesh, set(11, 20)), [...pieces.of].flatMap((p, t) => p === at(11) ? [t] : [])); assert.deepEqual(covers(model, mesh, set(11, 20), set(20)), [...pieces.of].flatMap((p, t) => p === at(11) ? [t] : [])); assert.deepEqual(covers(model, mesh, set(11, 20), set(11)), [...pieces.of].flatMap((p, t) => p === at(20) ? [t] : []));
+  // Two layers at once: the inner one stays, the outer one goes. A ribbon on a garment deleted earlier goes, too: the garment comes back whole.
+  const mesh = figure([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]), pieces = piecesOf(model, mesh), at = line => pieces.list.findIndex(row => colour(mesh, row) === line), set = (...lines) => setOf(pieces.of.length, [...pieces.of].flatMap((p, t) => lines.some(line => p === at(line)) ? [t] : [])), inner = [...pieces.of].flatMap((p, t) => p === at(11) ? [t] : []);
+  assert.deepEqual(covers(model, mesh, set(11, 20)), inner); assert.deepEqual(covers(model, mesh, set(11)), []); assert.deepEqual(covers(model, mesh, set(20)), []);
   // Scraps that an older version left of a piece: chosen and deleted once more, the piece is whole again.
-  const inner = [...pieces.of].flatMap((p, t) => p === at(11) ? [t] : []), most = set(11); for (const t of inner.slice(0, 5)) most[t] = 0; assert.deepEqual(covers(model, mesh, set(11, 20), Uint8Array.from(most, (on, t) => on || set(20)[t] ? 1 : 0)), inner); }
+  const most = set(11, 20); for (const t of inner.slice(0, 5)) most[t] = 0; assert.deepEqual(covers(model, mesh, most), inner); }
 
 
 // Two squares seen from the front, one behind the other, and one that shows its back.
