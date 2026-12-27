@@ -48,7 +48,7 @@ inline int32_t parse(const char *reply) {
     size_t at = start;
     for (; reply[at] >= '0' && reply[at] <= '9'; ++at) {
         value = value * 10 + (reply[at] - '0');
-        if (value > INT32_MAX) return 0;
+        if (value > 0x7fffffff) return 0;
     }
     return at > start && reply[at] == '}' && !reply[at + 1] ? static_cast<int32_t>(value) : 0;
 }
