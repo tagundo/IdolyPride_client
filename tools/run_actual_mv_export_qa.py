@@ -2138,6 +2138,15 @@ class ActualRun:
         self.record("mods_installed", {"mods": [row["name"] for row in state["mods"]]})
         self.look_at_editor()
 
+    def page_part(self, *words):
+        """A part of the editor page by its text. A web page shows its parts to the reader only after the first question."""
+        for _ in range(4):
+            for node in self.device.android().iter("node"):
+                if {node.get("text"), node.get("content-desc")} & set(words):
+                    return node
+            time.sleep(4)
+        raise Rejected("mod_editor_part_missing")
+
     def look_at_editor(self):
         """Pictures of the editor page inside the app. The game test goes on without them."""
         try:
@@ -2145,19 +2154,16 @@ class ActualRun:
             self.device.touch(self.device.android_control(labels("mods_open"), cls="android.widget.Button"))
             time.sleep(15)
             self.device.screenshot("mod-editor-0")
-            for _ in range(4):  # A web page shows its parts to the reader only after the first question.
-                edit = [node for node in self.device.android().iter("node")
-                        if {node.get("text"), node.get("content-desc")} & {"Edit", "고치기", "編集"}]
-                if edit:
-                    self.device.touch(edit[0])  # The 3D view of the first mod, in its resting pose.
-                    break
-                time.sleep(4)
-            else:  # By keys: a new mod, a ZIP, the switch of the first mod, its editor.
-                self.device.adb("shell", "input", "keyevent", *["61"] * 4, "66")
-            for number, seconds in enumerate((60, 6, 6), 1):
-                time.sleep(seconds)
+            self.device.touch(self.page_part("Edit", "고치기", "編集"))  # The 3D view of the first mod.
+            time.sleep(60)
+            self.device.screenshot("mod-editor-1")
+            self.device.touch(self.page_part("Standing", "대기", "待機"))
+            time.sleep(3)
+            self.device.touch(self.page_part("Motion 1", "동작 1", "動作 1"))
+            for number in range(2, 7):
+                time.sleep(1)
                 self.device.screenshot(f"mod-editor-{number}")
-            self.record("mod_editor_opened", {"by_keys": not edit})
+            self.record("mod_editor_opened")
         except (Rejected, OSError, ValueError, subprocess.SubprocessError) as error:
             self.record("mod_editor_not_opened", {"code": str(error)[:96]})
 

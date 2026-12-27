@@ -43,6 +43,11 @@ let bad = 0; for (const {index} of calls) { let depth = 0, commas = 0, quote = '
     assert done.returncode == 0 and int(done.stdout) > 60, done.stderr
 
 
+def test_the_editor_stays_inside_a_narrow_screen():
+    """A grid column without a least width grows with the longest row of buttons (English, 400 pixels)."""
+    assert ".edit { display: grid; grid-template-columns: minmax(0, 1fr);" in (ROOT / "mod-editor/editor.css").read_text(encoding="utf-8")
+
+
 def test_apps_open_the_page_that_the_server_has():
     android = (ROOT / "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/ModEditorActivity.java").read_text(encoding="utf-8")
     ios = (ROOT / "ios-unified/native/IdolyMods.m").read_text(encoding="utf-8")
