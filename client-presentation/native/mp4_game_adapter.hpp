@@ -141,6 +141,12 @@ struct Api {
     void (*texture2d_ctor_rgba)(void*,int32_t,int32_t,int32_t,bool,bool,Method*)=nullptr;
     void (*texture2d_read_pixels_injected)(void*,const Rect*,int32_t,int32_t,bool,Method*)=nullptr;
     void* (*texture2d_raw_data)(void*,Method*)=nullptr;
+    // Optional: the original asynchronous readback. The request and the target
+    // are the engine's own value types, PixelRead and PixelTarget below.
+    bool (*supports_async_readback)(Method*)=nullptr;
+    void (*readback_texture_injected)(void*,int32_t,int32_t,void*,void*,Method*)=nullptr;
+    bool (*readback_done)(void*,Method*)=nullptr;
+    bool (*readback_error)(void*,Method*)=nullptr;
     void (*object_destroy)(void*,Method*)=nullptr;
     bool (*shader_use_custom)(Method*)=nullptr;
     float (*shader_current_time)(Method*)=nullptr;
@@ -173,6 +179,11 @@ inline idoly_mp4_timeline_audio::Layout timeline_audio_layout(const Layout& layo
     output.clip_blend_in=layout.clip_blend_in;output.clip_blend_out=layout.clip_blend_out;
     return output;
 }
+// UnityEngine.Rendering.AsyncGPUReadbackRequest {IntPtr m_Ptr; int m_Version},
+// followed by our own notes, and AsyncRequestNativeArrayData {void*; long}.
+struct PixelRead {void*pointer=nullptr;int32_t version=0,padding=0;uint64_t sequence=0;};
+struct PixelTarget {void*buffer=nullptr;int64_t bytes=0;};
+static_assert(__builtin_offsetof(PixelRead,version)==8&&__builtin_offsetof(PixelRead,sequence)==16&&sizeof(PixelTarget)==16,"original readback value ABI");
 class GameAdapter {
 public:
     explicit GameAdapter(Api api={},Layout layout={}) : api_(api), layout_(layout) {}
@@ -302,6 +313,18 @@ public:
     void observe_capture_pass(void* pass,const void* rendering_data);
     bool after_camera(void* camera);
     Result readback_rgba(uint8_t* destination,size_t capacity,size_t& bytes,int32_t& width,int32_t& height);
+    // The same pixels without waiting for the GPU. The engine writes them into
+    // destination in the order of its texture memory; the caller keeps those
+    // bytes alive until poll_pixels no longer answers waiting. The pending capture
+    // ends here, as readback_rgba would end it: commands of the GPU run in
+    // order, so a later draw cannot change what was asked for. With again it is
+    // the image that readback_rgba has just copied, before anything draws.
+    bool pixels_available()const{
+        return api_.supports_async_readback&&api_.readback_texture_injected&&api_.readback_done&&api_.readback_error
+            &&api_.supports_async_readback(nullptr);
+    }
+    Result request_pixels(uint8_t* destination,size_t bytes,PixelRead& read,bool again=false);
+    Result poll_pixels(PixelRead& read);
     Result begin_private_audio(const char* bundle_path,const AudioClipProgram& expected);
     Result poll_private_audio();
     Result read_audio_chunk(int32_t offset_frames,int32_t frame_count,float* destination,size_t sample_capacity);
@@ -421,6 +444,7 @@ public:
         return width>=16&&height>=16&&width<=8192&&height<=8192?Result::ok:Result::unsupported;
     }
 private:
+    Result submitted_capture(void*& texture,bool again);
     template<class T> static T field(const void* p,size_t offset) { T value{};if(p)std::memcpy(&value,static_cast<const uint8_t*>(p)+offset,sizeof(T));return value; }
     bool type(void* p,const char* name) const { return p&&api_.is_type&&api_.is_type(p,name); }
     bool live(void* p) const { return p&&api_.alive&&api_.alive(p); }
@@ -1247,6 +1271,45 @@ inline bool GameAdapter::after_camera(void* camera) {
         capture_submitted_=true;return true;
     }
     return false;
+}
+inline Result GameAdapter::submitted_capture(void*& texture,bool again){
+    texture=nullptr;
+    if(!manual_||!identities_current())return fail(Result::stale,"selected_scene_changed");
+    if(again?capture_pending_||!capture_workers_.sequence||capture_workers_.readback_returned!=capture_workers_.sequence
+        :!capture_pending_||!capture_submitted_)return Result::waiting;
+    if(capture_workers_.readback_active)return fail(Result::invalid,"readback_reentered");
+    if(output_geometry_applied_&&(!api_.output_projection||!api_.output_projection(get(camera_controller_),false)))
+        return fail(Result::unsupported,"output_projection_verification_failed");
+    void* value=get(captured_texture_);
+    if(!live(value)||api_.texture_width(value,nullptr)!=snapshot_.width
+        ||api_.texture_height(value,nullptr)!=snapshot_.height)return fail(Result::stale,"capture_geometry_changed");
+    if(!api_.texture_graphics_format||!api_.texture_srgb
+        ||api_.texture_graphics_format(value,nullptr)!=4||!api_.texture_srgb(value,nullptr))
+        return fail(Result::unsupported,"capture_is_not_rgba8_srgb");
+    texture=value;return Result::ok;
+}
+inline Result GameAdapter::request_pixels(uint8_t* dst,size_t bytes,PixelRead& read,bool again){
+    read=PixelRead{};
+    if(!dst||!pixels_available())return fail(Result::unsupported,"async_readback_unavailable");
+    void* texture=nullptr;const Result ready=submitted_capture(texture,again);
+    if(ready!=Result::ok)return ready;
+    if(bytes!=static_cast<size_t>(snapshot_.width)*static_cast<size_t>(snapshot_.height)*4)
+        return fail(Result::invalid,"frame_buffer_size_differs");
+    PixelTarget target{dst,static_cast<int64_t>(bytes)};
+    const uint64_t sequence=capture_workers_.sequence;
+    if(!again)capture_workers_.readback_issued=sequence;
+    api_.readback_texture_injected(texture,0,4,&target,&read,nullptr);
+    if(!read.pointer)return fail(Result::unsupported,"async_readback_not_started");
+    read.sequence=sequence;
+    if(!again)capture_pending_=capture_pass_seen_=capture_submitted_=false;
+    return Result::ok;
+}
+inline Result GameAdapter::poll_pixels(PixelRead& read){
+    if(!read.pointer)return fail(Result::invalid,"async_readback_missing");
+    if(!api_.readback_done(&read,nullptr))return Result::waiting;
+    if(api_.readback_error(&read,nullptr))return fail(Result::failed,"async_readback_failed");
+    if(capture_workers_.readback_returned<read.sequence)capture_workers_.readback_returned=read.sequence;
+    return Result::ok;
 }
 inline Result GameAdapter::readback_rgba(uint8_t* dst,size_t capacity,size_t& bytes,int32_t& width,int32_t& height) {
     bytes=0;width=height=0;

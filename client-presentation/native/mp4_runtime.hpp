@@ -70,6 +70,7 @@ struct EncoderApi {
     int (*finish)(IDMP4EncoderHandle)=nullptr;
     void (*cancel)(IDMP4EncoderHandle)=nullptr;
     int (*destroy)(IDMP4EncoderHandle)=nullptr;
+    int (*lend)(IDMP4EncoderHandle,const uint8_t*,size_t,uint32_t,uint64_t,IDMP4FrameRelease,void*)=nullptr; // Optional.
     bool valid()const{return create&&append&&poll&&finish&&cancel&&destroy;}
 };
 inline EncoderApi platform_encoder() {
@@ -80,24 +81,26 @@ inline EncoderApi platform_encoder() {
     void* scope=reinterpret_cast<void*>(static_cast<intptr_t>(-2));
     api.create=reinterpret_cast<decltype(api.create)>(dlsym(scope,"IDMP4EncoderCreate"));
     api.append=reinterpret_cast<decltype(api.append)>(dlsym(scope,"IDMP4EncoderAppendFrame"));
+    api.lend=reinterpret_cast<decltype(api.lend)>(dlsym(scope,"IDMP4EncoderLendFrame"));
     api.poll=reinterpret_cast<decltype(api.poll)>(dlsym(scope,"IDMP4EncoderPoll"));
     api.finish=reinterpret_cast<decltype(api.finish)>(dlsym(scope,"IDMP4EncoderFinish"));
     api.cancel=reinterpret_cast<decltype(api.cancel)>(dlsym(scope,"IDMP4EncoderCancel"));
     api.destroy=reinterpret_cast<decltype(api.destroy)>(dlsym(scope,"IDMP4EncoderDestroy"));
 #else
-    api={IDMP4EncoderCreate,IDMP4EncoderAppendFrame,IDMP4EncoderPoll,IDMP4EncoderFinish,IDMP4EncoderCancel,IDMP4EncoderDestroy};
+    api={IDMP4EncoderCreate,IDMP4EncoderAppendFrame,IDMP4EncoderPoll,IDMP4EncoderFinish,IDMP4EncoderCancel,IDMP4EncoderDestroy,IDMP4EncoderLendFrame};
 #endif
     return api;
 }
-inline uint64_t milliseconds() {
+inline uint64_t microseconds() {
     timespec now{};
 #ifdef IDOLY_DARWIN_BRIDGE
     clock_gettime(6,&now); // CLOCK_MONOTONIC on Darwin.
 #else
     clock_gettime(CLOCK_MONOTONIC,&now);
 #endif
-    return static_cast<uint64_t>(now.tv_sec)*1000+static_cast<uint64_t>(now.tv_nsec)/1000000;
+    return static_cast<uint64_t>(now.tv_sec)*1000000+static_cast<uint64_t>(now.tv_nsec)/1000;
 }
+inline uint64_t milliseconds() {return microseconds()/1000;}
 inline bool random_bytes(uint8_t* output,size_t count) {
 #ifdef IDOLY_DARWIN_BRIDGE
     arc4random_buf(output,count);return true;
@@ -162,6 +165,13 @@ struct PublicStatus {
     uint32_t width=0,height=0,fps_num=30,fps_den=1,source_width=0,source_height=0,video_codec=1,video_bitrate=0;
     bool ready=false,pausable=false;
     uint64_t remaining_ms=0;
+    // Where the time went, for the diagnostics file. Sums since the first tick;
+    // waits count player loops that could not go on to the next tick.
+    struct Timing {
+        const char*route="none";char reason[64]="none"; // Why the pictures go this way.
+        uint64_t began=0,ended=0,loops=0,read_us=0,hand_over_us=0,gpu_us=0,encode_us=0;
+        uint64_t draw_waits=0,gpu_waits=0,encoder_waits=0;
+    } timing;
 };
 static pthread_mutex_t control_mutex=PTHREAD_MUTEX_INITIALIZER;
 // The timeline of the exported MV names its song in the apps' title catalogs.
@@ -342,10 +352,11 @@ public:
         const uint32_t hz=idoly_mp4_output::simulation_hz(fps);
         const uint64_t step=hz/fps;
         if(frames-1>~uint64_t(0)/step)return false;
-        generation_=generation;frames_=frames;step_=step;simulation_hz_=hz;last_tick_=(frames-1)*step;return true;
+        generation_=generation;frames_=frames;step_=step;ahead_=1;simulation_hz_=hz;last_tick_=(frames-1)*step;return true;
     }
     Proposal propose(uint64_t generation)const{
-        if(generation!=generation_||!generation_||pending_||accepted_==frames_||next_tick_>last_tick_)return {};
+        if(generation!=generation_||!generation_||pending_||accepted_==frames_||next_tick_>last_tick_
+            ||(asked_-accepted_>=ahead_&&!(next_tick_%step_)))return {};
         return {true,next_tick_,next_tick_%step_?int64_t(-1):static_cast<int64_t>(next_tick_/step_)};
     }
     bool commit(uint64_t generation,const Proposal& proposal){
@@ -360,9 +371,21 @@ public:
         pixels_=true;return true;
     }
     bool encoder_accepted(uint64_t generation,uint64_t frame){
-        if(generation!=generation_||!pending_||!pixels_||frame!=pending_frame_||frame!=accepted_)return false;
-        ++accepted_;pending_=pixels_=false;return true;
+        if(generation!=generation_||!pending_||!pixels_||frame!=pending_frame_||frame!=accepted_||asked_!=accepted_)return false;
+        ++accepted_;asked_=accepted_;pending_=pixels_=false;return true;
     }
+    // Pictures that the GPU still writes: the game may compute the next ticks
+    // meanwhile, up to this many pictures before the encoder has the oldest.
+    void look_ahead(uint64_t pictures){ahead_=pictures?pictures:1;}
+    bool pixels_asked(uint64_t generation,uint64_t frame){
+        if(generation!=generation_||!pending_||pixels_||frame!=pending_frame_||frame!=asked_)return false;
+        ++asked_;pending_=false;return true;
+    }
+    bool asked_accepted(uint64_t generation,uint64_t frame){
+        if(generation!=generation_||frame!=accepted_||accepted_>=asked_)return false;
+        ++accepted_;return true;
+    }
+    uint64_t asked_ahead()const{return asked_-accepted_;}
     bool awaiting_frame()const{return pending_;}
     bool pixels_received()const{return pending_&&pixels_;}
     bool complete()const{return generation_&&accepted_==frames_;}
@@ -372,7 +395,7 @@ public:
     uint32_t simulation_hz()const{return simulation_hz_;}
     double tick_seconds(uint64_t tick)const{return simulation_hz_?static_cast<double>(tick)/simulation_hz_:0.;}
 private:
-    uint64_t generation_=0,frames_=0,step_=0,last_tick_=0,next_tick_=0,accepted_=0,pending_frame_=0;
+    uint64_t generation_=0,frames_=0,step_=0,last_tick_=0,next_tick_=0,accepted_=0,asked_=0,ahead_=1,pending_frame_=0;
     uint32_t simulation_hz_=0;
     bool pending_=false,pixels_=false;
 };
@@ -490,15 +513,20 @@ inline size_t session_progress_json(char*out,size_t capacity){
  pthread_mutex_lock(&control_mutex);char stage[sizeof published.stage]{},cleanup[sizeof published.cleanup]{};
  memcpy(stage,published.stage,sizeof stage);memcpy(cleanup,published.cleanup,sizeof cleanup);
  const uint64_t since=published.cleanup_since,boundary=boundary_entries,remaining=published.remaining_ms;
+ const PublicStatus::Timing spent=published.timing;const uint64_t pictures=published.frames;
  char timeline[sizeof session_timeline]{};size_t length=0; // An asset name; anything else is not worth a JSON escape.
  for(;session_timeline[length];++length){const char c=session_timeline[length];
   if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.')){length=0;break;}
   timeline[length]=c;}
  timeline[length]=0;pthread_mutex_unlock(&control_mutex);
  const uint64_t now=milliseconds();
- const int n=snprintf(out,capacity,",\"session_progress\":{\"job_stage\":\"%s\",\"cleanup_stage\":\"%s\",\"cleanup_wait_ms\":%llu,\"boundary_entries\":%llu,\"remaining_ms\":%llu,\"timeline\":\"%s\"}",
+ const int n=snprintf(out,capacity,",\"session_progress\":{\"job_stage\":\"%s\",\"cleanup_stage\":\"%s\",\"cleanup_wait_ms\":%llu,\"boundary_entries\":%llu,\"remaining_ms\":%llu,\"timeline\":\"%s\",\"timing\":{\"route\":\"%s\",\"reason\":\"%s\",\"pictures\":%llu,\"loops\":%llu,\"render_ms\":%llu,\"read_ms\":%llu,\"hand_over_ms\":%llu,\"gpu_ms\":%llu,\"encode_ms\":%llu,\"draw_waits\":%llu,\"gpu_waits\":%llu,\"encoder_waits\":%llu}}",
   stage[0]?stage:"idle",cleanup[0]?cleanup:"none",static_cast<unsigned long long>(strcmp(cleanup,"none")&&since&&now>=since?now-since:0),
-  static_cast<unsigned long long>(boundary),static_cast<unsigned long long>(remaining),timeline);
+  static_cast<unsigned long long>(boundary),static_cast<unsigned long long>(remaining),timeline,
+  spent.route,spent.reason,static_cast<unsigned long long>(pictures),static_cast<unsigned long long>(spent.loops),
+  static_cast<unsigned long long>(spent.began?((spent.ended?spent.ended:now)-spent.began):0),static_cast<unsigned long long>(spent.read_us/1000),
+  static_cast<unsigned long long>(spent.hand_over_us/1000),static_cast<unsigned long long>(spent.gpu_us/1000),static_cast<unsigned long long>(spent.encode_us/1000),
+  static_cast<unsigned long long>(spent.draw_waits),static_cast<unsigned long long>(spent.gpu_waits),static_cast<unsigned long long>(spent.encoder_waits));
  return n>0&&static_cast<size_t>(n)<capacity?static_cast<size_t>(n):0;
 }
 [[maybe_unused]] static const bool session_progress_bound=(diagnostic_session_progress=session_progress_json,true);
@@ -637,6 +665,7 @@ inline void terminal(const char* error,bool cancelled=false) {
     if(job.stage==Stage::idle||job.stage==Stage::retiring)return;
     if(job.automatic&&native_scene_control.revoke_grants)native_scene_control.revoke_grants(native_scene_context);
     job.terminal_success=false;job.terminal_cancel=cancelled;stable_error(error);
+    if(job.status.timing.began&&!job.status.timing.ended)job.status.timing.ended=milliseconds();
     if(!job.automatic&&game.restore()!=Result::ok)stable_error(game.last_error());
     if(job.encoder)job.api.cancel(job.encoder);
     job.stage=Stage::retiring;phase(cancelled?"cancelling":"failed");
@@ -1167,6 +1196,8 @@ inline bool service_post_restore(){
     }
     return true;
 }
+inline bool pixels_quiet();
+inline void pixels_free();
 inline void retire() {
     static bool running=false;
     if(running)return;
@@ -1194,6 +1225,8 @@ inline void retire() {
     if(!cleanup_bundle()){cleanup_wait("audio_bundle_release");return;} // Original Unity async bundle IO must finish first.
     if(job.pcm>=0){close(job.pcm);job.pcm=-1;}
     if(job.pcm_owned)unlink_owned(job.config.exports,job.pcm_name,job.pcm_identity);
+    if(!pixels_quiet()){cleanup_wait("gpu_pixels");return;}
+    pixels_free();
     if(job.rgba){free(job.rgba);job.rgba=nullptr;}
     close_configuration(job.config);
     if(job.fresh)fresh_release_start();
@@ -1202,6 +1235,143 @@ inline void retire() {
     phase((job.terminal_success||(job.fresh&&job.media_finalized))?"completed":job.terminal_cancel?"cancelled":"failed");
     pthread_mutex_lock(&control_mutex);control_busy=false;cancel_pending=false;pthread_mutex_unlock(&control_mutex);
 }
+// BEGIN_MP4_LENT_PIXELS
+// The way of a drawn picture from the GPU to the encoder without a copy: the
+// GPU writes it into one of these buffers while the game computes the next
+// ticks, and the encoder's own thread reads it from there. A picture that the
+// game waits for (ReadPixels) is the way it was, and stays the way wherever the
+// two do not give the same bytes.
+struct PixelSlot {
+    enum State:uint8_t {empty,asked,ready,lent};
+    uint8_t*pixels=nullptr;uint64_t frame=0,since=0;idoly_mp4_game::PixelRead read{};
+    std::atomic<uint8_t> state{empty};
+};
+enum class PixelRoute:uint8_t {copied,proving,lent};
+static constexpr size_t pixel_slots_most=4,pixel_slots_bytes=size_t(128)<<20;
+static PixelSlot pixel_slots[pixel_slots_most];
+static size_t pixel_slot_count=0,pixel_slot_size=0;
+static uint32_t pixel_rows=0;
+static PixelRoute pixel_route=PixelRoute::copied;
+static uint64_t pixels_drain_since=0;
+static bool pixels_refused=false; // This engine gave a wrong or no answer: not again before the app restarts.
+static uint64_t pixels_encode_us=0; // Added to by the encoder's thread.
+inline void pixel_returned(void*context,uint64_t){
+    auto*slot=static_cast<PixelSlot*>(context);const uint64_t now=microseconds();
+    if(now>slot->since)__atomic_add_fetch(&pixels_encode_us,now-slot->since,__ATOMIC_RELAXED);
+    slot->state.store(PixelSlot::empty,std::memory_order_release);
+}
+inline void pixels_decided(PixelRoute route,const char*reason){
+    pixel_route=route;job.status.timing.route=route==PixelRoute::lent?"lent":"copied";
+    trace_code(job.status.timing.reason,sizeof job.status.timing.reason,reason);
+    job.schedule.look_ahead(route==PixelRoute::lent?pixel_slot_count:1);
+    diagnostic_event("gpu_pixels",reason,job.frame);
+}
+inline void pixels_copied(const char*reason){pixels_decided(PixelRoute::copied,reason);}
+inline void pixels_free(){
+    for(auto&slot:pixel_slots){if(slot.pixels)free(slot.pixels);slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);}
+    pixel_slot_count=pixel_slot_size=0;pixel_route=PixelRoute::copied;pixels_drain_since=0;
+}
+// The size of the output is known and its first image drawn.
+inline void pixels_prepare(){
+    if(pixel_slot_count||!job.fresh)return;
+    __atomic_store_n(&pixels_encode_us,uint64_t(0),__ATOMIC_RELAXED);
+    if(pixels_refused){pixels_copied("async_readback_refused_before");return;}
+    if(!job.api.lend||!job.rgba_capacity){pixels_copied("encoder_cannot_borrow");return;}
+    if(!game.pixels_available()){pixels_copied("async_readback_unavailable");return;}
+    size_t count=pixel_slots_bytes/job.rgba_capacity;if(count>pixel_slots_most)count=pixel_slots_most;
+    if(count<2){pixels_copied("picture_too_large_to_queue");return;}
+    pixel_slot_size=job.rgba_capacity;
+    for(size_t i=0;i<count;++i){
+        pixel_slots[i].pixels=static_cast<uint8_t*>(malloc(pixel_slot_size));
+        if(!pixel_slots[i].pixels){pixels_free();pixels_copied("picture_buffers_unavailable");return;}
+    }
+    pixel_slot_count=count;pixel_route=PixelRoute::proving;job.status.timing.route="copied";
+    snprintf(job.status.timing.reason,sizeof job.status.timing.reason,"not_compared_yet");
+}
+inline bool pixels_same(const uint8_t*asked,const uint8_t*copied,bool bottom_up){
+    const size_t row=size_t(job.status.width)*4,height=job.status.height;
+    for(size_t y=0;y<height;++y){
+        const uint8_t*a=asked+row*(bottom_up?height-1-y:y);const uint8_t*b=copied+row*y;
+        for(size_t x=0;x<row;x+=4)if(a[x]!=b[x]||a[x+1]!=b[x+1]||a[x+2]!=b[x+2])return false; // The copy made alpha opaque.
+    }
+    return true;
+}
+// Ask the GPU for the very image that readback_rgba has just copied. One that
+// looks the same upside down, as a black one, says nothing about the order of
+// the rows: the next picture may.
+inline void pixels_ask_proof(){
+    auto&slot=pixel_slots[0];
+    if(pixel_route!=PixelRoute::proving||slot.state.load(std::memory_order_acquire)!=PixelSlot::empty
+        ||pixels_same(job.rgba,job.rgba,true))return;
+    const Result asked=game.request_pixels(slot.pixels,pixel_slot_size,slot.read,true);
+    if(asked!=Result::ok){pixels_refused=true;pixels_copied(asked==Result::waiting?"async_readback_out_of_turn":game.last_error());return;}
+    slot.since=microseconds();slot.state.store(PixelSlot::asked,std::memory_order_release);
+}
+// Compares the two. False only while the GPU's answer is still on its way.
+inline bool pixels_settle_proof(){
+    auto&slot=pixel_slots[0];
+    if(pixel_route!=PixelRoute::proving||slot.state.load(std::memory_order_acquire)!=PixelSlot::asked)return true;
+    const Result answer=game.poll_pixels(slot.read);
+    if(answer==Result::waiting){
+        if(microseconds()-slot.since<3000000)return false;
+        // The engine may still write there one day: these bytes stay its own.
+        slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);
+        pixels_refused=true;pixels_copied("async_readback_timeout");return true;
+    }
+    slot.state.store(PixelSlot::empty,std::memory_order_release);
+    if(answer!=Result::ok){pixels_refused=true;pixels_copied(game.last_error());return true;}
+    const bool upward=pixels_same(slot.pixels,job.rgba,true);
+    if(!upward&&!pixels_same(slot.pixels,job.rgba,false)){pixels_refused=true;pixels_copied("async_readback_differs");return true;}
+    pixel_rows=upward?IDMP4_ROWS_BOTTOM_UP:0;
+    pixels_decided(PixelRoute::lent,upward?"same_bytes_from_bottom_row":"same_bytes_from_top_row");return true;
+}
+inline PixelSlot*pixels_free_slot(){
+    for(size_t i=0;i<pixel_slot_count;++i)if(pixel_slots[i].state.load(std::memory_order_acquire)==PixelSlot::empty)return &pixel_slots[i];
+    return nullptr;
+}
+// Takes what the GPU has finished and lends it to the encoder in order.
+inline void pixels_deliver(){
+    const uint64_t now=microseconds();
+    for(size_t i=0;i<pixel_slot_count;++i){auto&slot=pixel_slots[i];
+        if(slot.state.load(std::memory_order_acquire)!=PixelSlot::asked)continue;
+        const Result answer=game.poll_pixels(slot.read);
+        if(answer==Result::waiting)continue;
+        slot.state.store(answer==Result::ok?PixelSlot::ready:PixelSlot::empty,std::memory_order_release);
+        if(answer!=Result::ok){pixels_refused=true;terminal(game.last_error());return;}
+        job.status.timing.gpu_us+=now-slot.since;
+    }
+    for(bool more=true;more;){more=false;
+        for(size_t i=0;i<pixel_slot_count;++i){auto&slot=pixel_slots[i];
+            if(slot.state.load(std::memory_order_acquire)!=PixelSlot::ready||slot.frame!=job.schedule.accepted_frames())continue;
+            // The encoder's thread may be done with it before the call returns.
+            slot.since=microseconds();slot.state.store(PixelSlot::lent,std::memory_order_release);
+            const int taken=job.api.lend(job.encoder,slot.pixels,size_t(job.status.width)*4,pixel_rows,slot.frame,pixel_returned,&slot);
+            if(taken!=IDMP4_ACCEPTED)slot.state.store(PixelSlot::ready,std::memory_order_release);
+            if(taken==IDMP4_RETRY)return;
+            if(taken!=IDMP4_ACCEPTED||!job.schedule.asked_accepted(job.generation,job.schedule.accepted_frames())){terminal("encoder_frame_rejected");return;}
+            job.status.frames=job.schedule.accepted_frames();
+            job.status.remaining_ms=job.remaining.observe(milliseconds(),job.status.frames,job.total_frames);
+            progress();more=true;break;
+        }
+    }
+    job.status.timing.encode_us=__atomic_load_n(&pixels_encode_us,__ATOMIC_RELAXED);
+}
+// Whether the GPU is done with every buffer. After five seconds a silent
+// request keeps its bytes for good, and the rest of the cleanup goes on.
+inline bool pixels_quiet(){
+    bool waiting=false;
+    for(auto&slot:pixel_slots)if(slot.state.load(std::memory_order_acquire)==PixelSlot::asked){
+        if(game.poll_pixels(slot.read)!=Result::waiting)slot.state.store(PixelSlot::empty,std::memory_order_release);
+        else waiting=true;
+    }
+    if(!waiting){pixels_drain_since=0;return true;}
+    if(!pixels_drain_since)pixels_drain_since=milliseconds();
+    if(milliseconds()-pixels_drain_since<5000)return false;
+    for(auto&slot:pixel_slots)if(slot.state.load(std::memory_order_acquire)==PixelSlot::asked){
+        slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);}
+    pixels_refused=true;pixels_drain_since=0;diagnostic_event("gpu_pixels","async_readback_abandoned",job.frame);return true;
+}
+// END_MP4_LENT_PIXELS
 // BEGIN_MP4_NATIVE_BOUNDARY
 struct NativeBoundaryCall {bool called=false;};
 static NativeBoundaryCall* active_boundary_call=nullptr;
@@ -1565,6 +1735,14 @@ inline void fresh_stage_wait(const char*timeout,const char*detail=nullptr){
 inline void fresh_stage_ready(const char*timeout){
     if(job.fresh_wait_error&&!strcmp(job.fresh_wait_error,timeout)){job.fresh_wait_error=nullptr;job.fresh_stage_wait_started=0;job.fresh_stage_wait_bias=0;}
 }
+inline bool fresh_pictures_complete(void*manager,double wall){
+    // frame = ticks drawn in their own player loop, tick = all ticks.
+    diagnostic_event("fresh_draw","same_loop_of_ticks",job.fresh_same_loop_draws,job.rendered_ticks);
+    job.status.timing.ended=milliseconds();
+    if(job.api.finish(job.encoder)<0)terminal("encoder_finish_rejected");
+    else{job.stage=Stage::finishing;phase("finishing");}
+    return native_boundary_clock_tick(manager,wall);
+}
 inline bool native_fresh_render_boundary_impl(void*manager,double wall){
     auto&clock=native_engine_clock;auto&api=fresh_scene_api;
     if(!job.fresh||!busy_stage())return native_boundary_clock_tick(manager,wall);
@@ -1609,6 +1787,8 @@ inline bool native_fresh_render_boundary_impl(void*manager,double wall){
                 job.fresh_pre_finish_settled=true;
                 if(prepared!=Result::ok)restoration_failure(fresh_scene_error("fresh_decoder_cleanup_failed"));
             }
+            // The scene's own targets stay until the GPU has copied from them.
+            if(!pixels_quiet()){cleanup_wait("gpu_pixels");return native_boundary_clock_tick(manager,wall);}
             const Result released=game.end_fresh();
             if(released==Result::waiting){cleanup_wait("fresh_scene_end");return native_boundary_clock_tick(manager,wall);}
             if(released!=Result::ok)restoration_failure(game.last_error());
@@ -1707,18 +1887,26 @@ inline bool native_fresh_render_boundary_impl(void*manager,double wall){
         if(read!=Result::ok)terminal(game.last_error());
         else if(count!=job.rgba_capacity||uint32_t(width)!=job.status.width||uint32_t(height)!=job.status.height)
             terminal("fresh_prewarm_capture_identity_changed");
-        else{job.capture_requested=job.captured=false;job.stage=Stage::frame_request;progress();}
+        else{pixels_prepare();pixels_ask_proof();job.capture_requested=job.captured=false;job.stage=Stage::frame_request;progress();}
         return native_boundary_clock_tick(manager,wall);
     }
     if(job.stage!=Stage::frame_request&&job.stage!=Stage::frame_wait&&job.stage!=Stage::frame_submit)
         return native_boundary_clock_tick(manager,wall);
+    if(!pixels_settle_proof())return native_boundary_clock_tick(manager,wall);
     if(!job.auto_started){
         if(!job.prewarm_completed||!job.fresh_started||!api.current(api.context)
             ||!job.schedule.reset(job.generation,job.options.fps_num,job.total_frames)
             ||!clock.set_owned_loop_quiescent(true)){
             terminal("fresh_writer_gates_not_current");return native_boundary_clock_tick(manager,wall);
         }
-        job.auto_started=true;progress();
+        job.auto_started=true;job.status.timing.began=milliseconds();progress();
+        if(pixel_route==PixelRoute::lent)job.schedule.look_ahead(pixel_slot_count);
+    }
+    ++job.status.timing.loops;
+    if(pixel_route==PixelRoute::lent){
+        pixels_deliver();
+        if(job.stage==Stage::retiring)return native_boundary_clock_tick(manager,wall);
+        if(job.schedule.complete())return fresh_pictures_complete(manager,wall);
     }
     if(job.schedule.next_tick()){
         const uint64_t previous_tick=job.schedule.next_tick()-1;
@@ -1730,6 +1918,7 @@ inline bool native_fresh_render_boundary_impl(void*manager,double wall){
             diagnostic_event("fresh_time","expected_us_clock_tick",static_cast<uint64_t>(game.drift_expected()*1e6+.5),previous_tick);
             terminal(game.last_error());return native_boundary_clock_tick(manager,wall);}
         if(!job.have_rendered_tick||job.last_rendered_tick!=previous_tick){
+            ++job.status.timing.draw_waits;
             if(job.schedule.awaiting_frame()&&!job.capture_requested)native_capture_request();
             if(job.stage!=Stage::retiring){
                 const Result ready=api.prepare_render(api.context,previous_tick);
@@ -1742,33 +1931,50 @@ inline bool native_fresh_render_boundary_impl(void*manager,double wall){
         if(!job.capture_requested){native_capture_request();return native_boundary_clock_tick(manager,wall);}
         if(!job.schedule.pixels_received()){
             if(!job.captured)return native_boundary_clock_tick(manager,wall);
-            size_t count=0;int32_t width=0,height=0;
+            if(pixel_route==PixelRoute::lent){
+                auto*slot=pixels_free_slot();
+                if(!slot){++job.status.timing.encoder_waits;return native_boundary_clock_tick(manager,wall);}
+                const uint64_t began=microseconds();
+                const Result asked=game.request_pixels(slot->pixels,pixel_slot_size,slot->read);
+                if(asked==Result::waiting)return native_boundary_clock_tick(manager,wall);
+                if(asked!=Result::ok){terminal(game.last_error());return native_boundary_clock_tick(manager,wall);}
+                slot->frame=job.frame;slot->since=began;slot->state.store(PixelSlot::asked,std::memory_order_release);
+                job.status.timing.read_us+=microseconds()-began;
+                if(!job.schedule.pixels_asked(job.generation,job.frame)){
+                    terminal("fresh_capture_identity_changed");return native_boundary_clock_tick(manager,wall);}
+                ++job.frame;job.capture_requested=job.captured=false;job.stage=Stage::frame_request;progress();
+            }
+        }
+        if(job.schedule.awaiting_frame()&&!job.schedule.pixels_received()){
+            size_t count=0;int32_t width=0,height=0;const uint64_t began=microseconds();
             const Result read=game.readback_rgba(job.rgba,job.rgba_capacity,count,width,height);
             if(read==Result::waiting)return native_boundary_clock_tick(manager,wall);
             if(read!=Result::ok){terminal(game.last_error());return native_boundary_clock_tick(manager,wall);}
+            job.status.timing.read_us+=microseconds()-began;
             if(count!=job.rgba_capacity||uint32_t(width)!=job.status.width||uint32_t(height)!=job.status.height
                 ||!job.schedule.readback_received(job.generation,job.frame)){
                 terminal("fresh_capture_identity_changed");return native_boundary_clock_tick(manager,wall);}
+            pixels_ask_proof();
             job.stage=Stage::frame_submit;progress();
         }
+    }
+    if(job.schedule.awaiting_frame()){
+        const uint64_t began=microseconds();
         const int appended=job.api.append(job.encoder,job.rgba,size_t(job.status.width)*4,job.frame);
-        if(appended==IDMP4_RETRY)return native_boundary_clock_tick(manager,wall);
+        job.status.timing.hand_over_us+=microseconds()-began;
+        if(appended==IDMP4_RETRY){++job.status.timing.encoder_waits;return native_boundary_clock_tick(manager,wall);}
         if(appended!=IDMP4_ACCEPTED||!job.schedule.encoder_accepted(job.generation,job.frame)){
             terminal("encoder_frame_rejected");return native_boundary_clock_tick(manager,wall);}
         ++job.frame;job.status.frames=job.frame;job.capture_requested=job.captured=false;
         job.status.remaining_ms=job.remaining.observe(milliseconds(),job.frame,job.total_frames);
         job.stage=Stage::frame_request;progress();
-        if(job.schedule.complete()){
-            // frame = ticks drawn in their own player loop, tick = all ticks.
-            diagnostic_event("fresh_draw","same_loop_of_ticks",job.fresh_same_loop_draws,job.rendered_ticks);
-            if(job.api.finish(job.encoder)<0)terminal("encoder_finish_rejected");
-            else{job.stage=Stage::finishing;phase("finishing");}
-            return native_boundary_clock_tick(manager,wall);
-        }
+        if(job.schedule.complete())return fresh_pictures_complete(manager,wall);
     }
     if(native_command_hold())return native_boundary_clock_tick(manager,wall);
     const auto proposal=job.schedule.propose(job.generation);
-    if(!proposal.advance)return native_boundary_clock_tick(manager,wall);
+    if(!proposal.advance){
+        if(job.schedule.asked_ahead())++job.status.timing.gpu_waits;
+        return native_boundary_clock_tick(manager,wall);}
     const double seconds=job.schedule.tick_seconds(proposal.tick);
     const Result prepared=api.prepare_step(api.context,proposal.tick,seconds);
     if(prepared==Result::waiting)return native_boundary_clock_tick(manager,wall);

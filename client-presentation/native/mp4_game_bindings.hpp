@@ -56,6 +56,10 @@ inline Api with_original_calls(Api api,const GameProfile& profile,uintptr_t imag
     IDMP4_GAME_CALL(texture2d_ctor_rgba);
     IDMP4_GAME_CALL(texture2d_read_pixels_injected);
     IDMP4_GAME_CALL(texture2d_raw_data);
+    IDMP4_GAME_CALL(supports_async_readback);
+    IDMP4_GAME_CALL(readback_texture_injected);
+    IDMP4_GAME_CALL(readback_done);
+    IDMP4_GAME_CALL(readback_error);
     IDMP4_GAME_CALL(object_destroy);
     IDMP4_GAME_CALL(shader_use_custom);
     IDMP4_GAME_CALL(shader_current_time);

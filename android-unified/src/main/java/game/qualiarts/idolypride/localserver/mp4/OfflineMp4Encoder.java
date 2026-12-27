@@ -80,8 +80,9 @@ public final class OfflineMp4Encoder {
 
     private static final class Frame {
         final long index;
-        final byte[] i420;
-        Frame(long index, byte[] i420) { this.index = index; this.i420 = i420; }
+        final byte[] i420; // null for a picture that the native producer lends
+        final long lent;
+        Frame(long index, byte[] i420, long lent) { this.index = index; this.i420 = i420; this.lent = lent; }
     }
     private static final class Encoded {
         final boolean audio;
@@ -131,6 +132,10 @@ public final class OfflineMp4Encoder {
         } catch (LinkageError | SecurityException unavailable) { return false; }
     }
     private static native boolean registerEncoderClass(Class<?> encoderClass);
+    /** Converts a lent RGBA picture straight into the planes of the codec's input image. */
+    private static native boolean convertLent(long lent, ByteBuffer y, int yAt, int yRow,
+            ByteBuffer u, int uAt, ByteBuffer v, int vAt, int uvRow, int uvPixel);
+    private static native void returnLent(long lent);
 
     public OfflineMp4Encoder(Config config) throws IOException {
         this.config = config;
@@ -218,8 +223,27 @@ public final class OfflineMp4Encoder {
         }
     }
 
+    /**
+     * Native producer entry without a copy: the worker converts the lent picture and gives it back.
+     * Only ACCEPT keeps the address, and nothing after the hand-over can fail.
+     */
+    public int appendLent(long lent, long index) {
+        synchronized (stateLock) {
+            if (done || cancelled || finishRequested || failure != null) return ERROR;
+            if (index != accepted || index >= config.videoFrames || lent == 0)
+                return failInput("Invalid or out-of-order lent frame");
+            if (!frames.offer(new Frame(index, null, lent))) return RETRY;
+            accepted++;
+            return ACCEPT;
+        }
+    }
+
+    private void giveBack(Frame frame) {
+        if (frame.i420 != null) free.add(frame.i420); else returnLent(frame.lent);
+    }
+
     private int offer(long index, byte[] target) {
-        if (!frames.offer(new Frame(index, target))) { free.add(target); return RETRY; }
+        if (!frames.offer(new Frame(index, target, 0))) { free.add(target); return RETRY; }
         accepted++;
         return ACCEPT;
     }
@@ -285,8 +309,8 @@ public final class OfflineMp4Encoder {
                 check();
                 Frame frame = frames.poll(10, TimeUnit.MILLISECONDS);
                 if (frame != null) {
-                    try { inputVideo(frame.index, frame.i420); }
-                    finally { free.add(frame.i420); }
+                    try { inputVideo(frame); }
+                    finally { giveBack(frame); }
                     long target = Math.min(config.audioFrames, OfflineMp4Math.audioBoundary(
                             frame.index + 1, config.fpsNumerator, config.fpsDenominator, config.sampleRate));
                     while (audioInput < target) {
@@ -356,7 +380,8 @@ public final class OfflineMp4Encoder {
             AacPrimingProbe.close(video); AacPrimingProbe.close(audio);
             if (muxer != null) try { muxer.release(); } catch (RuntimeException ignored) {}
             synchronized (stateLock) {
-                frames.clear(); free.clear(); pending.clear();
+                for (Frame left = frames.poll(); left != null; left = frames.poll()) giveBack(left);
+                free.clear(); pending.clear();
                 if (!success) config.partial.delete();
                 if (finalReservationOwned) config.destination.delete();
                 done = true;
@@ -373,7 +398,7 @@ public final class OfflineMp4Encoder {
         Thread.sleep(2);
     }
 
-    private MediaCodec openVideo() throws IOException {
+    private MediaFormat videoFormat(boolean offline) {
         MediaFormat format = MediaFormat.createVideoFormat(config.mime(), config.width, config.height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
         format.setInteger(MediaFormat.KEY_BIT_RATE, config.bitrate);
@@ -383,6 +408,12 @@ public final class OfflineMp4Encoder {
         format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
         format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
         format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+        // Nothing watches this encoder in real time (KEY_PRIORITY 1).
+        if (offline) format.setInteger(MediaFormat.KEY_PRIORITY, 1);
+        return format;
+    }
+
+    private MediaCodec openVideo() throws IOException {
         ArrayList<String> preferred = new ArrayList<>(), others = new ArrayList<>();
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (!info.isEncoder()) continue;
@@ -406,11 +437,12 @@ public final class OfflineMp4Encoder {
         // The verified output clock forbids resolution, codec or fps fallback.
         preferred.addAll(others);
         StringBuilder errors = new StringBuilder();
-        for (String name : preferred) {
+        // A codec that refuses the offline priority is asked again without it.
+        for (String name : preferred) for (boolean offline : new boolean[] {true, false}) {
             check(); MediaCodec candidate = null;
             try {
                 candidate = MediaCodec.createByCodecName(name);
-                candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); candidate.start();
+                candidate.configure(videoFormat(offline), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); candidate.start();
                 videoCodecName = name; return candidate;
             } catch (IOException | RuntimeException error) {
                 AacPrimingProbe.close(candidate); errors.append(name).append(": ").append(error.getMessage()).append("; ");
@@ -439,13 +471,26 @@ public final class OfflineMp4Encoder {
             if (drain(false) | drain(true)) progressAt = System.nanoTime(); else waitForCodec(progressAt);
         }
     }
-    private void inputVideo(long index, byte[] planar) throws IOException, InterruptedException {
+    private void inputVideo(Frame frame) throws IOException, InterruptedException {
+        long index = frame.index; byte[] planar = frame.i420;
         int slot = inputSlot(video);
         Image image = video.getInputImage(slot);
         if (image == null || image.getFormat() != ImageFormat.YUV_420_888 || image.getPlanes().length != 3
                 || image.getCropRect().left != 0 || image.getCropRect().top != 0
                 || image.getCropRect().width() != config.width || image.getCropRect().height() != config.height)
             throw new IOException("Video encoder has no supported flexible YUV input image");
+        if (planar == null) {
+            Image.Plane y = image.getPlanes()[0], u = image.getPlanes()[1], v = image.getPlanes()[2];
+            if (y.getPixelStride() != 1 || u.getPixelStride() != v.getPixelStride() || u.getRowStride() != v.getRowStride()
+                    || !convertLent(frame.lent, y.getBuffer(), y.getBuffer().position(), y.getRowStride(),
+                    u.getBuffer(), u.getBuffer().position(), v.getBuffer(), v.getBuffer().position(),
+                    u.getRowStride(), u.getPixelStride()))
+                throw new IOException("Video encoder YUV planes cannot take the picture");
+        } else copyPlanes(image, planar);
+        video.queueInputBuffer(slot, 0, config.width * config.height * 3 / 2,
+                OfflineMp4Math.timestampUs(index, config.fpsNumerator, config.fpsDenominator), 0);
+    }
+    private void copyPlanes(Image image, byte[] planar) throws IOException {
         int source = 0;
         for (int p = 0; p < 3; p++) {
             int width = p == 0 ? config.width : config.width / 2, height = p == 0 ? config.height : config.height / 2;
@@ -461,8 +506,6 @@ public final class OfflineMp4Encoder {
             } else for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
                 target.put(base + y * row + x * pixel, planar[source++]);
         }
-        video.queueInputBuffer(slot, 0, planar.length,
-                OfflineMp4Math.timestampUs(index, config.fpsNumerator, config.fpsDenominator), 0);
     }
     private void readPcm(FileInputStream input, byte[] floats, byte[] output, int count) throws IOException {
         int length = count * config.channels * 4, offset = 0;

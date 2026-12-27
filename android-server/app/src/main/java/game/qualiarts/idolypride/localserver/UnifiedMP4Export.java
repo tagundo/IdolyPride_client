@@ -285,7 +285,39 @@ public final class UnifiedMP4Export {
                     .put("boundary_entries", boundary == null ? 0L : boundary)
                     .put("remaining_ms", remaining == null ? 0L : remaining)
                     .put("timeline", timeline.matches("tln_live_[A-Za-z0-9_.-]{1,183}") ? timeline : "");
+            JSONObject timing = exportTiming(source == null ? null : source.optJSONObject("timing"));
+            if (timing != null) { target.put("timing", timing); rememberTiming(timing); }
         } catch (Exception ignored) { /* Keep the bounded status already parsed. */ }
+    }
+    private static final String[] TIMING = {"pictures", "loops", "render_ms", "read_ms", "hand_over_ms", "gpu_ms",
+            "encode_ms", "draw_waits", "gpu_waits", "encoder_waits"};
+    private static JSONObject lastTiming;
+    private static long timingPersistedAt;
+    /** Where the time of the current or last export went: two codes and sums, null before its first tick. */
+    private static JSONObject exportTiming(JSONObject source) throws Exception {
+        Long loops = source == null ? null : traceInteger(source.opt("loops"));
+        if (loops == null || loops == 0) return null;
+        String route = source.optString("route", "none"), reason = source.optString("reason", "none");
+        JSONObject result = new JSONObject().put("route", route.matches("[a-z_]{1,16}") ? route : "unknown")
+                .put("reason", reason.matches("[A-Za-z0-9_]{1,63}") ? reason : "unknown");
+        for (String key : TIMING) { Long value = traceInteger(source.opt(key)); result.put(key, value == null ? 0L : value); }
+        return result;
+    }
+    private static void rememberTiming(JSONObject timing) {
+        String before = String.valueOf(lastTiming); lastTiming = timing;
+        long now = android.os.SystemClock.uptimeMillis();
+        Context context = application;
+        if (context == null || now - timingPersistedAt < 5000 || before.equals(timing.toString())) return;
+        timingPersistedAt = now;
+        context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).edit().putString("last_timing", timing.toString()).apply();
+    }
+    private static JSONObject savedTiming() {
+        if (lastTiming != null) return lastTiming;
+        Context context = application; if (context == null) return null;
+        try {
+            String raw = context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).getString("last_timing", "");
+            return raw.isEmpty() || raw.length() > 1024 ? null : exportTiming(new JSONObject(raw));
+        } catch (Exception ignored) { return null; }
     }
     private static void rememberNativeTrace(JSONObject trace) {
         if (trace == null) return;
@@ -357,6 +389,8 @@ public final class UnifiedMP4Export {
             if (trace != null) result.put("export_trace", trace);
             JSONObject previousFailure = savedNativeTrace("last_failed_native_trace");
             if (previousFailure != null) result.put("last_failed_export_trace", previousFailure);
+            JSONObject timing = savedTiming();
+            if (timing != null) result.put("timing", timing);
             result.put("ready", state.optBoolean("ready")).put("selected_mv", Boolean.TRUE.equals(state.opt("selected_mv")));
             String pipelineMode = state.optString("pipeline_mode", "");
             if (pipelineMode.equals("fresh_original_scene") || pipelineMode.equals("legacy_owned_scene"))

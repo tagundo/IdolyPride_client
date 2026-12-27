@@ -85,6 +85,16 @@ IDMP4_ENCODER_API IDMP4EncoderHandle IDMP4EncoderCreate(const IDMP4EncoderConfig
 // nothing, changes no index, and the caller must retain its frame/game clock.
 IDMP4_ENCODER_API int IDMP4EncoderAppendFrame(IDMP4EncoderHandle encoder, const uint8_t *rgba,
                           size_t row_bytes, uint64_t frame_index);
+// The same picture without a copy. ACCEPTED lends the bytes to the encoder: its
+// own thread reads them and calls release exactly once when it is done with
+// them, also after a cancellation or failure and always before Destroy returns
+// ACCEPTED. Any thread may make that call, even before this function returns.
+// After every other result the bytes stay the caller's and release is not called.
+enum { IDMP4_ROWS_BOTTOM_UP = 1 }; // The first row in memory is the lowest one.
+typedef void (*IDMP4FrameRelease)(void *context, uint64_t frame_index);
+IDMP4_ENCODER_API int IDMP4EncoderLendFrame(IDMP4EncoderHandle encoder, const uint8_t *rgba,
+                          size_t row_bytes, uint32_t flags, uint64_t frame_index,
+                          IDMP4FrameRelease release, void *context);
 IDMP4_ENCODER_API int IDMP4EncoderPoll(IDMP4EncoderHandle encoder, IDMP4EncoderStatus *status);
 IDMP4_ENCODER_API int IDMP4EncoderFinish(IDMP4EncoderHandle encoder); // Nonblocking, idempotent.
 IDMP4_ENCODER_API void IDMP4EncoderCancel(IDMP4EncoderHandle encoder); // Thread-safe, nonblocking.

@@ -71,6 +71,26 @@ int main(int argc,char**argv){
         }
         assert(schedule.complete()&&previous==1.);
     }
+    if(mode=="ahead"||mode=="ahead_thirty"){
+        // Pictures on their way: the ticks go on, but no further than allowed, and the encoder still takes them in order.
+        const uint32_t rate=mode=="ahead"?60:30,step=60/rate;assert(schedule.reset(38,rate,9));schedule.look_ahead(3);
+        uint64_t asked=0,taken=0;
+        while(!schedule.complete()){
+            auto p=schedule.propose(38);
+            if(p.advance){
+                assert(schedule.commit(38,p));if(p.frame<0)continue;
+                assert(uint64_t(p.frame)==asked&&p.tick==asked*step&&schedule.awaiting_frame());
+                assert(!schedule.propose(38).advance&&!schedule.pixels_asked(38,asked+1)&&!schedule.pixels_asked(37,asked));
+                assert(schedule.pixels_asked(38,asked)&&!schedule.pixels_asked(38,asked));++asked;
+                assert(!schedule.awaiting_frame()&&schedule.asked_ahead()==asked-taken&&asked-taken<=3);continue;
+            }
+            assert(asked-taken==3||asked==9);assert(!schedule.asked_accepted(38,taken+1)&&!schedule.asked_accepted(37,taken));
+            assert(schedule.asked_accepted(38,taken));++taken;
+        }
+        assert(asked==9&&taken==9&&!schedule.asked_accepted(38,9)&&schedule.next_tick()==1+8*step);
+        assert(schedule.reset(39,60,2)); // A new job waits for each picture until it is told otherwise.
+        assert(schedule.commit(39,schedule.propose(39))&&schedule.pixels_asked(39,0)&&!schedule.propose(39).advance);
+    }
     if(mode=="reset"){
         assert(schedule.reset(38,30,1));assert(!schedule.propose(37).advance);
         assert(!schedule.readback_received(37,0));assert(!schedule.encoder_accepted(37,0));
@@ -93,7 +113,7 @@ def schedule_binary(tmp_path_factory):
     return binary
 
 
-@pytest.mark.parametrize("mode",["invalid","thirty","sixty","stale","retry","rejected_clock","accept_then_reject","reset","120","retry120","pause120","distinct120"])
+@pytest.mark.parametrize("mode",["invalid","thirty","sixty","stale","retry","rejected_clock","accept_then_reject","reset","120","retry120","pause120","distinct120","ahead","ahead_thirty"])
 def test_native_simulation_and_encoder_commits(schedule_binary,mode):
     result=subprocess.run([str(schedule_binary),mode],capture_output=True,text=True,timeout=5)
     assert result.returncode==0,result.stdout+result.stderr

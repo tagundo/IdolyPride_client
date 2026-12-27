@@ -806,6 +806,18 @@ static NSDictionary *mp4SanitizeExportTrace(id value) {
     }
     trace[@"modules"]=modules; return trace;
 }
+// Where the time of the current or last export went: two codes and sums, nil
+// before its first tick. Only for the diagnostics file.
+static NSDictionary *mp4SanitizeTiming(id raw) {
+    if(![raw isKindOfClass:NSDictionary.class])return nil;
+    NSMutableDictionary *result=[NSMutableDictionary new];
+    for(NSString *key in @[@"route",@"reason"]){NSString *code=mp4DiagnosticCode(raw[key]);if(code)result[key]=code;}
+    for(NSString *key in @[@"pictures",@"loops",@"render_ms",@"read_ms",@"hand_over_ms",@"gpu_ms",@"encode_ms",@"draw_waits",@"gpu_waits",@"encoder_waits"]){
+        NSNumber *value=[raw[key]isKindOfClass:NSNumber.class]?raw[key]:nil;
+        if(value&&CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()&&value.doubleValue>=0&&value.doubleValue<=9007199254740991.0
+            &&value.doubleValue==value.unsignedLongLongValue)result[key]=value;}
+    return [result[@"loops"]unsignedLongLongValue]?result:nil;
+}
 static NSDictionary *mp4DiagnosticSummary(id value) {
     if (![value isKindOfClass:NSDictionary.class]) return @{};
     NSMutableDictionary *result=[NSMutableDictionary new];
@@ -820,6 +832,7 @@ static NSDictionary *mp4DiagnosticSummary(id value) {
     id selected=value[@"selected_mv"];
     if([selected isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)selected)==CFBooleanGetTypeID())result[@"selected_mv"]=selected;
     NSDictionary *trace=mp4SanitizeExportTrace(value[@"export_trace"]);if(trace)result[@"export_trace"]=trace;
+    NSDictionary *timing=mp4SanitizeTiming(value[@"timing"]);if(timing)result[@"timing"]=timing;
     return result;
 }
 static NSString *const mp4DiagnosticDefaultsKey=@"IdolyMP4Diagnostics.v1";
@@ -923,6 +936,7 @@ static NSDictionary *mp4SessionStatus(void) {
             if(value&&CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()&&value.doubleValue>=0&&value.doubleValue<=9007199254740991.0
                 &&value.doubleValue==value.unsignedLongLongValue)status[key]=value;
         }
+        NSDictionary *timing=mp4SanitizeTiming(progress[@"timing"]);if(timing)status[@"timing"]=timing;
     }
     mp4DiagnosticRemember(status);
     @synchronized(NSUserDefaults.class){status[@"diagnostic_history"]=mp4DiagnosticSaved();}

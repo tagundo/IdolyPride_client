@@ -5,6 +5,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #include "../../../client-presentation/native/mp4_encoder_api.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -149,6 +150,27 @@ static IDMP4EncoderStatus WaitTerminal(IDMP4EncoderHandle encoder, double timeou
     }
 }
 
+// A picture that the encoder borrows: its rows run upwards, and its bytes are
+// spoiled when they come back, so that a reader that is not done yet shows.
+typedef struct { uint8_t *bytes; size_t length; uint64_t index; } LentPicture;
+static atomic_ullong lentReturned, lentWrong;
+static void GiveBack(void *context, uint64_t index) {
+    LentPicture *picture = (LentPicture *)context;
+    if (picture->index != index) atomic_fetch_add(&lentWrong, 1);
+    memset(picture->bytes, 0, picture->length); free(picture->bytes); free(picture);
+    atomic_fetch_add(&lentReturned, 1);
+}
+static int Lend(IDMP4EncoderHandle encoder, const uint8_t *top, size_t rowBytes, uint32_t height, uint64_t index) {
+    LentPicture *picture = (LentPicture *)malloc(sizeof(LentPicture));
+    Require(picture != NULL, @"lent picture allocated");
+    picture->length = rowBytes * height; picture->index = index; picture->bytes = (uint8_t *)malloc(picture->length);
+    Require(picture->bytes != NULL, @"lent bytes allocated");
+    for (uint32_t y = 0; y < height; ++y) memcpy(picture->bytes + (height - 1 - y) * rowBytes, top + y * rowBytes, rowBytes);
+    const int result = IDMP4EncoderLendFrame(encoder, picture->bytes, rowBytes, IDMP4_ROWS_BOTTOM_UP, index, GiveBack, picture);
+    if (result != IDMP4_ACCEPTED) { free(picture->bytes); free(picture); }
+    return result;
+}
+
 static void EncodeCase(NSString *directory, uint32_t codec, uint32_t rate, uint32_t channels,
                        uint32_t fpsNum, uint32_t fpsDen) {
     NSString *name = [NSString stringWithFormat:@"codec-%u-%u-%u", codec, rate, channels];
@@ -181,11 +203,15 @@ static void EncodeCase(NSString *directory, uint32_t codec, uint32_t rate, uint3
         @"owned partial permissions are 0600 before encoding");
     const size_t rowBytes = config.width * 4 + 16;
     NSMutableData *frame = [NSMutableData dataWithLength:rowBytes * config.height];
-    double deadline = Now() + 90; uint64_t retryCount = 0;
+    double deadline = Now() + 90; uint64_t retryCount = 0, lentCount = 0;
+    const uint64_t returnedBefore = atomic_load(&lentReturned);
     for (uint64_t index = 0; index < config.video_frame_count;) {
         FillFrame((uint8_t *)frame.mutableBytes, rowBytes, config.width, config.height, index);
         IDMP4EncoderStatus before = Status(encoder);
-        int result = IDMP4EncoderAppendFrame(encoder, (const uint8_t *)frame.bytes, rowBytes, index);
+        // Every other picture is lent, so that the decoder below checks both ways.
+        const BOOL lent = (index & 1) != 0;
+        int result = lent ? Lend(encoder, (const uint8_t *)frame.bytes, rowBytes, config.height, index)
+            : IDMP4EncoderAppendFrame(encoder, (const uint8_t *)frame.bytes, rowBytes, index);
         IDMP4EncoderStatus after = Status(encoder);
         Require(after.queued_frames <= 3, @"bounded accepted queue");
         if (result == IDMP4_RETRY) {
@@ -197,7 +223,9 @@ static void EncodeCase(NSString *directory, uint32_t codec, uint32_t rate, uint3
             memset(frame.mutableBytes, 0, frame.length);
             Require(IDMP4EncoderAppendFrame(encoder, (const uint8_t *)frame.bytes, rowBytes, index) == IDMP4_ERROR,
                 @"duplicate index rejected");
-            ++index;
+            Require(Lend(encoder, (const uint8_t *)frame.bytes, rowBytes, config.height, index) == IDMP4_ERROR,
+                @"duplicate lent index rejected");
+            lentCount += lent; ++index;
         }
         Require(Now() < deadline, @"bounded append loop");
     }
@@ -209,6 +237,8 @@ static void EncodeCase(NSString *directory, uint32_t codec, uint32_t rate, uint3
     Require(terminal.encoded_frames == config.video_frame_count
         && terminal.audio_frames == audioFrames && terminal.bytes_written > 0, @"exact producer totals");
     Require(IDMP4EncoderDestroy(encoder) == IDMP4_ACCEPTED, @"terminal worker released");
+    Require(lentCount > 10 && atomic_load(&lentReturned) - returnedBefore == lentCount && !atomic_load(&lentWrong),
+        @"every lent picture given back once before destroy");
     Require(![[NSFileManager defaultManager] fileExistsAtPath:partial], @"partial moved only on completion");
     struct stat finalMode;
     Require(lstat(final.fileSystemRepresentation, &finalMode) == 0 && (finalMode.st_mode & 0777) == 0600,
@@ -233,9 +263,13 @@ static void EncodeCase(NSString *directory, uint32_t codec, uint32_t rate, uint3
     while (Status(cancelled).encoded_frames == 0) {
         Require(Now() < cancelDeadline, @"cancel test writer encoded media"); usleep(1000);
     }
+    const uint64_t beforeCancel = atomic_load(&lentReturned);
+    Require(Lend(cancelled, (const uint8_t *)frame.bytes, rowBytes, config.height, 1) == IDMP4_ACCEPTED,
+        @"a picture is lent when the export is cancelled");
     IDMP4EncoderCancel(cancelled);
     Require(WaitTerminal(cancelled, 10).phase == IDMP4_CANCELLED, @"cancellation completes asynchronously");
     Require(IDMP4EncoderDestroy(cancelled) == IDMP4_ACCEPTED, @"cancel worker ended before destroy");
+    Require(atomic_load(&lentReturned) - beforeCancel == 1, @"cancellation gives the lent picture back");
     Require(![[NSFileManager defaultManager] fileExistsAtPath:cancelPartial]
         && ![[NSFileManager defaultManager] fileExistsAtPath:cancelFinal], @"cancel publishes no MP4");
     printf("PASS codec=%u sample_rate=%u channels=%u fps=%u/%u video_frames=%llu audio_frames=%llu retries=%llu\n",

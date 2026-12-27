@@ -380,7 +380,9 @@ def test_diagnostics_copies_only_bounded_public_state_without_private_payloads(t
     if not javac or not java:
         pytest.skip("JDK required")
     source = SOURCE.read_text()
-    selected = "\n".join(method(source, name) for name in ("controllerDiscovery", "snapshot", "traceInteger", "mergeSessionProgress", "diagnostics"))
+    selected = "\n".join(method(source, name) for name in ("controllerDiscovery", "snapshot", "traceInteger", "mergeSessionProgress", "exportTiming", "rememberTiming", "savedTiming", "diagnostics"))
+    selected += "\n" + source[source.index("    private static final String[] TIMING"):source.index("    /** Where the time of the current or last export went")]
+    selected = selected.replace("android.os.SystemClock.uptimeMillis()", "9000L")
     fixture = tmp_path / "DiagnosticsHarness.java"
     fixture.write_text(r'''
 import java.util.*;import java.lang.ref.WeakReference;
@@ -393,7 +395,8 @@ public class DiagnosticsHarness {
  static JSONObject last=new JSONObject(),queue=new JSONObject(),nativeValue=new JSONObject();
  static JSONObject lastNativeTrace;static Context application;static boolean foregroundMvSelected=true;
  static class Context {static final int MODE_PRIVATE=0;Preferences getSharedPreferences(String k,int mode){return new Preferences();}}
- static class Preferences {String getString(String k,String fallback){return fallback;}boolean getBoolean(String k,boolean fallback){return true;}}
+ static class Preferences {String getString(String k,String fallback){return fallback;}boolean getBoolean(String k,boolean fallback){return true;}
+  Preferences edit(){return this;}Preferences putString(String k,String v){return this;}void apply(){}}
  static boolean userPaused=true,pendingQueueRun;static boolean experimentalBackgroundEnabled(Context c){return c.getSharedPreferences("mp4_export",0).getBoolean("experimental_background",false);}
  static class UnifiedMP4Background {static JSONObject snapshot(){return new JSONObject().put("state","probing").put("error_code","/private/surface")
   .put("heartbeat_verified",true).put("capture_verified",false).put("raw_surface","0xdead");}}
@@ -451,6 +454,15 @@ public class DiagnosticsHarness {
   JSONObject cleanup=diagnostics();
   need(cleanup.map.get("job_stage").equals("restore_retire")&&cleanup.map.get("cleanup_stage").equals("fresh_cleanup_awaiting_actor_reset")
    &&cleanup.map.get("cleanup_wait_ms").equals(61000L)&&cleanup.map.get("boundary_entries").equals(4242L)&&!cleanup.map.containsKey("path"),"the pending original cleanup join and its age are exported as bounded scalars");
+  need(!cleanup.map.containsKey("timing"),"no times before the first tick of an export");
+  progressDocument=new JSONObject().put("session_progress",new JSONObject().put("timing",new JSONObject().put("route","lent").put("reason","same_bytes_from_bottom_row")
+   .put("loops",5190L).put("pictures",5180L).put("render_ms",90000L).put("gpu_ms",-4L).put("path","/private/x")));
+  JSONObject timing=diagnostics().optJSONObject("timing");
+  need(timing.map.get("route").equals("lent")&&timing.map.get("reason").equals("same_bytes_from_bottom_row")&&timing.map.get("loops").equals(5190L)&&timing.map.get("pictures").equals(5180L)
+   &&timing.map.get("render_ms").equals(90000L)&&timing.map.get("gpu_ms").equals(0L)&&timing.map.get("encoder_waits").equals(0L)&&timing.length()==12,"where the time went, in bounded scalars only");
+  progressDocument=null;need(diagnostics().optJSONObject("timing").map.get("loops").equals(5190L),"the times of the last export stay after it");
+  progressDocument=new JSONObject().put("session_progress",new JSONObject().put("timing",new JSONObject().put("route","/private").put("reason","a b").put("loops",1L)));
+  timing=diagnostics().optJSONObject("timing");need(timing.map.get("route").equals("unknown")&&timing.map.get("reason").equals("unknown"),"times carry codes only");
   progressDocument=new JSONObject().put("session_progress",new JSONObject().put("job_stage","../private").put("cleanup_stage","/private/stage").put("cleanup_wait_ms",-5L));
   JSONObject hostile=diagnostics();
   need(hostile.map.get("job_stage").equals("unknown")&&hostile.map.get("cleanup_stage").equals("none")&&hostile.map.get("cleanup_wait_ms").equals(0L),"progress values are bounded codes");

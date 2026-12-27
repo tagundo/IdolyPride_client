@@ -187,8 +187,10 @@ public final class ParityHarness {
     native = tmp_path / "parity.cpp"
     native.write_text(r'''
 #include "mp4_android_encoder.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 int main(int argc,char**argv){if(argc!=6)return 1;
   const unsigned w=std::atoi(argv[3]),h=std::atoi(argv[4]);const size_t row=std::atoi(argv[5]);
@@ -199,6 +201,17 @@ int main(int argc,char**argv){if(argc!=6)return 1;
   if(!idoly_mp4_i420::from_rgba_parallel(rgba.data(),row,w,h,parallel.data(),parallel.size())||parallel!=out)return 6;
   if(idoly_mp4_i420::from_rgba(rgba.data(),w*4-1,w,h,out.data(),out.size())||idoly_mp4_i420::from_rgba(rgba.data(),row,w,h,out.data(),out.size()-1)
      ||idoly_mp4_i420::from_rgba(rgba.data(),row,w+1,h,out.data(),out.size()))return 4;
+  // Straight from the GPU's buffer into a codec's planes: either row order, chroma apart or in pairs of either order.
+  for(int up=0;up<2;++up)for(int kind=0;kind<3;++kind){
+    std::vector<uint8_t> source(rgba);if(up)for(unsigned y=0;y<h;++y)std::copy_n(&rgba[row*y],row,&source[row*(h-1-y)]);
+    const size_t gap=kind?w+30:w,chroma=kind?w+30:w/2;std::vector<uint8_t> image(gap*h+(w+30)*h+2,7);
+    idoly_mp4_i420::Planes p;p.y=image.data();p.y_row=gap;p.uv_row=chroma;p.uv_pixel=kind?2:1;
+    uint8_t*const after=image.data()+gap*h;p.u=kind==2?after+1:after;p.v=kind==0?after+chroma*(h/2):kind==1?after+1:after;
+    idoly_mp4_i420::Bands bands;for(int again=0;again<2;++again)bands.convert({source.data(),row,w,h,up!=0},p);
+    const uint8_t*const u=out.data()+size_t(w)*h,*const v=u+size_t(w)*h/4;
+    for(unsigned y=0;y<h;++y){if(std::memcmp(p.y+y*gap,&out[size_t(y)*w],w))return 7;for(size_t x=w;x<gap;++x)if(p.y[y*gap+x]!=7)return 8;}
+    for(unsigned y=0;y<h/2;++y)for(unsigned x=0;x<w/2;++x)if(p.u[y*chroma+x*p.uv_pixel]!=u[size_t(y)*(w/2)+x]||p.v[y*chroma+x*p.uv_pixel]!=v[size_t(y)*(w/2)+x])return 9;
+  }
   FILE*o=std::fopen(argv[2],"wb");if(!o||std::fwrite(out.data(),1,out.size(),o)!=out.size())return 5;std::fclose(o);return 0;
 }
 ''')
@@ -215,3 +228,14 @@ int main(int argc,char**argv){if(argc!=6)return 1;
                          capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     assert (tmp_path / "cpp.bin").read_bytes() == (tmp_path / "java.bin").read_bytes()
+    # Phones run the vector code. Where the tools for it exist, the same program checks that as well.
+    cross, emulator = shutil.which("aarch64-linux-gnu-g++"), shutil.which("qemu-aarch64-static") or shutil.which("qemu-aarch64")
+    if cross and emulator:
+        built = subprocess.run([cross, "-std=c++17", "-O2", "-static", "-pthread", "-Wall", "-Wextra", "-Werror", "-I", str(include),
+                                "-I", str(include / "linux"), "-I", str(root / "client-presentation/native"),
+                                str(native), "-o", str(binary) + "-arm"], capture_output=True, text=True, timeout=90)
+        assert built.returncode == 0, built.stderr
+        ran = subprocess.run([emulator, str(binary) + "-arm", str(tmp_path / "rgba.bin"), str(tmp_path / "arm.bin"), str(width), str(height), str(row)],
+                             capture_output=True, text=True, timeout=90)
+        assert ran.returncode == 0, (ran.returncode, ran.stderr)
+        assert (tmp_path / "arm.bin").read_bytes() == (tmp_path / "java.bin").read_bytes()

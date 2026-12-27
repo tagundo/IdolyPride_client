@@ -195,6 +195,7 @@ extern "C" int IDMP4EncoderAppendFrame(IDMP4EncoderHandle value,const uint8_t* r
     if(e->retry){e->retry=false;++retries;return IDMP4_RETRY;}
     e->retry=true;submitted_times.push_back(time_value);++e->frames;return IDMP4_ACCEPTED;
 }
+extern "C" int IDMP4EncoderLendFrame(IDMP4EncoderHandle,const uint8_t*,size_t,uint32_t,uint64_t,IDMP4FrameRelease,void*){assert(false);return -1;}
 extern "C" int IDMP4EncoderPoll(IDMP4EncoderHandle value,IDMP4EncoderStatus* s){
     auto* e=static_cast<FakeEncoder*>(value);assert(s&&s->abi_version==1);
     s->phase=e->phase;s->submitted_frames=s->encoded_frames=e->frames;

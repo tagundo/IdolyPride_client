@@ -19,6 +19,23 @@ def test_real_jni_adapter_owns_frames_and_serializes_terminal_lifetime(tmp_path)
 package game.qualiarts.idolypride.localserver.mp4;
 import java.nio.ByteBuffer;
 public final class OfflineMp4Encoder {
+  private static native boolean convertLent(long lent,ByteBuffer y,int yAt,int yRow,ByteBuffer u,int uAt,ByteBuffer v,int vAt,int uvRow,int uvPixel);
+  private static native void returnLent(long lent);
+  // A codec image as phones give it: rows with a gap, chroma in pairs, both views into one buffer.
+  public int appendLent(long lent,long index) {
+    if(index==9)throw new IllegalStateException("/private/path-must-not-escape");
+    if(index==8)return 1;
+    if(index==7)return -1;
+    ByteBuffer image=ByteBuffer.allocateDirect(3+24*16+24*8);
+    if(convertLent(lent,image,3,24,image,3+24*16,image,3+24*16+1,24,2)==false)throw new AssertionError("lent planes");
+    if(convertLent(lent,image,4+24,24,image,3+24*16,image,3+24*16+1+8*24,24,2))throw new AssertionError("planes past the end");
+    if(convertLent(lent,image,3,15,image,3,image,3,24,2)||convertLent(lent,ByteBuffer.allocate(4096),0,24,image,3,image,3,24,2))throw new AssertionError("bad planes");
+    // The lowest row of the picture came first and is white, the others are RGB 23.
+    for(int y=0;y<16;y++)for(int x=0;x<16;x++)if((image.get(3+24*y+x)&255)!=(y==15?235:25))throw new AssertionError("luma "+x+" "+y);
+    for(int y=0;y<8;y++)for(int x=0;x<16;x++)if((image.get(3+24*16+24*y+x)&255)!=128)throw new AssertionError("chroma");
+    for(int y=0;y<15;y++)if(image.get(3+24*y+16)!=0)throw new AssertionError("gap");
+    new Thread(()->returnLent(lent)).start();return 0;
+  }
   private int accepted,phase=1,reads;private boolean retried,terminal;private byte[] copied;
   public static OfflineMp4Encoder create(int w,int h,int num,int den,int vb,int rate,int ch,int ab,
       long samples,long frames,String pcm,String part,String dest,int codec) {
@@ -65,6 +82,9 @@ public final class Harness {
     native = tmp_path / "jni_test.cpp"
     native.write_text(r'''
 #include "mp4_android_encoder.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 #include <vector>
@@ -86,6 +106,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_game_qualiarts_idolypride_localserver_
     check(IDMP4EncoderDestroy(h)==IDMP4_RETRY,"premature destroy");
     check(IDMP4EncoderAppendFrame(h,rgba.data(),64,9)==IDMP4_ERROR,"Java exception mapped");
     check(IDMP4EncoderPoll(h,&s)==0&&std::string(s.error_code)=="encoder_java_exception","stable sanitized error");
+    static std::atomic<int> returned{0};static uint64_t back=0;rgba.assign(1024,23);std::fill(rgba.begin(),rgba.begin()+64,uint8_t(255));
+    const IDMP4FrameRelease release=[](void*context,uint64_t index){back=index;++*static_cast<std::atomic<int>*>(context);};
+    for(uint64_t index:{7,8,9})check(IDMP4EncoderLendFrame(h,rgba.data(),64,IDMP4_ROWS_BOTTOM_UP,index,release,&returned)==(index==8?IDMP4_RETRY:IDMP4_ERROR),"refused picture stays the caller's");
+    check(IDMP4EncoderLendFrame(h,rgba.data(),63,0,3,release,&returned)==IDMP4_ERROR&&IDMP4EncoderLendFrame(h,rgba.data(),64,2,3,release,&returned)==IDMP4_ERROR
+        &&IDMP4EncoderLendFrame(h,rgba.data(),64,0,3,nullptr,&returned)==IDMP4_ERROR&&!returned,"lending contract");
+    check(IDMP4EncoderLendFrame(h,rgba.data(),64,IDMP4_ROWS_BOTTOM_UP,3,release,&returned)==IDMP4_ACCEPTED,"lent picture");
+    for(int i=0;i<2000&&!returned;++i)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    check(returned==1&&back==3,"given back once by the encoder's thread");
     check(IDMP4EncoderFinish(h)==0,"async finish");
     check(IDMP4EncoderPoll(h,&s)==0&&s.phase==IDMP4_FINISHING,"finishing phase");
     check(IDMP4EncoderDestroy(h)==IDMP4_RETRY,"worker cleanup gate");
