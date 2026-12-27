@@ -2123,6 +2123,8 @@ class ActualRun:
 
     def install_mods(self):
         """QA ONLY: make the mods of tools/qa_mods.json with the editor's own code, from the originals of this app."""
+        for row in self.mods_request("")["mods"]:  # A guest that stayed on still has those of the last pass.
+            self.mods_request("/remove", {"id": row["id"]})
         port = self.device.forward(MODS_SERVER_PORT)
         try:
             made = subprocess.run(["node", str(ROOT / "tools/make_mod.mjs"), f"http://127.0.0.1:{port}", str(ROOT / "tools/qa_mods.json")],

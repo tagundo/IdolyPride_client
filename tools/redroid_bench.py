@@ -25,6 +25,7 @@ HEX40 = re.compile(r"[0-9a-f]{40}")
 CASTS = {
     "original": [],
     "guests": ["--guest-cast", "own"],
+    "mods-look-only": ["--guest-cast", "mods", "--look-only"],
     "panorama": ["--guest-cast", "panorama", "--render-scale", "0.25"],
     "panorama-look-only": ["--guest-cast", "panorama", "--look-only", "--render-scale", "0.25"],
     "panorama-dolly": ["--guest-cast", "panorama", "--render-scale", "0.25", "--panorama-camera", "Dolly"],
