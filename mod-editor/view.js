@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Draws the character of the editor. An approximation of the game's drawing: colour picture, shade picture, outline.
+// Draws the character of the editor with the shaders and the light of the game's dressing room (look.js).
+// Without those files a simple shading takes their place.
 import {SKIN_LINE, colorRule} from "./model.js";
 
-const MOST = 8; // Colour changes at once; the shader holds this many.
+const MOST = 8, SAMPLES = 4, ANGLE = 24; // Colour changes at once; smoothing; the angle of the camera in degrees.
 const LAB = `
 vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 vec3 gamma(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
@@ -16,73 +17,117 @@ vec3 moved(int i, vec3 c, float base) { float share = base > .01 ? min(1.5, c.x 
 void recolor(inout vec3 base, inout vec3 shade) { if (count == 0) return; vec3 b = toLab(base), s = toLab(shade); bool any = false;
   for (int i = 0; i < count; i++) { float d = distance(b.yz, from[i].yz) + tone[i].z * abs(b.x - from[i].x), w = (1. - smoothstep(from[i].w * .7, from[i].w * 1.15, d)) * (tone[i].w > .5 ? notSkin(b) : 1.); if (w <= 0.) continue; any = true; vec3 s1 = moved(i, s, b.x), b1 = moved(i, b, b.x); s = mix(s, s1, w); b = mix(b, b1, w); }
   if (any) { base = toRgb(b); shade = toRgb(s); } }`;
-const VERTEX = `#version 300 es
+const HEAD = "#version 300 es\nprecision highp float; in vec2 at; uniform sampler2D baseMap, shadeMap; out vec4 color;";
+const LINEAR = "vec3 light(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); } vec3 shown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }";
+const SCREEN = `#version 300 es
+out vec2 at; void main() { at = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(at * 2. - 1., 0., 1.); }`;
+/** New colours for a picture: the same picture with the changes of the page. ``part`` 0 is the lit side, 1 the shade. */
+const PAINT = `${HEAD} uniform float part; ${LINEAR} ${LAB}
+void main() { vec4 b = texture(baseMap, at), s = texture(shadeMap, at); vec3 base = shown(b.rgb), shade = shown(s.rgb); recolor(base, shade); color = part < .5 ? vec4(light(base), b.a) : vec4(light(shade), s.a); }`;
+/** The last step of the dressing room: a little more colour, then the values of the screen. */
+const FINISH = `${HEAD} ${LINEAR} void main() { vec4 c = texture(baseMap, at); float grey = dot(c.rgb, vec3(.2126729, .7151522, .072175)); color = vec4(shown(max(vec3(0.), grey + (c.rgb - grey) * 1.1)), 1.); }`;
+const SIMPLE_VERTEX = `#version 300 es
 layout(location=0) in vec3 position; layout(location=1) in vec3 normal; layout(location=2) in vec2 uv; uniform mat4 camera; uniform float outline; out vec3 n; out vec2 at;
 void main() { n = normal; at = uv; gl_Position = camera * vec4(position + normalize(normal + 1e-5) * outline, 1.); }`;
-const FRAGMENT = `#version 300 es
-precision highp float; in vec3 n; in vec2 at; uniform sampler2D baseMap, shadeMap; uniform vec3 light; uniform float cut, outline, plain, tint; out vec4 color;${LAB}
-void main() { vec4 b = texture(baseMap, at); if (cut > 0. && b.a < cut) discard; vec3 base = b.rgb, shade = texture(shadeMap, at).rgb;
-  if (plain > .5) { color = vec4(base, 1.); return; } if (tint > .5) recolor(base, shade);
-  if (outline > 0.) { color = vec4(shade * .45, 1.); return; }
-  float lit = smoothstep(-.06, .1, dot(normalize(n), light)); color = vec4(mix(shade, base, lit), cut < 0. ? b.a : 1.); }`;
+const SIMPLE = `${HEAD} in vec3 n; uniform vec3 light; uniform float cut, outline, plain;
+void main() { vec4 b = texture(baseMap, at); if (cut > 0. && b.a < cut) discard; if (plain > .5) { color = vec4(b.rgb, 1.); return; } vec3 shade = texture(shadeMap, at).rgb; color = outline > 0. ? vec4(shade * .2, 1.) : vec4(mix(shade, b.rgb, smoothstep(-.06, .1, dot(normalize(n), light))), cut < 0. ? b.a : 1.); }`;
+const simpleKind = name => /^m_(ehl|rge|flp|fcp)/.test(name) ? "hidden" : /^m_ebs/.test(name) ? "glass" : /co$|alp/.test(name) ? "cut" : "solid";
+const multiply = (a, b) => { const out = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return out; };
 
 export class View {
   constructor(canvas) {
-    this.canvas = canvas; const gl = this.gl = canvas.getContext("webgl2", {antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: false}); if (!gl) throw new Error("webgl_unavailable");
-    const program = this.program = gl.createProgram(); for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) { const shader = gl.createShader(type); gl.shaderSource(shader, source); gl.compileShader(shader); if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader)); gl.attachShader(program, shader); }
-    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)); gl.useProgram(program);
-    this.at = name => gl.getUniformLocation(program, name); this.parts = []; this.textures = new Map(); this.rules = []; this.yaw = 0; this.pitch = 0; this.size = 1.75; this.target = [0, 0.82]; this.blank = this.#texture(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1);
-    gl.uniform1i(this.at("shadeMap"), 1); gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); this.#touch(); new ResizeObserver(() => this.draw()).observe(canvas);
+    this.canvas = canvas; const gl = this.gl = canvas.getContext("webgl2", {antialias: false, alpha: false, depth: false}); if (!gl) throw new Error("webgl_unavailable");
+    this.paint = this.#build(SCREEN, PAINT); this.finish = this.#build(SCREEN, FINISH); this.simple = this.#build(SIMPLE_VERTEX, SIMPLE); this.nothing = gl.createVertexArray();
+    this.parts = []; this.textures = new Map(); this.painted = new Map(); this.rules = []; this.head = {}; this.yaw = 0; this.pitch = 0; this.size = 1.75; this.target = [0, .82, 0]; this.back = [.9, .91, .95]; this.look = null; this.order = null;
+    this.blank = this.#texture(new Uint8Array([255, 255, 255, 255]), 1, 1, true); this.#touch(); new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  #texture(pixels, width, height) { const gl = this.gl, texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length));
-    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); return texture; }
+  #build(vertex, fragment) {
+    const gl = this.gl, program = gl.createProgram(); for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const shader = gl.createShader(type); gl.shaderSource(shader, source); gl.compileShader(shader); if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader)); gl.attachShader(program, shader); }
+    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)); gl.useProgram(program); const at = name => gl.getUniformLocation(program, name); gl.uniform1i(at("baseMap"), 0); gl.uniform1i(at("shadeMap"), 1); return {program, at};
+  }
+
+  #texture(pixels, width, height, srgb) {
+    const gl = this.gl, texture = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels && new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length));
+    gl.generateMipmap(gl.TEXTURE_2D); for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value); return texture;
+  }
+
+  /** The shaders of the game, from look.js. When one does not run here, the simple shading stays. */
+  setLook(look) { this.look = look; this.order = null; this.draw(); }
 
   /** Pixels of a texture of the model, once they are decoded. */
-  setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height)); this.draw(); }
+  setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height, key.srgb !== false)); this.#repaint(); this.draw(); }
 
   /** ``layer`` names a file of the character (body, head, face); ``meshes`` are its skinned meshes. */
   setLayer(layer, meshes, tint) {
     const gl = this.gl; for (const part of this.parts.filter(part => part.layer === layer)) { part.buffers.forEach(buffer => gl.deleteBuffer(buffer)); gl.deleteVertexArray(part.array); } this.parts = this.parts.filter(part => part.layer !== layer);
-    for (const {positions, normals, uv, parts, materials} of meshes) { const array = gl.createVertexArray(), buffers = []; gl.bindVertexArray(array);
-      [[positions, 3], [normals, 3], [uv ?? new Float32Array(positions.length / 3 * 2), 2]].forEach(([data, width], i) => { const buffer = gl.createBuffer(); buffers.push(buffer); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, width, gl.FLOAT, false, 0, 0); });
-      const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0)), ranges = []; let at = 0; parts.forEach((part, i) => { all.set(part, at); ranges.push({at, count: part.length, material: materials[i] ?? {name: "", slots: {}}}); at += part.length; });
+    for (const {positions, normals, tangents, colors, uv, uv1, parts, materials} of meshes) { const array = gl.createVertexArray(), buffers = [], count = positions.length / 3; gl.bindVertexArray(array);
+      [[positions, 3], [normals, 3], [uv ?? new Float32Array(count * 2), 2], [uv1 ?? new Float32Array(count * 2), 2], [colors ?? new Float32Array(count * 4).fill(1), 4], [tangents ?? new Float32Array(count * 4), 4]].forEach(([data, width], i) => { const buffer = gl.createBuffer(); buffers.push(buffer); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, i < 2 ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, width, gl.FLOAT, false, 0, 0); });
+      const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0)), ranges = []; let at = 0; parts.forEach((part, i) => { all.set(part, at); if (materials[i]) ranges.push({at, count: part.length, material: materials[i]}); at += part.length; });
       const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); this.parts.push({layer, array, buffers, ranges, tint}); }
-    this.draw();
+    this.order = null; this.#repaint(); this.draw();
   }
 
   /** New positions for a layer whose triangles stay the same. */
   moveLayer(layer, meshes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => [meshes[i].positions, meshes[i].normals].forEach((data, k) => { gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[k]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); })); this.draw(); }
 
-  setRules(colors) { this.rules = colors.slice(0, MOST).map(colorRule); this.draw(); }
+  /** Where the head looks and where its top is: the game lets the eyebrows show through the hair from the front. */
+  setHead(forward, up) { this.head = {_HeadDirection: [...forward, 1], _HeadUpDirection: [...up, 1]}; }
+
+  setRules(colors) { this.rules = colors.slice(0, MOST).map(colorRule); this.#repaint(); this.draw(); }
+
+  /** Makes the changed pictures on the graphics chip, so that a colour can be dragged. */
+  #repaint() {
+    const gl = this.gl; for (const texture of this.painted.values()) gl.deleteTexture(texture); this.painted.clear(); if (!this.rules.length) return;
+    const {program, at} = this.paint, frame = this.frame ??= gl.createFramebuffer(), done = new Set(); gl.useProgram(program); gl.bindVertexArray(this.nothing); gl.disable(gl.DEPTH_TEST); gl.uniform1i(at("count"), this.rules.length);
+    gl.uniform4fv(at("from"), this.rules.flatMap(r => [...r.from, r.range])); gl.uniform4fv(at("turn"), this.rules.flatMap(r => [r.re, r.im, r.addA, r.addB])); gl.uniform4fv(at("tone"), this.rules.flatMap(r => [r.dark ? 1 : 0, r.scale, r.light, r.keepSkin ? 1 : 0])); gl.uniform4fv(at("skin"), SKIN_LINE);
+    for (const {tint, ranges} of this.parts) if (tint) for (const {material: {slots}} of ranges) [slots._BaseMap, slots._ShadeMap].forEach((key, i) => { const base = this.textures.get(slots._BaseMap), own = this.textures.get(key); if (!base || !own || done.has(key)) return; done.add(key);
+      const target = this.#texture(null, key.width, key.height, true); gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0); gl.viewport(0, 0, key.width, key.height); gl.uniform1f(at("part"), i);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, i ? own : base); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, base); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, target); gl.generateMipmap(gl.TEXTURE_2D); this.painted.set(key, target); });
+  }
 
   #camera(width, height) {
-    const k = 2 / this.size, wide = k * height / width, depth = -.2, c = Math.cos(this.yaw), s = Math.sin(this.yaw), u = Math.cos(this.pitch), v = Math.sin(this.pitch), [x, y] = this.target;
-    // The axes of the picture. Unity counts x to the other side, so it is mirrored here once.
-    const right = [-c, 0, -s], up = [-s * v, u, c * v], near = [-s * u, -v, c * u], axes = [[right, wide, x], [up, k, -y * u], [near, depth, y * v]], matrix = new Array(16).fill(0); matrix[15] = 1;
-    axes.forEach(([axis, scale, move], row) => { axis.forEach((value, column) => { matrix[column * 4 + row] = value * scale; }); matrix[12 + row] = move * scale; });
-    const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {matrix, light: light.map(value => value / size)};
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), u = Math.cos(this.pitch), v = Math.sin(this.pitch), far = this.size / 2 / Math.tan(ANGLE / 2 * Math.PI / 180), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // The axes of the picture. Unity counts x to the other side than WebGL, which these axes already contain.
+    const right = [-c, 0, -s], up = [-s * v, u, c * v], near = [-s * u, v * -1, c * u], position = this.target.map((value, i) => value + near[i] * far), view = new Array(16).fill(0); view[15] = 1;
+    [right, up, near].forEach((axis, row) => { axis.forEach((value, column) => { view[column * 4 + row] = value; }); view[12 + row] = -dot(axis, position); });
+    const k = 1 / Math.tan(ANGLE / 2 * Math.PI / 180), first = Math.max(.02, far - 3), last = far + 3, projection = [k * height / width, 0, 0, 0, 0, k, 0, 0, 0, 0, (last + first) / (first - last), -1, 0, 0, 2 * last * first / (first - last), 0];
+    const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {right, up, view, both: multiply(projection, view), position, angle: ANGLE, light: light.map(value => value / size)};
   }
 
   draw() { if (!this.queued) { this.queued = true; requestAnimationFrame(() => { this.queued = false; this.render(); }); } }
 
-  render(width, height, plain = false) {
-    const gl = this.gl, canvas = this.canvas, scale = Math.min(2, devicePixelRatio || 1); if (!width) { width = Math.max(1, Math.round(canvas.clientWidth * scale)); height = Math.max(1, Math.round(canvas.clientHeight * scale)); if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; } }
-    const {matrix, light} = this.#camera(width, height); gl.viewport(0, 0, width, height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.at("camera"), false, matrix); gl.uniform3fv(this.at("light"), light); gl.uniform1i(this.at("count"), this.rules.length); gl.uniform1f(this.at("plain"), plain ? 1 : 0);
-    if (this.rules.length) { gl.uniform4fv(this.at("from"), this.rules.flatMap(r => [...r.from, r.range])); gl.uniform4fv(this.at("turn"), this.rules.flatMap(r => [r.re, r.im, r.addA, r.addB])); gl.uniform4fv(this.at("tone"), this.rules.flatMap(r => [r.dark ? 1 : 0, r.scale, r.light, r.keepSkin ? 1 : 0])); gl.uniform4fv(this.at("skin"), SKIN_LINE); }
-    const pass = (outline, wanted) => { gl.uniform1f(this.at("outline"), outline); for (const part of this.parts) { gl.bindVertexArray(part.array); gl.uniform1f(this.at("tint"), part.tint ? 1 : 0);
-      for (const range of part.ranges) { const {slots, name} = range.material, kind = kindOf(name); if (kind !== wanted || !this.textures.has(slots._BaseMap)) continue; const base = this.textures.get(slots._BaseMap);
-        gl.uniform1f(this.at("cut"), kind === "cut" ? .5 : kind === "glass" ? -1 : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.textures.get(slots._ShadeMap) ?? base); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, base);
-        gl.drawElements(gl.TRIANGLES, range.count, gl.UNSIGNED_INT, range.at * 4); } } };
-    gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); pass(0, "solid"); pass(0, "cut"); if (plain) return;
-    gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.frontFace(gl.CW); pass(.0011, "solid"); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); pass(0, "glass"); gl.disable(gl.BLEND);
+  #targets(width, height) {
+    const gl = this.gl; if (this.stage?.width === width && this.stage.height === height) return this.stage; if (this.stage) { gl.deleteRenderbuffer(this.stage.color); gl.deleteRenderbuffer(this.stage.depth); gl.deleteTexture(this.stage.flat); gl.deleteFramebuffer(this.stage.frame); gl.deleteFramebuffer(this.stage.out); }
+    const stage = {width, height, color: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), flat: gl.createTexture(), frame: gl.createFramebuffer(), out: gl.createFramebuffer()}, samples = Math.min(SAMPLES, gl.getParameter(gl.MAX_SAMPLES));
+    gl.bindRenderbuffer(gl.RENDERBUFFER, stage.color); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.SRGB8_ALPHA8, width, height); gl.bindRenderbuffer(gl.RENDERBUFFER, stage.depth); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH24_STENCIL8, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, stage.frame); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, stage.color); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stage.depth);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, stage.flat); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.SRGB8_ALPHA8, width, height); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, stage.out); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, stage.flat, 0); return this.stage = stage;
+  }
+
+  render() {
+    const gl = this.gl, canvas = this.canvas, scale = Math.min(2, devicePixelRatio || 1), width = Math.max(1, Math.round(canvas.clientWidth * scale)), height = Math.max(1, Math.round(canvas.clientHeight * scale)); if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    const stage = this.#targets(width, height), camera = this.#camera(width, height); gl.bindFramebuffer(gl.FRAMEBUFFER, stage.frame); gl.viewport(0, 0, width, height); gl.clearColor(...this.back.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4), 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    const textureOf = (material, name, part) => { const key = material.slots[name]; return key && ((part.tint && this.painted.get(key)) || this.textures.get(key)); };
+    if (this.look) try { this.order ??= this.look.plan(this.parts); this.look.draw(this.order, camera, textureOf, this.head); } catch (error) { console.error(error); this.look = null; this.onplain?.(error); return this.render(); } // A graphics chip that refuses a shader still gets a picture.
+    else this.#simple(camera, textureOf, false);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage.frame); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, stage.out); gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(this.finish.program); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.nothing); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, stage.flat); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
+  }
+
+  #simple(camera, textureOf, plain) {
+    const gl = this.gl, {program, at} = this.simple; gl.useProgram(program); gl.enable(gl.DEPTH_TEST); gl.uniformMatrix4fv(at("camera"), false, camera.both); gl.uniform3fv(at("light"), camera.light); gl.uniform1f(at("plain"), plain ? 1 : 0); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const pass = (outline, wanted) => { gl.uniform1f(at("outline"), outline); for (const part of this.parts) for (const range of part.ranges) { const {material} = range, kind = simpleKind(material.name), base = textureOf(material, "_BaseMap", part); if (kind !== wanted || !base) continue;
+      gl.bindVertexArray(part.array); gl.uniform1f(at("cut"), kind === "cut" ? .5 : kind === "glass" ? -1 : 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, textureOf(material, "_ShadeMap", part) ?? base); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, base); gl.drawElements(gl.TRIANGLES, range.count, gl.UNSIGNED_INT, range.at * 4); } };
+    pass(0, "solid"); pass(0, "cut"); if (!plain) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.frontFace(gl.CW); pass(.0011, "solid"); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); pass(0, "glass"); gl.disable(gl.BLEND); } gl.bindVertexArray(null);
   }
 
   /** The original colour under a point of the canvas, without light; null beside the character. */
   pick(x, y) {
-    const gl = this.gl, box = this.canvas.getBoundingClientRect(), width = this.canvas.width, height = this.canvas.height, out = new Uint8Array(4); this.render(width, height, true);
-    gl.readPixels(Math.floor((x - box.left) / box.width * width), Math.floor((1 - (y - box.top) / box.height) * height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); this.render(); return out[3] ? [...out.subarray(0, 3)] : null;
+    const gl = this.gl, box = this.canvas.getBoundingClientRect(), {width, height} = this.canvas, frame = gl.createFramebuffer(), color = gl.createRenderbuffer(), depth = gl.createRenderbuffer(), out = new Uint8Array(4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); [[color, gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0], [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].forEach(([buffer, format, place]) => { gl.bindRenderbuffer(gl.RENDERBUFFER, buffer); gl.renderbufferStorage(gl.RENDERBUFFER, format, width, height); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, buffer); });
+    gl.viewport(0, 0, width, height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); this.#simple(this.#camera(width, height), (material, name) => this.textures.get(material.slots[name]), true);
+    gl.readPixels(Math.floor((x - box.left) / box.width * width), Math.floor((1 - (y - box.top) / box.height) * height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(frame); gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth); return out[3] ? [...out.subarray(0, 3)] : null;
   }
 
   #touch() {
@@ -90,11 +135,10 @@ export class View {
     canvas.addEventListener("pointerdown", event => { canvas.setPointerCapture(event.pointerId); points.set(event.pointerId, event); if (points.size === 1) moved = 0; far = 0; });
     canvas.addEventListener("pointermove", event => { const old = points.get(event.pointerId); if (!old) return; const dx = event.clientX - old.clientX, dy = event.clientY - old.clientY, unit = this.size / canvas.clientHeight; moved += Math.abs(dx) + Math.abs(dy); points.set(event.pointerId, event);
       if (points.size === 1 && !event.shiftKey) { this.yaw += dx * .01; this.pitch = Math.max(-1.2, Math.min(1.2, this.pitch + dy * .006)); }
-      else { this.target[0] -= dx * unit / points.size; this.target[1] += dy * unit / points.size; const [a, b] = points.values(); if (b) { const now = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (far) this.#zoom(far / now); far = now; } } this.draw(); });
+      else { this.#pan(-dx * unit / points.size, dy * unit / points.size); const [a, b] = points.values(); if (b) { const now = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (far) this.#zoom(far / now); far = now; } } this.draw(); });
     const end = event => { if (points.delete(event.pointerId) && event.type === "pointerup" && moved < 6 && !points.size) this.ontap?.(event.clientX, event.clientY); far = 0; }; canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
     canvas.addEventListener("wheel", event => { event.preventDefault(); this.#zoom(Math.exp(event.deltaY * .001)); this.draw(); }, {passive: false});
   }
-  #zoom(by) { this.size = Math.max(.15, Math.min(3, this.size * by)); this.target[1] = Math.max(-.1, Math.min(1.8, this.target[1])); this.target[0] = Math.max(-.8, Math.min(.8, this.target[0])); }
+  #pan(right, up) { const camera = this.#camera(1, 1); this.target = this.target.map((value, i) => value + camera.right[i] * right + camera.up[i] * up); }
+  #zoom(by) { this.size = Math.max(.15, Math.min(3, this.size * by)); this.target[1] = Math.max(-.1, Math.min(1.8, this.target[1])); for (const i of [0, 2]) this.target[i] = Math.max(-.8, Math.min(.8, this.target[i])); }
 }
-
-const kindOf = name => /^m_(ehl|rge|flp|fcp)/.test(name) ? "hidden" : /^m_ebs/.test(name) ? "glass" : /co$|alp/.test(name) ? "cut" : "solid";

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
+import {stages} from "../mod-editor/look.js";
 import {Model, colorRule, recolor, shape, swingKind, toLab, toRgb} from "../mod-editor/model.js";
 import {neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
@@ -94,6 +95,9 @@ for (const [block, width, height, least] of [[6, 100, 64, 36], [4, 64, 40, 36]])
 { const rule = colorRule({from: [240, 239, 248], to: [214, 40, 57], range: .08}), row = new Uint8ClampedArray([240, 239, 248, 255, 200, 198, 212, 9, 252, 219, 206, 255, 236, 160, 140, 255, 40, 80, 220, 255]), before = row.slice(); recolor(row, row, [rule]);
   assert.ok(row[0] > 200 && row[1] < 60 && row[4] < row[0] && row[4] > 150 && row[7] === 9); assert.deepEqual([...row.subarray(8)], [...before.subarray(8)]); const skin = before.slice(); recolor(skin, skin, [colorRule({from: [252, 219, 206], to: [120, 80, 60], range: .06})]); assert.ok(skin[8] < 160); }
 for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(...color)).forEach((v, i) => near(v, color[i], 1.01));
+
+// The game's shader text: both stages without the lines for desktop drivers and without the filling after the end.
+{ const part = body => `#version 300 es\n#define UNITY_SUPPORTS_UNIFORM_LOCATION 1\n#if A\n#endif\n${body}\n`, wanted = part("x").replace("LOCATION 1", "LOCATION 0"); assert.deepEqual(stages(`#ifdef VERTEX\n${part("x")}#endif\n#ifdef FRAGMENT\n${part("y")}#endif\n\0\u00ff\u0001`), [wanted, wanted.replace("x\n", "y\n")]); }
 
 assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original: "mdl_chr_a_hair", donor: "mdl_chr_b_hair", thumb: "img_hair_thumb_a", otherThumb: "img_hair_thumb_b"});
 { const files = new Map([["mod.json", encode("{}")], ["한글.bundle", Uint8Array.from({length: 999}, (_, i) => i)]]), raw = writeZip(files); assert.deepEqual([...await readZip(raw)].map(([name, data]) => [name, [...data]]), [...files].map(([name, data]) => [name, [...data]])); await assert.rejects(readZip(raw.slice(0, 80)), /mod_invalid/); if (process.argv[2]) writeFileSync(`${process.argv[2]}/mod.zip`, raw); }

@@ -2,6 +2,7 @@
 // The page: the list of mods, the choice of an outfit, and the editor.
 import {Bundle} from "./bundle.js";
 import {IDENTITY, LIMIT, MEASURES, Model, pictures, sameCut, shape, takePictures} from "./model.js";
+import {LOOK_FILES, Look} from "./look.js";
 import {View} from "./view.js";
 import {neededFiles} from "./worker.js";
 import {readZip, writeZip} from "./zip.js";
@@ -112,15 +113,17 @@ async function edit({recipe, images = {}, mod}) {
   const canvas = h("canvas", {ariaLabel: t("의상 3D 보기", "衣装の3D表示", "3D view of the outfit"), role: "img"}), hint = h("span", {className: "hint"}, t("불러오는 중…", "読み込み中…", "Loading…")), tabs = h("div", {className: "chips", role: "tablist"}), panel = h("div", {role: "tabpanel"}), save = h("button", {type: "button", className: "main", disabled: true}, t("저장", "保存", "Save"));
   let dirty = false, pose = true, sure = false; const leave = h("button", {type: "button"}, t("← 뒤로", "← 戻る", "← Back")); leave.onclick = () => { if (dirty && !sure) { sure = true; leave.textContent = t("저장 안 하고 나가기", "保存せずに戻る", "Leave without saving"); setTimeout(() => { sure = false; leave.textContent = t("← 뒤로", "← 戻る", "← Back"); }, 4000); } else home(); };
   const here = show(h("header", {className: "row"}, leave, h("h1", {className: "grow"}, label(recipe.kind, recipe.asset)), save), h("div", {className: "edit"}, h("div", {className: "stage"}, canvas, h("div", {className: "row over"}, hint, h("button", {type: "button", onclick: event => { pose = !pose; event.target.textContent = pose ? t("팔 펴기", "腕を広げる", "Arms out") : t("팔 내리기", "腕を下ろす", "Arms down"); reshape(); }}, t("팔 펴기", "腕を広げる", "Arms out")))), h("div", {}, tabs, panel)));
-  const view = new View(canvas); let model, wearer, body, head, face, loading = 0;
+  const view = new View(canvas); view.onplain = () => say(t("이 기기에서 게임의 셰이더가 돌지 않아 간단한 음영으로 보여 줍니다.", "この端末ではゲームのシェーダーが動かないため、簡易表示にしました。", "The game's shaders do not run on this device, so a simple shading is shown."));
+  const looks = Promise.all(LOOK_FILES.map(original)).then(files => { if (here === screen) view.setLook(new Look(view.gl, files)); }).catch(error => { console.error(error); view.onplain(error); }); let model, wearer, body, head, face, loading = 0;
 
   const layer = (part, world) => part.meshes.map(mesh => ({...mesh, ...part.skin(mesh, world)})); const bodyModel = () => recipe.kind === "body" ? model : body;
   function place(first) { // The head hangs on the bone of the body.
     const world = bodyModel().world(IDENTITY, pose ? POSE : {}), bone = bodyModel().byName.get("Head"), root = bone ? world.get(bone.id) : IDENTITY, hair = recipe.kind === "hair" ? model : head;
+    if (root !== IDENTITY) view.setHead([root[8], root[9], root[10]], [root[4], root[5], root[6]]);
     for (const [name, part, at, tint] of [["body", bodyModel(), world, recipe.kind === "body"], ["hair", hair, hair?.world(root), recipe.kind === "hair"], ["face", face, face?.world(root), false]]) if (part) { const meshes = layer(part, at); if (first) view.setLayer(name, meshes, tint); else view.moveLayer(name, meshes); }
   }
   const reshape = () => { if (!model) return; shape(model, recipe, wearer); place(false); };
-  const textured = async (part, own) => { const jobs = [...new Set(part.materials.flatMap(material => [material.slots._BaseMap, material.slots._ShadeMap]))].filter(texture => texture?.block); await Promise.all(jobs.map(async texture => { const pixels = own && images[texture.name] ? images[texture.name] : await pixelsOf(texture); if (here === screen) view.setTexture(texture, pixels, texture.width, texture.height); })); };
+  const textured = async (part, own) => { const jobs = [...new Set(part.materials.flatMap(material => Object.values(material.slots)))].filter(texture => texture?.block); await Promise.all(jobs.map(async texture => { const pixels = own && images[texture.name] ? images[texture.name] : await pixelsOf(texture); if (here === screen) view.setTexture(texture, pixels, texture.width, texture.height); })); };
   async function load() {
     const turn = ++loading; save.disabled = true; hint.textContent = t("불러오는 중…", "読み込み中…", "Loading…"); const open = async name => new Model(new Bundle((await original(name)).slice())), maybe = name => open(name).catch(() => null);
     const [main, own, paint, other, skin] = await Promise.all([open(file(recipe.donor ?? recipe.asset)), recipe.donor ? open(file(recipe.asset)) : null, recipe.paint ? open(file(recipe.paint)) : null,
@@ -128,7 +131,7 @@ async function edit({recipe, images = {}, mod}) {
     if (here !== screen || turn !== loading) return false; if (paint && !sameCut(main, paint)) throw new Error("editor_cut_differs");
     model = main; wearer = own; face = skin; if (recipe.kind === "body") head = other; else body = other; if (!bodyModel()) throw new Error("mod_original_missing"); body?.reset(); head?.reset(); face?.reset();
     if (paint) takePictures(model, paint);
-    shape(model, recipe, wearer); place(true); view.setRules(recipe.colors); await textured(model, true); save.disabled = false; await Promise.all([head, body, face].map(part => part && textured(part, false))); if (turn === loading) hint.textContent = t("끌어서 돌리고 두 손가락으로 확대", "ドラッグで回転、2本指で拡大", "Drag to turn, pinch to zoom"); return true;
+    shape(model, recipe, wearer); place(true); view.setRules(recipe.colors); await looks; await textured(model, true); save.disabled = false; await Promise.all([head, body, face].map(part => part && textured(part, false))); if (turn === loading) hint.textContent = t("끌어서 돌리고 두 손가락으로 확대", "ドラッグで回転、2本指で拡大", "Drag to turn, pinch to zoom"); return true;
   }
   const changed = () => { dirty = true; };
   /** Tries another outfit or another idol's colours, and returns to the former choice when it does not fit. */

@@ -24,12 +24,17 @@ from .master_pack_copy import _decrypt, _aes_cbc
 from .client_master_patch import _read, _replace
 from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, need, plain_bundle
 from .octo_cache import OctoCacheError
+from .octo_manifest import OctoObject
 
 ROUTE = "/client/mods"
 MAX_ZIP, _FORMAT = 128 * 1024 * 1024, "idoly-mod"
 _HOST = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?\Z")
 _TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8"}
 _POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'"
+# What the 3D view of the page needs besides the character: the shaders and two reflections of the dressing room.
+# The iOS game has its shaders in Apple's form only, so both apps read the file of the Android game.
+LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
+_SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
 _CONFLICTS, _MISSING = {"mod_too_many"}, {"mod_unknown", "mod_original_unknown"}
 
 
@@ -159,9 +164,9 @@ class ModService:
 
     def original(self, name):
         """The untouched file of the game, also while a mod replaces it. It is fetched once when it is missing."""
-        need(type(name) is str and NAME.match(name), "mod_object_unsupported")
+        need(type(name) is str and (NAME.match(name) or name in LOOK), "mod_object_unsupported")
         need(self.gateway is not None, "mod_resources_missing")
-        record = self.layer.originals.get(name) or next(
+        record = _SHADERS if name == _SHADERS.name else self.layer.originals.get(name) or next(
             (record for record in self.gateway.manifest.objects.values() if record.kind == "assetbundle" and record.name == name), None)
         need(record is not None, "mod_original_unknown")
         need(record.size <= MAX_OBJECT, "mod_size_limit")

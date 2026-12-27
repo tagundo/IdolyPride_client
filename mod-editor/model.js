@@ -40,7 +40,7 @@ function readMesh(assets, object) {
   if (channels[0].format !== 0) fail("model_mesh_unsupported");
   const wide = mesh.m_IndexFormat === 1, index = mesh.m_IndexBuffer, indexView = new DataView(index.buffer, index.byteOffset, index.length);
   const joints = channel(13, 4); let weights = channel(12, 4); if (joints && !weights) { weights = new Float32Array(count * 4); for (let i = 0; i < count; i++) weights[i * 4] = 1; }
-  return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), uv: channel(4, 2), weights, joints, blends: mesh.m_Shapes.channels.length,
+  return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length,
     bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
@@ -56,8 +56,11 @@ export class Model {
     this.scripts = of("MonoBehaviour").map(object => assets.read(object)).map(value => ({kind: scripts.get(value.m_Script.m_PathID), bone: names.get(value.m_GameObject.m_PathID), value}));
     this.textures = new Map(of("Texture2D").map(object => { const t = assets.read(object), raw = t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"], block = ASTC[t.m_TextureFormat]; const levels = []; let at = 0;
       if (block) for (let level = 0; level < t.m_MipCount; level++) { const width = Math.max(1, t.m_Width >> level), height = Math.max(1, t.m_Height >> level), size = Math.ceil(width / block) * Math.ceil(height / block) * 16; levels.push({width, height, raw: raw.subarray(at, at += size)}); }
-      return [object.id, {name: t.m_Name, width: t.m_Width, height: t.m_Height, block, levels, raw}]; }));
-    const materials = new Map(of("Material").map(object => { const m = assets.read(object), slots = {}; for (const {first, second} of m.m_SavedProperties.m_TexEnvs) if (this.textures.has(second.m_Texture.m_PathID)) slots[first] = this.textures.get(second.m_Texture.m_PathID); return [object.id, {name: m.m_Name, slots}]; }));
+      return [object.id, {name: t.m_Name, width: t.m_Width, height: t.m_Height, block, levels, raw, srgb: t.m_ColorSpace === 1}]; }));
+    const plain = rows => Object.fromEntries(rows.map(({first, second}) => [first, second]));
+    const materials = new Map(of("Material").map(object => { const m = assets.read(object), {m_TexEnvs, m_Floats, m_Colors} = m.m_SavedProperties, slots = {}, places = {};
+      for (const {first, second} of m_TexEnvs) { places[first] = [second.m_Scale.x, second.m_Scale.y, second.m_Offset.x, second.m_Offset.y]; if (this.textures.has(second.m_Texture.m_PathID)) slots[first] = this.textures.get(second.m_Texture.m_PathID); }
+      return [object.id, {name: m.m_Name, slots, places, shader: m.m_Shader.m_PathID, keywords: m.m_ValidKeywords ?? [], floats: plain(m_Floats), colors: plain(m_Colors), queue: m.m_CustomRenderQueue}]; }));
     this.materials = [...materials.values()]; const meshes = new Map(of("Mesh").map(object => [object.id, readMesh(assets, object)]));
     this.meshes = of("SkinnedMeshRenderer").map(object => assets.read(object)).filter(r => meshes.has(r.m_Mesh.m_PathID)).map(renderer => ({...meshes.get(renderer.m_Mesh.m_PathID), renderer,
       bones: renderer.m_Bones.map(bone => bone.m_PathID), materials: renderer.m_Materials.map(material => materials.get(material.m_PathID) ?? {name: "", slots: {}})}));

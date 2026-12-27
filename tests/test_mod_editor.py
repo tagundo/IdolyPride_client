@@ -21,7 +21,7 @@ def test_editor_rules_and_its_files_read_by_python(tmp_path):
         assert archive.testzip() is None and archive.namelist() == ["mod.json", "한글.bundle"]
 
 
-@pytest.mark.parametrize("name", ["editor.js", "view.js", "worker.js"])
+@pytest.mark.parametrize("name", ["editor.js", "look.js", "old.js", "view.js", "worker.js"])
 def test_page_scripts_parse(name):
     assert shutil.which("node"), "node is part of the test setup"
     assert subprocess.run(["node", "--check", ROOT / "mod-editor" / name]).returncode == 0

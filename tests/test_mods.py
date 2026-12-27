@@ -212,6 +212,9 @@ def test_other_sites_and_wrong_files_are_refused(server):
     assert server("/add", ios, OWN)[1]["error"] == "mod_platform_differs"
     unknown = write_zip({"name": "a", "platform": "android", "objects": [{"name": "mdl_chr_zzz-00_body"}], "note": {}}, lambda name: RAW)
     assert server("/add", unknown, OWN)[1]["error"] == "mod_original_unknown"
+    assert server("/original/actor-shader")[1] == RAW  # Only for the 3D view of the page:
+    shader = write_zip({"name": "a", "platform": "android", "objects": [{"name": "actor-shader"}], "note": {}}, lambda name: RAW)
+    assert server("/add", shader, OWN)[1]["error"] == "mod_object_unsupported"
     assert server("/original/mst_quest")[0] == 400 and server("/nothing")[0] == 404 and server("/app/../mods.py")[0] == 404
     assert server("/share", b"text", OWN)[0] == 400
     picture = b"\x89PNG\r\n\x1a\n123"
