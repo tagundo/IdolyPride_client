@@ -33,6 +33,8 @@ _TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=ut
 _POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'"
 # What the 3D view of the page needs besides the character: the shaders and two reflections of the dressing room.
 # The iOS game has its shaders in Apple's form only, so both apps read the file of the Android game.
+# Motions of the dressing room: one resting pose for each character, and those shared by a kind of personality.
+MOTION = re.compile(r"mot_(?:all_chr_[a-z0-9]+_idle-001_pose|dress_chr_cmn_(?:action-00[12]|change-001|changefinish-001)-[a-e]_in)\Z")
 LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
 _SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
 _CONFLICTS, _MISSING = {"mod_too_many"}, {"mod_unknown", "mod_original_unknown"}
@@ -153,7 +155,8 @@ class ModService:
             base = key + "-base-00"
             head = hair["hairAssetId"] if hair and f"mdl_chr_{hair['hairAssetId']}_hair" in files else base
             characters.setdefault(key, {"id": key, "name": name("Character", person), "color": person.get("color") or "888888",
-                                        "face": hair["faceAssetId"] if hair and hair["faceAssetId"] in faces else base, "order": person.get("order", 0)})
+                                        "face": hair["faceAssetId"] if hair and hair["faceAssetId"] in faces else base, "order": person.get("order", 0),
+                                        "motion": "abcde"[(person.get("personalityType") or 1) - 1:][:1] or "a", "rest": f"mot_all_chr_{key}_idle-001_pose" in files})
             bodies[asset] = {"asset": asset, "character": key, "name": name("Costume", row), "hair": head,
                              "thumb": f"img_cos_thumb_{asset}" in files}
         for row in sorted(hairs.values(), key=lambda row: (row["order"], row["id"])):
@@ -164,7 +167,7 @@ class ModService:
 
     def original(self, name):
         """The untouched file of the game, also while a mod replaces it. It is fetched once when it is missing."""
-        need(type(name) is str and (NAME.match(name) or name in LOOK), "mod_object_unsupported")
+        need(type(name) is str and (NAME.match(name) or MOTION.match(name) or name in LOOK), "mod_object_unsupported")
         need(self.gateway is not None, "mod_resources_missing")
         record = _SHADERS if name == _SHADERS.name else self.layer.originals.get(name) or next(
             (record for record in self.gateway.manifest.objects.values() if record.kind == "assetbundle" and record.name == name), None)

@@ -5,7 +5,7 @@ import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
 import {stages} from "../mod-editor/look.js";
-import {Model, colorRule, recolor, shape, swingKind, toLab, toRgb} from "../mod-editor/model.js";
+import {multiply, Model, colorRule, recolor, shape, swingKind, toLab, toRgb} from "../mod-editor/model.js";
 import {neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
 
@@ -58,7 +58,8 @@ function person({hips = 1, skirt = .1, cloth = .05, name = "mdl_chr_aa-idol-00_b
     {id: 205, tree: f("AssetBundle", "Base", null, [text("m_Name", name), list("m_Container", [f("pair", "data", null, [text("first", name), f("AssetInfo", "second", null, [pointer("asset", 101)])])]), text("m_AssetBundleName", name), f("int", "after", 77)])});
   return makeBundle(objects);
 }
-const near = (a, b, by = 1e-5) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`), points = model => model.skin(model.meshes[0], model.world()).positions;
+const near = (a, b, by = 1e-5) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`), points = model => { // The points of the mesh on the present bones.
+  const [mesh] = model.meshes, world = model.world(); return Array.from({length: mesh.count}, (_, i) => { const joint = mesh.joints[i * 4], m = multiply(world.get(mesh.bones[joint]), mesh.bind[joint]), [x, y, z] = mesh.positions.subarray ? mesh.positions.subarray(i * 3, i * 3 + 3) : mesh.positions.slice(i * 3, i * 3 + 3); return [0, 1, 2].map(k => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]); }).flat(); };
 
 // LZ4, also for repeated and for random bytes.
 for (const make of [i => i & 7, i => (i * 2654435761 >>> 24), i => i % 97 ^ i >> 9, () => 0]) { const raw = Uint8Array.from({length: 70001}, (_, i) => make(i)), packed = lz4Encode(raw); if (packed) { assert.ok(packed.length < raw.length); assert.deepEqual(lz4Decode(packed, raw.length), raw); } }

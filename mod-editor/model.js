@@ -40,7 +40,7 @@ function readMesh(assets, object) {
   if (channels[0].format !== 0) fail("model_mesh_unsupported");
   const wide = mesh.m_IndexFormat === 1, index = mesh.m_IndexBuffer, indexView = new DataView(index.buffer, index.byteOffset, index.length);
   const joints = channel(13, 4); let weights = channel(12, 4); if (joints && !weights) { weights = new Float32Array(count * 4); for (let i = 0; i < count; i++) weights[i * 4] = 1; }
-  return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length,
+  return {name: mesh.m_Name, count, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length, shapes: mesh.m_Shapes,
     bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); }};
@@ -53,7 +53,7 @@ export class Model {
     this.bones = new Map(of("Transform").map(object => { const node = assets.read(object); return [object.id, {id: object.id, name: names.get(node.m_GameObject.m_PathID), parent: node.m_Father.m_PathID, node,
       p: {...node.m_LocalPosition}, q: {...node.m_LocalRotation}, s: {...node.m_LocalScale}}]; }));
     this.byName = new Map([...this.bones.values()].map(bone => [bone.name, bone])); this.owner = names;
-    this.scripts = of("MonoBehaviour").map(object => assets.read(object)).map(value => ({kind: scripts.get(value.m_Script.m_PathID), bone: names.get(value.m_GameObject.m_PathID), value}));
+    this.scripts = of("MonoBehaviour").map(object => [object.id, assets.read(object)]).map(([id, value]) => ({id, kind: scripts.get(value.m_Script.m_PathID), bone: names.get(value.m_GameObject.m_PathID), value})); this.owners = new Map(this.scripts.map(row => [row.id, row.bone]));
     this.textures = new Map(of("Texture2D").map(object => { const t = assets.read(object), raw = t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"], block = ASTC[t.m_TextureFormat]; const levels = []; let at = 0;
       if (block) for (let level = 0; level < t.m_MipCount; level++) { const width = Math.max(1, t.m_Width >> level), height = Math.max(1, t.m_Height >> level), size = Math.ceil(width / block) * Math.ceil(height / block) * 16; levels.push({width, height, raw: raw.subarray(at, at += size)}); }
       return [object.id, {name: t.m_Name, width: t.m_Width, height: t.m_Height, block, levels, raw, srgb: t.m_ColorSpace === 1}]; }));
@@ -73,13 +73,12 @@ export class Model {
     for (const bone of this.bones.values()) of(bone); return out;
   }
 
-  /** The positions and normals of a mesh on its bones. */
-  skin(mesh, world, positions = mesh.positions) {
-    const p = new Float32Array(mesh.count * 3), n = new Float32Array(mesh.count * 3), matrices = mesh.bind.map((bind, i) => multiply(world.get(mesh.bones[i]) ?? IDENTITY, bind)), {normals, weights, joints} = mesh;
-    for (let i = 0; i < mesh.count; i++) { const a = i * 3, x = positions[a], y = positions[a + 1], z = positions[a + 2], u = normals ? normals[a] : 0, v = normals ? normals[a + 1] : 0, w = normals ? normals[a + 2] : 1;
-      for (let k = i * 4; k < i * 4 + 4; k++) { const part = weights ? weights[k] : k & 3 ? 0 : 1; if (!part) continue; const m = matrices[joints ? joints[k] : 0];
-        for (let r = 0; r < 3; r++) { p[a + r] += part * (m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]); n[a + r] += part * (m[r] * u + m[4 + r] * v + m[8 + r] * w); } } }
-    return {positions: p, normals: n};
+  /** The points of a mesh under the shapes of a face: hash of a shape's name to its strength in percent. */
+  mold(mesh, strengths) {
+    const {channels, shapes, vertices, fullWeights} = mesh.shapes, out = mesh.positions.slice(); mesh.moulds ??= new Map(channels.map(row => [row.nameHash, row]));
+    for (const [hash, strength] of strengths) { const row = mesh.moulds.get(hash); if (!row) continue; row.places ??= (({firstVertex, vertexCount}) => Array.from({length: vertexCount}, (_, i) => { const {index, vertex} = vertices[firstVertex + i]; return [index * 3, vertex.x, vertex.y, vertex.z]; }))(shapes[row.frameIndex + row.frameCount - 1]);
+      const share = strength / fullWeights[row.frameIndex + row.frameCount - 1]; for (const [at, x, y, z] of row.places) { out[at] += x * share; out[at + 1] += y * share; out[at + 2] += z * share; } }
+    return out;
   }
 
   // ---- Edits. ``reset`` returns to the original; ``commit`` writes the present state into the file. ----
@@ -125,7 +124,7 @@ export class Model {
 
   /** The parts that swing, by kind: a skirt, a ribbon and so on. */
   swings() {
-    const groups = new Map(); for (const row of this.scripts) if (row.kind === "ActorSwingDynamicBone" && !/Bust|Breast|^(Left|Right)Hip\d/.test(row.bone)) { const key = swingKind(row.bone); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); } return groups;
+    const groups = new Map(); for (const row of this.scripts) if (row.kind === "ActorSwingDynamicBone" && !OWN.test(row.bone)) { const key = swingKind(row.bone); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); } return groups;
   }
 
   /** Longer or shorter hanging parts: the chains of bones and the cloth between them. ``values``: kind to factor. */
@@ -141,11 +140,12 @@ export class Model {
 
   /** ``values``: kind to {soft, range}, both from -1 (calmer) to 1 (livelier). */
   swing(values) {
-    const set = (owner, key, value) => this.assets.set(owner, key, value), limit = v => Math.max(-1, Math.min(1, Number(v) || 0));
-    for (const [kind, rows] of this.swings()) { const row = values[kind]; if (!row) continue; const soft = 4 ** limit(row.soft), range = 2 ** limit(row.range);
-      for (const {value} of rows) { if (soft !== 1) { set(value, "damping", Math.min(1, value.damping / soft)); set(value, "stiffness", Math.min(1, value.stiffness / soft)); }
-        if (range !== 1) for (const axis of ["axisX", "axisY", "axisZ"]) for (const end of ["x", "y"]) { const old = value.limitInfo[axis][end]; set(value.limitInfo[axis], end, Math.max(-180, Math.min(180, old * range))); } } }
+    const set = (owner, key, value) => { if (owner[key] !== value) this.assets.set(owner, key, value); };
+    for (const [kind, rows] of this.swings()) if (values[kind]) for (const {value} of rows) { const next = softer(value, values[kind]); set(value, "damping", next.damping); set(value, "stiffness", next.stiffness); for (const axis of SIDES) for (const end of ["x", "y"]) set(value.limitInfo[axis], end, next.limitInfo[axis][end]); }
   }
+
+  /** The numbers of a swinging part with the change that the page shows now; the file keeps its own until ``swing``. */
+  swayOf({bone, value}) { const change = !OWN.test(bone) && this.tuned?.[swingKind(bone)]; return change ? {...value, ...softer(value, change)} : value; }
 
   commit() {
     let changed = false; for (const bone of this.bones.values()) for (const [key, now] of [["m_LocalPosition", bone.p], ["m_LocalRotation", bone.q], ["m_LocalScale", bone.s]]) for (const axis of Object.keys(now)) if (bone.node[key][axis] !== now[axis]) { this.assets.set(bone.node[key], axis, now[axis]); changed = true; }
@@ -174,6 +174,7 @@ export const MEASURES = {
 };
 
 const KINDS = [["skirt", /Skirt/i], ["ribbon", /Bow|Ribbon|Lace/i], ["hair", /Hair|Bang|Pony|Braid|Twin/i], ["sleeve", /Sleeve|Cuff|Furisode/i], ["coat", /Coat|Jacket|Cape|Mant|Cloak|Haori|Hood/i], ["shirt", /Shirt|Blouse|Hem|Frill/i], ["tie", /Tie|Scarf|Muffler/i], ["tail", /Tail/i], ["ear", /Ear/i]];
+const OWN = /Bust|Breast|^(Left|Right)Hip\d/; // Parts of the body, not of the outfit.
 export const swingKind = bone => KINDS.find(([, test]) => test.test(bone))?.[0] ?? "other";
 
 // ---- Colours. The same rule runs here for the file and in the shader for the preview. ----
@@ -249,7 +250,15 @@ export function sameCut(a, b) {
 export const takePictures = (model, other) => pictures(model).forEach((row, i) => { const from = pictures(other)[i]; row.base.raw.set(from.base.raw); row.shade?.raw.set(from.shade.raw); });
 
 /** All edits of a recipe on a freshly opened model. */
+const SIDES = ["axisX", "axisY", "axisZ"];
+/** Swaying numbers of a part after a change: ``soft`` and ``range`` from -1 to 1. */
+function softer(value, {soft, range}) {
+  const limit = v => Math.max(-1, Math.min(1, Number(v) || 0)), by = 4 ** limit(soft), wide = 2 ** limit(range), end = old => Math.max(-180, Math.min(180, Math.round(old * wide)));
+  return {damping: by === 1 ? value.damping : Math.min(1, value.damping / by), stiffness: by === 1 ? value.stiffness : Math.min(1, value.stiffness / by),
+    limitInfo: wide === 1 ? value.limitInfo : {...value.limitInfo, ...Object.fromEntries(SIDES.map(axis => [axis, {x: end(value.limitInfo[axis].x), y: end(value.limitInfo[axis].y)}]))}};
+}
+
 export function shape(model, recipe, wearer) {
   model.reset(); if (recipe.donor && wearer) model.fit(wearer);
-  model.lengthen(recipe.length ?? {}); if (recipe.kind === "body") model.measure(recipe.measure ?? {});
+  model.lengthen(recipe.length ?? {}); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = recipe.swing;
 }

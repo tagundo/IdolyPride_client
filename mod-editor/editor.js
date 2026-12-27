@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The page: the list of mods, the choice of an outfit, and the editor.
 import {Bundle} from "./bundle.js";
-import {IDENTITY, LIMIT, MEASURES, Model, pictures, sameCut, shape, takePictures} from "./model.js";
+import {LIMIT, MEASURES, Model, pictures, sameCut, shape, takePictures} from "./model.js";
 import {LOOK_FILES, Look} from "./look.js";
+import {Actor, Motion} from "./motion.js";
 import {View} from "./view.js";
 import {neededFiles} from "./worker.js";
 import {readZip, writeZip} from "./zip.js";
@@ -105,24 +106,40 @@ async function reopen(mod) {
   await edit({recipe, images, mod});
 }
 const pixelsOf = ({raw, levels, width, height, block}) => work("decode", {raw: levels[0].raw.slice(), width, height, block});
-const POSE = {LeftArm: {x: 0, y: 0, z: Math.sin(.53), w: Math.cos(.53)}, RightArm: {x: 0, y: 0, z: Math.sin(.53), w: Math.cos(.53)}, LeftForeArm: {x: 0, y: Math.sin(.1), z: 0, w: Math.cos(.1)}, RightForeArm: {x: 0, y: Math.sin(.1), z: 0, w: Math.cos(.1)}};
+const FADE = .3, REST = 1; // Seconds from one motion to the next, and between two rounds of the same one.
 
 async function edit({recipe, images = {}, mod}) {
   const item = itemOf(recipe.kind, recipe.asset); if (!item) throw new Error("mod_original_unknown"); const person = personOf(item.character), file = (asset, kind = recipe.kind) => `mdl_chr_${asset}_${kind}`;
   Object.assign(recipe, {v: 1, colors: recipe.colors ?? [], measure: recipe.measure ?? {}, length: recipe.length ?? {}, swing: recipe.swing ?? {}});
   const canvas = h("canvas", {ariaLabel: t("의상 3D 보기", "衣装の3D表示", "3D view of the outfit"), role: "img"}), hint = h("span", {className: "hint"}, t("불러오는 중…", "読み込み中…", "Loading…")), tabs = h("div", {className: "chips", role: "tablist"}), panel = h("div", {role: "tabpanel"}), save = h("button", {type: "button", className: "main", disabled: true}, t("저장", "保存", "Save"));
-  let dirty = false, pose = true, sure = false; const leave = h("button", {type: "button"}, t("← 뒤로", "← 戻る", "← Back")); leave.onclick = () => { if (dirty && !sure) { sure = true; leave.textContent = t("저장 안 하고 나가기", "保存せずに戻る", "Leave without saving"); setTimeout(() => { sure = false; leave.textContent = t("← 뒤로", "← 戻る", "← Back"); }, 4000); } else home(); };
-  const here = show(h("header", {className: "row"}, leave, h("h1", {className: "grow"}, label(recipe.kind, recipe.asset)), save), h("div", {className: "edit"}, h("div", {className: "stage"}, canvas, h("div", {className: "row over"}, hint, h("button", {type: "button", onclick: event => { pose = !pose; event.target.textContent = pose ? t("팔 펴기", "腕を広げる", "Arms out") : t("팔 내리기", "腕を下ろす", "Arms down"); reshape(); }}, t("팔 펴기", "腕を広げる", "Arms out")))), h("div", {}, tabs, panel)));
-  const view = new View(canvas); view.onplain = () => say(t("이 기기에서 게임의 셰이더가 돌지 않아 간단한 음영으로 보여 줍니다.", "この端末ではゲームのシェーダーが動かないため、簡易表示にしました。", "The game's shaders do not run on this device, so a simple shading is shown."));
+  const MOTIONS = {idle: t("대기", "待機", "Standing"), "action-001": t("동작 1", "動作 1", "Motion 1"), "action-002": t("동작 2", "動作 2", "Motion 2"), "change-001": t("갈아입기", "着替え", "Changing"), "changefinish-001": t("갈아입은 뒤", "着替え後", "After changing"), still: t("팔 벌린 자세", "腕を広げた姿勢", "Arms out")};
+  const play = h("button", {type: "button"}), moves = h("select", {ariaLabel: t("동작", "動作", "Motion")}, ...Object.entries(MOTIONS).map(([key, name]) => h("option", {value: key}, name)));
+  let dirty = false, sure = false; const leave = h("button", {type: "button"}, t("← 뒤로", "← 戻る", "← Back")); leave.onclick = () => { if (dirty && !sure) { sure = true; leave.textContent = t("저장 안 하고 나가기", "保存せずに戻る", "Leave without saving"); setTimeout(() => { sure = false; leave.textContent = t("← 뒤로", "← 戻る", "← Back"); }, 4000); } else home(); };
+  const here = show(h("header", {className: "row"}, leave, h("h1", {className: "grow"}, label(recipe.kind, recipe.asset)), save), h("div", {className: "edit"}, h("div", {className: "stage"}, canvas, h("div", {className: "row over"}, hint, h("span", {className: "row"}, play, moves))), h("div", {}, tabs, panel)));
+  canvas.addEventListener("pointerdown", () => { hint.hidden = true; }, {once: true}); const view = new View(canvas); view.onplain = () => say(t("이 기기에서 게임의 셰이더가 돌지 않아 간단한 음영으로 보여 줍니다.", "この端末ではゲームのシェーダーが動かないため、簡易表示にしました。", "The game's shaders do not run on this device, so a simple shading is shown."));
   const looks = Promise.all(LOOK_FILES.map(original)).then(files => { if (here === screen) view.setLook(new Look(view.gl, files)); }).catch(error => { console.error(error); view.onplain(error); }); let model, wearer, body, head, face, loading = 0;
 
-  const layer = (part, world) => part.meshes.map(mesh => ({...mesh, ...part.skin(mesh, world)})); const bodyModel = () => recipe.kind === "body" ? model : body;
-  function place(first) { // The head hangs on the bone of the body.
-    const world = bodyModel().world(IDENTITY, pose ? POSE : {}), bone = bodyModel().byName.get("Head"), root = bone ? world.get(bone.id) : IDENTITY, hair = recipe.kind === "hair" ? model : head;
-    if (root !== IDENTITY) view.setHead([root[8], root[9], root[10]], [root[4], root[5], root[6]]);
-    for (const [name, part, at, tint] of [["body", bodyModel(), world, recipe.kind === "body"], ["hair", hair, hair?.world(root), recipe.kind === "hair"], ["face", face, face?.world(root), false]]) if (part) { const meshes = layer(part, at); if (first) view.setLayer(name, meshes, tint); else view.moveLayer(name, meshes); }
+  const bodyModel = () => recipe.kind === "body" ? model : body, clips = {}; let actor, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches, act = "idle", clock = 0, spare = 0, now = null, fade = null, wait = 0;
+  /** All files of the character on one skeleton; the head hangs on the bone of the body. */
+  function dress(first) {
+    const rows = [["body", bodyModel(), recipe.kind === "body"], ["hair", recipe.kind === "hair" ? model : head, recipe.kind === "hair"], ["face", face, false]].filter(([, part]) => part);
+    for (const [name, part, tint] of rows) if (first) view.setLayer(name, part.meshes, tint); else if (name !== "face") view.moveLayer(name, part.meshes.map(mesh => mesh.positions)); if (first) actor = new Actor(rows.map(([name, part]) => [name, part])); else actor.renew(); move(0, first ? 1 : 12);
   }
-  const reshape = () => { if (!model) return; shape(model, recipe, wearer); place(false); };
+  const clip = async name => new Motion(new Bundle(await original(name)));
+  const start = key => { act = key; clock = 0; wait = 0; fade = now && {from: now, left: FADE}; };
+  /** The next picture: ``by`` seconds later, with ``steps`` more sixtieths of a second for the cloth. */
+  function move(by, steps = 0) {
+    clock += by; spare += by * 60; const more = Math.min(6, Math.floor(spare)); spare -= Math.floor(spare); const rest = clips.idle, own = clips[act]; let shapes = new Map();
+    if (act === "still" || !rest) { actor.still(); now = null; } else { let m;
+      if (own && own !== rest && clock <= own.length) { m = own.muscles(clock); shapes = own.shapes(clock); } else { m = rest.muscles(0); shapes = rest.shapes(0); m[45] += .05 * Math.sin(clock * 1.7); if (own && own !== rest) { if (!wait) { wait = clock; fade = {from: now, left: FADE}; } else if (clock > wait + REST && playing) start(act); } } // Quiet breath between the motions.
+      if (fade?.from) { const share = fade.left / FADE, from = fade.from; for (const at of [10, 17, 24]) { let same = 0; for (let i = at; i < at + 4; i++) same += m[i] * from[i]; if (same < 0) for (let i = at; i < at + 4; i++) m[i] = -m[i]; } m = m.map((value, i) => value + (from[i] - value) * share * share * (3 - 2 * share)); fade.left -= by; if (fade.left <= 0) fade = null; }
+      now = m; actor.pose(m); }
+    actor.finish(steps + more); const top = actor.facing("Head"); if (top) view.setHead(...top);
+    if (face) { const key = JSON.stringify([...shapes]); if (key !== face.shown) { face.shown = key; view.moveLayer("face", face.meshes.map(mesh => face.mold(mesh, shapes))); } } for (const [name, {model: part}] of actor.parts) view.poseLayer(name, part.meshes.map(mesh => actor.matrices(name, mesh)));
+  }
+  const run = () => { play.textContent = playing ? "⏸" : "▶"; play.ariaLabel = playing ? t("멈추기", "止める", "Pause") : t("움직이기", "動かす", "Play"); view.play(playing && actor ? by => move(by) : null); view.draw(); };
+  play.onclick = () => { playing = !playing; run(); }; moves.onchange = guard(async () => { const key = moves.value; if (!MOTIONS[key]) return; if (!(key in clips) && key !== "still") clips[key] = await clip(`mot_dress_chr_cmn_${key}-${person.motion}_in`); if (here !== screen || moves.value !== key) return; start(key); if (!playing) { playing = true; run(); } });
+  const reshape = () => { if (!model) return; shape(model, recipe, wearer); dress(false); };
   const textured = async (part, own) => { const jobs = [...new Set(part.materials.flatMap(material => Object.values(material.slots)))].filter(texture => texture?.block); await Promise.all(jobs.map(async texture => { const pixels = own && images[texture.name] ? images[texture.name] : await pixelsOf(texture); if (here === screen) view.setTexture(texture, pixels, texture.width, texture.height); })); };
   async function load() {
     const turn = ++loading; save.disabled = true; hint.textContent = t("불러오는 중…", "読み込み中…", "Loading…"); const open = async name => new Model(new Bundle((await original(name)).slice())), maybe = name => open(name).catch(() => null);
@@ -131,7 +148,7 @@ async function edit({recipe, images = {}, mod}) {
     if (here !== screen || turn !== loading) return false; if (paint && !sameCut(main, paint)) throw new Error("editor_cut_differs");
     model = main; wearer = own; face = skin; if (recipe.kind === "body") head = other; else body = other; if (!bodyModel()) throw new Error("mod_original_missing"); body?.reset(); head?.reset(); face?.reset();
     if (paint) takePictures(model, paint);
-    shape(model, recipe, wearer); place(true); view.setRules(recipe.colors); await looks; await textured(model, true); save.disabled = false; await Promise.all([head, body, face].map(part => part && textured(part, false))); if (turn === loading) hint.textContent = t("끌어서 돌리고 두 손가락으로 확대", "ドラッグで回転、2本指で拡大", "Drag to turn, pinch to zoom"); return true;
+    clips.idle ??= person.rest ? await clip(`mot_all_chr_${person.id}_idle-001_pose`).catch(() => null) : null; if (here !== screen || turn !== loading) return false; view.play(null); shape(model, recipe, wearer); dress(true); run(); view.setRules(recipe.colors); await looks; await textured(model, true); save.disabled = false; await Promise.all([head, body, face].map(part => part && textured(part, false))); if (turn === loading) hint.textContent = t("끌어서 돌리고 두 손가락으로 확대", "ドラッグで回転、2本指で拡大", "Drag to turn, pinch to zoom"); return true;
   }
   const changed = () => { dirty = true; };
   /** Tries another outfit or another idol's colours, and returns to the former choice when it does not fit. */
@@ -158,8 +175,8 @@ async function edit({recipe, images = {}, mod}) {
         h("button", {type: "button", onclick: guard(async () => { const file = await choose("image/png,image/*"); if (!file) return; const picture = await createImageBitmap(file, {premultiplyAlpha: "none", colorSpaceConversion: "none"}), sheet = h("canvas", {width: texture.width, height: texture.height}), pen = sheet.getContext("2d", {willReadFrequently: true}); pen.drawImage(picture, 0, 0, texture.width, texture.height); const data = pen.getImageData(0, 0, texture.width, texture.height); images[texture.name] = flip(data.data, texture.width, texture.height).data; view.setTexture(texture, images[texture.name], texture.width, texture.height); changed(); draw(); })}, t("PNG 넣기", "PNGを入れる", "Import PNG")),
         images[texture.name] && h("button", {type: "button", onclick: guard(async () => { delete images[texture.name]; view.setTexture(texture, await pixelsOf(texture), texture.width, texture.height); changed(); draw(); })}, t("원래대로", "元に戻す", "Original"))))))]],
     cloth: [t("길이·흔들림", "長さ・揺れ", "Length and sway"), () => { const present = model.swings(), kinds = Object.keys(PARTS).filter(kind => present.has(kind)); if (!kinds.length) return [h("p", {}, t("이 모델에는 흔들리는 부분이 없습니다.", "揺れる部分がありません。", "Nothing on this model swings."))];
-      return [h("p", {className: "soft"}, t("흔들림은 게임에서 움직일 때 보입니다. 여기서는 길이만 보입니다.", "揺れはゲーム内で動いたときに見えます。ここでは長さだけ見えます。", "Swaying shows in the game, when the character moves. Here you see the length only.")), ...kinds.map(kind => { const swing = recipe.swing[kind] ??= {soft: 0, range: 0};
-        return h("section", {className: "card"}, h("strong", {}, PARTS[kind]), slide(t("길이", "長さ", "Length"), (recipe.length[kind] ?? 1) - 1, [-.5, .5, .01], percent, value => { recipe.length[kind] = 1 + value; reshape(); }), slide(t("흔들림", "揺れやすさ", "Sway"), swing.soft, [-1, 1, .05], percent, value => { swing.soft = value; }), slide(t("움직이는 폭", "動く幅", "Reach"), swing.range, [-1, 1, .05], percent, value => { swing.range = value; })); })]; }],
+      return [h("p", {className: "soft"}, t("화면 아래에서 동작을 고르면 흔들림을 바로 볼 수 있습니다.", "画面の下で動作を選ぶと、揺れをすぐに確認できます。", "Choose a motion below the picture to see the parts sway.")), ...kinds.map(kind => { const swing = recipe.swing[kind] ??= {soft: 0, range: 0};
+        return h("section", {className: "card"}, h("strong", {}, PARTS[kind]), slide(t("길이", "長さ", "Length"), (recipe.length[kind] ?? 1) - 1, [-.5, .5, .01], percent, value => { recipe.length[kind] = 1 + value; reshape(); }), slide(t("흔들림", "揺れやすさ", "Sway"), swing.soft, [-1, 1, .05], percent, value => { swing.soft = value; reshape(); }), slide(t("움직이는 폭", "動く幅", "Reach"), swing.range, [-1, 1, .05], percent, value => { swing.range = value; reshape(); })); })]; }],
     measure: recipe.kind === "body" && [t("치수", "寸法", "Fit"), () => [h("p", {}, t(`옷이 몸에 맞지 않거나 겹칠 때 치수를 맞춥니다. 각각 ${LIMIT * 100}%까지 바꿀 수 있습니다.`, `衣装が体に合わないときに寸法を調整します。それぞれ${LIMIT * 100}%まで変更できます。`, `Adjust the measures when an outfit does not sit well. Each changes by up to ${LIMIT * 100}%.`)), h("section", {className: "card"}, ...Object.keys(MEASURES).map(key => slide(NAMES[key], recipe.measure[key] ?? 0, [-LIMIT, LIMIT, .005], value => (value > 0 ? "+" : "") + (value * 100).toFixed(1) + "%", value => { recipe.measure[key] = value; reshape(); }))), h("button", {type: "button", onclick: () => { recipe.measure = {}; changed(); reshape(); draw(); }}, t("치수 원래대로", "寸法を元に戻す", "Reset measures"))]],
     other: [recipe.kind === "body" ? t("다른 옷", "別の衣装", "Other outfit") : t("다른 머리", "別の髪型", "Other hair"), () => [h("p", {}, recipe.kind === "body" ? t("이 의상 자리에 다른 아이돌의 옷을 넣습니다. 입는 사람의 체형에 자동으로 맞춥니다.", "この衣装の代わりに別のアイドルの服を入れます。着る人の体型に自動で合わせます。", "Put another idol's outfit in place of this one. It is fitted to the wearer automatically.") : t("이 머리 자리에 다른 머리를 넣습니다.", "この髪型の代わりに別の髪型を入れます。", "Put another hairstyle in place of this one.")),
       recipe.donor && h("p", {}, h("strong", {}, label(recipe.kind, recipe.donor))), h("div", {className: "row"}, h("button", {type: "button", onclick: () => elsewhere({title: t("넣을 옷 고르기", "入れる衣装を選ぶ", "Choose what to put on"), only: row => row.asset !== recipe.asset, done: guard(row => { images = {}; return swap({donor: row.asset, paint: undefined, colors: []}); })})}, t("고르기", "選ぶ", "Choose")), recipe.donor && h("button", {type: "button", onclick: guard(() => { images = {}; return swap({donor: undefined, paint: undefined, colors: []}); })}, t("원래대로", "元に戻す", "Back to the original")))]],

@@ -31,20 +31,26 @@ layout(location=0) in vec3 position; layout(location=1) in vec3 normal; layout(l
 void main() { n = normal; at = uv; gl_Position = camera * vec4(position + normalize(normal + 1e-5) * outline, 1.); }`;
 const SIMPLE = `${HEAD} in vec3 n; uniform vec3 light; uniform float cut, outline, plain;
 void main() { vec4 b = texture(baseMap, at); if (cut > 0. && b.a < cut) discard; if (plain > .5) { color = vec4(b.rgb, 1.); return; } vec3 shade = texture(shadeMap, at).rgb; color = outline > 0. ? vec4(shade * .2, 1.) : vec4(mix(shade, b.rgb, smoothstep(-.06, .1, dot(normalize(n), light))), cut < 0. ? b.a : 1.); }`;
+/** Puts the points of a mesh on its bones, on the graphics chip. */
+const BONES = `#version 300 es
+precision highp float; precision highp sampler2D; layout(location=0) in vec3 position; layout(location=1) in vec3 normal; layout(location=2) in vec4 tangent; layout(location=3) in vec4 weight; layout(location=4) in vec4 joint;
+uniform sampler2D bones; out vec3 place, way; out vec4 along; mat4 bone(float number) { int row = int(number + .5); return mat4(texelFetch(bones, ivec2(0, row), 0), texelFetch(bones, ivec2(1, row), 0), texelFetch(bones, ivec2(2, row), 0), texelFetch(bones, ivec2(3, row), 0)); }
+void main() { mat4 m = bone(joint.x) * weight.x + bone(joint.y) * weight.y + bone(joint.z) * weight.z + bone(joint.w) * weight.w; place = (m * vec4(position, 1.)).xyz; way = mat3(m) * normal; along = vec4(mat3(m) * tangent.xyz, tangent.w); gl_Position = vec4(0., 0., 0., 1.); gl_PointSize = 1.; }`;
+const EMPTY = "#version 300 es\nprecision highp float; out vec4 color; void main() { color = vec4(0.); }";
 const simpleKind = name => /^m_(ehl|rge|flp|fcp)/.test(name) ? "hidden" : /^m_ebs/.test(name) ? "glass" : /co$|alp/.test(name) ? "cut" : "solid";
 const multiply = (a, b) => { const out = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return out; };
 
 export class View {
   constructor(canvas) {
     this.canvas = canvas; const gl = this.gl = canvas.getContext("webgl2", {antialias: false, alpha: false, depth: false}); if (!gl) throw new Error("webgl_unavailable");
-    this.paint = this.#build(SCREEN, PAINT); this.finish = this.#build(SCREEN, FINISH); this.simple = this.#build(SIMPLE_VERTEX, SIMPLE); this.nothing = gl.createVertexArray();
+    this.paint = this.#build(SCREEN, PAINT); this.finish = this.#build(SCREEN, FINISH); this.simple = this.#build(SIMPLE_VERTEX, SIMPLE); this.nothing = gl.createVertexArray(); this.bones = this.#build(BONES, EMPTY, ["place", "way", "along"]); this.feedback = gl.createTransformFeedback();
     this.parts = []; this.textures = new Map(); this.painted = new Map(); this.rules = []; this.head = {}; this.yaw = 0; this.pitch = 0; this.size = 1.75; this.target = [0, .82, 0]; this.back = [.9, .91, .95]; this.look = null; this.order = null;
     this.blank = this.#texture(new Uint8Array([255, 255, 255, 255]), 1, 1, true); this.#touch(); new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  #build(vertex, fragment) {
+  #build(vertex, fragment, results) {
     const gl = this.gl, program = gl.createProgram(); for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const shader = gl.createShader(type); gl.shaderSource(shader, source); gl.compileShader(shader); if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader)); gl.attachShader(program, shader); }
-    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)); gl.useProgram(program); const at = name => gl.getUniformLocation(program, name); gl.uniform1i(at("baseMap"), 0); gl.uniform1i(at("shadeMap"), 1); return {program, at};
+    if (results) gl.transformFeedbackVaryings(program, results, gl.SEPARATE_ATTRIBS); gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)); gl.useProgram(program); const places = new Map(), at = name => { if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name)); return places.get(name); }; gl.uniform1i(at("baseMap"), 0); gl.uniform1i(at("shadeMap"), 1); return {program, at};
   }
 
   #texture(pixels, width, height, srgb) {
@@ -58,18 +64,28 @@ export class View {
   /** Pixels of a texture of the model, once they are decoded. */
   setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height, key.srgb !== false)); this.#repaint(); this.draw(); }
 
-  /** ``layer`` names a file of the character (body, head, face); ``meshes`` are its skinned meshes. */
+  /** ``layer`` names a file of the character (body, head, face); ``meshes`` are its meshes as they were made. */
   setLayer(layer, meshes, tint) {
-    const gl = this.gl; for (const part of this.parts.filter(part => part.layer === layer)) { part.buffers.forEach(buffer => gl.deleteBuffer(buffer)); gl.deleteVertexArray(part.array); } this.parts = this.parts.filter(part => part.layer !== layer);
-    for (const {positions, normals, tangents, colors, uv, uv1, parts, materials} of meshes) { const array = gl.createVertexArray(), buffers = [], count = positions.length / 3; gl.bindVertexArray(array);
-      [[positions, 3], [normals, 3], [uv ?? new Float32Array(count * 2), 2], [uv1 ?? new Float32Array(count * 2), 2], [colors ?? new Float32Array(count * 4).fill(1), 4], [tangents ?? new Float32Array(count * 4), 4]].forEach(([data, width], i) => { const buffer = gl.createBuffer(); buffers.push(buffer); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, i < 2 ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, width, gl.FLOAT, false, 0, 0); });
+    const gl = this.gl; for (const part of this.parts.filter(part => part.layer === layer)) { [...part.buffers, ...part.source].forEach(buffer => gl.deleteBuffer(buffer)); gl.deleteVertexArray(part.array); gl.deleteVertexArray(part.input); gl.deleteTexture(part.matrices); } this.parts = this.parts.filter(part => part.layer !== layer);
+    const fill = (rows, usage) => { const array = gl.createVertexArray(); gl.bindVertexArray(array); return [array, rows.map(([data, width], i) => { const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, usage(i)); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, width, gl.FLOAT, false, 0, 0); return buffer; })]; };
+    for (const {count, positions, normals, tangents, colors, uv, uv1, weights, joints, parts, materials} of meshes) { const along = tangents ?? new Float32Array(count * 4), first = () => { const one = new Float32Array(count * 4); for (let i = 0; i < count; i++) one[i * 4] = 1; return one; };
+      const [input, source] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [along, 4], [weights ?? first(), 4], [joints ?? new Float32Array(count * 4), 4]], i => i ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
+      const [array, buffers] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [uv ?? new Float32Array(count * 2), 2], [uv1 ?? new Float32Array(count * 2), 2], [colors ?? new Float32Array(count * 4).fill(1), 4], [along, 4]], i => i < 2 || i > 4 ? gl.DYNAMIC_COPY : gl.STATIC_DRAW);
       const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0)), ranges = []; let at = 0; parts.forEach((part, i) => { all.set(part, at); if (materials[i]) ranges.push({at, count: part.length, material: materials[i]}); at += part.length; });
-      const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); this.parts.push({layer, array, buffers, ranges, tint}); }
+      const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.parts.push({layer, count, array, buffers, input, source, matrices: gl.createTexture(), ranges, tint}); }
     this.order = null; this.#repaint(); this.draw();
   }
 
-  /** New positions for a layer whose triangles stay the same. */
-  moveLayer(layer, meshes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => [meshes[i].positions, meshes[i].normals].forEach((data, k) => { gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[k]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); })); this.draw(); }
+  /** New points for a layer whose triangles stay the same. */
+  moveLayer(layer, shapes) { const gl = this.gl; this.parts.filter(part => part.layer === layer).forEach((part, i) => { if (!shapes[i]) return; gl.bindBuffer(gl.ARRAY_BUFFER, part.source[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, shapes[i]); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); }
+
+  /** Puts a layer on its bones: 16 numbers for each bone of each mesh. */
+  poseLayer(layer, matrices) {
+    const gl = this.gl, {program, at} = this.bones; gl.useProgram(program); gl.uniform1i(at("bones"), 0); gl.activeTexture(gl.TEXTURE0); gl.enable(gl.RASTERIZER_DISCARD); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.feedback);
+    this.parts.filter(part => part.layer === layer).forEach((part, i) => { gl.bindTexture(gl.TEXTURE_2D, part.matrices); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, matrices[i].length / 16, 0, gl.RGBA, gl.FLOAT, matrices[i]); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindVertexArray(part.input); [part.buffers[0], part.buffers[1], part.buffers[5]].forEach((buffer, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, buffer)); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, part.count); gl.endTransformFeedback(); });
+    for (let k = 0; k < 3; k++) gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null); gl.bindVertexArray(null); gl.disable(gl.RASTERIZER_DISCARD); this.draw();
+  }
 
   /** Where the head looks and where its top is: the game lets the eyebrows show through the hair from the front. */
   setHead(forward, up) { this.head = {_HeadDirection: [...forward, 1], _HeadUpDirection: [...up, 1]}; }
@@ -95,7 +111,10 @@ export class View {
     const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {right, up, view, both: multiply(projection, view), position, angle: ANGLE, light: light.map(value => value / size)};
   }
 
-  draw() { if (!this.queued) { this.queued = true; requestAnimationFrame(() => { this.queued = false; this.render(); }); } }
+  /** Calls ``frame`` with the seconds since the last picture before each new one; ``null`` stops. */
+  play(frame) { this.frameOf = frame; this.last = 0; if (frame && !this.running) { this.running = true; const next = now => { if (!this.frameOf || !this.canvas.isConnected) { this.running = false; return; } const by = this.last ? Math.min(.1, (now - this.last) / 1000) : 0; this.last = now; this.frameOf(by); this.render(); requestAnimationFrame(next); }; requestAnimationFrame(next); } }
+
+  draw() { if (!this.queued && !this.running) { this.queued = true; requestAnimationFrame(() => { this.queued = false; this.render(); }); } }
 
   #targets(width, height) {
     const gl = this.gl; if (this.stage?.width === width && this.stage.height === height) return this.stage; if (this.stage) { gl.deleteRenderbuffer(this.stage.color); gl.deleteRenderbuffer(this.stage.depth); gl.deleteTexture(this.stage.flat); gl.deleteFramebuffer(this.stage.frame); gl.deleteFramebuffer(this.stage.out); }

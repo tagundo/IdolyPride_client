@@ -17,6 +17,7 @@ from idoly_local.octo_manifest import Database
 from idoly_local.resource_translation_runtime import select_resource_translation
 
 BODY, HAIR = "mdl_chr_ktn-idol-02_body", "mdl_chr_ktn-base-00_hair"
+REST = "mot_all_chr_ktn_idle-001_pose"
 RAW = b"UnityFS\0" + bytes(range(256)) * 3
 
 
@@ -138,7 +139,7 @@ def test_zip_round_trip_and_refusals():
 
 
 TABLES = {
-    "Character": [{"id": "char-ktn", "assetId": "ktn", "name": "琴乃", "color": "5C88DA", "order": 1}],
+    "Character": [{"id": "char-ktn", "assetId": "ktn", "name": "琴乃", "color": "5C88DA", "order": 1, "personalityType": 4}],
     "Hair": [{"id": "h", "hairAssetId": "ktn-base-00", "faceAssetId": "ktn-base-00", "characterId": "char-ktn", "name": "髪", "order": 1}],
     "Costume": [{"id": "c", "bodyAssetId": "ktn-idol-02", "characterId": "char-ktn", "defaultHairId": "h", "name": "衣装", "order": 1},
                 {"id": "gone", "bodyAssetId": "ktn-none-00", "characterId": "char-ktn", "defaultHairId": "h", "name": "x", "order": 2}],
@@ -164,7 +165,7 @@ class Gateway:
 @pytest.fixture
 def server(tmp_path):
     service = ModService(tmp_path, "android", tables=TABLES.__getitem__, names=lambda table: {"c": "의상"} if table == "Costume" else {})
-    service.attach(Gateway(catalog(BODY, HAIR)), "ko")
+    service.attach(Gateway(catalog(BODY, HAIR, REST)), "ko")
     http_server = create_asset_server("127.0.0.1", 0, tmp_path)
     http_server.mods = service
     threading.Thread(target=http_server.serve_forever, daemon=True).start()
@@ -188,7 +189,7 @@ def test_page_adds_turns_off_exports_and_removes(server):
     status, state, _ = server("")
     assert status == 200 and state["platform"] == "android" and state["mods"] == [] and not state["restart"]
     assert server("/catalog")[1] == {
-        "characters": [{"id": "ktn", "name": "琴乃", "color": "5C88DA", "face": "ktn-base-00", "order": 1}],
+        "characters": [{"id": "ktn", "name": "琴乃", "color": "5C88DA", "face": "ktn-base-00", "order": 1, "motion": "d", "rest": True}],
         "bodies": [{"asset": "ktn-idol-02", "character": "ktn", "name": "의상", "hair": "ktn-base-00", "thumb": False}],
         "hairs": [{"asset": "ktn-base-00", "character": "ktn", "name": "髪", "thumb": False}]}
     assert server("/original/" + BODY)[1] == RAW
@@ -215,6 +216,8 @@ def test_other_sites_and_wrong_files_are_refused(server):
     assert server("/original/actor-shader")[1] == RAW  # Only for the 3D view of the page:
     shader = write_zip({"name": "a", "platform": "android", "objects": [{"name": "actor-shader"}], "note": {}}, lambda name: RAW)
     assert server("/add", shader, OWN)[1]["error"] == "mod_object_unsupported"
+    assert server("/original/" + REST)[1] == RAW and server("/original/mot_live_chr_ktn_sun-001_in")[0] == 400  # So are the motions.
+    assert server("/add", write_zip({"name": "a", "platform": "android", "objects": [{"name": REST}], "note": {}}, lambda name: RAW), OWN)[1]["error"] == "mod_object_unsupported"
     assert server("/original/mst_quest")[0] == 400 and server("/nothing")[0] == 404 and server("/app/../mods.py")[0] == 404
     assert server("/share", b"text", OWN)[0] == 400
     picture = b"\x89PNG\r\n\x1a\n123"
