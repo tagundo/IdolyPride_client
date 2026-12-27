@@ -1416,13 +1416,24 @@ class ActualRun:
         cells = [b for b in buttons if PANORAMA_SONG_CELL in b["path"] and b["bounds"][2] > b["bounds"][0]]
         # A long name ends in an ellipsis and a control character.
         short = lambda label: re.sub(r"[…\x00-\x1f]+$", "", label)
-        found = [b for b in cells if short(b["label"]) and wanted.startswith(short(b["label"]))]
+        width = lambda b: b["bounds"][2] - b["bounds"][0]
+        wide = [b for b in cells if width(b) >= 10]  # Less of a cover than that shows at the edge.
+        found = [b for b in wide if short(b["label"]) and wanted.startswith(short(b["label"]))]
         if found:
             touch(found[0], "qa_mv_panorama_song", {"label": found[0]["label"]})
-        elif cells:
-            need(state["songs"] < 24, "panorama_song_not_in_list")
-            self.unity_list_swipe(snap, cells, 1 if state["songs"] < 12 else -1)
-            state.update(songs=state["songs"] + 1, at=time.monotonic())
+        elif wide:
+            need(state["songs"] < 40, "panorama_song_not_in_list")
+            # A swipe of the slow guest is a flick that passes the same songs over again and again (run 52019461900),
+            # so touch the outermost cover beside the large one in the middle: it comes to the middle.
+            middle = max(wide, key=width)
+            older = max(wide, key=lambda b: b["bounds"][0])
+            newer = min(wide, key=lambda b: b["bounds"][0])
+            if older is middle:
+                state["newer"] = True
+            aside = newer if state.get("newer") else older
+            need(aside is not middle, "panorama_song_not_in_list")
+            if touch(aside, "qa_mv_panorama_song_aside", {"label": aside["label"]}):
+                state["songs"] += 1
         return False
 
     def open_panorama(self, same=False):
