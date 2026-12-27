@@ -60,6 +60,7 @@ bool reenter_verify=false,reenter_release=false,require_natural_receipt=false;
 uint64_t fake_milliseconds=1000;
 uint64_t milliseconds(){return fake_milliseconds;}
 void retire();
+bool pixels_quiet(){return true;}void pixels_free(){} // Lent pictures belong to the fresh boundary alone.
 bool finish_file_exists=false,audio_retired=true,bundle_retired=true;
 bool world_owned=true,prepare_wait=false,grant_fail=false,inject_f8_on_accept=false;
 bool cancel_on_append=false,pause_on_append=false;

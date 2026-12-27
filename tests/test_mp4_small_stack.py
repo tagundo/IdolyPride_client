@@ -79,6 +79,7 @@ RUNTIME_DRIVER = r'''
 namespace runtime=idoly_mp4_runtime;
 extern "C" IDMP4EncoderHandle IDMP4EncoderCreate(const IDMP4EncoderConfig*,char*,size_t){assert(false);return nullptr;}
 extern "C" int IDMP4EncoderAppendFrame(IDMP4EncoderHandle,const uint8_t*,size_t,uint64_t){assert(false);return -1;}
+extern "C" int IDMP4EncoderLendFrame(IDMP4EncoderHandle,const uint8_t*,size_t,uint32_t,uint64_t,IDMP4FrameRelease,void*){assert(false);return -1;}
 extern "C" int IDMP4EncoderPoll(IDMP4EncoderHandle,IDMP4EncoderStatus*){assert(false);return -1;}
 extern "C" int IDMP4EncoderFinish(IDMP4EncoderHandle){assert(false);return -1;}
 extern "C" void IDMP4EncoderCancel(IDMP4EncoderHandle){assert(false);}

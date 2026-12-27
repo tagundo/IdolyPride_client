@@ -38,11 +38,20 @@ static uint8_t IDMVsRGBTo709(uint8_t value) {
     return (uint8_t)lround(fmax(0.0, fmin(1.0, output)) * 255.0);
 }
 
+// Either a copy of a picture or one that the game lends. A lent one goes back
+// when the last reference to this object does: after its conversion, or when a
+// cancelled or failed export drops its queue.
 @interface IDMVQueuedFrame : NSObject
 @property(nonatomic, strong) NSData *rgba;
 @property(nonatomic) uint64_t index;
+@property(nonatomic) const uint8_t *pixels;
+@property(nonatomic) size_t rowBytes;
+@property(nonatomic) BOOL bottomUp;
+@property(nonatomic) IDMP4FrameRelease giveBack;
+@property(nonatomic) void *context;
 @end
 @implementation IDMVQueuedFrame
+- (void)dealloc { if (_giveBack) _giveBack(_context, _index); }
 @end
 
 @interface IDMVEncoder : NSObject {
@@ -66,6 +75,8 @@ static uint8_t IDMVsRGBTo709(uint8_t value) {
 }
 - (instancetype)initWithConfig:(const IDMP4EncoderConfig *)config error:(char *)error capacity:(size_t)capacity;
 - (int)append:(const uint8_t *)rgba rowBytes:(size_t)rowBytes index:(uint64_t)index;
+- (int)lend:(const uint8_t *)rgba rowBytes:(size_t)rowBytes flags:(uint32_t)flags index:(uint64_t)index
+    release:(IDMP4FrameRelease)release context:(void *)context;
 - (int)poll:(IDMP4EncoderStatus *)status;
 - (int)finish;
 - (void)cancel;
@@ -285,17 +296,25 @@ static uint8_t IDMVsRGBTo709(uint8_t value) {
         CVPixelBufferUnlockBaseAddress(pixel, 0); CFRelease(pixel);
         [self stopWithPhase:IDMP4_FAILED code:"pixel_buffer_layout_invalid"]; return NO;
     }
-    const uint8_t *source = (const uint8_t *)frame.rgba.bytes;
-    for (uint32_t y = 0; y < _config.height; ++y) {
-        uint8_t *row = destination + y * stride;
-        const uint8_t *input = source + (size_t)y * _config.width * 4;
-        for (uint32_t x = 0; x < _config.width; ++x) {
-            row[x*4] = _transfer[input[x*4+2]];
-            row[x*4+1] = _transfer[input[x*4+1]];
-            row[x*4+2] = _transfer[input[x*4]];
-            row[x*4+3] = 255;
+    const uint8_t *source = frame.pixels;
+    const size_t sourceRow = frame.rowBytes;
+    const BOOL bottomUp = frame.bottomUp;
+    const uint32_t width = _config.width, height = _config.height;
+    const uint8_t *transfer = _transfer;
+    const size_t bands = (size_t)width * height >= 2000000 ? 4 : 1;
+    // Rows are independent. dispatch_apply returns after the last band.
+    dispatch_apply(bands, DISPATCH_APPLY_AUTO, ^(size_t band) {
+        for (uint32_t y = (uint32_t)(height * band / bands); y < (uint32_t)(height * (band + 1) / bands); ++y) {
+            uint8_t *row = destination + y * stride;
+            const uint8_t *input = source + (size_t)(bottomUp ? height - 1 - y : y) * sourceRow;
+            for (uint32_t x = 0; x < width; ++x) {
+                row[x*4] = transfer[input[x*4+2]];
+                row[x*4+1] = transfer[input[x*4+1]];
+                row[x*4+2] = transfer[input[x*4]];
+                row[x*4+3] = 255;
+            }
         }
-    }
+    });
     CVBufferSetAttachment(pixel, kCVImageBufferColorPrimariesKey,
         kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
     CVBufferSetAttachment(pixel, kCVImageBufferTransferFunctionKey,
@@ -478,6 +497,30 @@ static uint8_t IDMVsRGBTo709(uint8_t value) {
         memcpy(copy + (size_t)row * _config.width * 4, rgba + row * rowBytes, (size_t)_config.width * 4);
     IDMVQueuedFrame *frame = [[IDMVQueuedFrame alloc] init];
     frame.rgba = [NSData dataWithBytesNoCopy:copy length:_frameBytes freeWhenDone:YES]; frame.index = index;
+    frame.pixels = copy; frame.rowBytes = (size_t)_config.width * 4;
+    [_frames addObject:frame]; ++_status.submitted_frames; _status.queued_frames = (uint32_t)_frames.count;
+    [_lock unlock];
+    return IDMP4_ACCEPTED;
+}
+
+- (int)lend:(const uint8_t *)rgba rowBytes:(size_t)rowBytes flags:(uint32_t)flags index:(uint64_t)index
+    release:(IDMP4FrameRelease)release context:(void *)context {
+    if (!rgba || !release || flags > IDMP4_ROWS_BOTTOM_UP || rowBytes < (size_t)_config.width * 4
+            || rowBytes > SIZE_MAX / _config.height) return IDMP4_ERROR;
+    IDMVQueuedFrame *frame = [[IDMVQueuedFrame alloc] init];
+    if (!frame) return IDMP4_ERROR;
+    frame.index = index; frame.pixels = rgba; frame.rowBytes = rowBytes;
+    frame.bottomUp = (flags & IDMP4_ROWS_BOTTOM_UP) != 0;
+    [_lock lock];
+    if (_cancelRequested || _finishRequested || IDMVTerminal(_status.phase)
+            || !IDMVContiguousIndex(index, _status.submitted_frames, _config.video_frame_count)) {
+        [_lock unlock]; return IDMP4_ERROR;
+    }
+    if (_status.phase == IDMP4_STARTING || _frames.count == IDMVMaximumPendingFrames) {
+        [_lock unlock]; return IDMP4_RETRY;
+    }
+    // Only an accepted frame gives the picture back.
+    frame.context = context; frame.giveBack = release;
     [_frames addObject:frame]; ++_status.submitted_frames; _status.queued_frames = (uint32_t)_frames.count;
     [_lock unlock];
     return IDMP4_ACCEPTED;
@@ -520,6 +563,14 @@ __attribute__((visibility("default")))
 int IDMP4EncoderAppendFrame(IDMP4EncoderHandle handle, const uint8_t *rgba, size_t rowBytes, uint64_t index) {
     if (!handle) return IDMP4_ERROR;
     @autoreleasepool { return [(__bridge IDMVEncoder *)handle append:rgba rowBytes:rowBytes index:index]; }
+}
+__attribute__((visibility("default")))
+int IDMP4EncoderLendFrame(IDMP4EncoderHandle handle, const uint8_t *rgba, size_t rowBytes, uint32_t flags,
+        uint64_t index, IDMP4FrameRelease release, void *context) {
+    if (!handle) return IDMP4_ERROR;
+    @autoreleasepool {
+        return [(__bridge IDMVEncoder *)handle lend:rgba rowBytes:rowBytes flags:flags index:index release:release context:context];
+    }
 }
 __attribute__((visibility("default")))
 int IDMP4EncoderPoll(IDMP4EncoderHandle handle, IDMP4EncoderStatus *status) {

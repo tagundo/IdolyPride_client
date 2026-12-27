@@ -141,6 +141,8 @@ ROUTER_LEAVES = ROUTER_FIXTURE.split("void pump(){", 1)[0]
 
 FRESH_DRIVER = r'''
 #include <sys/wait.h>
+#include <thread>
+#include <algorithm>
 namespace rtcore=idoly_mp4_runtime;
 struct ClockManager{alignas(8) unsigned char bytes[0x200]{};}clock_manager;
 double native_wall=1000.;unsigned kernel_calls=0,readpixels_calls=0,pass_calls=0,finish_waits=0;
@@ -254,8 +256,10 @@ Result fresh_prepare_finish(void*){
  if(prepare_finish_waits){assert(rtcore::native_clock_scope().active()&&rtcore::native_clock_scope().held()&&rtcore::game.fresh());--prepare_finish_waits;++prepare_finish_wait_count;return Result::waiting;}
  return Result::ok;
 }
+unsigned gpu_waiting();extern bool gpu_silent;
 Result fresh_finish(void*){
  assert(!rtcore::native_clock_scope().active());
+ assert(!gpu_waiting()||gpu_silent||scenario=="gpu_never_answers"); // The scene ends after the GPU is done with its images.
  if(scenario.find("save_origin")!=std::string::npos){
   ++save_cleanup_calls;assert(!opened&&!closed&&!host_started&&!grant_calls&&!readpixels_calls);
   custom=false;shader=4;bgm_volume=voice_volume=1;partial_origin_state=false;
@@ -286,13 +290,46 @@ void fresh_readpixels(void*p,const Rect*r,int32_t x,int32_t y,bool mip,Method*m)
  if(scenario=="throw_readpixels"&&rtcore::job.auto_started)throw std::runtime_error("modeled ReadPixels original");
  readpixels(p,r,x,y,mip,m);
 }
+// The engine's asynchronous readback: it takes the image when it is asked, and
+// its own update writes the buffer some loops later.
+struct GpuRequest{uint8_t*buffer=nullptr;std::vector<uint8_t>image;unsigned age=0;bool done=false,error=false;unsigned drawn=0;};
+std::string observed_diagnostics;
+std::vector<GpuRequest*>gpu_requests;unsigned gpu_asked=0,gpu_most=0,lent_calls=0,lent_refused=0,lent_most=0;bool gpu_silent=false;
+bool gpu(){return scenario.rfind("gpu_",0)==0;}
+unsigned gpu_waiting(){unsigned n=0;for(auto*r:gpu_requests)n+=!r->done;return n;}
+bool gpu_flat(uint8_t frame){return scenario=="gpu_black_first"&&(!rtcore::job.auto_started||frame<2);}
+void gpu_image(std::vector<uint8_t>&bytes,uint8_t frame){ // The lowest row first, as the texture holds it.
+ for(size_t at=0;at<bytes.size();at+=4){bytes[at]=uint8_t(20+frame*3);bytes[at+1]=uint8_t(90+frame);bytes[at+2]=gpu_flat(frame)?0:uint8_t(at/(size_t(capture_width)*4));bytes[at+3]=uint8_t(at);}
+}
+bool gpu_supported(Method*){return gpu()&&scenario!="gpu_unavailable";}
+void gpu_request(void*texture,int32_t mip,int32_t format,void*target,void*result,Method*){
+ assert(texture&&mip==0&&format==4);auto&where=*static_cast<idoly_mp4_game::PixelTarget*>(target);auto&read=*static_cast<idoly_mp4_game::PixelRead*>(result);
+ const size_t bytes=size_t(capture_width)*capture_height*4;assert(where.buffer&&where.bytes==int64_t(bytes)&&!read.pointer);
+ auto*r=new GpuRequest;r->buffer=static_cast<uint8_t*>(where.buffer);r->image.resize(bytes);gpu_image(r->image,uint8_t(rtcore::job.frame));++gpu_asked;
+ if(scenario=="gpu_differs")r->image[bytes-2]^=1;
+ if(scenario=="gpu_top_row_first")for(int32_t y=0;y<capture_height/2;++y)std::swap_ranges(&r->image[size_t(y)*capture_width*4],&r->image[size_t(y+1)*capture_width*4],&r->image[size_t(capture_height-1-y)*capture_width*4]);
+ r->error=scenario=="gpu_fails"&&gpu_asked==4;r->drawn=pass_calls;
+ gpu_requests.push_back(r);gpu_most=std::max(gpu_most,gpu_waiting());read.pointer=r;read.version=int32_t(gpu_asked);
+}
+bool gpu_done(void*read,Method*){auto*r=static_cast<GpuRequest*>(static_cast<idoly_mp4_game::PixelRead*>(read)->pointer);assert(r);return r->done;}
+bool gpu_error(void*read,Method*){auto*r=static_cast<GpuRequest*>(static_cast<idoly_mp4_game::PixelRead*>(read)->pointer);assert(r&&r->done);return r->error;}
+void gpu_update(){
+ for(auto*r:gpu_requests)if(!r->done&&++r->age>=2&&scenario!="gpu_never_answers"&&!gpu_silent&&(scenario!="gpu_cancel"||r->age>=6)){
+  bool ours=false;for(auto&slot:rtcore::pixel_slots)ours|=slot.pixels==r->buffer;assert(ours); // Never into bytes that were given back.
+  // A driver that copies too late: another picture has been drawn into the texture meanwhile.
+  if(scenario=="gpu_overtaken"&&pass_calls!=r->drawn)gpu_image(r->image,uint8_t(pass_calls-2));
+  if(!r->error)std::memcpy(r->buffer,r->image.data(),r->image.size());
+  r->done=true;}
+}
 void*fresh_pixels(void*,Method*){
  auto*array=make("byte[]");array->array_kind=3;array->bytes.resize(size_t(capture_width)*capture_height*4);
  const uint8_t frame=uint8_t(rtcore::job.frame);
+ if(gpu()){gpu_image(array->bytes,frame);return ptr(array);}
  for(size_t at=0;at<array->bytes.size();at+=4){array->bytes[at]=uint8_t(20+frame*3);array->bytes[at+1]=uint8_t(90+frame);array->bytes[at+2]=170;array->bytes[at+3]=255;}
  return ptr(array);
 }
-struct HostEncoder{IDMP4EncoderConfig config{};std::string pcm,partial,final,raw;FILE*file=nullptr;uint64_t frames=0;uint32_t phase=IDMP4_ENCODING;bool retry=true;std::vector<uint8_t>pending;};
+struct HeldPicture{const uint8_t*pixels;uint64_t index;IDMP4FrameRelease release;void*context;std::vector<uint8_t>seen;unsigned age=0;};
+struct HostEncoder{std::vector<HeldPicture>held;IDMP4EncoderConfig config{};std::string pcm,partial,final,raw;FILE*file=nullptr;uint64_t frames=0;uint32_t phase=IDMP4_ENCODING;bool retry=true;std::vector<uint8_t>pending;};
 extern "C" IDMP4EncoderHandle IDMP4EncoderCreate(const IDMP4EncoderConfig*c,char*,size_t){
  assert(c&&c->width==16&&c->height==16&&c->fps_num==unsigned(fps)&&c->video_frame_count);
  auto*encoder=new HostEncoder;encoder->config=*c;encoder->pcm=c->pcm_f32_path;encoder->partial=c->partial_path;encoder->final=c->final_path;encoder->raw=encoder->final+".rgba";
@@ -311,6 +348,27 @@ extern "C" int IDMP4EncoderAppendFrame(IDMP4EncoderHandle value,const uint8_t*pi
  assert(encoder->pending.size()==bytes&&!std::memcmp(encoder->pending.data(),pixels,bytes));
  assert(fwrite(pixels,1,bytes,encoder->file)==bytes);encoder->pending.clear();encoder->retry=true;++encoder->frames;return IDMP4_ACCEPTED;
 }
+// Lent pictures: three at most, each given back two loops later by another thread and until then unchanged.
+HostEncoder*lending=nullptr;
+void encoder_turn(){
+ if(!lending)return;
+ for(auto&h:lending->held)++h.age;
+ while(!lending->held.empty()&&lending->held.front().age>=(scenario=="gpu_slow_encoder"?6u:2u)){
+  HeldPicture h=lending->held.front();lending->held.erase(lending->held.begin());
+  assert(!std::memcmp(h.pixels,h.seen.data(),h.seen.size()));
+  std::thread worker([&]{h.release(h.context,h.index);});worker.join();
+ }
+}
+extern "C" int IDMP4EncoderLendFrame(IDMP4EncoderHandle value,const uint8_t*pixels,size_t row,uint32_t flags,uint64_t index,IDMP4FrameRelease release,void*context){
+ auto*encoder=static_cast<HostEncoder*>(value);assert(gpu()&&index==encoder->frames&&row==64&&release&&context);
+ assert(flags==(scenario=="gpu_top_row_first"?0u:unsigned(IDMP4_ROWS_BOTTOM_UP)));
+ if(encoder->held.size()==(scenario=="gpu_slow_encoder"?1u:3u)){++lent_refused;return IDMP4_RETRY;}
+ lending=encoder;const size_t bytes=row*encoder->config.height;std::vector<uint8_t>top(bytes);
+ for(uint32_t y=0;y<encoder->config.height;++y)std::memcpy(&top[y*row],pixels+(flags?encoder->config.height-1-y:y)*row,row);
+ for(size_t at=0;at<bytes;at+=4)assert(top[at]==uint8_t(20+index*3)&&top[at+1]==uint8_t(90+index)&&top[at+2]==uint8_t(encoder->config.height-1-at/row));
+ encoder->held.push_back({pixels,index,release,context,std::vector<uint8_t>(pixels,pixels+bytes)});lent_most=std::max(lent_most,unsigned(encoder->held.size()));
+ assert(fwrite(top.data(),1,bytes,encoder->file)==bytes);++encoder->frames;++lent_calls;return IDMP4_ACCEPTED;
+}
 extern "C" int IDMP4EncoderPoll(IDMP4EncoderHandle value,IDMP4EncoderStatus*s){auto*e=static_cast<HostEncoder*>(value);s->phase=e->phase;s->submitted_frames=s->encoded_frames=e->frames;s->audio_frames=e->config.audio_sample_frames;return IDMP4_ACCEPTED;}
 extern "C" int IDMP4EncoderFinish(IDMP4EncoderHandle value){
  auto*e=static_cast<HostEncoder*>(value);assert(e->frames==e->config.video_frame_count);assert(fclose(e->file)==0);e->file=nullptr;
@@ -323,7 +381,7 @@ extern "C" int IDMP4EncoderFinish(IDMP4EncoderHandle value){
  assert(rename(e->partial.c_str(),e->final.c_str())==0);e->phase=IDMP4_COMPLETED;++encoder_finishes;return IDMP4_ACCEPTED;
 }
 extern "C" void IDMP4EncoderCancel(IDMP4EncoderHandle value){auto*e=static_cast<HostEncoder*>(value);if(e->file){fclose(e->file);e->file=nullptr;}e->phase=IDMP4_CANCELLED;unlink(e->partial.c_str());++encoder_cancels;}
-extern "C" int IDMP4EncoderDestroy(IDMP4EncoderHandle value){auto*e=static_cast<HostEncoder*>(value);assert(!e->file);delete e;return IDMP4_ACCEPTED;}
+extern "C" int IDMP4EncoderDestroy(IDMP4EncoderHandle value){auto*e=static_cast<HostEncoder*>(value);assert(!e->file);if(!e->held.empty())return IDMP4_RETRY;lending=nullptr;delete e;return IDMP4_ACCEPTED;}
 void emit_capture(){
  assert(clock_game==&rtcore::game);uint8_t scratch[1024]{};size_t bytes=0;int32_t width=0,height=0;
  assert(rtcore::game.readback_rgba(scratch,sizeof scratch,bytes,width,height)==Result::waiting);
@@ -355,6 +413,7 @@ void fresh_original_render(Mp4RenderContext,void*selected_camera,Method*){
  if(rtcore::job.capture_requested)emit_capture();
 }
 void pump_fresh(){
+ struct EngineUpdate{~EngineUpdate(){gpu_update();encoder_turn();}}engine_update; // Later in the loop than the clock.
  if(close_ticks)--close_ticks;
  if(open_ticks&&!--open_ticks){
   void*param=opening_param;opening_param=nullptr;select_param(param);time_value=0;
@@ -395,12 +454,13 @@ void pump_fresh(){
 int main(int argc,char**argv){
  assert(argc==7);scenario=argv[5];fps=std::atoi(argv[6]);sample_rate=48000;selected_duration=.1001;output_root=argv[4];
  if(scenario=="render_wait")prewarm_render_waits=tick_render_waits=3;
+ if(gpu()&&scenario!="gpu_eight")rtcore::pixel_proofs_needed=scenario=="gpu_while_drawing"||scenario=="gpu_overtaken"?4:1;
  if(scenario=="prepare_finish_wait")prepare_finish_waits=3;
  router_scene=make("SceneSystem");router_home=make("HomeScreen");router_state=make("LiveState");
  connect_scene();Api selected=api();selected.director_get_duration=fresh_duration;selected.audio_clip_samples=session_samples;selected.audio_clip_frequency=session_rate;
  selected.timeline_get_tracks=session_tracks;selected.track_get_clips=session_clips;selected.bundle_load_file_async=session_load_bundle;selected.audio_clip_get_data=session_get_data;selected.bundle_unload=session_unload;
  selected.automatic_playback.director_play=ordinary_play_or_resume;selected.automatic_playback.director_resume=ordinary_play_or_resume;
- selected.texture2d_read_pixels_injected=fresh_readpixels;selected.texture2d_raw_data=fresh_pixels;selected.source_geometry=fresh_source_geometry;
+ selected.texture2d_read_pixels_injected=fresh_readpixels;selected.texture2d_raw_data=fresh_pixels;selected.supports_async_readback=gpu_supported;selected.readback_texture_injected=gpu_request;selected.readback_done=gpu_done;selected.readback_error=gpu_error;selected.source_geometry=fresh_source_geometry;
  rtcore::install_game_api(selected,Layout{});mp4_api=selected;clock_game=&rtcore::game;setup_clock();
  rtcore::install_queue_api(replay_api(),graphics_snapshot,graphics_apply,idoly_mp4_game::android_original_sha256,graphics_revision);
  assert(restoration_replay.set_api(replay_api()));select_param(make_selection("A"));time_value=.037;
@@ -480,6 +540,10 @@ int main(int argc,char**argv){
    if(scenario=="mixer_gain_changed"){mixer_changed=true;interrupted=true;}
    if(scenario=="hold_wait_renewed"&&renewal_stage==0){hold_waits=1;renewal_stage=1;}
   }
+  if(!interrupted&&scenario=="gpu_cancel"&&gpu_asked>3){assert(gpu_waiting()>1);IDMP4SessionCancel();interrupted=true;}
+  if(!interrupted&&scenario=="gpu_goes_silent"&&gpu_asked>3){gpu_silent=interrupted=true;IDMP4SessionCancel();}
+  if(gpu_silent&&rtcore::pixels_drain_since)rtcore::pixels_drain_since=rtcore::milliseconds()-5000;
+  if(scenario=="gpu_never_answers"&&rtcore::pixel_slots[0].state.load(std::memory_order_acquire)==rtcore::PixelSlot::asked)rtcore::pixel_slots[0].since-=3000000;
   if(scenario=="hold_wait_renewed"&&renewal_stage==3&&grant_calls>=healthy_grants+2){
    hold_waits=1;second_wait_started=rtcore::milliseconds();renewal_stage=4;
   }
@@ -504,10 +568,13 @@ int main(int argc,char**argv){
  char status[2048]{};assert(rtcore::status(status,sizeof status));
  // The pending cleanup join is appended to the separate diagnostics ABI.
  {char diag[16384]{};const size_t dn=rtcore::diagnostics(diag,sizeof diag);assert(dn&&dn==strlen(diag)&&diag[dn-1]=='}');
-  assert(strstr(diag,"\"session_progress\":{\"job_stage\":\"idle\",\"cleanup_stage\":\"none\",\"cleanup_wait_ms\":0,\"boundary_entries\":"));}
+  assert(strstr(diag,"\"session_progress\":{\"job_stage\":\"idle\",\"cleanup_stage\":\"none\",\"cleanup_wait_ms\":0,\"boundary_entries\":"));
+  observed_diagnostics=diag;}
+ for(auto&slot:rtcore::pixel_slots)assert(!slot.pixels&&slot.state.load(std::memory_order_acquire)==rtcore::PixelSlot::empty);
  assert(save_calls==1&&opened==2&&closed==2&&restored&&!host_acquired&&!rtcore::native_clock_scope().active());
  assert(time_value==saved_source_time&&mode==saved_mode&&!custom&&bgm_volume==1&&voice_volume==1);
- if(scenario=="cancel"||scenario=="throw_readpixels"||scenario=="source_gain_changed"||scenario=="mixer_gain_changed")assert(encoder_cancels==1&&!encoder_finishes);
+ if(scenario=="cancel"||scenario=="throw_readpixels"||scenario=="source_gain_changed"||scenario=="mixer_gain_changed"||scenario=="gpu_cancel"||scenario=="gpu_goes_silent"||scenario=="gpu_fails")assert(encoder_cancels==1&&!encoder_finishes);
+ else if(lent_calls)assert(encoder_finishes==1&&lent_calls+backpressure_calls==rtcore::job.status.total_frames);
  else assert(encoder_finishes==1&&backpressure_calls==rtcore::job.status.total_frames);
  assert(isolated_draws==shader_rebases&&isolated_draws==render_calls+1);
  if(scenario=="prepare_finish_wait")assert(prepare_finish_wait_count==3);
@@ -516,7 +583,7 @@ int main(int argc,char**argv){
   assert(!rtcore::fresh_factory_request_scope(&request)&&!request.serial&&!request.identity&&!request.player);
  }
  if(scenario=="hold_wait_renewed")assert(renewal_stage==6&&renewed_wait_checks==2);
- std::printf("{\"session\":%s,\"opened\":%d,\"closed\":%d,\"readpixels\":%u,\"passes\":%u,\"ticks\":%u,\"renders\":%u,\"retries\":%u,\"finish_waits\":%u,\"render_waits\":%u,\"loops\":%u,\"draw_calls\":%u,\"same_loop_draws\":%u,\"scene_restored\":%s,\"media_finalized\":%s}\n",status,opened,closed,readpixels_calls,pass_calls,grant_calls,render_calls,backpressure_calls,finish_waits,render_wait_count,rendering_loops,draw_calls,unsigned(rtcore::job.fresh_same_loop_draws),rtcore::job.scene_restored?"true":"false",rtcore::job.media_finalized?"true":"false");
+ std::printf("{\"session\":%s,\"opened\":%d,\"closed\":%d,\"readpixels\":%u,\"passes\":%u,\"ticks\":%u,\"renders\":%u,\"retries\":%u,\"finish_waits\":%u,\"render_waits\":%u,\"loops\":%u,\"draw_calls\":%u,\"same_loop_draws\":%u,\"scene_restored\":%s,\"media_finalized\":%s,\"asked\":%u,\"asked_most\":%u,\"lent\":%u,\"lent_refused\":%u,\"lent_most\":%u,\"diagnostics\":%s}\n",status,opened,closed,readpixels_calls,pass_calls,grant_calls,render_calls,backpressure_calls,finish_waits,render_wait_count,rendering_loops,draw_calls,unsigned(rtcore::job.fresh_same_loop_draws),rtcore::job.scene_restored?"true":"false",rtcore::job.media_finalized?"true":"false",gpu_asked,gpu_most,lent_calls,lent_refused,lent_most,observed_diagnostics.c_str());
  rtcore::queue_replay().reset();rtcore::selection.reset();rtcore::game.reset_observations();rtcore::close_configuration(rtcore::configured);assert(handles.empty());
 }
 '''
@@ -644,6 +711,56 @@ def test_shipping_fresh_runtime_waits_or_retires_real_partial_capture(run_fresh,
     else:
         assert status["phase"] == "failed" and status["frames"] == 0
         assert status["error_code"] == "fresh_original_callback_exception"
+
+
+@pytest.mark.parametrize("fps, scenario", [(30, "gpu_lent"), (60, "gpu_lent"), (120, "gpu_lent"), (120, "gpu_top_row_first"), (120, "gpu_slow_encoder")])
+def test_the_game_goes_on_while_the_gpu_writes_and_the_encoder_borrows(run_fresh, fps, scenario):
+    # The fixture's engine answers two loops later, and its encoder keeps each picture for two (or six) more.
+    observed, before = run_fresh(scenario, fps=fps), run_fresh("normal", fps=fps)
+    status, timing = observed["session"], observed["diagnostics"]["session_progress"]["timing"]
+    frames = status["total_frames"]
+    assert status["phase"] == "completed" and status["frames"] == frames == before["session"]["frames"]
+    # Only the image before the first tick is waited for; it proves that both ways give the same bytes.
+    assert observed["readpixels"] == 1 and observed["passes"] == frames + 1 and observed["asked"] == frames + 1
+    assert observed["lent"] == frames and observed["retries"] == 0
+    assert observed["ticks"] == observed["renders"] == before["ticks"]
+    assert timing["route"] == "lent" and timing["pictures"] == frames and timing["loops"] == observed["loops"] + 1
+    assert timing["reason"] == ("same_bytes_from_top_row" if scenario == "gpu_top_row_first" else "same_bytes_from_bottom_row")
+    if scenario == "gpu_slow_encoder":
+        assert observed["lent_most"] == 1 and observed["lent_refused"] and timing["encoder_waits"]
+    else:
+        # One loop a tick, and two more until the encoder has the last picture.
+        assert observed["loops"] == observed["ticks"] + 2 and not timing["encoder_waits"]
+
+
+@pytest.mark.parametrize("scenario, copied, event", [
+    ("gpu_unavailable", None, "async_readback_unavailable"), ("gpu_differs", None, "async_readback_differs"),
+    ("gpu_never_answers", None, "async_readback_timeout"), ("gpu_black_first", 4, "same_bytes_from_bottom_row"),
+    # One image proves it while the game stands still, the others while it draws the next ones into the same texture.
+    ("gpu_while_drawing", 4, "same_bytes_from_bottom_row"), ("gpu_eight", 8, "same_bytes_from_bottom_row"),
+    ("gpu_overtaken", None, "async_readback_overtaken")])
+def test_pictures_are_copied_as_before_until_both_ways_agree(run_fresh, scenario, copied, event):
+    observed = run_fresh(scenario, fps=120)
+    status, timing = observed["session"], observed["diagnostics"]["session_progress"]["timing"]
+    frames = status["total_frames"]
+    assert status["phase"] == "completed" and status["frames"] == frames
+    assert observed["readpixels"] == (copied or frames + 1) and observed["passes"] == frames + 1
+    assert observed["retries"] == observed["readpixels"] - 1 and observed["lent"] == frames - observed["retries"]
+    assert timing["reason"] == event and timing["route"] == ("lent" if copied else "copied")
+
+
+@pytest.mark.parametrize("scenario", ["gpu_cancel", "gpu_goes_silent", "gpu_fails"])
+def test_an_export_that_ends_early_waits_for_the_gpu_before_it_lets_go(run_fresh, scenario):
+    observed = run_fresh(scenario, fps=120)
+    status = observed["session"]
+    assert observed["opened"] == observed["closed"] == 2 and observed["scene_restored"]
+    assert status["frames"] < status["total_frames"] and not list(observed["exports"].glob("*.mp4"))
+    if scenario == "gpu_fails":
+        assert status["phase"] == "failed" and status["error_code"] == "async_readback_failed"
+    else:
+        assert status["phase"] == "cancelled"
+    events = [event["code"] for event in observed["diagnostics"]["export_trace"]["events"]]
+    assert ("async_readback_abandoned" in events) == (scenario == "gpu_goes_silent")
 
 
 def test_shipping_fresh_mixer_gain_scales_actual_pcm_before_codec(run_fresh):
