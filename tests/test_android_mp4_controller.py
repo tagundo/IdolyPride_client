@@ -459,7 +459,7 @@ public class DiagnosticsHarness {
    .put("loops",5190L).put("pictures",5180L).put("render_ms",90000L).put("gpu_ms",-4L).put("path","/private/x")));
   JSONObject timing=diagnostics().optJSONObject("timing");
   need(timing.map.get("route").equals("lent")&&timing.map.get("reason").equals("same_bytes_from_bottom_row")&&timing.map.get("loops").equals(5190L)&&timing.map.get("pictures").equals(5180L)
-   &&timing.map.get("render_ms").equals(90000L)&&timing.map.get("gpu_ms").equals(0L)&&timing.map.get("encoder_waits").equals(0L)&&timing.length()==12,"where the time went, in bounded scalars only");
+   &&timing.map.get("render_ms").equals(90000L)&&timing.map.get("gpu_ms").equals(0L)&&timing.map.get("encoder_waits").equals(0L)&&timing.length()==13,"where the time went, in bounded scalars only");
   progressDocument=null;need(diagnostics().optJSONObject("timing").map.get("loops").equals(5190L),"the times of the last export stay after it");
   progressDocument=new JSONObject().put("session_progress",new JSONObject().put("timing",new JSONObject().put("route","/private").put("reason","a b").put("loops",1L)));
   timing=diagnostics().optJSONObject("timing");need(timing.map.get("route").equals("unknown")&&timing.map.get("reason").equals("unknown"),"times carry codes only");

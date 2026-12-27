@@ -292,7 +292,7 @@ void fresh_readpixels(void*p,const Rect*r,int32_t x,int32_t y,bool mip,Method*m)
 }
 // The engine's asynchronous readback: it takes the image when it is asked, and
 // its own update writes the buffer some loops later.
-struct GpuRequest{uint8_t*buffer=nullptr;std::vector<uint8_t>image;unsigned age=0;bool done=false,error=false;};
+struct GpuRequest{uint8_t*buffer=nullptr;std::vector<uint8_t>image;unsigned age=0;bool done=false,error=false;unsigned drawn=0;};
 std::string observed_diagnostics;
 std::vector<GpuRequest*>gpu_requests;unsigned gpu_asked=0,gpu_most=0,lent_calls=0,lent_refused=0,lent_most=0;bool gpu_silent=false;
 bool gpu(){return scenario.rfind("gpu_",0)==0;}
@@ -308,7 +308,7 @@ void gpu_request(void*texture,int32_t mip,int32_t format,void*target,void*result
  auto*r=new GpuRequest;r->buffer=static_cast<uint8_t*>(where.buffer);r->image.resize(bytes);gpu_image(r->image,uint8_t(rtcore::job.frame));++gpu_asked;
  if(scenario=="gpu_differs")r->image[bytes-2]^=1;
  if(scenario=="gpu_top_row_first")for(int32_t y=0;y<capture_height/2;++y)std::swap_ranges(&r->image[size_t(y)*capture_width*4],&r->image[size_t(y+1)*capture_width*4],&r->image[size_t(capture_height-1-y)*capture_width*4]);
- r->error=scenario=="gpu_fails"&&gpu_asked==4;
+ r->error=scenario=="gpu_fails"&&gpu_asked==4;r->drawn=pass_calls;
  gpu_requests.push_back(r);gpu_most=std::max(gpu_most,gpu_waiting());read.pointer=r;read.version=int32_t(gpu_asked);
 }
 bool gpu_done(void*read,Method*){auto*r=static_cast<GpuRequest*>(static_cast<idoly_mp4_game::PixelRead*>(read)->pointer);assert(r);return r->done;}
@@ -316,6 +316,8 @@ bool gpu_error(void*read,Method*){auto*r=static_cast<GpuRequest*>(static_cast<id
 void gpu_update(){
  for(auto*r:gpu_requests)if(!r->done&&++r->age>=2&&scenario!="gpu_never_answers"&&!gpu_silent&&(scenario!="gpu_cancel"||r->age>=6)){
   bool ours=false;for(auto&slot:rtcore::pixel_slots)ours|=slot.pixels==r->buffer;assert(ours); // Never into bytes that were given back.
+  // A driver that copies too late: another picture has been drawn into the texture meanwhile.
+  if(scenario=="gpu_overtaken"&&pass_calls!=r->drawn)gpu_image(r->image,uint8_t(pass_calls-2));
   if(!r->error)std::memcpy(r->buffer,r->image.data(),r->image.size());
   r->done=true;}
 }
@@ -452,6 +454,7 @@ void pump_fresh(){
 int main(int argc,char**argv){
  assert(argc==7);scenario=argv[5];fps=std::atoi(argv[6]);sample_rate=48000;selected_duration=.1001;output_root=argv[4];
  if(scenario=="render_wait")prewarm_render_waits=tick_render_waits=3;
+ if(gpu()&&scenario!="gpu_eight")rtcore::pixel_proofs_needed=scenario=="gpu_while_drawing"||scenario=="gpu_overtaken"?4:1;
  if(scenario=="prepare_finish_wait")prepare_finish_waits=3;
  router_scene=make("SceneSystem");router_home=make("HomeScreen");router_state=make("LiveState");
  connect_scene();Api selected=api();selected.director_get_duration=fresh_duration;selected.audio_clip_samples=session_samples;selected.audio_clip_frequency=session_rate;
@@ -732,7 +735,10 @@ def test_the_game_goes_on_while_the_gpu_writes_and_the_encoder_borrows(run_fresh
 
 @pytest.mark.parametrize("scenario, copied, event", [
     ("gpu_unavailable", None, "async_readback_unavailable"), ("gpu_differs", None, "async_readback_differs"),
-    ("gpu_never_answers", None, "async_readback_timeout"), ("gpu_black_first", 4, "same_bytes_from_bottom_row")])
+    ("gpu_never_answers", None, "async_readback_timeout"), ("gpu_black_first", 4, "same_bytes_from_bottom_row"),
+    # One image proves it while the game stands still, the others while it draws the next ones into the same texture.
+    ("gpu_while_drawing", 4, "same_bytes_from_bottom_row"), ("gpu_eight", 8, "same_bytes_from_bottom_row"),
+    ("gpu_overtaken", None, "async_readback_overtaken")])
 def test_pictures_are_copied_as_before_until_both_ways_agree(run_fresh, scenario, copied, event):
     observed = run_fresh(scenario, fps=120)
     status, timing = observed["session"], observed["diagnostics"]["session_progress"]["timing"]

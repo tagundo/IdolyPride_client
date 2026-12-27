@@ -170,7 +170,7 @@ struct PublicStatus {
     struct Timing {
         const char*route="none";char reason[64]="none"; // Why the pictures go this way.
         uint64_t began=0,ended=0,loops=0,read_us=0,hand_over_us=0,gpu_us=0,encode_us=0;
-        uint64_t draw_waits=0,gpu_waits=0,encoder_waits=0;
+        uint64_t draw_waits=0,gpu_waits=0,encoder_waits=0,step_waits=0;
     } timing;
 };
 static pthread_mutex_t control_mutex=PTHREAD_MUTEX_INITIALIZER;
@@ -520,13 +520,14 @@ inline size_t session_progress_json(char*out,size_t capacity){
   timeline[length]=c;}
  timeline[length]=0;pthread_mutex_unlock(&control_mutex);
  const uint64_t now=milliseconds();
- const int n=snprintf(out,capacity,",\"session_progress\":{\"job_stage\":\"%s\",\"cleanup_stage\":\"%s\",\"cleanup_wait_ms\":%llu,\"boundary_entries\":%llu,\"remaining_ms\":%llu,\"timeline\":\"%s\",\"timing\":{\"route\":\"%s\",\"reason\":\"%s\",\"pictures\":%llu,\"loops\":%llu,\"render_ms\":%llu,\"read_ms\":%llu,\"hand_over_ms\":%llu,\"gpu_ms\":%llu,\"encode_ms\":%llu,\"draw_waits\":%llu,\"gpu_waits\":%llu,\"encoder_waits\":%llu}}",
+ const int n=snprintf(out,capacity,",\"session_progress\":{\"job_stage\":\"%s\",\"cleanup_stage\":\"%s\",\"cleanup_wait_ms\":%llu,\"boundary_entries\":%llu,\"remaining_ms\":%llu,\"timeline\":\"%s\",\"timing\":{\"route\":\"%s\",\"reason\":\"%s\",\"pictures\":%llu,\"loops\":%llu,\"render_ms\":%llu,\"read_ms\":%llu,\"hand_over_ms\":%llu,\"gpu_ms\":%llu,\"encode_ms\":%llu,\"draw_waits\":%llu,\"gpu_waits\":%llu,\"encoder_waits\":%llu,\"step_waits\":%llu}}",
   stage[0]?stage:"idle",cleanup[0]?cleanup:"none",static_cast<unsigned long long>(strcmp(cleanup,"none")&&since&&now>=since?now-since:0),
   static_cast<unsigned long long>(boundary),static_cast<unsigned long long>(remaining),timeline,
   spent.route,spent.reason,static_cast<unsigned long long>(pictures),static_cast<unsigned long long>(spent.loops),
   static_cast<unsigned long long>(spent.began?((spent.ended?spent.ended:now)-spent.began):0),static_cast<unsigned long long>(spent.read_us/1000),
   static_cast<unsigned long long>(spent.hand_over_us/1000),static_cast<unsigned long long>(spent.gpu_us/1000),static_cast<unsigned long long>(spent.encode_us/1000),
-  static_cast<unsigned long long>(spent.draw_waits),static_cast<unsigned long long>(spent.gpu_waits),static_cast<unsigned long long>(spent.encoder_waits));
+  static_cast<unsigned long long>(spent.draw_waits),static_cast<unsigned long long>(spent.gpu_waits),static_cast<unsigned long long>(spent.encoder_waits),
+  static_cast<unsigned long long>(spent.step_waits));
  return n>0&&static_cast<size_t>(n)<capacity?static_cast<size_t>(n):0;
 }
 [[maybe_unused]] static const bool session_progress_bound=(diagnostic_session_progress=session_progress_json,true);
@@ -1240,10 +1241,12 @@ inline void retire() {
 // GPU writes it into one of these buffers while the game computes the next
 // ticks, and the encoder's own thread reads it from there. A picture that the
 // game waits for (ReadPixels) is the way it was, and stays the way wherever the
-// two do not give the same bytes.
+// two do not give the same bytes: once while the game stands still, which also
+// tells the order of the rows, and then for some pictures of the file while the
+// game draws the next ones into the same texture.
 struct PixelSlot {
     enum State:uint8_t {empty,asked,ready,lent};
-    uint8_t*pixels=nullptr;uint64_t frame=0,since=0;idoly_mp4_game::PixelRead read{};
+    uint8_t*pixels=nullptr;uint64_t frame=0,since=0,entry=0,sum=0;idoly_mp4_game::PixelRead read{};
     std::atomic<uint8_t> state{empty};
 };
 enum class PixelRoute:uint8_t {copied,proving,lent};
@@ -1251,8 +1254,9 @@ static constexpr size_t pixel_slots_most=4,pixel_slots_bytes=size_t(128)<<20;
 static PixelSlot pixel_slots[pixel_slots_most];
 static size_t pixel_slot_count=0,pixel_slot_size=0;
 static uint32_t pixel_rows=0;
+static uint32_t pixel_proofs=0,pixel_proofs_needed=8;
 static PixelRoute pixel_route=PixelRoute::copied;
-static uint64_t pixels_drain_since=0;
+static uint64_t pixels_drain_since=0,pixels_drain_calls=0;
 static bool pixels_refused=false; // This engine gave a wrong or no answer: not again before the app restarts.
 static uint64_t pixels_encode_us=0; // Added to by the encoder's thread.
 inline void pixel_returned(void*context,uint64_t){
@@ -1269,7 +1273,7 @@ inline void pixels_decided(PixelRoute route,const char*reason){
 inline void pixels_copied(const char*reason){pixels_decided(PixelRoute::copied,reason);}
 inline void pixels_free(){
     for(auto&slot:pixel_slots){if(slot.pixels)free(slot.pixels);slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);}
-    pixel_slot_count=pixel_slot_size=0;pixel_route=PixelRoute::copied;pixels_drain_since=0;
+    pixel_slot_count=pixel_slot_size=0;pixel_route=PixelRoute::copied;pixels_drain_since=pixels_drain_calls=0;pixel_proofs=0;
 }
 // The size of the output is known and its first image drawn.
 inline void pixels_prepare(){
@@ -1296,34 +1300,58 @@ inline bool pixels_same(const uint8_t*asked,const uint8_t*copied,bool bottom_up)
     }
     return true;
 }
-// Ask the GPU for the very image that readback_rgba has just copied. One that
-// looks the same upside down, as a black one, says nothing about the order of
-// the rows: the next picture may.
+// The colours of a picture in the order of its rows from the top, as one number.
+inline uint64_t pixels_sum(const uint8_t*pixels,bool bottom_up){
+    const size_t row=size_t(job.status.width)*4,height=job.status.height;uint64_t sum=height;
+    for(size_t y=0;y<height;++y){
+        const uint8_t*p=pixels+row*(bottom_up?height-1-y:y);
+        for(size_t x=0;x<row;x+=8){uint64_t two=0;memcpy(&two,p+x,8);sum=(sum^(two&0x00ffffff00ffffffULL))*0x9e3779b97f4a7c15ULL;sum^=sum>>29;} // Widths are even.
+    }
+    return sum;
+}
+// Ask the GPU for the very image that readback_rgba has just copied. For the
+// first one, a picture that looks the same upside down, as a black one, says
+// nothing about the order of the rows: the next picture may.
 inline void pixels_ask_proof(){
-    auto&slot=pixel_slots[0];
-    if(pixel_route!=PixelRoute::proving||slot.state.load(std::memory_order_acquire)!=PixelSlot::empty
-        ||pixels_same(job.rgba,job.rgba,true))return;
+    if(pixel_route!=PixelRoute::proving)return;
+    PixelSlot*free_slot=nullptr;uint32_t asked_already=0;
+    for(size_t i=0;i<pixel_slot_count;++i){
+        if(pixel_slots[i].state.load(std::memory_order_acquire)!=PixelSlot::empty)++asked_already;else if(!free_slot)free_slot=&pixel_slots[i];}
+    if(!free_slot||pixel_proofs+asked_already>=pixel_proofs_needed)return;
+    if(!pixel_proofs&&(asked_already||pixels_same(job.rgba,job.rgba,true)))return;
+    auto&slot=*free_slot;
+    if(pixel_proofs)slot.sum=pixels_sum(job.rgba,false);
     const Result asked=game.request_pixels(slot.pixels,pixel_slot_size,slot.read,true);
     if(asked!=Result::ok){pixels_refused=true;pixels_copied(asked==Result::waiting?"async_readback_out_of_turn":game.last_error());return;}
-    slot.since=microseconds();slot.state.store(PixelSlot::asked,std::memory_order_release);
+    slot.since=microseconds();slot.entry=native_entries;slot.state.store(PixelSlot::asked,std::memory_order_release);
 }
-// Compares the two. False only while the GPU's answer is still on its way.
+// Compares what has come. False only while the game must stand still for it:
+// the first answer, which is compared with the copy itself.
 inline bool pixels_settle_proof(){
-    auto&slot=pixel_slots[0];
-    if(pixel_route!=PixelRoute::proving||slot.state.load(std::memory_order_acquire)!=PixelSlot::asked)return true;
-    const Result answer=game.poll_pixels(slot.read);
-    if(answer==Result::waiting){
-        if(microseconds()-slot.since<3000000)return false;
-        // The engine may still write there one day: these bytes stay its own.
-        slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);
-        pixels_refused=true;pixels_copied("async_readback_timeout");return true;
+    if(pixel_route!=PixelRoute::proving)return true;
+    bool outstanding=false;
+    for(size_t i=0;i<pixel_slot_count;++i){auto&slot=pixel_slots[i];
+        if(slot.state.load(std::memory_order_acquire)!=PixelSlot::asked)continue;
+        const Result answer=game.poll_pixels(slot.read);
+        if(answer==Result::waiting){
+            // A slow machine draws a few loops in that time, so count them as well.
+            if(microseconds()-slot.since<3000000||native_entries-slot.entry<60){if(!pixel_proofs)return false;outstanding=true;continue;}
+            // The engine may still write there one day: these bytes stay its own.
+            slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);
+            pixels_refused=true;pixels_copied("async_readback_timeout");return true;
+        }
+        slot.state.store(PixelSlot::empty,std::memory_order_release);
+        if(answer!=Result::ok){pixels_refused=true;pixels_copied(game.last_error());return true;}
+        if(!pixel_proofs){
+            const bool upward=pixels_same(slot.pixels,job.rgba,true);
+            if(!upward&&!pixels_same(slot.pixels,job.rgba,false)){pixels_refused=true;pixels_copied("async_readback_differs");return true;}
+            pixel_rows=upward?IDMP4_ROWS_BOTTOM_UP:0;
+        }else if(pixels_sum(slot.pixels,pixel_rows!=0)!=slot.sum){pixels_refused=true;pixels_copied("async_readback_overtaken");return true;}
+        ++pixel_proofs;
     }
-    slot.state.store(PixelSlot::empty,std::memory_order_release);
-    if(answer!=Result::ok){pixels_refused=true;pixels_copied(game.last_error());return true;}
-    const bool upward=pixels_same(slot.pixels,job.rgba,true);
-    if(!upward&&!pixels_same(slot.pixels,job.rgba,false)){pixels_refused=true;pixels_copied("async_readback_differs");return true;}
-    pixel_rows=upward?IDMP4_ROWS_BOTTOM_UP:0;
-    pixels_decided(PixelRoute::lent,upward?"same_bytes_from_bottom_row":"same_bytes_from_top_row");return true;
+    if(!outstanding&&pixel_proofs>=pixel_proofs_needed)
+        pixels_decided(PixelRoute::lent,pixel_rows?"same_bytes_from_bottom_row":"same_bytes_from_top_row");
+    return true;
 }
 inline PixelSlot*pixels_free_slot(){
     for(size_t i=0;i<pixel_slot_count;++i)if(pixel_slots[i].state.load(std::memory_order_acquire)==PixelSlot::empty)return &pixel_slots[i];
@@ -1364,12 +1392,12 @@ inline bool pixels_quiet(){
         if(game.poll_pixels(slot.read)!=Result::waiting)slot.state.store(PixelSlot::empty,std::memory_order_release);
         else waiting=true;
     }
-    if(!waiting){pixels_drain_since=0;return true;}
+    if(!waiting){pixels_drain_since=pixels_drain_calls=0;return true;}
     if(!pixels_drain_since)pixels_drain_since=milliseconds();
-    if(milliseconds()-pixels_drain_since<5000)return false;
+    if(milliseconds()-pixels_drain_since<5000||++pixels_drain_calls<60)return false;
     for(auto&slot:pixel_slots)if(slot.state.load(std::memory_order_acquire)==PixelSlot::asked){
         slot.pixels=nullptr;slot.state.store(PixelSlot::empty,std::memory_order_release);}
-    pixels_refused=true;pixels_drain_since=0;diagnostic_event("gpu_pixels","async_readback_abandoned",job.frame);return true;
+    pixels_refused=true;pixels_drain_since=pixels_drain_calls=0;diagnostic_event("gpu_pixels","async_readback_abandoned",job.frame);return true;
 }
 // END_MP4_LENT_PIXELS
 // BEGIN_MP4_NATIVE_BOUNDARY
@@ -1977,7 +2005,7 @@ inline bool native_fresh_render_boundary_impl(void*manager,double wall){
         return native_boundary_clock_tick(manager,wall);}
     const double seconds=job.schedule.tick_seconds(proposal.tick);
     const Result prepared=api.prepare_step(api.context,proposal.tick,seconds);
-    if(prepared==Result::waiting)return native_boundary_clock_tick(manager,wall);
+    if(prepared==Result::waiting){++job.status.timing.step_waits;return native_boundary_clock_tick(manager,wall);} // A stage screen's next picture.
     if(prepared!=Result::ok){terminal(fresh_scene_error("fresh_step_prepare_failed"));return native_boundary_clock_tick(manager,wall);}
     if(native_command_hold()){api.withdraw(api.context);return native_boundary_clock_tick(manager,wall);}
     const bool advanced=native_boundary_clock_tick(manager,wall,{true,proposal.tick});

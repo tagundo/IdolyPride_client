@@ -812,7 +812,7 @@ static NSDictionary *mp4SanitizeTiming(id raw) {
     if(![raw isKindOfClass:NSDictionary.class])return nil;
     NSMutableDictionary *result=[NSMutableDictionary new];
     for(NSString *key in @[@"route",@"reason"]){NSString *code=mp4DiagnosticCode(raw[key]);if(code)result[key]=code;}
-    for(NSString *key in @[@"pictures",@"loops",@"render_ms",@"read_ms",@"hand_over_ms",@"gpu_ms",@"encode_ms",@"draw_waits",@"gpu_waits",@"encoder_waits"]){
+    for(NSString *key in @[@"pictures",@"loops",@"render_ms",@"read_ms",@"hand_over_ms",@"gpu_ms",@"encode_ms",@"draw_waits",@"gpu_waits",@"encoder_waits",@"step_waits"]){
         NSNumber *value=[raw[key]isKindOfClass:NSNumber.class]?raw[key]:nil;
         if(value&&CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()&&value.doubleValue>=0&&value.doubleValue<=9007199254740991.0
             &&value.doubleValue==value.unsignedLongLongValue)result[key]=value;}

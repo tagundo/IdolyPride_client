@@ -290,7 +290,7 @@ public final class UnifiedMP4Export {
         } catch (Exception ignored) { /* Keep the bounded status already parsed. */ }
     }
     private static final String[] TIMING = {"pictures", "loops", "render_ms", "read_ms", "hand_over_ms", "gpu_ms",
-            "encode_ms", "draw_waits", "gpu_waits", "encoder_waits"};
+            "encode_ms", "draw_waits", "gpu_waits", "encoder_waits", "step_waits"};
     private static JSONObject lastTiming;
     private static long timingPersistedAt;
     /** Where the time of the current or last export went: two codes and sums, null before its first tick. */
