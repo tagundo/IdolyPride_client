@@ -63,6 +63,12 @@ def write_zip(row, read):
     return buffer.getvalue()
 
 
+def installed_rows(master_dir, table):
+    """The rows of the server's own table, with the guests of the viewing account."""
+    from .gameplay import _Catalog
+    return _Catalog(master_dir).rows(table, required=True)
+
+
 def pack_names(schema, tag_path, pack_dir, table, plain, aes_cbc=None):
     """The names of a table in the language of the game: the public tables of the server are Japanese."""
     tag = json.loads(_read(Path(tag_path), 512 * 1024).decode("utf-8"))
