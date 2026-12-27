@@ -50,10 +50,11 @@ void model_publish(uintptr_t*slot,uintptr_t replacement,int order){
  // fixture code, and all slots must already be assigned before this call.
  const auto before=original_calls;reinterpret_cast<void(*)()>(replacement)();assert(original_calls==before+1);
 }
-const void*mapped_unity_header(){return mode=="missing_image"?nullptr:image;}
+const void*mapped_unity_header(){static int looks=0;return mode=="late_image"&&++looks<=18000?nullptr:image;}
 void pause_ms(unsigned){}
 bool verify_static_image(const void*header){++verify_calls;assert(header==image);if(mode.find("_rejected")!=std::string::npos)extra_failures=expected_failures();return mode!="primary_image";}
 void set_state(const char*value){state_code=value;}
+int list_refreshes=0;void prepare_list_refresh(){assert(!ready.load());++list_refreshes;} // Hooks nothing; its own test covers it.
 void mp4_bootstrap_note(const char*stage,const char*code,bool failed=false){notes.push_back(std::string(stage)+":"+code+(failed?":failed":""));}
 void mp4_bootstrap_publish_first_failure(){++finished;}
 bool mp4_prepare_native_clock(uintptr_t value){assert(value==reinterpret_cast<uintptr_t>(image));return mode!="native_source";}
@@ -91,12 +92,12 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
  if(mode=="guest_slot")pin::guest_tile_new.slot=0;
  if(mode=="pick_slot")pin::same_idol_live_initialize.slot=0;
  install(nullptr);
- const bool refused=mode=="missing_image"||mode=="primary_image"||mode.rfind("helper_",0)==0||mode.rfind("gateway_",0)==0||mode.rfind("slot_",0)==0;
+ const bool refused=mode=="primary_image"||mode.rfind("helper_",0)==0||mode.rfind("gateway_",0)==0||mode.rfind("slot_",0)==0;
  assert(ready.load()==!refused);
  if(refused){assert(!publications&&!original_calls&&!finished&&!photo_hooks_installed.load()&&!same_idol_installed.load()&&!mp4_export_observer_install_complete.load());
   assert(!state.fps&&!state.quality&&!state.resolution&&!state.aa&&!state.shadow&&!state.expanded);
   assert(!mp4_actor_managed_installed.load()&&!shared_hooks_ready.load());
-  if(mode=="missing_image"||mode=="primary_image"){assert(!load_calls_count);assert(state_code=="unsupported");}else assert(state_code=="init_failed");return 0;}
+  if(mode=="primary_image"){assert(!load_calls_count);assert(state_code=="unsupported");}else assert(state_code=="init_failed");return 0;}
  // A broken extra costs only its own set, and everything about the MV export stays the same.
  const unsigned failed=expected_failures();assert(extra_failures==failed);
  const std::pair<pin::Entry*,unsigned>extras[]={{&pin::label_layout,1},{&pin::photo_upload,2},{&pin::photo_download_url,2},{&pin::resource_can_reach,4},
@@ -110,10 +111,11 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
   const bool wanted=!(failed&row.second);uintptr_t replacement=0;if(row.first->slot)std::memcpy(&replacement,image+row.first->slot,sizeof replacement);
   assert((replacement!=0)==wanted);published+=wanted;
  }
+ assert(list_refreshes==1);
  assert(photo_hooks_installed.load()==!(failed&2)&&same_idol_installed.load()==!(failed&8)&&guest_tiles_installed.load()==!(failed&16));
  assert(verify_calls==1&&load_calls_count==1&&all_originals()&&publications==published&&original_calls==published&&finished==1);
- assert(mp4_source_verified==(mode!="api_source"));assert(mp4_export_observer_install_complete.load()==(mode=="normal"||failed));
- assert(module_flags.at(13)==(mode=="normal"||failed));assert(state.fps&&state.quality&&state.resolution&&state.aa&&state.shadow&&state.expanded);
+ assert(mp4_source_verified==(mode!="api_source"));assert(mp4_export_observer_install_complete.load()==(mode=="normal"||mode=="late_image"||failed));
+ assert(module_flags.at(13)==(mode=="normal"||mode=="late_image"||failed));assert(state.fps&&state.quality&&state.resolution&&state.aa&&state.shadow&&state.expanded);
  assert(mp4_actor_managed_installed.load()&&mp4_actor_burst_installed.load()&&shared_hooks_ready.load());
  for(size_t i=0;i<hook_count;++i){uintptr_t replacement=0;std::memcpy(&replacement,image+entries[i]->slot,sizeof replacement);const auto before=original_calls;reinterpret_cast<void(*)()>(replacement)();assert(original_calls==before+1);}
  assert(original_calls==hook_count+published&&!notes.empty());

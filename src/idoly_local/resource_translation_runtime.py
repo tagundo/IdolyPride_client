@@ -80,6 +80,34 @@ def _state(path):
     return value
 
 
+def _write_state(path, state):
+    temporary = path.with_name("." + path.name + "." + secrets.token_hex(6))
+    try:
+        with temporary.open("xb") as target:
+            target.write(json.dumps(state, sort_keys=True, separators=(",", ":")).encode("ascii"))
+            target.flush(); os.fsync(target.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def advance_revision(state_path, revision):
+    """The next revision, for a list that changes while the server runs.
+
+    The state names no list any more. So the next start of the server gives its list a newer number
+    again, and the game takes that one completely.
+    """
+    path = Path(state_path)
+    with _LOCK:
+        previous = _state(path)
+        revision = max(revision, previous["revision"] if previous else 0) + 1
+        if revision > 2**31 - 1:
+            raise ValueError("Resource language revision is exhausted")
+        _write_state(path, {"schema": 1, "fingerprint": secrets.token_hex(32), "revision": revision})
+        return revision
+
+
 def pin_manifest_revision(raw, state_path, *, language, preserve_original=False,
                           sdk_identity_compat=False):
     """Return (complete manifest, accepts older revisions), with atomic state."""
@@ -126,15 +154,7 @@ def pin_manifest_revision(raw, state_path, *, language, preserve_original=False,
             raise ValueError("Resource language revision is exhausted")
         state = {"schema": 1, "fingerprint": fingerprint, "revision": revision}
         if state != previous:
-            temporary = state_path.with_name("." + state_path.name + "." + secrets.token_hex(6))
-            try:
-                with temporary.open("xb") as target:
-                    target.write(json.dumps(state, sort_keys=True, separators=(",", ":")).encode("ascii"))
-                    target.flush(); os.fsync(target.fileno())
-                os.chmod(temporary, 0o600)
-                os.replace(temporary, state_path)
-            finally:
-                temporary.unlink(missing_ok=True)
+            _write_state(state_path, state)
         database.revision = revision
         # A complete snapshot sent in place of an unavailable historical delta
         # explicitly updates each existing row. IDs/hashes/dependencies stay

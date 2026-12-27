@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The pieces of an outfit, and leaving some of them out. A piece is what touches and shares one outline colour:
+// The pieces of an outfit. A piece is what touches and shares one outline colour:
 // the artists gave each part of the cloth its own, so a jacket, a belt or a ribbon comes apart even where the points are joined.
-import {isSkin, outlines, swingKind} from "./model.js";
+import {isSkin, outlines} from "./model.js";
 
 const CELL = .03, NEAR = .008; // Metres: the grid of the search, and how close a button lies to its cloth.
-const TURNS = 240, ROW = .01, SPOTS = 12; // The view around the trunk: directions, height of a row, and how many cells count as nothing.
 
 /** ``list``: the pieces, the largest first, each {id, triangles, area, skin, texel, bone, on, joined}; ``of``: the place in the list for each triangle.
  *  ``id`` is the lowest point of the piece, so it is the same whenever the same file is opened. ``on`` is the piece that a small one sits on. */
@@ -40,29 +39,5 @@ function distance(p, [a, b, c]) {
 /** The pieces that go together with one: itself and all that sits on it. Places in the list. */
 export function together({list}, place) { const out = new Set([place]); for (let more = true; more;) { more = false; list.forEach((piece, i) => { if (!out.has(i) && out.has(piece.on)) { out.add(i); more = true; } }); } return [...out]; }
 
-/** Whether the trunk stays dressed without the pieces of ``gone`` (places in the list). It is looked at from all sides, from the armpits to the upper thighs:
- *  below a piece that goes there must be other cloth, and what comes to light must show on the finished outfit as well. Mostly nothing is modelled there, and the outfit would have a hole. */
-export function dressed(model, mesh, gone) {
-  const {list, of, triangles, points} = piecesOf(model, mesh), world = model.world(), height = name => { const bone = model.byName.get(name); return bone && world.get(bone.id)[13]; }, arm = height("LeftArm"), leg = height("LeftUpLeg"); if (arm === undefined || leg === undefined) return true;
-  const low = leg - .14, rows = Math.max(1, Math.round((arm - .05 - low) / ROW)), hips = world.get(model.byName.get("Hips")?.id) ?? [], cx = hips[12] ?? 0, cz = hips[14] ?? 0;
-  const layers = mesh.around ??= (() => { const cells = Array.from({length: TURNS * rows}, () => []);
-    triangles.forEach(({corners, area, texel}, t) => { if (!area) return; const p = corners.map(point => [points[point * 3] - cx, (points[point * 3 + 1] - low) / ROW, points[point * 3 + 2] - cz]); if (p.every(q => q[1] < 0) || p.every(q => q[1] > rows) || p.some(q => Math.abs(q[0]) > .3)) return;
-      const e = [0, 1, 2].map(k => (p[1][k] - p[0][k]) * (k === 1 ? ROW : 1)), f = [0, 1, 2].map(k => (p[2][k] - p[0][k]) * (k === 1 ? ROW : 1)), n = [e[1] * f[2] - e[2] * f[1], 0, e[0] * f[1] - e[1] * f[0]], mid = [0, 2].map(k => (p[0][k] + p[1][k] + p[2][k]) / 3); if (n[0] * mid[0] + n[2] * mid[1] <= 0) return; // It faces inwards.
-      const q = p.map(([x, y, z]) => [Math.atan2(x, z) / Math.PI / 2 * TURNS, y, Math.hypot(x, z)]); for (const row of q.slice(1)) row[0] += Math.round((q[0][0] - row[0]) / TURNS) * TURNS; const d = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]); if (Math.abs(d) < 1e-9) return;
-      for (let y = Math.max(0, Math.ceil(Math.min(...q.map(r => r[1])))); y < Math.min(rows, Math.max(...q.map(r => r[1]))); y++) for (let x = Math.ceil(Math.min(...q.map(r => r[0]))); x < Math.max(...q.map(r => r[0])); x++) { const u = ((x - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (y - q[0][1])) / d, v = ((q[1][0] - q[0][0]) * (y - q[0][1]) - (x - q[0][0]) * (q[1][1] - q[0][1])) / d; if (u < 0 || v < 0 || u + v > 1) continue; cells[y * TURNS + (x % TURNS + TURNS) % TURNS].push([q[0][2] + u * (q[1][2] - q[0][2]) + v * (q[2][2] - q[0][2]), of[t], isSkin(...texel)]); } });
-    for (const cell of cells) cell.sort((a, b) => b[0] - a[0]); return cells; })();
-  const shown = new Map(), there = new Map(); for (const cell of layers) { if (cell[0]) shown.set(cell[0][1], (shown.get(cell[0][1]) ?? 0) + 1); for (const piece of new Set(cell.map(row => row[1]))) there.set(piece, (there.get(piece) ?? 0) + 1); }
-  let bare = 0; const away = new Set(gone); for (const cell of layers) { const top = cell.find(row => !away.has(row[1])), under = i => cell.slice(i + 1).some(row => !away.has(row[1]) && !row[2]);
-    if (cell.some((row, i) => away.has(row[1]) && !row[2] && !under(i)) || cell[0] && away.has(cell[0][1]) && !cell[0][2] && (shown.get(top[1]) ?? 0) < Math.max(4, there.get(top[1]) * .1)) bare++; }
-  return bare <= SPOTS;
-}
-
-/** Leaves out the pieces with these ids: their triangles lose their size, everything else in the file stays where it is. Returns the ids that exist. */
-export function leaveOut(model, mesh, ids) {
-  const {list, of} = piecesOf(model, mesh); mesh.whole ??= mesh.parts; const away = new Set(list.flatMap((piece, i) => ids.includes(piece.id) ? [i] : [])); let t = 0;
-  mesh.parts = mesh.whole.map(part => { const out = part.slice(); for (let i = 0; i < part.length; i += 3, t++) if (away.has(of[t])) out[i + 1] = out[i + 2] = out[i]; return out; }); return [...away].map(i => list[i].id);
-}
-
-const PLACES = [[/Head|Neck/, "neck"], [/Hand|Thumb|Index|Middle|Ring|Pinky/, "hand"], [/ForeArm|Arm|Shoulder/, "arm"], [/Foot|Toe/, "foot"], [/Leg|Knee/, "leg"], [/Hips|Pelvis/, "waist"], [/Spine|Chest/, "chest"]];
-/** What to call a piece: a moving part (see PARTS of the page) or a place on the body. */
-export const nameOf = ({bone}) => { const kind = /_S$|_H$/.test(bone) ? swingKind(bone) : "other"; return kind !== "other" ? kind : PLACES.find(([test]) => test.test(bone))?.[1] ?? "other"; };
+/** The triangles of the pieces with these ids. */
+export function leaveOutOf(model, mesh, ids) { const {list, of} = piecesOf(model, mesh), out = []; for (let t = 0; t < of.length; t++) if (of[t] >= 0 && ids.includes(list[of[t]].id)) out.push(t); return out; }

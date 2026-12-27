@@ -5,7 +5,8 @@ import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
 import {stages} from "../mod-editor/look.js";
-import {multiply, Model, colorRule, recolor, shape, swingKind, toLab, toRgb} from "../mod-editor/model.js";
+import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
+import {View} from "../mod-editor/view.js";
 import {neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
 import {CAB, encode, person} from "./made_up_outfit.mjs";
@@ -29,11 +30,21 @@ assert.throws(() => lz4Decode(new Uint8Array([0x10, 1, 9, 0]), 40), /bundle_bloc
 { const small = person(), large = person({hips: 1.5, skirt: .15, cloth: .075}), model = new Model(new Bundle(small)), wearer = new Model(new Bundle(large)); shape(model, {kind: "body", donor: "x"}, wearer); const wanted = points(wearer); points(model).forEach((v, i) => near(v, wanted[i]));
   model.commit(); const saved = new Model(new Bundle(model.bundle.save())); points(saved).forEach((v, i) => near(v, wanted[i])); near(saved.meshes[0].renderer.m_AABB.m_Extent.x, 1.2); }
 
+// The simple bodies that keep the cloth off belong to the cut of the outfit. The outfit in whose place it goes may have others.
+{ const [model, wearer] = [person(), person({hips: 1.5})].map(file => new Model(new Bundle(file))), ball = size => ({kind: "ActorSwingStaticBone", bone: "Hips", value: {staticCollider: {vector3_A: {x: 0, y: size, z: 0}, vector3_B: {x: 0, y: 0, z: 0}, float_A: size, float_B: size}}});
+  model.scripts.push(ball(.05)); wearer.scripts.push(ball(.08)); shape(model, {kind: "body", donor: "x"}, wearer); model.commit(); assert.deepEqual(model.scripts.at(-1), ball(.05)); }
+
 // Length, measures and sway: only the parts they name change, and a measure has a limit.
 { const model = new Model(new Bundle(person())), before = points((model.reset(), model)); shape(model, {kind: "body", length: {skirt: 1.4}, measure: {hip: 9}}); const after = points(model);
-  near(after[1], before[1]); near(after[2], before[2] * 1.15); near(after[4], before[4]); near(before[9], .25); near(after[9], .1 + (.1 + .05) * 1.4 + .15 * (.2 + .05 * 1.4));
+  near(after[1], before[1]); near(after[2], before[2]); near(after[4], before[4]); near(before[9], .25); near(after[9], .1 + (.1 + .05) * 1.4); // No joints of the hips in this figure: nothing to measure.
   model.swing({skirt: {soft: 1, range: 1}}); model.commit(); const saved = new Model(new Bundle(model.bundle.save())), row = saved.swings().get("skirt")[0].value; near(row.damping, .1); near(row.stiffness, .01); assert.deepEqual([row.limitInfo.axisX.x, row.limitInfo.axisX.y], [-20, 40]); shape(saved, {kind: "body"}); points(saved).forEach((v, i) => near(v, after[i])); }
 { const model = new Model(new Bundle(person())); shape(model, {kind: "body"}); model.commit(); assert.deepEqual(model.bundle.save(), new Bundle(person()).save()); } // No edit, no change.
+// Hanging parts: one strand of two bones in the made-up skirt. Changes for the kind and for the strand add up; old recipes keep their meaning.
+{ const near4 = (a, b) => near(a, b, 1e-4), open = () => { const model = new Model(new Bundle(person())); return model; }, at = sway => { const model = open(); shape(model, {kind: "body", sway}); return model.world().get(model.byName.get("LeftFrontSkirt2_S").id); }, plain = at({}), {strands} = {strands: open().strands()};
+  assert.deepEqual(strands.map(({name, kind}) => [name, kind]), [[strands[0].name, "skirt"]]); const name = "skirt/" + strands[0].name; assert.deepEqual(swaysOf({length: {skirt: 1.2, other: .5}, swing: {skirt: {soft: .5, range: 0}}, sway: {skirt: {soft: .2}}}), {skirt: {length: .19999999999999996, soft: .7}, charm: {length: -.5}, strap: {length: -.5}, sock: {length: -.5}, wing: {length: -.5}, other: {length: -.5}});
+  if (strands[0].rows.length > 1) { near4(at({skirt: {length: .3}})[12] - plain[12], (plain[12] - .1) * .3); near4(at({skirt: {length: .1}, [name]: {length: .2}})[12], at({skirt: {length: .3}})[12]); }
+  const model = open(); model.swing({skirt: {soft: 5}}); near(model.swings().get("skirt")[0].value.damping, .1); assert.deepEqual(Object.keys(SWAY), ["length", "thick", "flare", "soft", "spring", "mass", "range", "ball"]); }
+assert.deepEqual(["LeftUpLegOutSideSkin1_S", "LeftFrontSkirtAccessory1_S", "RightNeckLace1_S", "LeftLegWear1_S", "LeftFootShoelace1_S", "LeftElbow1_S", "RightHairRibbon1_S", "MiddleNeckTie2_S", "LeftFrontEarring1_S"].map(swingKind), ["other", "charm", "necklace", "sock", "strap", "other", "ribbon", "tie", "ear"]);
 assert.deepEqual(["LeftBackBow1_S", "FurisodeA2_S", "CenterBackHair1_S", "LeftHip1_S"].map(swingKind), ["ribbon", "sleeve", "hair", "other"]);
 
 // ASTC: what the encoder writes, the decoder reads back closely; untouched blocks keep their bytes.
@@ -54,4 +65,7 @@ for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(
 
 assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original: "mdl_chr_a_hair", donor: "mdl_chr_b_hair", thumb: "img_hair_thumb_a", otherThumb: "img_hair_thumb_b"});
 { const files = new Map([["mod.json", encode("{}")], ["한글.bundle", Uint8Array.from({length: 999}, (_, i) => i)]]), raw = writeZip(files); assert.deepEqual([...await readZip(raw)].map(([name, data]) => [name, [...data]]), [...files].map(([name, data]) => [name, [...data]])); await assert.rejects(readZip(raw.slice(0, 80)), /mod_invalid/); if (process.argv[2]) writeFileSync(`${process.argv[2]}/mod.zip`, raw); }
+// Points that move reach the graphics chip: with their directions for a changed outfit, alone for a face that smiles.
+{ const sent = [], gl = {ARRAY_BUFFER: 1, bindBuffer: (_, buffer) => { sent.at = buffer; }, bufferSubData: (_, start, data) => sent.push([sent.at, data])}, view = {gl, parts: [{layer: "face", source: ["points", "ways", "along"]}, {layer: "body", source: ["other"]}]}, positions = new Float32Array(3), normals = new Float32Array(3), tangents = new Float32Array(4);
+  View.prototype.moveLayer.call(view, "face", [{positions}]); assert.deepEqual(sent.slice(), [["points", positions]]); View.prototype.moveLayer.call(view, "face", [{positions, normals, tangents}]); assert.deepEqual(sent.slice(1).map(row => row[0]), ["points", "ways", "along"]); }
 console.log("editor rules hold");

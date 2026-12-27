@@ -148,11 +148,7 @@ const void *mapped_unity_header() {
 }
 void *install(void *) {
     const void *header=nullptr;
-    for (unsigned attempt=0;attempt<900 && !header;++attempt) {
-        header=mapped_unity_header();
-        if (!header) pause_ms(200);
-    }
-    if (!header) { mp4_bootstrap_note("primary_image","unity_image_missing",true);set_state("unsupported"); return nullptr; }
+    while (!(header=mapped_unity_header())) pause_ms(200); // The settings may stay open for hours before the game starts.
     image_base=reinterpret_cast<uintptr_t>(header);
     if (!verify_static_image(header)) { mp4_bootstrap_note("primary_image","static_image_or_gateway_mismatch",true);set_state("unsupported"); return nullptr; }
     const bool native_source=mp4_prepare_native_clock(image_base);
@@ -397,6 +393,7 @@ void *install(void *) {
     same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);
     guest_tiles_installed.store(!(extra_failures&extra_guests),std::memory_order_release);
     mp4_bootstrap_note("guest_tiles",extra_failures&extra_guests?"not_installed":"installed");
+    prepare_list_refresh();
     mp4_bootstrap_note("panorama_pick",extra_failures&extra_panorama?"not_installed":"installed");
     mp4_bootstrap_note("panorama_mp4",extra_failures&extra_panorama_mp4?"not_installed":"installed");
     mp4_bootstrap_note("actor_solis_late",extra_failures&extra_actor?"not_installed":"installed");

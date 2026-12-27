@@ -56,7 +56,7 @@ def installer(tmp_path_factory):
 @pytest.mark.parametrize("mode",[
     "normal","native_source","fixed_source","animation_source","api_source","clock_install","fixed_install",
     "scene_frontends","scene_origin","native7","capture","audio","queue",
-    "missing_image","primary_image","helper_rotation","helper_preview","helper_fallback","helper_list","helper_sound",
+    "late_image","primary_image","helper_rotation","helper_preview","helper_fallback","helper_list","helper_sound",
     "gateway_first","gateway_middle","gateway_last","slot_first","slot_middle","slot_last",
     "label_rejected","label_unready","label_gateway","photo_rejected","photo_unready","photo_slot",
     "download_rejected","pick_rejected","pick_gateway","pick_slot","guest_rejected","guest_slot","actor_rejected","actor_gateway","panorama_rejected","panorama_slot","export_rejected","export_slot","all_extras_rejected",

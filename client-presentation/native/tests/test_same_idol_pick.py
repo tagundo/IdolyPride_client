@@ -91,7 +91,7 @@ def test_off_until_the_server_says_so_and_only_in_the_live_tab():
     # A failed installation leaves the library as it was.
     bridge = (NATIVE / "bridge.cpp").read_text()
     assert bridge.count("    same_idol_ready=same_idol_install(); // Without it the selection screen stays the original one.\n") == 1
-    assert bridge.count("poll_same_idol_pick();announce_guest_tiles();pause_ms(2000);") == 1
+    assert bridge.count("poll_same_idol_pick();announce_guest_tiles();poll_mod_revision();pause_ms(2000);") == 1
 
 
 def test_the_ios_entries_are_an_optional_set_with_the_proven_offsets():
