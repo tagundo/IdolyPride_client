@@ -18,10 +18,10 @@
 
 | 파일 | 용도 |
 | --- | --- |
-| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.27.1/IdolyPride-Unified-2026.12.27.1-prototype.apk) | Android 11 이상, ARM64 |
-| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.27.1/IdolyPride-Unified-2026.12.27.1-prototype-cafd5737e0fa-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
+| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.27.2/IdolyPride-Unified-2026.12.27.2-prototype.apk) | Android 11 이상, ARM64 |
+| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.27.2/IdolyPride-Unified-2026.12.27.2-prototype-d18db82a9370-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
 
-두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2026.12.27.1 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2026.12.27.1)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
+두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2026.12.27.2 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2026.12.27.2)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
 
 이전 버전의 Android는 서버 APK와 원하는 언어의 게임 APK **하나**를 설치합니다. KO/JA/EN 게임은 같은 앱 ID·서명을 사용하는 교체 업데이트입니다. 게임을 완전히 종료하고 원하는 언어판으로 교체한 뒤 서버의 게임 언어도 맞춰 **서버 시작 → 아이프라 실행**을 누릅니다.
 
@@ -55,7 +55,7 @@ iPhone·iPad는 통합 IPA를 개인 서명해 설치합니다. **Mac도 같은 
 | [상점·마켓·교환소](docs/shops.md) — 2차·3차 복원 | 매일 무료 상품과 월간 팩, 하루 두 번 바뀌는 마켓, 상시 교환소 열 곳; 무료 다이아와 게임 재화만 사용. 교환소 가격은 공식 값인지 확인되지 않음 |
 | [급여·VENUS 랭크](docs/salary-and-venus-rank.md) — 2차 복원 | 매월 마지막 날의 급여(무료 다이아), 포인트로 정하는 랭크와 보상; 다른 매니저는 없음 |
 | [포토](docs/photo-saving.md) — 2차·3차 복원 | 라이브·스케줄·포즈·360 LIVE·스토리·외출·굿즈 케이스의 사진을 필름으로 포토에 저장; 판매, 보유 한도 확장, 재설정, 품질 UP, 리터치; 사진은 이 기기와 계정 ZIP에 보관. 촬영에는 새 게임 클라이언트 필요 |
-| [의상 모드](docs/mods.md) — 개발 소스 | 앱 안의 3D 편집기로 의상·머리의 색, 그림, 길이·흔들림, 치수를 바꾸거나 다른 아이돌의 옷을 체형에 맞춰 입힘; 켜기·끄기·삭제와 ZIP 내보내기·가져오기, 원본 유지 |
+| [의상 모드](docs/mods.md) | 앱 안의 3D 편집기로 의상·머리의 색, 그림, 길이·흔들림, 치수를 바꾸거나 부위를 빼고, 다른 아이돌의 옷을 체형에 맞춰 입힘; GLB·FBX 꺼내기와 넣기, 되돌리기, 켜기·끄기·삭제와 ZIP 내보내기·가져오기, 원본 유지 |
 | [게스트 출연](docs/guest-performers.md) | 감상 계정의 3D MV에 하시모토 사토미, 오스가 레몬, 코미나미 라임, 마키노 코헤이를 아이돌처럼 골라 출연시킴; 같은 아이돌을 여러 자리에 세우고 자리별로 의상과 머리 선택, 원본 모델 사용, 계정에는 저장하지 않음 |
 | [인수인계 (2026-12-23)](docs/handover-2026-12-23.md) | 지금 상태, 드래프트와 공개 릴리스를 직접 만드는 방법, 이어서 할 일 |
 | [외출·포토 레포트](docs/outings-and-report.md) — 3차 복원 | 기본 아이돌 20명과 네 곳으로 외출(보상 없음), 전날 한 일에 따라 하루 최대 5장의 포토. 레포트의 그림은 남아 있지 않아 비어 있음 |
