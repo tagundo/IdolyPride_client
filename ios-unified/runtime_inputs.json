@@ -250,6 +250,7 @@
     "idoly_local.new_songs",
     "idoly_local.octo_cache",
     "idoly_local.octo_http",
+    "idoly_local.octo_live",
     "idoly_local.octo_manifest",
     "idoly_local.octo_runtime",
     "idoly_local.official_account",

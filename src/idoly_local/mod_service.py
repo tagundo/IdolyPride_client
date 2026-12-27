@@ -2,8 +2,9 @@
 """The page of the 3D editor and what it asks of the server, for this device only.
 
 The page itself changes the files; the server hands out originals, keeps the finished mods and
-says which are on. A change of the list is served from the next start of the server, because the
-game reads its list of files only once. docs/mods.md describes the routes.
+says which are on. A change is served at once. The client of the running game asks ``/revision``
+every few seconds and lets the game fetch the changed rows of its list; an outfit that is already
+on the screen stays until the game loads it again. docs/mods.md describes the routes.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 from urllib.parse import quote, unquote, urlsplit
 from zipfile import ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
@@ -22,7 +24,7 @@ from google.protobuf import message_factory
 
 from .master_pack_copy import _decrypt, _aes_cbc
 from .client_master_patch import _read, _replace
-from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, need, plain_bundle
+from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, _signature, need, plain_bundle
 from .octo_cache import OctoCacheError
 from .octo_manifest import OctoObject
 
@@ -39,6 +41,7 @@ MOTION = re.compile(r"mot_(?:all_chr_[a-z0-9]+_idle-001_pose|dress_chr_cmn_(?:ac
 SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
 LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
 _SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
+PRESENT, STARTING = 10, 60  # Seconds: a game that has asked within the first is running, and after the second it has started.
 _CONFLICTS, _MISSING = {"mod_too_many"}, {"mod_unknown", "mod_original_unknown"}
 
 
@@ -100,6 +103,7 @@ class ModService:
         self.layer = ModLayer(self.store, platform)
         self.gateway, self._tables, self._names, self._log = None, tables, names, log or (lambda text: None)
         self._catalog, self._shared, self._lock = None, None, threading.Lock()
+        self._change, self._asked, self._since = threading.Lock(), None, None
 
     def attach(self, gateway, language):
         """Take the finished list of files, after ``layer`` has changed it."""
@@ -114,16 +118,47 @@ class ModService:
         if self.layer.skipped:
             self._log(f"의상 모드의 파일 {len(self.layer.skipped)}개는 이 게임 자료에 없어 적용하지 않았습니다.")
 
-    @staticmethod
-    def _signature(rows):
-        return [(row["id"], [item["sha256"] for item in row["objects"]]) for row in rows]
+    def apply(self):
+        """Serve the mods as they are now. When that fails, they wait for the next start of the server."""
+        if not getattr(self.gateway, "manifest", None) or not hasattr(self.gateway.manifest, "change"):
+            return
+        with self._change:
+            try:
+                if self.layer.refresh(self.gateway.manifest):
+                    self._log(f"의상 모드를 바꿨습니다: 파일 {len(self.layer.active)}개")
+            except (OSError, ValueError):
+                self._log("의상 모드의 변경은 다음 시작 때 적용됩니다.")
+
+    def _live(self):
+        """How far the last change is: ``idle`` without one, ``waiting`` for a game, ``sent`` to a running one, or ``done``."""
+        manifest = self.gateway.manifest if self.gateway is not None else None
+        if not getattr(manifest, "changed", False):
+            return "idle"
+        if manifest.delivered == manifest.revision:
+            return "done"
+        return "sent" if self._started() and time.monotonic() - self._asked < PRESENT else "waiting"
+
+    def _started(self):
+        """Whether the game has read its list already. One that starts now does that by itself.
+
+        The game may be older than this server, which starts again without it when a setting changes.
+        """
+        return self._asked is not None and (self.gateway.manifest.delivered is not None or self._asked - self._since > STARTING)
+
+    def revision(self):
+        """For the client of the game: the number of the list that it should fetch now, otherwise 0."""
+        now = time.monotonic()
+        if self._asked is None or now - self._asked > PRESENT:
+            self._since = now
+        self._asked = now
+        return self.gateway.manifest.revision if self._live() == "sent" else 0
 
     def status(self):
         rows = self.store.rows()
         wanted = [row for row in rows if row["enabled"] and row["platform"] == self.platform]
         return {"platform": self.platform, "language": self.language, "available": self.gateway is not None,
                 "active": self.layer.active, "skipped": self.layer.skipped,
-                "restart": self._signature(wanted) != self._signature(self.layer.rows),
+                "restart": _signature(wanted) != _signature(self.layer.rows), "live": self._live(),
                 "mods": [{**row, "objects": [{"name": item["name"], "bytes": item["bytes"]} for item in row["objects"]]} for row in reversed(rows)]}
 
     def _names_of(self, table):
@@ -221,6 +256,8 @@ class ModService:
                     self._reply(handler, 200, body, _TYPES[file.rsplit(".", 1)[-1]], (("Content-Security-Policy", _POLICY),))
             elif parts in ([], [""]):
                 self._json(handler, self.status())
+            elif parts == ["revision"]:
+                self._json(handler, {"revision": self.revision()})
             elif parts == ["catalog"]:
                 self._json(handler, self.catalog())
             elif parts[0] == "original" and len(parts) == 2:
@@ -272,6 +309,7 @@ class ModService:
                 known = self.catalog_files()
                 need(all(name in known for name, _ in objects), "mod_original_unknown")
                 saved = self.store.add(row.get("name"), self.platform, objects, row.get("note"))
+                self.apply()
                 self._json(handler, {"id": saved["id"], **self.status()})
                 return
             row = json.loads(raw.decode("utf-8"))
@@ -283,6 +321,7 @@ class ModService:
             else:
                 self._json(handler, {"error": "not_found"}, 404)
                 return
+            self.apply()
             self._json(handler, self.status())
         except ModError as error:
             self._fail(handler, error.code)

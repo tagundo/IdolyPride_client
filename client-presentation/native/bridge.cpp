@@ -67,6 +67,7 @@
 #include "label_layout.hpp"
 #include "local_resource_policy.hpp"
 #include "photo_pictures.hpp"
+#include "octo_refresh.hpp"
 #include "same_idol_pick.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
@@ -853,6 +854,23 @@ void poll_photo_pictures() {
     pace.done(!known && *response);
 }
 // END_PHOTO_PICTURE_HOOKS
+
+// BEGIN_OCTO_REFRESH
+octo_refresh::Refresh list_refresh;
+std::atomic<bool> list_refresh_ready{false};
+void prepare_list_refresh() {
+    const bool known=list_refresh.configure(image_base);
+    list_refresh_ready.store(known,std::memory_order_release);
+    mp4_bootstrap_note("octo_refresh",known?"ready":"other_code",!known);
+}
+// Every round of the polling thread. A missing answer keeps the last wish.
+void poll_mod_revision() {
+    if (!list_refresh_ready.load(std::memory_order_acquire)) return;
+    char reply[65],response[4161];*reply=0;*response=0;
+    if (exchange_http("GET",octo_refresh::route,nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1))
+        list_refresh.want(octo_refresh::parse(reply));
+}
+// END_OCTO_REFRESH
 
 // BEGIN_LABEL_LAYOUT_HOOK
 label_layout::Repair label_repair;
@@ -55218,6 +55236,7 @@ void quality_init_hook(void *self, Method *method) {
 }
 void quality_update_hook(void *self, Method *method) {
     if (!ready.load(std::memory_order_acquire) || !game_call(true)) { quality_update_original(self, method); return; }
+    list_refresh.frame(monotonic_seconds(),idoly_mp4_runtime::busy_stage());
     bool has = false; Config config = configuration(&has);
     if (!has) {
         quality_update_original(self, method);
@@ -55820,7 +55839,7 @@ bool install_optional(Hook *hooks,size_t count) {
 // The packaged Java poller predates call subtitles and photo pictures, so this
 // library asks for both. The argument tells whether the subtitle hooks work.
 void *phone_poll(void *subtitles) {
-    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();announce_guest_tiles();pause_ms(2000); }
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();announce_guest_tiles();poll_mod_revision();pause_ms(2000); }
 }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
@@ -56112,6 +56131,7 @@ void *install(void *) {
     // Without a tap that repeats or ignores a tile the guests are not offered either.
     const bool guests_ready=same_idol_ready && guest_tiles_install();
     mp4_bootstrap_note("guest_tiles",guests_ready?"installed":"not_installed");
+    prepare_list_refresh();
 #endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");

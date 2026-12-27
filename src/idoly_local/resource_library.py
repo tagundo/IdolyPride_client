@@ -128,6 +128,7 @@ class ResourceLibrary:
         catalogs = {}
         if active_gateway is not None:
             manifest = getattr(active_gateway, "manifest", None)
+            manifest = getattr(manifest, "base", manifest)  # Without the mods that change while the server runs.
             for platform, (_, _, version, revision) in PLATFORM_ARCHIVES.items():
                 approved = latest_resource_archive_pin(platform)
                 revisions = (revision,) if approved is None else (revision, approved["revision"])

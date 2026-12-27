@@ -67,6 +67,10 @@ def masked_bundle(raw, name):
     return bytes(value ^ values[index % len(values)] ^ check for index, value in enumerate(raw[:256])) + raw[256:]
 
 
+def _signature(rows):
+    return [(row["id"], [item["sha256"] for item in row["objects"]]) for row in rows]
+
+
 def _checked(row):
     need(type(row) is dict and set(row) == _FIELDS and row["schema"] == 1 and type(row["schema"]) is int, "mod_invalid")
     need(type(row["id"]) is str and _ID.match(row["id"]) and type(row["enabled"]) is bool
@@ -176,6 +180,11 @@ class ModStore:
             for left in self.root.glob(".gone-*"):
                 shutil.rmtree(left, ignore_errors=True)
 
+    def serve_also(self, identities):
+        """Mods that came during this run. The game may still ask for a file of the earlier ones."""
+        with self._lock:
+            self.served |= set(identities)
+
     def read(self, identity, name):
         with self._lock:
             item = next((item for item in self._row(identity)["objects"] if item["name"] == name), None)
@@ -190,33 +199,82 @@ class ModLayer:
 
     def __init__(self, store, platform):
         self.platform, self.active, self.skipped, self.originals, self._files, self._store = platform, [], [], {}, {}, store
-        self.rows = [row for row in store.rows() if row["enabled"] and row["platform"] == platform]
+        self._before, self._chosen = {}, {}  # The original rows of the list, and the copies that now stand in their place.
+        self.rows = self.wanted()
         store.serve(row["id"] for row in self.rows)
 
+    def wanted(self):
+        return [row for row in self._store.rows() if row["enabled"] and row["platform"] == self.platform]
+
+    @staticmethod
+    def _choose(rows):
+        return {item["name"]: (row, item) for row in rows for item in row["objects"]}  # The newest mod of a file wins.
+
+    def _replace(self, entry, row, item, taken):
+        """Let a row of the list name the copy. ``taken`` says whether another file has an identity."""
+        generation = int(item["sha256"][:15], 16) or 1
+        if entry.state == 4 or not _SDK_NAME.match(entry.objectName) or taken((entry.uploadVersionId, entry.objectName, generation)):
+            return False
+        if entry.name not in self._before:
+            self._before[entry.name] = entry.SerializeToString()
+            self.originals[entry.name] = OctoObject("assetbundle", entry.uploadVersionId, entry.objectName, entry.generation, entry.size, entry.md5.lower(), entry.name)
+        entry.generation, entry.size, entry.md5, entry.crc, entry.state = generation, item["bytes"], item["md5"], 0, 2
+        record = OctoObject("assetbundle", entry.uploadVersionId, entry.objectName, generation, item["bytes"], item["md5"], entry.name)
+        self._files[record.cache_key] = record, row["id"], item["sha256"]
+        self._chosen[entry.name] = item["sha256"]
+        return True
+
     def apply(self, manifest):
-        """The changed list, or the same bytes when no mod is on. The newest mod of a file wins."""
-        chosen = {item["name"]: (row, item) for row in self.rows for item in row["objects"]}
+        """The changed list, or the same bytes when no mod is on."""
+        chosen = self._choose(self.rows)
         if not chosen:
             return manifest
         database, used = Database.FromString(manifest), set()
         identities = {(row.uploadVersionId, row.objectName, row.generation) for row in database.assetBundleList}
         for entry in database.assetBundleList:
-            if entry.name not in chosen or entry.state == 4 or not _SDK_NAME.match(entry.objectName):
-                continue
-            row, item = chosen[entry.name]
-            generation = int(item["sha256"][:15], 16) or 1
-            if (entry.uploadVersionId, entry.objectName, generation) in identities:
-                continue
-            self.originals[entry.name] = OctoObject("assetbundle", entry.uploadVersionId, entry.objectName, entry.generation, entry.size, entry.md5.lower(), entry.name)
-            entry.generation, entry.size, entry.md5, entry.crc, entry.state = generation, item["bytes"], item["md5"], 0, 2
-            record = OctoObject("assetbundle", entry.uploadVersionId, entry.objectName, generation, item["bytes"], item["md5"], entry.name)
-            self._files[record.cache_key] = record, row["id"]
-            used.add(entry.name)
+            if entry.name in chosen and self._replace(entry, *chosen[entry.name], identities.__contains__):
+                used.add(entry.name)
         self.active = sorted(used)
         self.skipped = sorted(set(chosen) - used)
         # A game that holds the original list must not take the changed one for the same.
         database.revision = min(database.revision + 1, 2**31 - 1)
         return database.SerializeToString(deterministic=True) if used else manifest
+
+    def refresh(self, manifest):
+        """Bring a ``LiveManifest`` to the mods that are on now, while the game runs. True when a row changed."""
+        rows, before = self.wanted(), dict(self._chosen)
+        chosen, changed = self._choose(rows), []
+        differ = {name for name in chosen.keys() | self._chosen.keys()
+                  if self._chosen.get(name) != (chosen[name][1]["sha256"] if name in chosen else None)}
+        listed = manifest.rows(differ - self._before.keys())
+        for name in sorted(differ):
+            if name in self._before:
+                entry = type(Database().assetBundleList.add()).FromString(self._before[name])
+                entry.state = 2  # The game takes a row of this state in place of the one it has.
+            elif name in listed:
+                entry = listed[name]
+            else:
+                continue
+            if name in chosen:
+                original = self.originals.get(name)
+                own = lambda key: (known := manifest.objects.get(("assetbundle", *key))) is not None and (known.name != name or known == original)
+                if not self._replace(entry, *chosen[name], own):
+                    continue
+            else:
+                del self._chosen[name]
+            changed.append(entry)
+        self._store.serve_also(row["id"] for row in rows)
+        if changed:
+            try:
+                manifest.change(changed)
+            except BaseException:
+                self._chosen = before
+                raise
+            with suppress(OSError):  # Only for a later start, which deletes the copies that nothing names any more.
+                self._remember(self._files)
+        self.rows, used = rows, chosen.keys() & self._chosen.keys()
+        self.active, self.skipped = sorted(used), sorted(chosen.keys() - used)
+        return bool(changed)
 
     def tidy(self, cache_root):
         """Delete the copies of former mods from the cache of the game's files; nothing else names them."""
@@ -229,18 +287,20 @@ class ModLayer:
             with suppress(OSError):
                 (Path(cache_root) / key[:2] / (key + ".bin")).unlink()
         if before != now:
-            self._store.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            path.write_text(json.dumps(sorted(now)), "ascii")
+            self._remember(now)
+
+    def _remember(self, keys):
+        self._store.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (self._store.root / f"served-{self.platform}.json").write_text(json.dumps(sorted(keys)), "ascii")
 
     def open_source(self, record):
         """The copy of a changed row, as a stream for the cache, which checks its size and MD5 again."""
         found = self._files.get(record.cache_key)
         if found is None:
             return None
-        expected, identity = found
+        expected, identity, digest = found
         need(record == expected, "mod_invalid")
-        item = next(item for row in self.rows if row["id"] == identity for item in row["objects"] if item["name"] == record.name)
         for directory in (identity, ".gone-" + identity):  # Deleted during this run, it is still there under the second name.
             with suppress(FileNotFoundError):
-                return (self._store.root / directory / (item["sha256"] + ".bundle")).open("rb")
+                return (self._store.root / directory / (digest + ".bundle")).open("rb")
         raise FileNotFoundError(record.name)

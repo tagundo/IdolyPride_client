@@ -42,6 +42,7 @@ void *presentation_poll(void *) {
         poll_photo_pictures();
         poll_same_idol_pick();
         announce_guest_tiles();
+        poll_mod_revision();
         pause_ms(2000);
     }
 }

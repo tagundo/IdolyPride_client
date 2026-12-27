@@ -542,6 +542,10 @@ def create_octo_gateway(data_dir, base_url, *, aes_cbc=None, fetcher=None,
             object_aliases=translation_layer.object_aliases if translation_layer is not None else None)
         if not compatible_revision and manifest.revision != settings["revision"]:
             raise ValueError("Game resource manifest revision differs")
+        if mods is not None:  # The mods may change while the game runs.
+            from .octo_live import LiveManifest
+            from .resource_translation_runtime import advance_revision
+            manifest = LiveManifest(manifest, lambda revision: advance_revision(root / f"client-resource-revision-{platform}.json", revision))
         tracker = OctoResourceTracker(available=True, allow_downloads=allow_downloads, log_callback=log_callback)
         cache_path, seed_dirs = resource_cache_paths(root, selected_cache_root, platform)
         cache = OctoCache(cache_path, fetcher=fetcher, seed_dirs=seed_dirs,

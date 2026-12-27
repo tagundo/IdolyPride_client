@@ -83,7 +83,7 @@ def test_layer_changes_only_its_rows_and_serves_the_copy(tmp_path):
     assert layer.active == [BODY] and layer.skipped == ["mdl_chr_none-01_hair"]
     record = layer.originals[BODY]
     assert (record.size, record.generation) == (101, 1001) and layer.open_source(record) is None
-    with layer.open_source(next(record for record, _ in layer._files.values())) as stream:
+    with layer.open_source(next(record for record, *_ in layer._files.values())) as stream:
         assert stream.read() == masked_bundle(RAW + b"new", BODY)
     store.enable(newest["id"], False)
     assert Database.FromString(ModLayer(store, "android").apply(original)).assetBundleList[0].size == len(RAW)
@@ -94,7 +94,7 @@ def test_a_deleted_mod_serves_the_running_game_until_the_next_start(tmp_path):
     used, unused = store.add("used", "android", [(BODY, RAW)], now=1), store.add("off", "android", [(HAIR, RAW)], enabled=False, now=2)
     layer = ModLayer(store, "android")
     layer.apply(original)
-    record = next(record for record, _ in layer._files.values())
+    record = next(record for record, *_ in layer._files.values())
     for row in (used, unused):
         store.remove(row["id"])
     assert store.rows() == [] and code(store.remove, used["id"]) == "mod_unknown"

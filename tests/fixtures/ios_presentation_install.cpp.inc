@@ -54,6 +54,7 @@ const void*mapped_unity_header(){return mode=="missing_image"?nullptr:image;}
 void pause_ms(unsigned){}
 bool verify_static_image(const void*header){++verify_calls;assert(header==image);if(mode.find("_rejected")!=std::string::npos)extra_failures=expected_failures();return mode!="primary_image";}
 void set_state(const char*value){state_code=value;}
+int list_refreshes=0;void prepare_list_refresh(){assert(!ready.load());++list_refreshes;} // Hooks nothing; its own test covers it.
 void mp4_bootstrap_note(const char*stage,const char*code,bool failed=false){notes.push_back(std::string(stage)+":"+code+(failed?":failed":""));}
 void mp4_bootstrap_publish_first_failure(){++finished;}
 bool mp4_prepare_native_clock(uintptr_t value){assert(value==reinterpret_cast<uintptr_t>(image));return mode!="native_source";}
@@ -110,6 +111,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
   const bool wanted=!(failed&row.second);uintptr_t replacement=0;if(row.first->slot)std::memcpy(&replacement,image+row.first->slot,sizeof replacement);
   assert((replacement!=0)==wanted);published+=wanted;
  }
+ assert(list_refreshes==1);
  assert(photo_hooks_installed.load()==!(failed&2)&&same_idol_installed.load()==!(failed&8)&&guest_tiles_installed.load()==!(failed&16));
  assert(verify_calls==1&&load_calls_count==1&&all_originals()&&publications==published&&original_calls==published&&finished==1);
  assert(mp4_source_verified==(mode!="api_source"));assert(mp4_export_observer_install_complete.load()==(mode=="normal"||failed));

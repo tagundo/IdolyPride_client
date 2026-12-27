@@ -397,6 +397,7 @@ void *install(void *) {
     same_idol_installed.store(!(extra_failures&extra_pick),std::memory_order_release);
     guest_tiles_installed.store(!(extra_failures&extra_guests),std::memory_order_release);
     mp4_bootstrap_note("guest_tiles",extra_failures&extra_guests?"not_installed":"installed");
+    prepare_list_refresh();
     mp4_bootstrap_note("panorama_pick",extra_failures&extra_panorama?"not_installed":"installed");
     mp4_bootstrap_note("panorama_mp4",extra_failures&extra_panorama_mp4?"not_installed":"installed");
     mp4_bootstrap_note("actor_solis_late",extra_failures&extra_actor?"not_installed":"installed");

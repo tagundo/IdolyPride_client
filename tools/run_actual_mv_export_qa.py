@@ -1838,7 +1838,7 @@ class ActualRun:
         self.launcher_control = launcher_control
         if getattr(self.args, "guest_cast", None) == "mods":
             self.install_mods()
-            launch = self.restart_app()
+            launch = self.leave_editor()
         elif started or prepared or dressed:
             launch = self.wait(launcher_control, 120, "unified_launch_control_unavailable")
         self.report["launcher_main_verified"] = True
@@ -2134,7 +2134,7 @@ class ActualRun:
         (self.proof / "make-mod.txt").write_text((made.stdout + made.stderr)[-16384:])
         need(made.returncode == 0, "mods_not_made")
         state = self.mods_request("")
-        need(state["restart"] is True and len(state["mods"]) == 3, "mods_not_installed")
+        need(state["restart"] is False and state["live"] == "waiting" and len(state["mods"]) == 3, "mods_not_installed")
         self.record("mods_installed", {"mods": [row["name"] for row in state["mods"]]})
         self.look_at_editor()
 
@@ -2167,24 +2167,27 @@ class ActualRun:
         except (Rejected, OSError, ValueError, subprocess.SubprocessError) as error:
             self.record("mod_editor_not_opened", {"code": str(error)[:96]})
 
-    def restart_app(self):
-        """Close the app completely and open its menu again, as a person does after a change of mods."""
-        self.device.adb("shell", "am", "force-stop", PACKAGE)
-        time.sleep(3)
-        self.device.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+    def leave_editor(self):
+        """Back to the menu of the same running app. The mods are on without a restart."""
+        self.device.adb("shell", "am", "start", "-W", "--activity-clear-top", "-a", "android.intent.action.MAIN",
                         "-c", "android.intent.category.LAUNCHER", "-n", MAIN, timeout=120, merge_error=True)
-        self.wait(self.launcher_control, 180, "unified_launch_control_unavailable")
-        self.start_embedded_server()
-        self.record("mods_served", {key: self.mods_request("")[key] for key in ("active", "skipped", "restart")})
+        self.record("mods_served", {key: self.mods_request("")[key] for key in ("active", "skipped", "restart", "live")})
         return self.wait(self.launcher_control, 120, "unified_launch_control_unavailable")
 
     def look_without_mods(self):
-        """Every mod off: the same stage must show the original outfits again."""
+        """Every mod off while the game runs: the next play of the same song must show the original outfits again."""
+        pid = lambda: self.device.adb("shell", "pidof", PACKAGE, check=False).strip()
+        process = pid()
         for row in self.mods_request("")["mods"]:
             self.mods_request("/enable", {"id": row["id"], "enabled": False})
-        self.enter_game(self.restart_app())
-        self.open_mv()
+        taken = self.wait(lambda: next((state for state in [self.mods_request("")] if state["live"] == "done"), None), 120,
+                          "mods_not_taken_by_the_running_game")
+        self.record("mods_taken_by_the_running_game", {key: taken[key] for key in ("active", "restart", "live")})
+        self.select_song()  # After the end of the song the game is on its list again.
+        self.live_song_decide_and_view()
+        self.playing_mv()
         self.look_at_guests("mods-off-look")
+        need(process and pid() == process, "game_process_exited")
         self.report["mods_turned_off"] = True
 
     def record_screen(self):

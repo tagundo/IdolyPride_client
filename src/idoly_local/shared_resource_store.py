@@ -23,6 +23,7 @@ import stat
 import threading
 
 from .octo_cache import OctoCache, OctoCacheError
+from .octo_live import LiveManifest
 from .octo_manifest import OctoManifest, OctoRequestError
 
 
@@ -235,7 +236,9 @@ class SharedResourceStore:
             record = self._manifest.lookup_object(route)
         except OctoRequestError:
             raise SharedResourceError("not_found") from None
-        if self._records.get(record.identity) != record:
+        # Beyond the snapshot, only the rows that a LiveManifest has taken in through its own checks.
+        added = self._manifest.added if isinstance(self._manifest, LiveManifest) else {}
+        if record not in (self._records.get(record.identity), added.get(record.identity)):
             raise SharedResourceError("not_found")
         if checked and (record.size != expected_size or record.md5 != expected_md5):
             raise SharedResourceError("not_found")
