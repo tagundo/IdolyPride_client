@@ -4,7 +4,7 @@
 import {fromText, sizeOf} from "./cut.js";
 import {standing} from "./body.js";
 import {MOST, crc32, fail, halfOf, turnBack} from "./exchange.js";
-import {BODY, Model, SCRIPTS, compose, multiply} from "./model.js";
+import {BODY, Model, SCRIPTS, compose, multiply, relight} from "./model.js";
 import {Bundle} from "./bundle.js";
 
 const UNIT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], STRIDES = [40, 8, 32], CLASS = {GameObject: 1, Transform: 4, Material: 21, Texture2D: 28, MonoScript: 115};
@@ -50,7 +50,7 @@ function joined(model) {
 /** What does not depend on where a part goes: the chosen triangles of ``from``, its points on the body of ``to``, and the bones to bring.
  *  Both models are reset. ``faces``: the text of a set (cut.js) over all meshes of the file; ``body``: the difference of the two bodies (body.js). */
 export function prepare(to, from, {faces, body}) {
-  to.reset(); from.reset(); from.fit(to); if (body) from.follow(body); const mesh = mainOf(to), other = joined(from), set = fromText(faces, sizeOf(other)); if (!mesh.weights || !other.weights || !other.normals || !other.uv || mesh.renderer.m_Bones.length !== mesh.bind.length) fail("model_mesh_unsupported");
+  to.reset(); from.reset(); from.fit(to); if (body) { from.follow(body); from.meshes.forEach(relight); } const mesh = mainOf(to), other = joined(from), set = fromText(faces, sizeOf(other)); if (!mesh.weights || !other.weights || !other.normals || !other.uv || mesh.renderer.m_Bones.length !== mesh.bind.length) fail("model_mesh_unsupported");
   const lists = []; { let t = 0; for (const part of other.parts) { const list = []; for (let i = 0; i < part.length; i += 3, t++) if (set[t]) list.push(part[i], part[i + 1], part[i + 2]); lists.push(list); } } const all = lists.flat(); if (!all.length) fail("graft_empty");
   const used = [...new Set(all)].sort((a, b) => a - b), {stand} = other, low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9]; for (const v of used) for (let r = 0; r < 3; r++) { low[r] = Math.min(low[r], stand.points[v * 3 + r]); high[r] = Math.max(high[r], stand.points[v * 3 + r]); }
   // The bones of the body are there already; the others come with all that hangs between them and the body, and with the ends that swing.
@@ -83,7 +83,7 @@ export function lay({from, other, used, stand, joints, bones, wanted, home, worl
 /** Shows a part of an opened outfit at another place, without a new file. ``model`` is reset afterwards. */
 export function preview(model, number, prepared, place) {
   const laid = lay(prepared, place), mesh = mainOf(model), mark = "_g" + number, first = Math.min(...mesh.materials.flatMap((material, i) => numberOf(material) === number ? [(mesh.whole ?? mesh.parts)[i].reduce((a, b) => Math.min(a, b), 1e9)] : [])); if (!Number.isFinite(first)) return; model.reset();
-  prepared.bones.forEach((bone, i) => { const own = model.byName.get(bone.name + mark); if (!own) return; const {p, q, s} = laid.bones[i]; Object.assign(own.node.m_LocalPosition, p); Object.assign(own.node.m_LocalRotation, q); Object.assign(own.node.m_LocalScale, s); const at = mesh.bones.indexOf(own.id); if (at >= 0) mesh.originalBind[at] = laid.bind[i].slice(); }); mesh.original.set(laid.points, first * 3); mesh.normals.set(laid.normals, first * 3); mesh.tangents?.set(laid.tangents, first * 4); mesh.form = mesh.sides = mesh.round = undefined; model.grown = undefined; model.reset();
+  prepared.bones.forEach((bone, i) => { const own = model.byName.get(bone.name + mark); if (!own) return; const {p, q, s} = laid.bones[i]; Object.assign(own.node.m_LocalPosition, p); Object.assign(own.node.m_LocalRotation, q); Object.assign(own.node.m_LocalScale, s); const at = mesh.bones.indexOf(own.id); if (at >= 0) mesh.originalBind[at] = laid.bind[i].slice(); }); mesh.original.set(laid.points, first * 3); mesh.normals.set(laid.normals, first * 3); mesh.tangents?.set(laid.tangents, first * 4); mesh.form = mesh.sides = mesh.round = mesh.weld = mesh.ways = undefined; model.grown = undefined; model.reset();
 }
 /** Which grafted part a material belongs to; 0 for those of the outfit itself. */
 export const numberOf = material => Number(/^g(\d+)_/.exec(material?.name ?? "")?.[1] ?? 0);

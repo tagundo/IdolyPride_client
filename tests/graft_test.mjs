@@ -38,6 +38,10 @@ const put = (raw, ...parts) => { const bundle = new Bundle(raw), told = parts.ma
   near(Math.hypot(...["x", "y", "z"].map(k => model.byName.get("LeftBackBow2_S_g1").p[k])), .15); for (const k of ["x", "y", "z"]) near(model.byName.get("LeftBackBow1_S_g1").s[k], 1); preview(shown, 1, prepare(open(plain), open(other), {faces: bows}), {}); spots(shown).forEach((v, i) => near(v, c[i], 1e-6));
   assert.deepEqual(put(plain, {...one, place: {x: 99, size: -99, turn: "?"}}).model.meshes[0].count, model.meshes[0].count); } // Senseless numbers are held within their limits.
 
+// The light goes with a part: where the body of the wearer bends it, and where it is moved about after the measures were changed.
+{ const [mesh] = open(other).meshes, bent = {moves: mesh.positions.map((v, i) => i % 3 === 2 ? mesh.positions[i - 1] * .6 : 0), hangs: []}, facing = body => prepare(open(plain), open(other), {faces: bows, body}), [flat, lean] = [facing(), facing(bent)]; assert.ok(flat.used.some(v => Math.hypot(...[0, 1, 2].map(r => flat.other.normals[v * 3 + r] - lean.other.normals[v * 3 + r])) > .1));
+  const place = {turn: 60, tilt: 30}, edit = {kind: "body", asset: "aa-idol-00", measure: {waist: .5}, sway: {ribbon: {thick: .8, length: .5}}}, saved = put(plain, {...one, place}).model, shown = put(plain, one).model; shape(saved, edit); shape(shown, edit); preview(shown, 1, prepare(open(plain), open(other), {faces: bows}), place); shape(shown, edit);
+  assert.notEqual(mainOf(saved).normals, mainOf(saved).facing[0]); mainOf(saved).normals.forEach((v, i) => near(mainOf(shown).normals[i], v, 1e-4)); }
 // On a taller person the part goes up with the body and grows with it.
 { const tall = open(put(outfit({strands: [], tall: 1.2}), one).model.bundle.save()), at = tall.world().get(tall.byName.get("LeftBackBow1_S_g1").id); near(at[13], 1.2); near(at[14], -.12); }
 
