@@ -1,0 +1,210 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Changed copies of 3D files that the game receives instead of the originals.
+
+A mod names original asset bundles and holds a complete changed copy of each. The editor of both
+apps makes them. The server never changes an original: while a mod is on, the row of its bundle
+in the list that the game reads gets the size, hash and generation of the copy. Off, the row is
+the original one again. The game sees a newer list in both cases and fetches only what differs.
+docs/mods.md explains the format.
+"""
+from __future__ import annotations
+
+from contextlib import suppress
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import threading
+import time
+
+from .octo_manifest import Database, OctoObject
+
+DIRECTORY = "mods"
+MAX_OBJECT, MAX_OBJECTS, MAX_MODS, MAX_NOTE = 64 * 1024 * 1024, 16, 200, 256 * 1024
+# Only characters and the pictures of their outfits. Nothing here is a program or a rule of the game.
+NAME = re.compile(r"(?:mdl_chr_[a-z0-9-]{1,60}_(?:body|hair|face)|img_(?:cos|hair)_thumb_[a-z0-9-]{1,60}"
+                  r"|spi_sd_chr_(?:cos|hair)_[a-z0-9-]{1,60}(?:\.atlas|\.skl)?)\Z")
+_ID, _HEX32, _HEX64 = re.compile(r"[0-9a-f]{16}\Z"), re.compile(r"[0-9a-f]{32}\Z"), re.compile(r"[0-9a-f]{64}\Z")
+_SDK_NAME = re.compile(r"[A-Za-z0-9]{6}\Z")
+_FIELDS = {"schema", "id", "name", "created", "enabled", "platform", "objects", "note"}
+
+
+class ModError(ValueError):
+    """A fixed code that the page translates; never a path or the text of an exception."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def need(condition, code):
+    if not condition:
+        raise ModError(code)
+
+
+def _pairs(items):
+    row = dict(items)
+    need(len(row) == len(items), "mod_invalid")
+    return row
+
+
+def bundle_name(raw, name):
+    """The bundle as Unity reads it: the game hides the first 256 bytes of most files behind their name."""
+    if raw.startswith(b"UnityFS\0"):
+        return raw
+    source, values = name.encode("ascii"), bytearray(len(name) * 2)
+    for index, value in enumerate(source):
+        values[index * 2], values[len(values) - 1 - index * 2] = value, value ^ 255
+    check = 0x9B
+    for value in values:
+        check = ((check & 1) << 7 | check >> 1) ^ value
+    return bytes(value ^ values[index % len(values)] ^ check for index, value in enumerate(raw[:256])) + raw[256:]
+
+
+def _checked(row):
+    need(type(row) is dict and set(row) == _FIELDS and row["schema"] == 1 and type(row["schema"]) is int, "mod_invalid")
+    need(type(row["id"]) is str and _ID.match(row["id"]) and type(row["enabled"]) is bool
+         and row["platform"] in ("android", "ios") and type(row["created"]) is int and 0 <= row["created"] < 2**53, "mod_invalid")
+    need(type(row["name"]) is str and 1 <= len(row["name"].strip()) <= 80 and row["name"].isprintable(), "mod_name_invalid")
+    need(type(row["note"]) is dict and len(json.dumps(row["note"], ensure_ascii=False).encode()) <= MAX_NOTE, "mod_note_invalid")
+    objects = row["objects"]
+    need(type(objects) is list and 1 <= len(objects) <= MAX_OBJECTS, "mod_invalid")
+    for item in objects:
+        need(type(item) is dict and set(item) == {"name", "bytes", "md5", "sha256"} and type(item["name"]) is str
+             and NAME.match(item["name"]), "mod_object_unsupported")
+        need(type(item["bytes"]) is int and 0 < item["bytes"] <= MAX_OBJECT and type(item["md5"]) is str and _HEX32.match(item["md5"])
+             and type(item["sha256"]) is str and _HEX64.match(item["sha256"]), "mod_invalid")
+    need(len({item["name"] for item in objects}) == len(objects), "mod_invalid")
+    return row
+
+
+class ModStore:
+    """One directory for each mod: ``mod.json`` and its bundles, named after their SHA-256."""
+
+    def __init__(self, root):
+        self.root, self._lock = Path(root) / DIRECTORY, threading.RLock()
+
+    def _write(self, row, directory):
+        raw = json.dumps(_checked(row), ensure_ascii=False, sort_keys=True).encode()
+        part = directory / ".mod.json.part"
+        with part.open("wb") as target:
+            target.write(raw); target.flush(); os.fsync(target.fileno())
+        os.replace(part, directory / "mod.json")
+
+    def rows(self):
+        """Every readable mod, the oldest first. A damaged one is left out and stays on the disk."""
+        with self._lock:
+            found = []
+            for directory in (self.root.iterdir() if self.root.is_dir() else ()):
+                if not _ID.match(directory.name) or directory.is_symlink():
+                    continue
+                with suppress(OSError, ValueError, RecursionError):
+                    path = directory / "mod.json"
+                    need(not path.is_symlink() and path.stat().st_size <= 2 * MAX_NOTE, "mod_invalid")
+                    row = _checked(json.loads(path.read_bytes().decode("utf-8"), object_pairs_hook=_pairs))
+                    files = [directory / (item["sha256"] + ".bundle") for item in row["objects"]]
+                    need(row["id"] == directory.name and all(
+                        not file.is_symlink() and file.stat().st_size == item["bytes"] for file, item in zip(files, row["objects"])), "mod_invalid")
+                    found.append(row)
+            return sorted(found, key=lambda row: (row["created"], row["id"]))
+
+    def add(self, name, platform, objects, note=None, *, enabled=True, now=None):
+        """Store a complete mod. ``objects`` are pairs of an original's name and its changed copy."""
+        need(type(objects) in (list, tuple) and 1 <= len(objects) <= MAX_OBJECTS, "mod_invalid")
+        items = []
+        for original, raw in objects:
+            need(type(original) is str and NAME.match(original), "mod_object_unsupported")
+            need(type(raw) is bytes and 0 < len(raw) <= MAX_OBJECT and raw.startswith(b"UnityFS\0"), "mod_bundle_invalid")
+            items.append({"name": original, "bytes": len(raw), "md5": hashlib.md5(raw, usedforsecurity=False).hexdigest(),
+                          "sha256": hashlib.sha256(raw).hexdigest()})
+        row = _checked({"schema": 1, "id": secrets.token_hex(8), "name": name, "created": int(time.time() * 1000 if now is None else now),
+                        "enabled": enabled, "platform": platform, "objects": items, "note": {} if note is None else note})
+        with self._lock:
+            need(len(self.rows()) < MAX_MODS, "mod_too_many")
+            self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            for left in self.root.glob(".part-*"):  # A copy that the app did not live to finish.
+                shutil.rmtree(left, ignore_errors=True)
+            part = self.root / (".part-" + row["id"])
+            part.mkdir(mode=0o700)
+            try:
+                for item, (_, raw) in zip(items, objects):
+                    with (part / (item["sha256"] + ".bundle")).open("wb") as target:
+                        target.write(raw); target.flush(); os.fsync(target.fileno())
+                self._write(row, part)
+                os.replace(part, self.root / row["id"])
+            except BaseException:
+                shutil.rmtree(part, ignore_errors=True)
+                raise
+        return row
+
+    def _row(self, identity):
+        need(type(identity) is str and _ID.match(identity), "mod_unknown")
+        row = next((row for row in self.rows() if row["id"] == identity), None)
+        need(row is not None, "mod_unknown")
+        return row
+
+    def enable(self, identity, enabled):
+        need(type(enabled) is bool, "mod_invalid")
+        with self._lock:
+            row = {**self._row(identity), "enabled": enabled}
+            self._write(row, self.root / identity)
+            return row
+
+    def remove(self, identity):
+        with self._lock:
+            self._row(identity)
+            part = self.root / (".part-" + identity)
+            os.replace(self.root / identity, part)  # Gone at once, also when the deletion is cut short.
+            shutil.rmtree(part, ignore_errors=True)
+
+    def read(self, identity, name):
+        with self._lock:
+            item = next((item for item in self._row(identity)["objects"] if item["name"] == name), None)
+            need(item is not None, "mod_unknown")
+            raw = (self.root / identity / (item["sha256"] + ".bundle")).read_bytes()
+        need(hashlib.sha256(raw).hexdigest() == item["sha256"], "mod_bundle_invalid")
+        return raw
+
+
+class ModLayer:
+    """The list of files with the changed rows, and the copies behind them, for one run of the server."""
+
+    def __init__(self, store, platform):
+        self.platform, self.active, self.skipped, self.originals, self._files, self._store = platform, [], [], {}, {}, store
+        self.rows = [row for row in store.rows() if row["enabled"] and row["platform"] == platform]
+
+    def apply(self, manifest):
+        """The changed list, or the same bytes when no mod is on. The newest mod of a file wins."""
+        chosen = {item["name"]: (row, item) for row in self.rows for item in row["objects"]}
+        if not chosen:
+            return manifest
+        database, used = Database.FromString(manifest), set()
+        identities = {(row.uploadVersionId, row.objectName, row.generation) for row in database.assetBundleList}
+        for entry in database.assetBundleList:
+            if entry.name not in chosen or entry.state == 4 or not _SDK_NAME.match(entry.objectName):
+                continue
+            row, item = chosen[entry.name]
+            generation = int(item["sha256"][:15], 16) or 1
+            if (entry.uploadVersionId, entry.objectName, generation) in identities:
+                continue
+            self.originals[entry.name] = OctoObject("assetbundle", entry.uploadVersionId, entry.objectName, entry.generation, entry.size, entry.md5.lower(), entry.name)
+            entry.generation, entry.size, entry.md5, entry.crc, entry.state = generation, item["bytes"], item["md5"], 0, 2
+            record = OctoObject("assetbundle", entry.uploadVersionId, entry.objectName, generation, item["bytes"], item["md5"], entry.name)
+            self._files[record.cache_key] = record, row["id"]
+            used.add(entry.name)
+        self.active = sorted(used)
+        self.skipped = sorted(set(chosen) - used)
+        return database.SerializeToString(deterministic=True) if used else manifest
+
+    def open_source(self, record):
+        """The copy of a changed row, as a stream for the cache, which checks its size and MD5 again."""
+        found = self._files.get(record.cache_key)
+        if found is None:
+            return None
+        expected, identity = found
+        need(record == expected, "mod_invalid")
+        item = next(item for row in self.rows if row["id"] == identity for item in row["objects"] if item["name"] == record.name)
+        return (self._store.root / identity / (item["sha256"] + ".bundle")).open("rb")

@@ -24,6 +24,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.request
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -618,7 +619,10 @@ FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # QA ONLY. Nobody is dressed: the tiles are touched on the selection screen itself.
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
 SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
-GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}, "film": {}}
+GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}, "film": {},
+               # The three original singers of the default song, in the outfits that tools/qa_mods.json changes.
+               "mods": {"char-" + idol: (f"cos-{idol}-idol-02", f"hair-{idol}-idol-02") for idol in ("kor", "kan", "mhk")}}
+MODS_SERVER_PORT, MODS_BUILD_SECONDS = 8080, 1500
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 FILM_START_SECONDS = 240
 GUEST_LOOKS_BEFORE_EXPORT = 4  # The shortest songs end within 96 s, and a closed MV has nothing to export.
@@ -1831,11 +1835,19 @@ class ActualRun:
         dressed = getattr(self.args, "guest_cast", None) is not None
         if dressed:
             self.dress_guest_cast()
-        if started or prepared or dressed:
+        self.launcher_control = launcher_control
+        if getattr(self.args, "guest_cast", None) == "mods":
+            self.install_mods()
+            launch = self.restart_app()
+        elif started or prepared or dressed:
             launch = self.wait(launcher_control, 120, "unified_launch_control_unavailable")
         self.report["launcher_main_verified"] = True
         self.record("unified_launcher_start_accepted", {"requested_component": MAIN,
                     "foreground_main_and_observed_control": True, "main_lifecycle_resumed": True})
+        self.enter_game(launch)
+
+    def enter_game(self, launch):
+        """From the server menu to a usable Home."""
         self.device.touch(launch)
         self.explorer = self.ui.UiExplorer(self.device)
         title_taps = []
@@ -2098,6 +2110,64 @@ class ActualRun:
         self.report["guest_cast"] = {"outfits": fixture["outfits"], "qa_only": True}
         self.record("guest_cast_ready", {"outfits": fixture["outfits"], "calls": len(fixture["rpc_calls"])})
 
+    def mods_request(self, path, body=None):
+        """The editor's own requests, over the forwarded port of the local server."""
+        port = self.device.forward(MODS_SERVER_PORT)
+        try:
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/client/mods{path}",
+                data=None if body is None else json.dumps(body).encode(), headers={"X-Idoly-Mods": "1", "Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return json.load(reply)
+        finally:
+            self.device.adb("forward", "--remove", "tcp:" + str(port), check=False)
+
+    def install_mods(self):
+        """QA ONLY: make the mods of tools/qa_mods.json with the editor's own code, from the originals of this app."""
+        port = self.device.forward(MODS_SERVER_PORT)
+        try:
+            made = subprocess.run(["node", str(ROOT / "tools/make_mod.mjs"), f"http://127.0.0.1:{port}", str(ROOT / "tools/qa_mods.json")],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=MODS_BUILD_SECONDS)
+        finally:
+            self.device.adb("forward", "--remove", "tcp:" + str(port), check=False)
+        (self.proof / "make-mod.txt").write_text((made.stdout + made.stderr)[-16384:])
+        need(made.returncode == 0, "mods_not_made")
+        state = self.mods_request("")
+        need(state["restart"] is True and len(state["mods"]) == 3, "mods_not_installed")
+        self.record("mods_installed", {"mods": [row["name"] for row in state["mods"]]})
+        self.look_at_editor()
+
+    def look_at_editor(self):
+        """Pictures of the editor page inside the app. The game test goes on without them."""
+        try:
+            self.device.touch(self.device.android_control(labels("nav_content"), cls="android.widget.Button"))
+            self.device.touch(self.device.android_control(labels("mods_open"), cls="android.widget.Button"))
+            for number, seconds in enumerate((15, 30)):
+                time.sleep(seconds)
+                self.device.screenshot(f"mod-editor-{number}")
+            self.record("mod_editor_opened")
+        except (Rejected, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.record("mod_editor_not_opened", {"code": str(error)[:96]})
+
+    def restart_app(self):
+        """Close the app completely and open its menu again, as a person does after a change of mods."""
+        self.device.adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(3)
+        self.device.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+                        "-c", "android.intent.category.LAUNCHER", "-n", MAIN, timeout=120, merge_error=True)
+        self.wait(self.launcher_control, 180, "unified_launch_control_unavailable")
+        self.start_embedded_server()
+        self.record("mods_served", {key: self.mods_request("")[key] for key in ("active", "skipped", "restart")})
+        return self.wait(self.launcher_control, 120, "unified_launch_control_unavailable")
+
+    def look_without_mods(self):
+        """Every mod off: the same stage must show the original outfits again."""
+        for row in self.mods_request("")["mods"]:
+            self.mods_request("/enable", {"id": row["id"], "enabled": False})
+        self.enter_game(self.restart_app())
+        self.open_mv()
+        self.look_at_guests("mods-off-look")
+        self.report["mods_turned_off"] = True
+
     def record_screen(self):
         """The screen of the game itself for three minutes, to tell what an export adds from what the game shows."""
         self.device.adb("shell", "rm -f " + SCREEN_RECORDING + "; screenrecord --time-limit 180 --size 360x760 --bit-rate 4000000 "
@@ -2113,13 +2183,13 @@ class ActualRun:
             (self.proof / "game-screen.mp4").write_bytes(raw)
         self.record("game_screen_recorded", {"bytes": len(raw)})
 
-    def look_at_guests(self):
+    def look_at_guests(self, name="guest-look"):
         """Pictures over one playback, for a person to judge. They prove no export."""
         looks = GUEST_LOOKS if self.args.look_only else GUEST_LOOKS_BEFORE_EXPORT
         pid = lambda: self.device.adb("shell", "pidof", PACKAGE, check=False).strip()
         process = pid()
         for number in range(looks):
-            self.device.screenshot(f"guest-look-{number:02}")
+            self.device.screenshot(f"{name}-{number:02}")
             need(process and pid() == process, "game_process_exited")  # The app starts again by itself.
             time.sleep(GUEST_LOOK_SECONDS)
         self.report["guest_looks"] = looks
@@ -2737,6 +2807,8 @@ class ActualRun:
                 self.look_at_guests()
                 if self.args.look_only:
                     self.keep_screen_recording()
+                    if self.args.guest_cast == "mods":
+                        self.look_without_mods()
                     self.report["status"] = "PASS_GUEST_LOOKS_ONLY"
                     return True
             self.server_menu()

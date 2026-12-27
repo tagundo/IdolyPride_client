@@ -1,3 +1,4 @@
+#import "IdolyMods.h"
 #import "IdolyEmbeddedServer.h"
 #import "IdolyNativeUI.h"
 #import "IdolyMacMenu.h"
@@ -55,6 +56,8 @@ static NSString *localized(NSString *source) {
         @"취소":@[@"キャンセル", @"Cancel"],
         @"인계 ID와 비밀번호 형식을 확인해 주세요.":@[@"引き継ぎIDとパスワードの形式を確認してください。", @"Check the transfer ID and password format."],
         @"아이프라 서버":@[@"アイプラサーバー", @"Idoly Server"],
+        @"의상 모드":@[@"衣装MOD", @"Outfit Mods"],
+        @"닫기":@[@"閉じる", @"Close"],
         @"아이프라 서버 설정":@[@"サーバー設定", @"Server Settings"],
         @"로컬 서버 설정…":@[@"ローカルサーバー設定…", @"Local Server Settings…"],
         @"서버":@[@"サーバー", @"Server"],
@@ -767,6 +770,12 @@ static __weak IDSettingsController *launcherController;
     // gating; escaped text can exceed the ordinary host-envelope byte budget.
     if ([action isEqual:@"diagnostics_copy"]) { [self dispatchRequest:request]; return; }
     if (!encode(request)) { [self localFailure:identifier message:@"요청이 너무 큽니다."]; return; }
+    if ([action isEqual:@"mods_open"]) {
+        if (request.count != 2 || self.presentedViewController) { [self localFailure:identifier message:@"진행 중인 파일 작업을 마친 후 다시 시도해 주세요."]; return; }
+        if (!serverReady && !serverBusy) [self startServer]; // The editor is a page of the server and waits for it.
+        IDModsPresent(self, @[@"ko", @"ja", @"en"][(NSUInteger)resolvedInterfaceLanguage()], localized(@"닫기"), localized(@"의상 모드"));
+        [self sendReply:identifier json:encode(@{@"id":identifier, @"ok":@YES, @"result":@{}})]; return;
+    }
     NSSet *actions = [NSSet setWithArray:@[@"status",@"save_interface_language",@"save_options",@"save_presentation",@"save_playback",@"save_media", @"events_status", @"events_save",
         @"mp4_options",@"mp4_options_save",@"mp4_files",@"mp4_start",@"mp4_status",@"mp4_completed_status",@"mp4_pause",@"mp4_resume",@"mp4_cancel",@"mp4_save",
         @"mp4_enqueue",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume",@"mp4_queue_cancel",@"mp4_queue_remove",@"mp4_queue_retry",@"mp4_queue_move",

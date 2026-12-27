@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The page: the list of mods, the choice of an outfit, and the editor.
+import {Bundle} from "./bundle.js";
+import {IDENTITY, LIMIT, MEASURES, Model, pictures, sameCut, shape} from "./model.js";
+import {View} from "./view.js";
+import {neededFiles} from "./worker.js";
+import {readZip, writeZip} from "./zip.js";
+
+const page = document.getElementById("page"), notice = document.getElementById("notice"), params = new URLSearchParams(location.search);
+let language = params.get("lang"), state, catalog, screen = 0;
+const t = (ko, ja, en) => language === "ja" ? ja : language === "en" ? en : ko;
+
+function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag); for (const [key, value] of Object.entries(props)) { if (key.startsWith("on")) node.addEventListener(key.slice(2), value); else if (key in node && key !== "list") node[key] = value; else node.setAttribute(key, value); }
+  node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false)); return node;
+}
+let hide; const say = text => { notice.textContent = text; notice.hidden = false; clearTimeout(hide); hide = setTimeout(() => { notice.hidden = true; }, 5000); };
+
+const ERRORS = () => ({
+  mod_resources_missing: t("게임 자료가 아직 준비되지 않았습니다.", "ゲームデータがまだ準備できていません。", "The game data is not ready yet."),
+  mod_original_missing: t("원본 파일을 받지 못했습니다. 인터넷 연결과 ‘빠진 자료 자동 받기’ 설정을 확인해 주세요.", "元のファイルを取得できませんでした。接続と自動ダウンロードの設定を確認してください。", "The original file could not be downloaded. Check the connection and the automatic download setting."),
+  mod_invalid: t("이 앱의 모드 파일이 아닙니다.", "このアプリのMODファイルではありません。", "This is not a mod file of this app."), mod_bundle_invalid: t("모드 안의 파일이 손상되었습니다.", "MOD内のファイルが壊れています。", "A file in the mod is damaged."),
+  mod_object_unsupported: t("이 모드는 의상과 머리가 아닌 파일을 바꾸려고 해서 넣지 않았습니다.", "衣装と髪以外を変更するMODのため追加しませんでした。", "This mod changes files other than outfits and hair, so it was not added."),
+  mod_original_unknown: t("이 게임 자료에 없는 의상입니다.", "このゲームデータにない衣装です。", "This outfit is not in the installed game data."), mod_size_limit: t("파일이 너무 큽니다.", "ファイルが大きすぎます。", "The file is too large."),
+  mod_too_many: t("모드를 더 보관할 수 없습니다. 안 쓰는 모드를 지워 주세요.", "これ以上保存できません。不要なMODを削除してください。", "No more mods can be kept. Delete some you do not use."), mod_name_invalid: t("이름을 1~80자로 적어 주세요.", "名前は1~80文字で入力してください。", "Enter a name of 1 to 80 characters."),
+  mod_storage_failed: t("저장 공간에 쓰지 못했습니다.", "保存領域に書き込めませんでした。", "The storage could not be written."), editor_cut_differs: t("옷의 모양이 달라 색을 가져올 수 없습니다.", "形が異なるため色を使えません。", "The cut differs, so its colours do not fit."),
+  model_mesh_unsupported: t("이 모델의 형식은 아직 고칠 수 없습니다.", "このモデル形式はまだ編集できません。", "This model format cannot be edited yet."), webgl_unavailable: t("이 기기의 웹 화면이 3D 보기를 지원하지 않습니다. iOS는 15 이상이 필요합니다.", "この端末は3D表示に対応していません。iOSは15以上が必要です。", "This device cannot show the 3D view. iOS 15 or later is needed.")});
+const explain = error => ERRORS()[error?.message] ?? t("처리하지 못했습니다", "処理できませんでした", "It did not work") + ` (${error?.message ?? error})`;
+const guard = action => async (...rest) => { try { return await action(...rest); } catch (error) { console.error(error); say(explain(error)); } };
+
+async function ask(path, options) {
+  const reply = await fetch("../" + path, options).catch(() => { throw new Error("server_unreachable"); }); if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error ?? "http_" + reply.status); return reply;
+}
+const send = async (path, body) => { state = await (await ask(path, {method: "POST", headers: {"X-Idoly-Mods": "1", "Content-Type": body instanceof Uint8Array ? "application/zip" : "application/json"}, body: body instanceof Uint8Array ? body : JSON.stringify(body)})).json(); return state; };
+const originals = new Map();
+const original = name => { let file = originals.get(name); if (!file) { file = ask("original/" + encodeURIComponent(name)).then(async reply => new Uint8Array(await reply.arrayBuffer())); file.catch(() => originals.delete(name)); originals.set(name, file); if (originals.size > 12) originals.delete(originals.keys().next().value); } return file; };
+
+// ---- The worker ----
+let worker, jobs = new Map(), count = 0;
+function work(job, data, progress) {
+  if (!worker) { worker = new Worker("worker.js", {type: "module"}); worker.onmessage = ({data: {id, value, error, share}}) => { const row = jobs.get(id); if (!row) return; if (share !== undefined) return row.progress?.(share); jobs.delete(id); error ? row.no(new Error(error)) : row.yes(value); };
+    worker.onerror = () => { for (const row of jobs.values()) row.no(new Error("worker_failed")); jobs.clear(); worker = null; }; }
+  return new Promise((yes, no) => { jobs.set(++count, {yes, no, progress}); worker.postMessage({id: count, job, data}); });
+}
+
+/** Gives a file to the device: through the app when there is one, otherwise as a browser download. */
+async function give(name, path, blob) {
+  if (blob) path = (await (await ask("share", {method: "POST", headers: {"X-Idoly-Mods": "1", "Content-Type": blob.type}, body: blob})).json()).path;
+  const url = new URL("../" + path, location.href).href, native = window.webkit?.messageHandlers?.idolyMods;
+  if (native) native.postMessage({save: name, url}); else if (window.IdolyMods) window.IdolyMods.save(name, url); else h("a", {href: url, download: name}).click();
+}
+const choose = accept => new Promise(done => { const input = h("input", {type: "file", accept}); input.onchange = () => done(input.files[0] ?? null); input.click(); });
+
+const personOf = key => catalog.characters.find(row => row.id === key), itemOf = (kind, asset) => (kind === "body" ? catalog.bodies : catalog.hairs).find(row => row.asset === asset);
+const label = (kind, asset) => { const item = itemOf(kind, asset); return item ? `${personOf(item.character)?.name ?? item.character} · ${item.name}` : asset; };
+const thumbs = new Map(); let watcher;
+function thumb(kind, asset) {
+  const node = h("canvas", {width: 256, height: 256, ariaHidden: "true"}); node.draw = async () => { const name = `img_${kind === "body" ? "cos" : "hair"}_thumb_${asset}`;
+    try { if (!thumbs.has(name)) thumbs.set(name, original(name).then(raw => work("thumb", {raw: raw.slice()}))); const {pixels, width, height} = await thumbs.get(name); node.width = width; node.height = height; node.getContext("2d").putImageData(flip(pixels, width, height), 0, 0); } catch { thumbs.delete(name); } };
+  watcher ??= new IntersectionObserver(rows => rows.forEach(row => { if (row.isIntersecting) { watcher.unobserve(row.target); row.target.draw(); } }), {rootMargin: "200px"}); watcher.observe(node); return node;
+}
+const flip = (pixels, width, height) => { const out = new ImageData(width, height); for (let y = 0; y < height; y++) out.data.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), (height - 1 - y) * width * 4); return out; };
+/** For the back button of Android: whether the page itself had somewhere to go back to. */
+window.editorBack = () => { const button = page.querySelector("header button"); button?.click(); return Boolean(button); };
+const show = (...nodes) => { screen++; page.replaceChildren(...nodes.flat().filter(Boolean)); scrollTo(0, 0); return screen; };
+
+// ---- The list of mods ----
+const restartCard = () => state.restart && h("section", {className: "card warn"}, h("strong", {}, t("다시 시작하면 적용됩니다", "再起動すると反映されます", "Restart to apply")), h("p", {}, t("앱을 완전히 닫았다가 다시 열고 게임을 시작해 주세요. 바뀐 의상만 새로 받습니다.", "アプリを完全に閉じて開き直し、ゲームを開始してください。変わった衣装だけを読み直します。", "Close the app completely, open it again and start the game. Only the changed outfits are loaded again.")));
+function home() {
+  const rows = state.mods.map(mod => { const note = mod.note ?? {}, usable = mod.platform === state.platform;
+    const what = note.asset ? label(note.kind, note.asset) : mod.objects.map(row => row.name).join(", "), remove = h("button", {className: "bad", type: "button"}, t("삭제", "削除", "Delete"));
+    remove.onclick = guard(async () => { if (remove.dataset.sure) { await send("remove", {id: mod.id}); home(); } else { remove.dataset.sure = "1"; remove.textContent = t("정말 삭제", "本当に削除", "Really delete"); setTimeout(() => { delete remove.dataset.sure; remove.textContent = t("삭제", "削除", "Delete"); }, 4000); } });
+    return h("article", {className: "card"}, h("div", {className: "row"}, h("div", {className: "grow"}, h("strong", {}, mod.name), h("p", {className: "soft"}, what), !usable && h("p", {className: "soft"}, t("다른 종류의 기기용입니다.", "別の種類の端末用です。", "Made for the other kind of device."))),
+      h("input", {type: "checkbox", className: "switch", checked: mod.enabled && usable, disabled: !usable, ariaLabel: t("켜기", "オン", "On") + ": " + mod.name, onchange: guard(async event => { try { await send("enable", {id: mod.id, enabled: event.target.checked}); } finally { home(); } })})),
+      h("div", {className: "row"}, note.asset && usable && h("button", {type: "button", onclick: guard(() => reopen(mod))}, t("고치기", "編集", "Edit")), h("button", {type: "button", onclick: guard(() => give(mod.name.replace(/[\\/:*?"<>|]+/g, "_") + ".zip", "export/" + mod.id))}, t("ZIP으로 내보내기", "ZIPで書き出す", "Export as ZIP")), remove)); });
+  show(h("header", {className: "row"}, h("h1", {className: "grow"}, t("의상 모드", "衣装MOD", "Outfit mods"))), restartCard(),
+    h("p", {className: "soft"}, t("이 기기의 게임에만 적용됩니다. 원본은 바뀌지 않아서 끄거나 지우면 원래 의상으로 돌아옵니다.", "この端末のゲームだけに反映されます。元データは変わらないので、オフや削除で元の衣装に戻ります。", "Mods apply to the game on this device only. The originals stay as they are: turn a mod off or delete it to get them back.")),
+    h("div", {className: "row"}, h("button", {type: "button", className: "main", onclick: guard(() => pick({kind: "body"}))}, t("새로 만들기", "新しく作る", "Make a new one")), h("button", {type: "button", onclick: guard(install)}, t("ZIP 가져오기", "ZIPを読み込む", "Import a ZIP"))),
+    rows.length ? rows : h("section", {className: "card"}, t("아직 모드가 없습니다.", "まだMODがありません。", "There are no mods yet.")));
+}
+async function install() {
+  const file = await choose(".zip,application/zip"); if (!file) return; const files = await readZip(new Uint8Array(await file.arrayBuffer())), head = files.get("mod.json"); if (!head) throw new Error("mod_invalid");
+  let row; try { row = JSON.parse(new TextDecoder().decode(head)); } catch { throw new Error("mod_invalid"); } if (row?.format !== "idoly-mod" || !Array.isArray(row.objects)) throw new Error("mod_invalid");
+  let objects = row.objects.map(name => [name, files.get(name + ".bundle")]); if (objects.some(([, raw]) => !raw)) throw new Error("mod_invalid"); if (row.platform !== state.platform) { say(t("이 기기용으로 바꾸는 중입니다.", "この端末用に変換しています。", "Converting for this device.")); objects = await work("convert", {files: objects.map(([name, raw]) => [name, raw.slice()]), platform: state.platform}); }
+  await send("add", pack(row.name, objects, row.note)); home(); say(t("모드를 넣었습니다.", "MODを追加しました。", "The mod was added."));
+}
+const pack = (name, objects, note) => writeZip(new Map([["mod.json", new TextEncoder().encode(JSON.stringify({format: "idoly-mod", version: 1, name, platform: state.platform, objects: objects.map(([file]) => file), note}))], ...objects.map(([file, raw]) => [file + ".bundle", raw])]));
+
+// ---- The choice of an outfit ----
+let lastPerson;
+function pick({kind, title, person = lastPerson ?? catalog.characters[0].id, fixed = false, done, back = home, only}) {
+  let shown = kind; const grid = h("div", {className: "grid"}), chips = h("div", {className: "chips"}), kinds = h("div", {className: "chips"});
+  const fill = () => { lastPerson = person; [...chips.children].forEach(node => node.setAttribute("aria-pressed", node.dataset.id === person)); [...kinds.children].forEach(node => node.setAttribute("aria-pressed", node.dataset.kind === shown));
+    const rows = (shown === "body" ? catalog.bodies : catalog.hairs).filter(row => row.character === person && (!only || only(row)));
+    grid.replaceChildren(...rows.map(row => h("button", {type: "button", onclick: guard(() => done ? done(row) : edit({recipe: {v: 1, kind: shown, asset: row.asset}}))}, row.thumb ? thumb(shown, row.asset) : h("canvas", {width: 1, height: 1}), h("span", {}, row.name)))); if (!rows.length) grid.replaceChildren(h("p", {}, t("맞는 것이 없습니다.", "該当するものがありません。", "Nothing fits."))); };
+  const people = catalog.characters.filter(row => !only || (kind === "body" ? catalog.bodies : catalog.hairs).some(item => item.character === row.id && only(item))); if (!people.some(row => row.id === person) && people.length) person = people[0].id;
+  chips.append(...people.map(row => h("button", {type: "button", onclick: () => { person = row.id; fill(); }, "data-id": row.id}, row.name))); if (!fixed && !done) kinds.append(...[["body", t("의상", "衣装", "Outfits")], ["hair", t("머리", "髪型", "Hair")]].map(([key, text]) => h("button", {type: "button", "data-kind": key, onclick: () => { shown = key; fill(); }}, text)));
+  show(h("header", {className: "row"}, h("button", {type: "button", onclick: back}, t("← 뒤로", "← 戻る", "← Back")), h("h1", {className: "grow"}, title ?? t("고칠 의상 고르기", "編集する衣装を選ぶ", "Choose what to change"))), kinds.children.length > 0 && kinds, chips, grid); fill();
+}
+
+// ---- The editor ----
+async function reopen(mod) {
+  const recipe = structuredClone(mod.note), images = {}; if (recipe.images?.length) { const model = new Model(new Bundle(new Uint8Array(await (await ask(`item/${mod.id}/mdl_chr_${recipe.asset}_${recipe.kind}`)).arrayBuffer()))); for (const texture of model.textures.values()) if (recipe.images.includes(texture.name)) images[texture.name] = await pixelsOf(texture); recipe.images = undefined; }
+  await edit({recipe, images, mod});
+}
+const pixelsOf = ({raw, levels, width, height, block}) => work("decode", {raw: levels[0].raw.slice(), width, height, block});
+const POSE = {LeftArm: {x: 0, y: 0, z: Math.sin(.53), w: Math.cos(.53)}, RightArm: {x: 0, y: 0, z: Math.sin(.53), w: Math.cos(.53)}, LeftForeArm: {x: 0, y: Math.sin(.1), z: 0, w: Math.cos(.1)}, RightForeArm: {x: 0, y: Math.sin(.1), z: 0, w: Math.cos(.1)}};
+
+async function edit({recipe, images = {}, mod}) {
+  const item = itemOf(recipe.kind, recipe.asset); if (!item) throw new Error("mod_original_unknown"); const person = personOf(item.character), file = (asset, kind = recipe.kind) => `mdl_chr_${asset}_${kind}`;
+  Object.assign(recipe, {v: 1, colors: recipe.colors ?? [], measure: recipe.measure ?? {}, length: recipe.length ?? {}, swing: recipe.swing ?? {}});
+  const canvas = h("canvas", {ariaLabel: t("의상 3D 보기", "衣装の3D表示", "3D view of the outfit"), role: "img"}), hint = h("span", {className: "hint"}, t("불러오는 중…", "読み込み中…", "Loading…")), tabs = h("div", {className: "chips", role: "tablist"}), panel = h("div", {role: "tabpanel"}), save = h("button", {type: "button", className: "main", disabled: true}, t("저장", "保存", "Save"));
+  let dirty = false, pose = true, sure = false; const leave = h("button", {type: "button"}, t("← 뒤로", "← 戻る", "← Back")); leave.onclick = () => { if (dirty && !sure) { sure = true; leave.textContent = t("저장 안 하고 나가기", "保存せずに戻る", "Leave without saving"); setTimeout(() => { sure = false; leave.textContent = t("← 뒤로", "← 戻る", "← Back"); }, 4000); } else home(); };
+  const here = show(h("header", {className: "row"}, leave, h("h1", {className: "grow"}, label(recipe.kind, recipe.asset)), save), h("div", {className: "edit"}, h("div", {className: "stage"}, canvas, h("div", {className: "row over"}, hint, h("button", {type: "button", onclick: event => { pose = !pose; event.target.textContent = pose ? t("팔 펴기", "腕を広げる", "Arms out") : t("팔 내리기", "腕を下ろす", "Arms down"); reshape(); }}, t("팔 펴기", "腕を広げる", "Arms out")))), h("div", {}, tabs, panel)));
+  const view = new View(canvas); let model, wearer, body, head, face, loading = 0;
+
+  const layer = (part, world) => part.meshes.map(mesh => ({...mesh, ...part.skin(mesh, world)})); const bodyModel = () => recipe.kind === "body" ? model : body;
+  function place(first) { // The head hangs on the bone of the body.
+    const world = bodyModel().world(IDENTITY, pose ? POSE : {}), bone = bodyModel().byName.get("Head"), root = bone ? world.get(bone.id) : IDENTITY, hair = recipe.kind === "hair" ? model : head;
+    for (const [name, part, at, tint] of [["body", bodyModel(), world, recipe.kind === "body"], ["hair", hair, hair?.world(root), recipe.kind === "hair"], ["face", face, face?.world(root), false]]) if (part) { const meshes = layer(part, at); if (first) view.setLayer(name, meshes, tint); else view.moveLayer(name, meshes); }
+  }
+  const reshape = () => { if (!model) return; shape(model, recipe, wearer); place(false); };
+  const textured = async (part, own) => { const jobs = [...new Set(part.materials.flatMap(material => [material.slots._BaseMap, material.slots._ShadeMap]))].filter(texture => texture?.block); await Promise.all(jobs.map(async texture => { const pixels = own && images[texture.name] ? images[texture.name] : await pixelsOf(texture); if (here === screen) view.setTexture(texture, pixels, texture.width, texture.height); })); };
+  async function load() {
+    const turn = ++loading; save.disabled = true; hint.textContent = t("불러오는 중…", "読み込み中…", "Loading…"); const open = async name => new Model(new Bundle((await original(name)).slice())), maybe = name => open(name).catch(() => null);
+    const [main, own, paint, other, skin] = await Promise.all([open(file(recipe.donor ?? recipe.asset)), recipe.donor ? open(file(recipe.asset)) : null, recipe.paint ? open(file(recipe.paint)) : null,
+      recipe.kind === "body" ? maybe(file(item.hair ?? person.id + "-base-00", "hair")) : maybe(file((catalog.bodies.find(row => row.character === person.id && row.hair === item.asset) ?? catalog.bodies.find(row => row.character === person.id)).asset, "body")), maybe(file(person.face, "face"))]);
+    if (here !== screen || turn !== loading) return false; if (paint && !sameCut(main, paint)) throw new Error("editor_cut_differs");
+    model = main; wearer = own; face = skin; if (recipe.kind === "body") head = other; else body = other; if (!bodyModel()) throw new Error("mod_original_missing"); body?.reset(); head?.reset(); face?.reset();
+    if (paint) pictures(model).forEach((row, i) => { const from = pictures(paint)[i]; row.base.raw.set(from.base.raw); row.shade?.raw.set(from.shade.raw); });
+    shape(model, recipe, wearer); place(true); view.setRules(recipe.colors); await textured(model, true); save.disabled = false; await Promise.all([head, body, face].map(part => part && textured(part, false))); if (turn === loading) hint.textContent = t("끌어서 돌리고 두 손가락으로 확대", "ドラッグで回転、2本指で拡大", "Drag to turn, pinch to zoom"); return true;
+  }
+  const changed = () => { dirty = true; };
+  /** Tries another outfit or another idol's colours, and returns to the former choice when it does not fit. */
+  const swap = async change => { const before = {...recipe}; Object.assign(recipe, change); try { await load(); changed(); } catch (error) { for (const key of Object.keys(change)) recipe[key] = before[key]; await load().catch(() => {}); throw error; } finally { draw(); } };
+
+  const slide = (text, value, [min, max, step], format, input) => { const output = h("output", {}, format(value)); return h("label", {className: "slide"}, h("span", {}, text), h("input", {type: "range", min, max, step, value, oninput: event => { const now = Number(event.target.value); output.textContent = format(now); changed(); input(now); }}), output); };
+  const percent = value => (value > 0 ? "+" : "") + Math.round(value * 100) + "%", hex = color => "#" + color.map(v => v.toString(16).padStart(2, "0")).join(""), fromHex = text => [1, 3, 5].map(i => parseInt(text.slice(i, i + 2), 16));
+  const NAMES = {chest: t("가슴둘레", "胸囲", "Chest"), waist: t("허리둘레", "ウエスト", "Waist"), hip: t("엉덩이둘레", "ヒップ", "Hips"), shoulder: t("어깨너비", "肩幅", "Shoulders"), upperArm: t("위팔 굵기", "上腕", "Upper arms"), lowerArm: t("아래팔 굵기", "前腕", "Forearms"), thigh: t("허벅지 굵기", "太もも", "Thighs"), calf: t("종아리 굵기", "ふくらはぎ", "Calves"), torso: t("상체 길이", "胴の長さ", "Torso length"), arm: t("팔 길이", "腕の長さ", "Arm length"), leg: t("다리 길이", "脚の長さ", "Leg length")};
+  const PARTS = {skirt: t("치마", "スカート", "Skirt"), ribbon: t("리본", "リボン", "Ribbon"), hair: t("머리카락", "髪", "Hair"), sleeve: t("소매", "袖", "Sleeves"), coat: t("겉옷", "上着", "Coat"), shirt: t("상의 자락", "裾", "Hem"), tie: t("넥타이·스카프", "ネクタイ", "Tie"), tail: t("꼬리", "しっぽ", "Tail"), ear: t("귀", "耳", "Ears"), other: t("그 밖의 장식", "その他の飾り", "Other parts")};
+  let frame;
+  const elsewhere = options => { frame = [...page.children]; const mark = screen; pick({kind: recipe.kind, fixed: true, back: () => back(), ...options, done: row => { back(); return options.done(row); }}); function back() { page.replaceChildren(...frame); screen = mark; view.draw(); } };
+
+  const TABS = {
+    color: [t("색", "色", "Colour"), () => {
+      const rows = recipe.colors.map((color, i) => h("section", {className: "card"}, h("div", {className: "row"}, h("span", {className: "swatch", ariaHidden: "true"}), h("span", {}, "→"), h("input", {type: "color", value: hex(color.to), ariaLabel: t("새 색", "新しい色", "New colour"), oninput: event => { color.to = fromHex(event.target.value); changed(); view.setRules(recipe.colors); }}), h("span", {className: "grow"}), h("button", {type: "button", className: "bad", onclick: () => { recipe.colors.splice(i, 1); changed(); view.setRules(recipe.colors); draw(); }}, t("지우기", "削除", "Remove"))),
+        slide(t("범위", "範囲", "Range"), color.range, [.01, .3, .005], value => Math.round(value * 100), value => { color.range = value; view.setRules(recipe.colors); }))); rows.forEach((row, i) => { row.querySelector(".swatch").style.background = hex(recipe.colors[i].from); });
+      const source = recipe.donor ?? recipe.asset, own = source.replace(/^[^-]+/, "");
+      return [h("p", {}, t("모델에서 바꿀 색을 누른 다음 새 색을 고르세요.", "モデルの変えたい色をタップし、新しい色を選んでください。", "Tap a colour on the model, then choose a new one.")), recipe.colors.length >= 8 && h("p", {className: "soft"}, t("색은 8개까지 바꿀 수 있습니다.", "8色まで変更できます。", "Up to 8 colours can be changed.")), ...rows,
+        recipe.kind === "body" && h("button", {type: "button", onclick: () => elsewhere({title: t("색을 가져올 아이돌", "色を使うアイドル", "Whose colours to use"), only: row => row.asset !== source && row.asset.replace(/^[^-]+/, "") === own, done: guard(row => swap({paint: row.asset}))})}, t("같은 의상의 다른 아이돌 색 쓰기", "同じ衣装の別のアイドルの色を使う", "Use another idol's colours of this outfit")),
+        recipe.paint && h("p", {}, label("body", recipe.paint), " ", h("button", {type: "button", onclick: guard(() => swap({paint: undefined}))}, t("원래 색으로", "元の色に戻す", "Original colours")))]; }],
+    picture: [t("그림", "画像", "Pictures"), () => [h("p", {}, t("옷의 그림을 PNG로 꺼내 그림 앱에서 고친 뒤 다시 넣을 수 있습니다.", "衣装の画像をPNGで取り出し、お絵かきアプリで編集して戻せます。", "Take the pictures of the outfit out as PNG, change them in a drawing app and put them back.")),
+      ...pictures(model).flatMap(({key, base, shade}) => [[base, t("밝은 면", "明るい面", "Lit side")], [shade, t("그늘", "影", "Shade")]].filter(([texture]) => texture).map(([texture, side]) => h("section", {className: "card"}, h("strong", {}, `${key} · ${side}`), h("p", {className: "soft"}, `${texture.width}×${texture.height}` + (images[texture.name] ? " · " + t("바꿈", "変更済み", "changed") : "")), h("div", {className: "row"},
+        h("button", {type: "button", onclick: guard(async () => { const pixels = images[texture.name] ?? await pixelsOf(texture), sheet = h("canvas", {width: texture.width, height: texture.height}); sheet.getContext("2d").putImageData(flip(pixels, texture.width, texture.height), 0, 0); await give(texture.name + ".png", null, await new Promise(done => sheet.toBlob(done, "image/png"))); })}, t("PNG로 꺼내기", "PNGで取り出す", "Export PNG")),
+        h("button", {type: "button", onclick: guard(async () => { const file = await choose("image/png,image/*"); if (!file) return; const picture = await createImageBitmap(file, {premultiplyAlpha: "none", colorSpaceConversion: "none"}), sheet = h("canvas", {width: texture.width, height: texture.height}), pen = sheet.getContext("2d", {willReadFrequently: true}); pen.drawImage(picture, 0, 0, texture.width, texture.height); const data = pen.getImageData(0, 0, texture.width, texture.height); images[texture.name] = flip(data.data, texture.width, texture.height).data; view.setTexture(texture, images[texture.name], texture.width, texture.height); changed(); draw(); })}, t("PNG 넣기", "PNGを入れる", "Import PNG")),
+        images[texture.name] && h("button", {type: "button", onclick: guard(async () => { delete images[texture.name]; view.setTexture(texture, await pixelsOf(texture), texture.width, texture.height); changed(); draw(); })}, t("원래대로", "元に戻す", "Original"))))))]],
+    cloth: [t("길이·흔들림", "長さ・揺れ", "Length and sway"), () => { const present = model.swings(), kinds = Object.keys(PARTS).filter(kind => present.has(kind)); if (!kinds.length) return [h("p", {}, t("이 모델에는 흔들리는 부분이 없습니다.", "揺れる部分がありません。", "Nothing on this model swings."))];
+      return [h("p", {className: "soft"}, t("흔들림은 게임에서 움직일 때 보입니다. 여기서는 길이만 보입니다.", "揺れはゲーム内で動いたときに見えます。ここでは長さだけ見えます。", "Swaying shows in the game, when the character moves. Here you see the length only.")), ...kinds.map(kind => { const swing = recipe.swing[kind] ??= {soft: 0, range: 0};
+        return h("section", {className: "card"}, h("strong", {}, PARTS[kind]), slide(t("길이", "長さ", "Length"), (recipe.length[kind] ?? 1) - 1, [-.5, .5, .01], percent, value => { recipe.length[kind] = 1 + value; reshape(); }), slide(t("흔들림", "揺れやすさ", "Sway"), swing.soft, [-1, 1, .05], percent, value => { swing.soft = value; }), slide(t("움직이는 폭", "動く幅", "Reach"), swing.range, [-1, 1, .05], percent, value => { swing.range = value; })); })]; }],
+    measure: recipe.kind === "body" && [t("치수", "寸法", "Fit"), () => [h("p", {}, t(`옷이 몸에 맞지 않거나 겹칠 때 치수를 맞춥니다. 각각 ${LIMIT * 100}%까지 바꿀 수 있습니다.`, `衣装が体に合わないときに寸法を調整します。それぞれ${LIMIT * 100}%まで変更できます。`, `Adjust the measures when an outfit does not sit well. Each changes by up to ${LIMIT * 100}%.`)), h("section", {className: "card"}, ...Object.keys(MEASURES).map(key => slide(NAMES[key], recipe.measure[key] ?? 0, [-LIMIT, LIMIT, .005], value => (value > 0 ? "+" : "") + (value * 100).toFixed(1) + "%", value => { recipe.measure[key] = value; reshape(); }))), h("button", {type: "button", onclick: () => { recipe.measure = {}; changed(); reshape(); draw(); }}, t("치수 원래대로", "寸法を元に戻す", "Reset measures"))]],
+    other: [recipe.kind === "body" ? t("다른 옷", "別の衣装", "Other outfit") : t("다른 머리", "別の髪型", "Other hair"), () => [h("p", {}, recipe.kind === "body" ? t("이 의상 자리에 다른 아이돌의 옷을 넣습니다. 입는 사람의 체형에 자동으로 맞춥니다.", "この衣装の代わりに別のアイドルの服を入れます。着る人の体型に自動で合わせます。", "Put another idol's outfit in place of this one. It is fitted to the wearer automatically.") : t("이 머리 자리에 다른 머리를 넣습니다.", "この髪型の代わりに別の髪型を入れます。", "Put another hairstyle in place of this one.")),
+      recipe.donor && h("p", {}, h("strong", {}, label(recipe.kind, recipe.donor))), h("div", {className: "row"}, h("button", {type: "button", onclick: () => elsewhere({title: t("넣을 옷 고르기", "入れる衣装を選ぶ", "Choose what to put on"), only: row => row.asset !== recipe.asset, done: guard(row => { images = {}; return swap({donor: row.asset, paint: undefined, colors: []}); })})}, t("고르기", "選ぶ", "Choose")), recipe.donor && h("button", {type: "button", onclick: guard(() => { images = {}; return swap({donor: undefined, paint: undefined, colors: []}); })}, t("원래 옷으로", "元に戻す", "Back to the original")))]],
+  };
+  let tab = "color"; const draw = () => { if (!model) return; const focus = document.activeElement?.dataset?.tab; tabs.replaceChildren(...Object.entries(TABS).filter(([, row]) => row).map(([key, [text]]) => h("button", {type: "button", role: "tab", "data-tab": key, ariaSelected: String(key === tab), onclick: () => { tab = key; draw(); }}, text))); panel.replaceChildren(...TABS[tab][1]().filter(Boolean)); if (focus) tabs.querySelector(`[data-tab=${focus}]`)?.focus(); };
+  view.ontap = (x, y) => { if (tab !== "color" || !model || recipe.colors.length >= 8) return; const color = view.pick(x, y); if (!color) return; recipe.colors.push({from: color, to: color, range: .06}); view.setRules(recipe.colors); changed(); draw(); panel.querySelector("section:last-of-type input[type=color]")?.focus(); };
+
+  save.onclick = () => { const name = h("input", {type: "text", maxLength: 80, value: mod?.name ?? label(recipe.kind, recipe.asset), ariaLabel: t("모드 이름", "MODの名前", "Name of the mod")}), bar = h("progress", {max: 1, value: 0, hidden: true}), go = h("button", {type: "button", className: "main"}, t("저장하고 켜기", "保存してオンにする", "Save and turn on"));
+    tab = null; tabs.replaceChildren(); panel.replaceChildren(h("section", {className: "card"}, h("p", {}, t("모드 이름", "MODの名前", "Name of the mod")), name, bar, h("div", {className: "row"}, go, h("button", {type: "button", onclick: () => { tab = "color"; draw(); }}, t("더 고치기", "編集を続ける", "Keep editing")))));
+    go.onclick = guard(async () => { go.disabled = save.disabled = leave.disabled = true; bar.hidden = false; try { const objects = await finish(share => { bar.value = share; }), note = objects.note; await send("add", pack(name.value.trim() || recipe.asset, objects, note)); if (mod) await send("remove", {id: mod.id}); dirty = false; home(); say(t("저장했습니다. 다시 시작하면 게임에 나옵니다.", "保存しました。再起動するとゲームに反映されます。", "Saved. It appears in the game after a restart.")); } finally { go.disabled = save.disabled = leave.disabled = false; } }); };
+  async function finish(progress) {
+    const files = {}; for (const [key, name] of Object.entries(neededFiles(recipe))) files[key] = await original(name).then(raw => raw.slice()).catch(error => { if (/thumb/i.test(key)) return undefined; throw error; }); // An outfit without a picture stays without one.
+    const objects = await work("build", {recipe, files, images, platform: state.platform}, progress), note = {...recipe, donor: recipe.donor, paint: recipe.paint}; if (Object.keys(images).length) { note.images = [...model.textures.values()].filter(texture => texture.block && /_(col|sdw|col_alp)$/.test(texture.name)).map(texture => texture.name); note.colors = []; note.paint = undefined; }
+    objects.note = JSON.parse(JSON.stringify(note)); return objects;
+  }
+  await load(); draw(); Object.assign(window, {editorView: view});
+}
+
+async function start() {
+  try { state = await (await ask("")).json(); if (!language) language = state.language; document.documentElement.lang = language; document.title = t("의상 모드", "衣装MOD", "Outfit mods"); show(h("p", {}, t("의상 목록을 읽는 중…", "衣装の一覧を読み込み中…", "Reading the outfits…"))); catalog = await (await ask("catalog")).json(); home(); }
+  catch (error) { console.error(error); show(h("section", {className: "card"}, h("p", {}, explain(error)), h("button", {type: "button", onclick: start}, t("다시 시도", "再試行", "Try again")))); }
+}
+start();

@@ -639,11 +639,18 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         runtime._asset_url = f"http://{asset_url_host}:{bound_asset_port}"
         stage = "resources"
         from .octo_runtime import create_octo_gateway, resource_cache_root
+        from .gameplay import _Catalog
+        from .mod_service import ModService, pack_names
+        mods = ModService(root, resource_platform, log=runtime._log,
+            tables=lambda table, catalog=_Catalog(master_dir): catalog.rows(table, required=True),
+            names=lambda table: pack_names(schema, master_tag, archive / "assets" / "master", table, root / ".mod-names.plain", aes_cbc))
         gateway, runtime._resources = create_octo_gateway(
             root, runtime._asset_url, aes_cbc=aes_cbc, fetcher=resource_fetcher,
             allow_downloads=download_missing_resources, log_callback=runtime._log,
             platform=resource_platform, resource_cache_dir=resource_cache_dir,
-            language=runtime._effective_language)
+            language=runtime._effective_language, mods=mods.layer)
+        mods.attach(gateway, runtime._effective_language)
+        runtime._asset.mods = mods
         if gateway is not None:
             layer = gateway.translation_layer
             runtime._resource_translation = {"language": runtime._effective_language,
