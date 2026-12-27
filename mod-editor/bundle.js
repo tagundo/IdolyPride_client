@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Reads a UnityFS asset bundle and changes values in place.
 //
-// The editor never rebuilds a Unity file. It finds the bytes of a value through the type tree that the
-// file itself carries, and writes a value of the same size there. Everything else keeps its bytes. This
-// runs in the page of both apps, so neither needs a Python library for Unity files.
+// The editor finds the bytes of a value through the type tree that the file itself carries, and writes a value of
+// the same size there. Only an object that changes its size, such as a mesh from a 3D program, is written anew behind
+// the others. Everything else keeps its bytes. This runs in the page of both apps, so neither needs a Python library.
 
 const ALIGN = 0x4000, BLOCK = 0x20000, MAX_FILE = 256 * 1024 * 1024;
 export const AT = Symbol("offset"), KIND = Symbol("kind");
@@ -164,10 +164,30 @@ Object.assign(Assets.prototype, {
       const old = 4 + this.view.getInt32(at, true), raw = new TextEncoder().encode(value), next = new Uint8Array(4 + raw.length + (-raw.length & 3));
       new DataView(next.buffer).setInt32(0, raw.length, true); next.set(raw, 4); parts.push(this.bytes.subarray(from, at), next); from = at + old + (-old & 3);
     }
-    parts.push(this.bytes.subarray(from, end)); const size = parts.reduce((sum, part) => sum + part.length, 0), start = this.bytes.length + (-this.bytes.length & 15);
-    const bytes = new Uint8Array(start + size); bytes.set(this.bytes); let to = start; for (const part of parts) { bytes.set(part, to); to += part.length; }
+    parts.push(this.bytes.subarray(from, end)); const raw = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let to = 0; for (const part of parts) { raw.set(part, to); to += part.length; } this.replace(object, raw);
+  },
+
+  /** Other bytes for an object, at the end of the file. */
+  replace(object, raw) {
+    const size = raw.length, start = this.bytes.length + (-this.bytes.length & 15), bytes = new Uint8Array(start + size); bytes.set(this.bytes); bytes.set(raw, start); bytes.fill(0, object.start, object.start + object.size); // The old place packs to nothing.
     this.bytes = bytes; this.view = new DataView(bytes.buffer); object.start = start; object.size = size;
     this.view.setBigInt64(object.row, BigInt(start - this.first), true); this.view.setUint32(object.row + 8, size, true); this.view.setBigInt64(24, BigInt(bytes.length));
+  },
+
+  /** The bytes of an object with other values: the way back from ``read``. Arrays may have any length. */
+  pack(object, value) {
+    let bytes = new Uint8Array(object.size + 65536), view = new DataView(bytes.buffer), at = 0;
+    const room = count => { if (at + count <= bytes.length) return; const next = new Uint8Array(Math.max(bytes.length * 2, at + count)); next.set(bytes); bytes = next; view = new DataView(bytes.buffer); };
+    const align = () => { room(4); at += -at & 3; }, count = size => { room(4 + size); view.setInt32(at, size, true); at += 4; }, raw = data => { count(data.length); bytes.set(data, at); at += data.length; };
+    const write = (node, item) => {
+      const number = NUMBERS[node.type]; if (number) { room(8); view["set" + number[1]](at, item, true); at += number[0]; }
+      else if (node.type === "string") { raw(new TextEncoder().encode(item)); if (node.children[0].align || node.align) align(); return; }
+      else if (node.type === "TypelessData") { raw(item); if (node.align) align(); return; }
+      else if (node.children[0]?.type === "Array") { const array = node.children[0], kind = array.children[1]; if (NUMBERS[kind.type]?.[0] === 1) raw(item); else { count(0); view.setInt32(at - 4, item.length, true); for (const row of item) write(kind, row); } if (array.align || node.align) align(); return; }
+      else for (const child of node.children) { need(child.name in item, "assets_field_missing"); write(child, item[child.name]); }
+      if (node.align) align();
+    };
+    write(object.tree, value); return bytes.slice(0, at);
   },
 });
 

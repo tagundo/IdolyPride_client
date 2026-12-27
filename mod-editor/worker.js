@@ -3,6 +3,10 @@
 import {Bundle} from "./bundle.js";
 import {decodeImage} from "./astc.js";
 import {compareBodies} from "./body.js";
+import {encodePng} from "./png.js";
+import {putMeshes, sceneOf} from "./exchange.js";
+import {readFbx, writeFbx} from "./fbx.js";
+import {readGlb, writeGlb} from "./glb.js";
 import {Model, colorRule, paint, pictures, sameCut, shape, takePictures} from "./model.js";
 
 const PLATFORM = {android: 13, ios: 9};
@@ -27,16 +31,29 @@ export function build({recipe, files, images, platform, body}, progress) {
 }
 /** The difference of two bodies (body.js) from the files of the outfit, of the wearer, and of pairs in the same cut. */
 export function compare({donor, original, pairs}) { const open = raw => new Model(new Bundle(raw.slice())), model = open(donor); model.reset(); model.fit(open(original)); return compareBodies(model, pairs.map(pair => pair.map(open))); }
+/** The finished file of an outfit as a GLB or FBX file, with the pictures of its lit side. */
+export async function exportModel({raw, name, format}) {
+  const model = new Model(new Bundle(raw)), pictures = new Map(); model.reset();
+  for (const texture of new Set(model.materials.map(material => material.slots._BaseMap))) if (texture?.block) { const {width, height, block, levels: [level]} = texture, pixels = decodeImage(level.raw, width, height, block, block), rows = new Uint8Array(pixels.length); for (let y = 0; y < height; y++) rows.set(pixels.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4); pictures.set(texture.name, await encodePng(rows, width, height)); }
+  return (format === "fbx" ? writeFbx : writeGlb)(sceneOf(name, model), pictures);
+}
+/** The finished file of an outfit with the model of a GLB or FBX file in place of its own. */
+export function importModel({raw, file}) {
+  const {parts, pictures} = (file[0] === 0x67 && file[1] === 0x6c ? readGlb : readFbx)(file), bundle = new Bundle(raw), model = new Model(bundle); model.reset(); const unknown = putMeshes(model, parts), textures = new Map(model.materials.map(material => [material.name, material.slots._BaseMap]));
+  return {raw: bundle.save(), unknown, points: parts.reduce((sum, part) => sum + part.points.length / 3, 0), triangles: parts.reduce((sum, part) => sum + part.triangles.length / 3, 0), pictures: [...pictures].filter(([name]) => textures.get(name)?.block).map(([name, picture]) => ({texture: textures.get(name).name, ...picture}))};
+}
 function paintThumb(thumb, rules) { const level = {width: thumb.width, height: thumb.height, raw: thumb.raw.subarray(0, Math.ceil(thumb.width / thumb.block) * Math.ceil(thumb.height / thumb.block) * 16)}; paint({materials: [{slots: {_BaseMap: {name: "", block: thumb.block, levels: [level]}}}]}, {rules}); }
 
 const JOBS = {
   decode: ({raw, width, height, block}) => { const pixels = decodeImage(raw, width, height, block, block); return [pixels, [pixels.buffer]]; },
   thumb: ({raw}) => { const {width, height, block, raw: data} = thumbOf(new Bundle(raw)); const pixels = decodeImage(data, width, height, block, block); return [{pixels, width, height}, [pixels.buffer]]; },
   compare: data => { const found = compare(data); return [found, found ? [found.moves.buffer] : []]; },
+  exportModel: async data => { const file = await exportModel(data); return [file, [file.buffer]]; },
+  importModel: data => { const found = importModel(data); return [found, [found.raw.buffer, ...found.pictures.map(row => row.data.buffer)]]; },
   build: (data, progress) => { const objects = build(data, progress); return [objects, objects.map(([, raw]) => raw.buffer)]; },
   convert: ({files, platform}) => { const objects = files.map(([name, raw]) => [name, new Bundle(raw).save(PLATFORM[platform])]); return [objects, objects.map(([, raw]) => raw.buffer)]; },
 };
-if (typeof self !== "undefined" && "onmessage" in self && typeof document === "undefined") self.onmessage = ({data: {id, job, data}}) => {
-  try { const [value, move] = JOBS[job](data, share => self.postMessage({id, share})); self.postMessage({id, value}, move); }
-  catch (error) { self.postMessage({id, error: String(error?.message ?? error)}); } };
+if (typeof self !== "undefined" && "onmessage" in self && typeof document === "undefined") self.onmessage = async ({data: {id, job, data}}) => {
+  try { const [value, move] = await JOBS[job](data, share => self.postMessage({id, share})); self.postMessage({id, value}, move); }
+  catch (error) { self.postMessage({id, error: String(error?.message ?? error), detail: error?.detail}); } };
 export {pictures};

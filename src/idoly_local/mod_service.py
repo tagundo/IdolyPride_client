@@ -35,6 +35,8 @@ _POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src '
 # The iOS game has its shaders in Apple's form only, so both apps read the file of the Android game.
 # Motions of the dressing room: one resting pose for each character, and those shared by a kind of personality.
 MOTION = re.compile(r"mot_(?:all_chr_[a-z0-9]+_idle-001_pose|dress_chr_cmn_(?:action-00[12]|change-001|changefinish-001)-[a-e]_in)\Z")
+# What the page may hand to the app to be saved: a picture, or the model for a 3D program.
+SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
 LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
 _SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
 _CONFLICTS, _MISSING = {"mod_too_many"}, {"mod_unknown", "mod_original_unknown"}
@@ -232,7 +234,7 @@ class ModService:
                 self._reply(handler, 200, write_zip(row, lambda file: self.store.read(row["id"], file)), "application/zip",
                             (("Content-Disposition", f"attachment; filename=\"idoly-mod-{row['id']}.zip\"; filename*=UTF-8''{quote(name + '.zip')}"),))
             elif parts[0] == "share" and len(parts) == 2 and self._shared is not None and parts[1] == self._shared[0]:
-                self._reply(handler, 200, self._shared[1], "image/png", (("Content-Disposition", "attachment"),))
+                self._reply(handler, 200, self._shared[1], self._shared[2], (("Content-Disposition", "attachment"),))
             else:
                 self._json(handler, {"error": "not_found"}, 404)
         except ModError as error:
@@ -258,9 +260,10 @@ class ModService:
             self._json(handler, {"error": "mod_upload_incomplete"}, 400)
             return
         try:
-            if picture:  # The apps save a file from an address, so a picture of the page waits here, one at a time.
-                need(raw.startswith(b"\x89PNG\r\n\x1a\n"), "mod_invalid")
-                self._shared = secrets.token_hex(8), raw
+            if picture:  # The apps save a file from an address, so a file of the page waits here, one at a time.
+                kind = next((kind for start, kind in SHARED if raw.startswith(start)), None)
+                need(kind is not None, "mod_invalid")
+                self._shared = secrets.token_hex(8), raw, kind
                 self._json(handler, {"path": "share/" + self._shared[0]})
                 return
             if whole:

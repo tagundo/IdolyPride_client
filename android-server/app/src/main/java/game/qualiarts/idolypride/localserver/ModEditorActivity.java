@@ -101,7 +101,8 @@ public final class ModEditorActivity extends Activity {
                 if (isFinishing()) return;
                 pendingSave = url;
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType(safe.endsWith(".png") ? "image/png" : "application/zip").putExtra(Intent.EXTRA_TITLE, safe);
+                        .setType(safe.endsWith(".png") ? "image/png" : safe.endsWith(".glb") ? "model/gltf-binary"
+                                : safe.endsWith(".fbx") ? "application/octet-stream" : "application/zip").putExtra(Intent.EXTRA_TITLE, safe);
                 try { startActivityForResult(intent, SAVE); }
                 catch (android.content.ActivityNotFoundException error) { pendingSave = null; tell(R.string.mods_save_failed); }
             });
