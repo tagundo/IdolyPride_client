@@ -279,6 +279,13 @@
         <item>2048</item>
         <item>4096</item>
     </string-array>
+    <string name="mods_title">Outfit mods</string>
+    <string name="mods_notice">Change the colours, pictures, length, sway and fit of outfits and hair, or put another idol\'s outfit on with a matching fit. Applies to the game on this device only.</string>
+    <string name="mods_open">Open the outfit editor</string>
+    <string name="mods_waiting">Waiting for the server…</string>
+    <string name="mods_saved">The file was saved.</string>
+    <string name="mods_save_failed">The file could not be saved.</string>
+    <string name="mods_page_gone">The editor was closed because memory ran low. Please open it again.</string>
     <string name="library_settings_title">Lists and language</string>
     <string name="resource_storage">Resource storage location</string>
     <string-array name="resource_storage_options">

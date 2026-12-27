@@ -252,7 +252,7 @@ def wear_guests(schema, port, outfits, *, timeout=20):
     """Dress idols of the viewing profile as guests through the game's own outfit request.
 
     `outfits` maps idols to a guest body, or to an outfit of the idol and the hair of a guest who
-    wears it. This is setup, not evidence that the game offers them.
+    wears it, or to any outfit and hair by their full names. This is setup, not evidence that the game offers them.
     """
     from idoly_local.guest_performers import GUESTS, costume_id, hair_id
     first_hair = {outfit.body: guest.hairs[0] for guest in GUESTS for outfit in guest.outfits}
@@ -269,7 +269,7 @@ def wear_guests(schema, port, outfits, *, timeout=20):
             raise RuntimeError("The viewing profile did not receive a local session")
         for idol, worn in outfits.items():
             costume, hair = (costume_id(idol, worn), first_hair[worn]) if isinstance(worn, str) else worn
-            invoke(path, schema.request_type(path)(costumeId=costume, hairId=hair_id(idol, hair)), token)
+            invoke(path, schema.request_type(path)(costumeId=costume, hairId=hair if hair.startswith("hair-") else hair_id(idol, hair)), token)
     return {"enabled": True, "qa_only": True, "status": "ready", "rpc_calls": calls, "outfits": dict(outfits)}
 
 

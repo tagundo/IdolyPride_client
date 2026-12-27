@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The editor's own rules on made-up data; tests/test_mod_editor.py runs it. No game file is needed.
+import assert from "node:assert/strict";
+import {writeFileSync} from "node:fs";
+import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
+import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
+import {stages} from "../mod-editor/look.js";
+import {multiply, Model, colorRule, recolor, shape, swingKind, toLab, toRgb} from "../mod-editor/model.js";
+import {neededFiles} from "../mod-editor/worker.js";
+import {readZip, writeZip} from "../mod-editor/zip.js";
+import {CAB, encode, person} from "./made_up_outfit.mjs";
+
+const near = (a, b, by = 1e-5) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`), points = model => { // The points of the mesh on the present bones.
+  const [mesh] = model.meshes, world = model.world(); return Array.from({length: mesh.count}, (_, i) => { const joint = mesh.joints[i * 4], m = multiply(world.get(mesh.bones[joint]), mesh.bind[joint]), [x, y, z] = mesh.positions.subarray ? mesh.positions.subarray(i * 3, i * 3 + 3) : mesh.positions.slice(i * 3, i * 3 + 3); return [0, 1, 2].map(k => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]); }).flat(); };
+
+// LZ4, also for repeated and for random bytes.
+for (const make of [i => i & 7, i => (i * 2654435761 >>> 24), i => i % 97 ^ i >> 9, () => 0]) { const raw = Uint8Array.from({length: 70001}, (_, i) => make(i)), packed = lz4Encode(raw); if (packed) { assert.ok(packed.length < raw.length); assert.deepEqual(lz4Decode(packed, raw.length), raw); } }
+assert.throws(() => lz4Decode(new Uint8Array([0x10, 1, 9, 0]), 40), /bundle_block_invalid/);
+
+// A bundle keeps every byte that no edit touches.
+{ const raw = person(), bundle = new Bundle(raw), again = new Bundle(bundle.save()); assert.deepEqual(again.nodes[0].bytes, bundle.nodes[0].bytes); assert.equal(new Bundle(bundle.save(9)).assets[0].platform, 9); assert.equal(bundle.assets[0].platform, 13);
+  assert.throws(() => new Bundle(raw.slice(0, -1)), /bundle_length_differs/); assert.throws(() => new Bundle(encode("PK\0")), /bundle_signature_invalid/); }
+
+// New names of another length, and another inner name.
+{ const model = new Model(new Bundle(person())), name = "mdl_chr_a-much-longer-name-00_body"; model.rename(name, CAB.replace("0011", "ffee")); const bundle = new Bundle(model.bundle.save()), assets = bundle.assets[0], row = assets.read(assets.objects.find(item => item.type === "AssetBundle"));
+  assert.deepEqual([row.m_Name, row.m_Container[0].first, row.m_AssetBundleName, row.after, row.m_Container[0].second.asset.m_PathID], [name, name, name, 77, 101n]); assert.equal(bundle.nodes[0].path, CAB.replace("0011", "ffee")); assert.equal(new Model(bundle).bones.size, 5); }
+
+// An outfit on a larger person is the larger outfit, and stays so after saving.
+{ const small = person(), large = person({hips: 1.5, skirt: .15, cloth: .075}), model = new Model(new Bundle(small)), wearer = new Model(new Bundle(large)); shape(model, {kind: "body", donor: "x"}, wearer); const wanted = points(wearer); points(model).forEach((v, i) => near(v, wanted[i]));
+  model.commit(); const saved = new Model(new Bundle(model.bundle.save())); points(saved).forEach((v, i) => near(v, wanted[i])); near(saved.meshes[0].renderer.m_AABB.m_Extent.x, 1.2); }
+
+// Length, measures and sway: only the parts they name change, and a measure has a limit.
+{ const model = new Model(new Bundle(person())), before = points((model.reset(), model)); shape(model, {kind: "body", length: {skirt: 1.4}, measure: {hip: 9}}); const after = points(model);
+  near(after[1], before[1]); near(after[2], before[2] * 1.15); near(after[4], before[4]); near(before[9], .25); near(after[9], .1 + (.1 + .05) * 1.4 + .15 * (.2 + .05 * 1.4));
+  model.swing({skirt: {soft: 1, range: 1}}); model.commit(); const saved = new Model(new Bundle(model.bundle.save())), row = saved.swings().get("skirt")[0].value; near(row.damping, .1); near(row.stiffness, .01); assert.deepEqual([row.limitInfo.axisX.x, row.limitInfo.axisX.y], [-20, 40]); shape(saved, {kind: "body"}); points(saved).forEach((v, i) => near(v, after[i])); }
+{ const model = new Model(new Bundle(person())); shape(model, {kind: "body"}); model.commit(); assert.deepEqual(model.bundle.save(), new Bundle(person()).save()); } // No edit, no change.
+assert.deepEqual(["LeftBackBow1_S", "FurisodeA2_S", "CenterBackHair1_S", "LeftHip1_S"].map(swingKind), ["ribbon", "sleeve", "hair", "other"]);
+
+// ASTC: what the encoder writes, the decoder reads back closely; untouched blocks keep their bytes.
+// The floor of 36 dB is for this artificial pattern; pictures of the game reach 41 to 51 dB.
+for (const [block, width, height, least] of [[6, 100, 64, 36], [4, 64, 40, 36]]) {
+  const pixels = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) pixels.set([x * 255 / width, y * 255 / height, 128 + 100 * Math.sin((x + y) / 9), y < 20 ? 255 : 90 + x], (y * width + x) * 4);
+  const raw = new Uint8Array(Math.ceil(width / block) * Math.ceil(height / block) * 16), empty = pixels.map(v => v ^ 1); assert.equal(encodeChanges(raw, empty, pixels, width, height, block, block), raw.length / 16); const back = decodeImage(raw, width, height, block, block); let error = 0; pixels.forEach((v, i) => { error += (v - back[i]) ** 2; }); const quality = 10 * Math.log10(65025 * pixels.length / error); assert.ok(quality > least, `ASTC ${block}: ${quality}`);
+  const changed = back.slice(), copy = raw.slice(); changed[0] ^= 64; assert.equal(encodeChanges(copy, back, changed, width, height, block, block), 1); assert.deepEqual(copy.subarray(16), raw.subarray(16)); if (process.argv[2]) writeFileSync(`${process.argv[2]}/astc${block}.bin`, raw); }
+{ const flat = new Uint8Array(144).map((_, i) => [10, 200, 30, 255][i & 3]), out = new Uint8Array(16), back = new Uint8Array(144); encodeBlock(flat, 6, 6, out); decodeBlock(out, 6, 6, back); assert.deepEqual(back, flat); decodeBlock(new Uint8Array(16), 6, 6, back); assert.deepEqual([...back.subarray(0, 4)], [255, 0, 255, 255]); }
+
+// Colours: the chosen cloth changes with its shades, skin and other colours stay.
+{ const rule = colorRule({from: [240, 239, 248], to: [214, 40, 57], range: .08}), row = new Uint8ClampedArray([240, 239, 248, 255, 200, 198, 212, 9, 252, 219, 206, 255, 236, 160, 140, 255, 40, 80, 220, 255]), before = row.slice(); recolor(row, row, [rule]);
+  assert.ok(row[0] > 200 && row[1] < 60 && row[4] < row[0] && row[4] > 150 && row[7] === 9); assert.deepEqual([...row.subarray(8)], [...before.subarray(8)]); const skin = before.slice(); recolor(skin, skin, [colorRule({from: [252, 219, 206], to: [120, 80, 60], range: .06})]); assert.ok(skin[8] < 160); }
+for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(...color)).forEach((v, i) => near(v, color[i], 1.01));
+
+// The game's shader text: both stages without the lines for desktop drivers and without the filling after the end.
+{ const part = body => `#version 300 es\n#define UNITY_SUPPORTS_UNIFORM_LOCATION 1\n#if A\n#endif\n${body}\n`, wanted = part("x").replace("LOCATION 1", "LOCATION 0"); assert.deepEqual(stages(`#ifdef VERTEX\n${part("x")}#endif\n#ifdef FRAGMENT\n${part("y")}#endif\n\0\u00ff\u0001`), [wanted, wanted.replace("x\n", "y\n")]); }
+
+assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original: "mdl_chr_a_hair", donor: "mdl_chr_b_hair", thumb: "img_hair_thumb_a", otherThumb: "img_hair_thumb_b"});
+{ const files = new Map([["mod.json", encode("{}")], ["한글.bundle", Uint8Array.from({length: 999}, (_, i) => i)]]), raw = writeZip(files); assert.deepEqual([...await readZip(raw)].map(([name, data]) => [name, [...data]]), [...files].map(([name, data]) => [name, [...data]])); await assert.rejects(readZip(raw.slice(0, 80)), /mod_invalid/); if (process.argv[2]) writeFileSync(`${process.argv[2]}/mod.zip`, raw); }
+console.log("editor rules hold");

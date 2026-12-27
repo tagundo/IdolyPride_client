@@ -278,6 +278,13 @@
         <item>2048</item>
         <item>4096</item>
     </string-array>
+    <string name="mods_title">衣装MOD</string>
+    <string name="mods_notice">衣装と髪型の色・画像・長さ・揺れ・寸法を変えたり、別のアイドルの服を体型に合わせて着せたりできます。この端末のゲームだけに反映されます。</string>
+    <string name="mods_open">衣装エディターを開く</string>
+    <string name="mods_waiting">サーバーの準備を待っています…</string>
+    <string name="mods_saved">ファイルを保存しました。</string>
+    <string name="mods_save_failed">ファイルを保存できませんでした。</string>
+    <string name="mods_page_gone">メモリ不足のためエディターを閉じました。もう一度開いてください。</string>
     <string name="library_settings_title">一覧・表示言語</string>
     <string name="resource_storage">リソースの保存先</string>
     <string-array name="resource_storage_options">

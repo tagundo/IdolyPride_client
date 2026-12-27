@@ -27,7 +27,8 @@ def test_server_keeps_runtime_permissions_and_only_known_client_visibility():
         "game.qualiarts.idolypride.local.diagnostics",
     }
     application = manifest.find("application")
-    assert {node.get(ANDROID + "name") for node in application.findall("activity")} == {".MainActivity"}
+    exported = {node.get(ANDROID + "name"): node.get(ANDROID + "exported") for node in application.findall("activity")}
+    assert exported == {".MainActivity": "true", ".ModEditorActivity": "false"}
     assert application.find("service").get(ANDROID + "exported") == "false"
 
 

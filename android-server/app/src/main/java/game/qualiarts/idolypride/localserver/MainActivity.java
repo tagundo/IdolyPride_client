@@ -506,6 +506,15 @@ public final class MainActivity extends Activity implements ServerService.Observ
         addOfficialImportControls(panel(categoryParent("users"), R.string.official_title, "official", false));
         addEventSettingsControls(panel(categoryParent("content"), R.string.events_title, "events", false));
 
+        LinearLayout modsCard = panel(categoryParent("content"), R.string.mods_title, "mods", true);
+        TextView modsNotice = text(R.string.mods_notice, 13, TEXT_MUTED); modsNotice.setPadding(0, 0, 0, dp(8)); modsCard.addView(modsNotice);
+        Button openMods = button(R.string.mods_open); openMods.setContentDescription("idoly.mods.open");
+        openMods.setOnClickListener(view -> {
+            if (start.isEnabled()) requestServerStart(); // The editor is a page of the server and waits for it.
+            startActivity(new Intent(this, ModEditorActivity.class));
+        });
+        modsCard.addView(openMods, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout libraryCard = panel(categoryParent("content"), R.string.library_settings_title, "library", true);
         addLibraryControls(libraryCard);
 

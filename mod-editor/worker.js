@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The slow work beside the page: reading pictures and making the finished files.
+import {Bundle} from "./bundle.js";
+import {decodeImage} from "./astc.js";
+import {compareBodies} from "./body.js";
+import {leaveOut} from "./pieces.js";
+import {encodePng} from "./png.js";
+import {putMeshes, sceneOf} from "./exchange.js";
+import {readFbx, writeFbx} from "./fbx.js";
+import {readGlb, writeGlb} from "./glb.js";
+import {Model, colorRule, outlines, paint, pictures, reshade, sameCut, shape, takePictures} from "./model.js";
+
+const PLATFORM = {android: 13, ios: 9};
+const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(assets.objects.find(row => row.type === "Texture2D")); return {width: t.m_Width, height: t.m_Height, block: t.m_TextureFormat === 50 ? 6 : t.m_TextureFormat === 48 ? 4 : 0, raw: t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"]}; };
+
+/** The files that a recipe needs, by the name under which ``build`` expects them. */
+export function neededFiles(recipe) {
+  const model = asset => `mdl_chr_${asset}_${recipe.kind}`, picture = asset => `img_${recipe.kind === "body" ? "cos" : "hair"}_thumb_${asset}`, other = recipe.paint ?? recipe.donor;
+  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, thumb: picture(recipe.asset), ...other && {otherThumb: picture(other)}};
+}
+
+export function build({recipe, files, images, platform, body, icon}, progress) {
+  const own = files.donor ?? files.original, bundle = new Bundle(own); let model = new Model(bundle); const rules = (recipe.colors ?? []).map(colorRule);
+  if (files.donor) { const letters = crypto.getRandomValues(new Uint8Array(16)); model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, "CAB-" + [...letters].map(v => v.toString(16).padStart(2, "0")).join("")); model = new Model(bundle); }
+  if (files.paint) { const other = new Model(new Bundle(files.paint)); if (!sameCut(model, other)) throw new Error("editor_cut_differs"); takePictures(model, other); }
+  shape(model, recipe, files.donor ? new Model(new Bundle(files.original)) : null, body); model.swing(recipe.swing ?? {}); model.commit();
+  if (recipe.hidden?.length) model.meshes.forEach((mesh, i) => { if (leaveOut(model, mesh, hiddenIn(recipe, i)).length) mesh.cut(mesh.parts); });
+  if (rules.length || files.paint || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
+  if (rules.length || Object.keys(images).length) paint(model, {rules, images}, progress);
+  const out = [[`mdl_chr_${recipe.asset}_${recipe.kind}`, bundle.save(PLATFORM[platform])]];
+  if (files.thumb && icon) { const picture = new Bundle(files.thumb), to = thumbOf(picture); if (to.block) { const {width, height, block} = to, pixels = new Uint8ClampedArray(width * height * 4); // A new picture, from the bottom as Unity keeps it.
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const from = (Math.floor((height - 1 - y) * icon.size / height) * icon.size + Math.floor(x * icon.size / width)) * 4; for (let k = 0; k < 4; k++) pixels[(y * width + x) * 4 + k] = icon.pixels[from + k]; }
+      paint({materials: [{slots: {_BaseMap: {name: "icon", block, levels: [{width, height, raw: to.raw.subarray(0, Math.ceil(width / block) * Math.ceil(height / block) * 16)}]}}}]}, {images: {icon: pixels}}); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); } }
+  else if (files.thumb && (files.otherThumb || rules.length)) { const picture = new Bundle(files.thumb), to = thumbOf(picture), from = files.otherThumb && thumbOf(new Bundle(files.otherThumb));
+    if (from && from.raw.length === to.raw.length && from.block === to.block) to.raw.set(from.raw); if (rules.length && to.block) paintThumb(to, rules); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); }
+  return out;
+}
+/** The pieces that a recipe leaves out of one mesh: ``hidden`` holds "mesh:piece". */
+export const hiddenIn = (recipe, mesh) => (recipe.hidden ?? []).map(name => name.split(":").map(Number)).filter(([i]) => i === mesh).map(([, id]) => id);
+/** The difference of two bodies (body.js) from the files of the outfit, of the wearer, and of pairs in the same cut. */
+export function compare({donor, original, pairs}) { const open = raw => new Model(new Bundle(raw.slice())), model = open(donor); model.reset(); model.fit(open(original)); return compareBodies(model, pairs.map(pair => pair.map(open))); }
+/** The finished file of an outfit as a GLB or FBX file, with the pictures of its lit side. */
+export async function exportModel({raw, name, format}) {
+  const model = new Model(new Bundle(raw)), pictures = new Map(); model.reset();
+  for (const texture of new Set(model.materials.map(material => material.slots._BaseMap))) if (texture?.block) { const {width, height, block, levels: [level]} = texture, pixels = decodeImage(level.raw, width, height, block, block), rows = new Uint8Array(pixels.length); for (let y = 0; y < height; y++) rows.set(pixels.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4); pictures.set(texture.name, await encodePng(rows, width, height)); }
+  return (format === "fbx" ? writeFbx : writeGlb)(sceneOf(name, model), pictures);
+}
+/** The finished file of an outfit with the model of a GLB or FBX file in place of its own. */
+export function importModel({raw, file}) {
+  const {parts, pictures} = (file[0] === 0x67 && file[1] === 0x6c ? readGlb : readFbx)(file), bundle = new Bundle(raw), model = new Model(bundle); model.reset(); const unknown = putMeshes(model, parts), textures = new Map(model.materials.map(material => [material.name, material.slots._BaseMap]));
+  return {raw: bundle.save(), unknown, points: parts.reduce((sum, part) => sum + part.points.length / 3, 0), triangles: parts.reduce((sum, part) => sum + part.triangles.length / 3, 0), pictures: [...pictures].filter(([name]) => textures.get(name)?.block).map(([name, picture]) => ({texture: textures.get(name).name, ...picture}))};
+}
+function paintThumb(thumb, rules) { const level = {width: thumb.width, height: thumb.height, raw: thumb.raw.subarray(0, Math.ceil(thumb.width / thumb.block) * Math.ceil(thumb.height / thumb.block) * 16)}; paint({materials: [{slots: {_BaseMap: {name: "", block: thumb.block, levels: [level]}}}]}, {rules}); }
+
+const JOBS = {
+  decode: ({raw, width, height, block}) => { const pixels = decodeImage(raw, width, height, block, block); return [pixels, [pixels.buffer]]; },
+  thumb: ({raw}) => { const {width, height, block, raw: data} = thumbOf(new Bundle(raw)); const pixels = decodeImage(data, width, height, block, block); return [{pixels, width, height}, [pixels.buffer]]; },
+  compare: data => { const found = compare(data); return [found, found ? [found.moves.buffer] : []]; },
+  exportModel: async data => { const file = await exportModel(data); return [file, [file.buffer]]; },
+  reshade: data => { const pixels = reshade(data); return [pixels, [pixels.buffer]]; },
+  importModel: data => { const found = importModel(data); return [found, [found.raw.buffer, ...found.pictures.map(row => row.data.buffer)]]; },
+  build: (data, progress) => { const objects = build(data, progress); return [objects, objects.map(([, raw]) => raw.buffer)]; },
+  convert: ({files, platform}) => { const objects = files.map(([name, raw]) => [name, new Bundle(raw).save(PLATFORM[platform])]); return [objects, objects.map(([, raw]) => raw.buffer)]; },
+};
+if (typeof self !== "undefined" && "onmessage" in self && typeof document === "undefined") self.onmessage = async ({data: {id, job, data}}) => {
+  try { const [value, move] = await JOBS[job](data, share => self.postMessage({id, share})); self.postMessage({id, value}, move); }
+  catch (error) { self.postMessage({id, error: String(error?.message ?? error), detail: error?.detail}); } };
+export {pictures};

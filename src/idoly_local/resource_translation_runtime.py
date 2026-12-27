@@ -151,7 +151,8 @@ def pin_manifest_revision(raw, state_path, *, language, preserve_original=False,
         return result
 
 
-def select_resource_translation(original, data_dir, cache_root, *, language, platform):
+def select_resource_translation(original, data_dir, cache_root, *, language, platform, change=None):
+    """``change`` may replace rows of the finished list, for the mods; without a change it returns the same bytes."""
     if language not in ("ja", "ko", "en") or platform not in ("android", "ios"):
         raise ValueError("Unknown resource translation selection")
     layer = None
@@ -163,10 +164,12 @@ def select_resource_translation(original, data_dir, cache_root, *, language, pla
                 data_dir=data_dir, platform=platform)
     raw = original if layer is None else layer.manifest
     try:
+        changed = raw if change is None else change(raw)
+        unchanged, raw = changed == raw, changed
         raw, compatible = pin_manifest_revision(raw,
             Path(data_dir) / ("client-resource-revision-" + platform + ".json"),
             # A game that holds the installed list asks for the changes since then. It gets the complete newer one.
-            language=language, preserve_original=layer is None and not is_newer_catalog(platform, original),
+            language=language, preserve_original=layer is None and unchanged and not is_newer_catalog(platform, original),
             sdk_identity_compat=layer is not None)
         return raw, layer, compatible
     except BaseException:

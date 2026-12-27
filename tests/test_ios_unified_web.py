@@ -335,8 +335,8 @@ def test_native_action_list_passes_exactly_what_the_page_sends_and_the_server_ac
     host = (root / "src/idoly_local/ios_host.py").read_text().split("def _dispatch(self, value):", 1)[1]
     accepted = set(re.findall(r'"(\w+)": (?:set\(\)|\{)', host.split("if action not in fields", 1)[0]))
     assert {"live_engine_check", "status", "save_options", "accounts_create", "resources_export"} <= native & sent & accepted
-    # These two are answered natively before the list is read.
-    assert sent - native == {"launch_settings_barrier", "diagnostics_copy"} and native <= sent
+    # These three are answered natively before the list is read.
+    assert sent - native == {"launch_settings_barrier", "diagnostics_copy", "mods_open"} and native <= sent
     assert accepted <= native and all(name.startswith("mp4_") for name in native - accepted)
 
 

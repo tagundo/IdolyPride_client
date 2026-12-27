@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from google.protobuf.json_format import ParseDict, ParseError
 
-from . import phone_subtitles, photo_store
+from . import mod_service, phone_subtitles, photo_store
 
 # Asked by the Android presentation library: may a further tap on a chosen idol
 # of the 3D MV selection add her to another place (docs/guest-performers.md).
@@ -240,6 +240,9 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                 return
             from . import resource_routes
             if resource_routes.get(self, self.server.resource_library):
+                return
+            if self.server.mods is not None and mod_service.handles(self.path):
+                self.server.mods.get(self)
                 return
             if unquote(urlsplit(self.path).path).startswith("/client/media"):
                 if self.path != "/client/media" or media_settings is None:
@@ -472,6 +475,9 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
             if self._photo_route():
                 self._receive_photo()
                 return
+            if self.server.mods is not None and mod_service.handles(self.path):
+                self.server.mods.post(self)
+                return
             visual = self.path == "/client/presentation/status" and presentation is not None
             playback_report = self.path == "/client/playback/status" and playback is not None
             probe_report = self.path == "/client/render-probe" and render_probe is not None
@@ -590,4 +596,5 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
     server.same_idol_pick = False
     server.guest_tiles = None  # Set by a client that can show the guests, see guest_performers.
     server.photo_pictures = None
+    server.mods = None  # The editor of 3D files and its mods, see mod_service.
     return server

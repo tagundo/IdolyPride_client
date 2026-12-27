@@ -161,6 +161,13 @@
         <item>2048</item>
         <item>4096</item>
     </string-array>
+    <string name="mods_title">의상 모드</string>
+    <string name="mods_notice">의상과 머리의 색·그림·길이·흔들림·치수를 바꾸거나 다른 아이돌의 옷을 체형에 맞춰 입힙니다. 이 기기의 게임에만 적용됩니다.</string>
+    <string name="mods_open">의상 모드 편집기 열기</string>
+    <string name="mods_waiting">서버가 준비되기를 기다리는 중입니다…</string>
+    <string name="mods_saved">파일을 저장했습니다.</string>
+    <string name="mods_save_failed">파일을 저장하지 못했습니다.</string>
+    <string name="mods_page_gone">메모리가 부족해 편집기를 닫았습니다. 다시 열어 주세요.</string>
     <string name="library_settings_title">목록·표시 언어</string>
     <string name="resource_storage">리소스 저장 위치</string>
     <string-array name="resource_storage_options"><item>Downloads/IdolyPride (기본)</item><item>앱 전용 저장소</item></string-array>

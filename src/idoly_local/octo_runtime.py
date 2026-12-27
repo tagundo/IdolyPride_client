@@ -502,9 +502,15 @@ def _desktop_aes_backend():
     return aes_cbc
 
 
+def _local_source(*layers):
+    """The first copy that a layer of this device has for a row, or none."""
+    layers = [layer for layer in layers if layer is not None]
+    return (lambda record: next((stream for layer in layers if (stream := layer.open_source(record)) is not None), None)) if layers else None
+
+
 def create_octo_gateway(data_dir, base_url, *, aes_cbc=None, fetcher=None,
                         allow_downloads=True, log_callback=None, platform="android",
-                        resource_cache_dir=None, language="ja"):
+                        resource_cache_dir=None, language="ja", mods=None):
     """Create an optional gateway without changing legacy server bundles."""
     if type(allow_downloads) is not bool:
         raise TypeError("Resource download choice must be a boolean")
@@ -522,7 +528,8 @@ def create_octo_gateway(data_dir, base_url, *, aes_cbc=None, fetcher=None,
     settings, raw = archive
     from .resource_translation_runtime import select_resource_translation
     raw, translation_layer, compatible_revision = select_resource_translation(
-        raw, root, selected_cache_root, language=language, platform=platform)
+        raw, root, selected_cache_root, language=language, platform=platform,
+        change=mods.apply if mods is not None else None)
     from .octo_manifest import OctoManifest
     from .octo_cache import OctoCache
     from .octo_http import OctoGateway
@@ -539,7 +546,7 @@ def create_octo_gateway(data_dir, base_url, *, aes_cbc=None, fetcher=None,
         cache_path, seed_dirs = resource_cache_paths(root, selected_cache_root, platform)
         cache = OctoCache(cache_path, fetcher=fetcher, seed_dirs=seed_dirs,
             on_event=tracker.on_cache_event, allow_download=allow_downloads,
-            local_source=translation_layer.open_source if translation_layer is not None else None)
+            local_source=_local_source(mods, translation_layer))
         return OctoGateway(manifest, cache, transfer_callback=tracker.on_http_transfer,
                            request_callback=tracker.on_http_request,
                            translation_layer=translation_layer), tracker

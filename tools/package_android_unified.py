@@ -41,6 +41,7 @@ SERVER_PACKAGE = "game.qualiarts.idolypride.localserver"
 ORIGINAL_ACTIVITY = "com.google.firebase.MessagingUnityPlayerActivity"
 GAME_ACTIVITY = SERVER_PACKAGE + ".UnifiedGameActivity"
 MENU_ACTIVITY = SERVER_PACKAGE + ".MainActivity"
+MODS_ACTIVITY = SERVER_PACKAGE + ".ModEditorActivity"
 COMPONENT_FACTORY = SERVER_PACKAGE + ".UnifiedComponentFactory"
 SERVICE = SERVER_PACKAGE + ".ServerService"
 MP4_SERVICE = SERVER_PACKAGE + ".UnifiedMP4Service"
@@ -229,7 +230,7 @@ def transform_manifest(raw):
         raise ValueError("Unexpected game component process")
     games = [node for node in app.findall("activity") if node.get(ANDROID + "name") == ORIGINAL_ACTIVITY]
     existing = {node.get(ANDROID + "name") for node in app}
-    if len(games) != 1 or {MENU_ACTIVITY, GAME_ACTIVITY, SERVICE} & existing:
+    if len(games) != 1 or {MENU_ACTIVITY, MODS_ACTIVITY, GAME_ACTIVITY, SERVICE} & existing:
         raise ValueError("Unity activity missing or unified components already present")
     game = games[0]
     launchers = [f for node in app for f in node.findall("intent-filter")
@@ -267,6 +268,10 @@ def transform_manifest(raw):
     intent = ET.SubElement(menu, "intent-filter")
     ET.SubElement(intent, "action", {ANDROID + "name": "android.intent.action.MAIN"})
     ET.SubElement(intent, "category", {ANDROID + "name": "android.intent.category.LAUNCHER"})
+    # The page keeps its unsaved edits while the device turns.
+    ET.SubElement(app, "activity", {ANDROID + "name": MODS_ACTIVITY, ANDROID + "exported": "false",
+        ANDROID + "resizeableActivity": "true", ANDROID + "theme": "@android:style/Theme.Material.Light.NoActionBar",
+        ANDROID + "configChanges": "orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"})
     # An alias target must precede the alias. SDK deep links/notifications enter
     # the same server-first preparation path as an ordinary app-icon launch.
     app.append(alias)
@@ -383,7 +388,7 @@ def source_snapshot(root, commit, allow_working):
 
 
 def build_config(asset_info):
-    gradle_version = '2026.12.27.1'
+    gradle_version = '2026.12.27.2'
     fields = ['package ' + SERVER_PACKAGE + ';', 'public final class BuildConfig {',
         'public static final boolean DEBUG = false;',
         'public static final String APPLICATION_ID = "' + PACKAGE + '";',
