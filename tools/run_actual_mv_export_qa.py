@@ -2141,7 +2141,12 @@ class ActualRun:
         try:
             self.device.touch(self.device.android_control(labels("nav_content"), cls="android.widget.Button"))
             self.device.touch(self.device.android_control(labels("mods_open"), cls="android.widget.Button"))
-            for number, seconds in enumerate((15, 30)):
+            time.sleep(15)
+            self.device.screenshot("mod-editor-0")
+            edit = [node for node in self.device.android().iter("node") if node.get("text") in ("Edit", "고치기", "編集")]
+            need(edit, "mod_editor_list_missing")
+            self.device.touch(edit[0])  # The 3D view of the first mod, in its resting pose.
+            for number, seconds in enumerate((60, 6, 6), 1):
                 time.sleep(seconds)
                 self.device.screenshot(f"mod-editor-{number}")
             self.record("mod_editor_opened")
