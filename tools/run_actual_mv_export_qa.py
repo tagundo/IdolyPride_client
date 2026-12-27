@@ -2145,13 +2145,19 @@ class ActualRun:
             self.device.touch(self.device.android_control(labels("mods_open"), cls="android.widget.Button"))
             time.sleep(15)
             self.device.screenshot("mod-editor-0")
-            edit = [node for node in self.device.android().iter("node") if node.get("text") in ("Edit", "고치기", "編集")]
-            need(edit, "mod_editor_list_missing")
-            self.device.touch(edit[0])  # The 3D view of the first mod, in its resting pose.
+            for _ in range(4):  # A web page shows its parts to the reader only after the first question.
+                edit = [node for node in self.device.android().iter("node")
+                        if {node.get("text"), node.get("content-desc")} & {"Edit", "고치기", "編集"}]
+                if edit:
+                    self.device.touch(edit[0])  # The 3D view of the first mod, in its resting pose.
+                    break
+                time.sleep(4)
+            else:  # By keys: a new mod, a ZIP, the switch of the first mod, its editor.
+                self.device.adb("shell", "input", "keyevent", *["61"] * 4, "66")
             for number, seconds in enumerate((60, 6, 6), 1):
                 time.sleep(seconds)
                 self.device.screenshot(f"mod-editor-{number}")
-            self.record("mod_editor_opened")
+            self.record("mod_editor_opened", {"by_keys": not edit})
         except (Rejected, OSError, ValueError, subprocess.SubprocessError) as error:
             self.record("mod_editor_not_opened", {"code": str(error)[:96]})
 
