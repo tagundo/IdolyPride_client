@@ -3,12 +3,12 @@
 import {Bundle} from "./bundle.js";
 import {decodeImage} from "./astc.js";
 import {compareBodies} from "./body.js";
-import {leaveOut} from "./pieces.js";
+import {apply, goneIn} from "./cut.js";
 import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
 import {readFbx, writeFbx} from "./fbx.js";
 import {readGlb, writeGlb} from "./glb.js";
-import {Model, colorRule, outlines, paint, pictures, reshade, sameCut, shape, takePictures} from "./model.js";
+import {Model, colorRule, outlines, paint, pictures, reshade, sameCut, shape, swaysOf, takePictures} from "./model.js";
 
 const PLATFORM = {android: 13, ios: 9};
 const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(assets.objects.find(row => row.type === "Texture2D")); return {width: t.m_Width, height: t.m_Height, block: t.m_TextureFormat === 50 ? 6 : t.m_TextureFormat === 48 ? 4 : 0, raw: t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"]}; };
@@ -23,8 +23,8 @@ export function build({recipe, files, images, platform, body, icon}, progress) {
   const own = files.donor ?? files.original, bundle = new Bundle(own); let model = new Model(bundle); const rules = (recipe.colors ?? []).map(colorRule);
   if (files.donor) { const letters = crypto.getRandomValues(new Uint8Array(16)); model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, "CAB-" + [...letters].map(v => v.toString(16).padStart(2, "0")).join("")); model = new Model(bundle); }
   if (files.paint) { const other = new Model(new Bundle(files.paint)); if (!sameCut(model, other)) throw new Error("editor_cut_differs"); takePictures(model, other); }
-  shape(model, recipe, files.donor ? new Model(new Bundle(files.original)) : null, body); model.swing(recipe.swing ?? {}); model.commit();
-  if (recipe.hidden?.length) model.meshes.forEach((mesh, i) => { if (leaveOut(model, mesh, hiddenIn(recipe, i)).length) mesh.cut(mesh.parts); });
+  shape(model, recipe, files.donor ? new Model(new Bundle(files.original)) : null, body); model.swing(swaysOf(recipe)); model.commit();
+  if (recipe.hidden?.length || recipe.cut) model.meshes.forEach((mesh, i) => { if (apply(mesh, goneIn(recipe, model, i))) mesh.cut(mesh.parts); });
   if (rules.length || files.paint || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   if (rules.length || Object.keys(images).length) paint(model, {rules, images}, progress);
   const out = [[`mdl_chr_${recipe.asset}_${recipe.kind}`, bundle.save(PLATFORM[platform])]];
@@ -35,8 +35,6 @@ export function build({recipe, files, images, platform, body, icon}, progress) {
     if (from && from.raw.length === to.raw.length && from.block === to.block) to.raw.set(from.raw); if (rules.length && to.block) paintThumb(to, rules); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); }
   return out;
 }
-/** The pieces that a recipe leaves out of one mesh: ``hidden`` holds "mesh:piece". */
-export const hiddenIn = (recipe, mesh) => (recipe.hidden ?? []).map(name => name.split(":").map(Number)).filter(([i]) => i === mesh).map(([, id]) => id);
 /** The difference of two bodies (body.js) from the files of the outfit, of the wearer, and of pairs in the same cut. */
 export function compare({donor, original, pairs}) { const open = raw => new Model(new Bundle(raw.slice())), model = open(donor); model.reset(); model.fit(open(original)); return compareBodies(model, pairs.map(pair => pair.map(open))); }
 /** The finished file of an outfit as a GLB or FBX file, with the pictures of its lit side. */
