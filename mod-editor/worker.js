@@ -4,6 +4,7 @@ import {Bundle} from "./bundle.js";
 import {decodeImage} from "./astc.js";
 import {compareBodies} from "./body.js";
 import {apply, goneIn} from "./cut.js";
+import {askOf, even} from "./even.js";
 import {graft} from "./graft.js";
 import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
@@ -39,7 +40,8 @@ export function build({recipe, files, images, platform, body, bodies, icon}, pro
   shape(model, recipe, files.donor && !parts ? new Model(new Bundle(files.original)) : null, body); model.swing(swaysOf(recipe)); model.commit();
   if (recipe.hidden?.length || recipe.cut) model.meshes.forEach((mesh, i) => { if (apply(mesh, goneIn(recipe, model, i))) mesh.cut(mesh.parts); });
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
-  if (rules.length || Object.keys(images).length) paint(model, {rules, images}, progress);
+  const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();
+  if (rules.length || Object.keys(images).length || evened.size) paint(model, {rules, images, evened}, progress);
   const out = [[`mdl_chr_${recipe.asset}_${recipe.kind}`, bundle.save(PLATFORM[platform])]];
   if (files.thumb && icon) { const picture = new Bundle(files.thumb), to = thumbOf(picture); if (to.block) { const {width, height, block} = to, pixels = new Uint8ClampedArray(width * height * 4); // A new picture, from the bottom as Unity keeps it.
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const from = (Math.floor((height - 1 - y) * icon.size / height) * icon.size + Math.floor(x * icon.size / width)) * 4; for (let k = 0; k < 4; k++) pixels[(y * width + x) * 4 + k] = icon.pixels[from + k]; }
@@ -61,6 +63,11 @@ export function importModel({raw, file}) {
   const {parts, pictures} = (file[0] === 0x67 && file[1] === 0x6c ? readGlb : readFbx)(file), bundle = new Bundle(raw), model = new Model(bundle); model.reset(); const unknown = putMeshes(model, parts), textures = new Map(model.materials.map(material => [material.name, material.slots._BaseMap]));
   return {raw: bundle.save(), unknown, points: parts.reduce((sum, part) => sum + part.points.length / 3, 0), triangles: parts.reduce((sum, part) => sum + part.triangles.length / 3, 0), pictures: [...pictures].filter(([name]) => textures.get(name)?.block).map(([name, picture]) => ({texture: textures.get(name).name, ...picture}))};
 }
+/** Takes the painted shade out of the pictures that ``askOf`` names; ``images`` holds those that were replaced. Gives [before, after] by texture. */
+function evenOut({nets, by, how, pictures}, images) {
+  const read = texture => texture && {width: texture.width, height: texture.height, pixels: images[texture.name] ?? decodeImage(texture.levels[0].raw, texture.width, texture.height, texture.block, texture.block)}, used = new Set(nets.flatMap(net => net.parts.map(part => part.picture))), sets = pictures.map((row, i) => used.has(i) ? {base: read(row.base), shade: read(row.shade), form: read(row.form)} : null), out = new Map();
+  for (const [i, made] of Object.entries(even({pictures: sets, nets, by, how}))) for (const [key, pixels] of Object.entries(made)) out.set(pictures[i][key], [sets[i][key].pixels, pixels]); return out;
+}
 function paintThumb(thumb, rules) { const level = {width: thumb.width, height: thumb.height, raw: thumb.raw.subarray(0, Math.ceil(thumb.width / thumb.block) * Math.ceil(thumb.height / thumb.block) * 16)}; paint({materials: [{slots: {_BaseMap: {name: "", block: thumb.block, levels: [level]}}}]}, {rules}); }
 
 const JOBS = {
@@ -68,6 +75,7 @@ const JOBS = {
   thumb: ({raw}) => { const {width, height, block, raw: data} = thumbOf(new Bundle(raw)); const pixels = decodeImage(data, width, height, block, block); return [{pixels, width, height}, [pixels.buffer]]; },
   compare: data => { const found = compare(data); return [found, found ? [found.moves.buffer] : []]; },
   exportModel: async data => { const file = await exportModel(data); return [file, [file.buffer]]; },
+  even: ({wish, images}) => { const found = [...evenOut(wish, images)].map(([texture, [, pixels]]) => ({name: texture.name, pixels})); return [found, found.map(row => row.pixels.buffer)]; },
   reshade: data => { const pixels = reshade(data); return [pixels, [pixels.buffer]]; },
   importModel: data => { const found = importModel(data); return [found, [found.raw.buffer, ...found.pictures.map(row => row.data.buffer)]]; },
   assemble: data => { const raw = assemble(data).save(); return [raw, [raw.buffer]]; },

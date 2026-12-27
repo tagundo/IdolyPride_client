@@ -306,16 +306,20 @@ const smaller = (pixels, width, height) => { const w = Math.max(1, width >> 1), 
 /** The colour pictures of a model: each with its shade picture. */
 export const pictures = model => { const seen = new Set(), rows = []; for (const material of model.materials) { const base = material.slots._BaseMap, shade = material.slots._ShadeMap; if (base?.block && !seen.has(base)) { seen.add(base); rows.push({key: base.name.replace(/^t_chr_.*?-\d\d_/, ""), base, shade: shade?.block ? shade : null}); } } return rows.sort((a, b) => a.key < b.key ? -1 : 1); }; // By name: the order in the file differs.
 
-/** Writes new pictures and colour changes into all sizes of the textures. ``images`` holds RGBA pictures by texture name. */
-export function paint(model, {rules = [], images = {}}, progress = () => {}) {
+/** Writes new pictures and colour changes into all sizes of the textures. ``images`` holds RGBA pictures by texture name, ``evened`` those without
+ *  painted shade (even.js) by texture, as [before, after]. */
+export function paint(model, {rules = [], images = {}, evened = new Map()}, progress = () => {}) {
+  // The smaller sizes of a texture were drawn by the makers' tools: they take only the difference.
+  const lift = texture => { let rows = evened.get(texture), at = 0; return pixels => { if (!rows) return pixels; const [was, now] = rows; for (let i = 0; i < pixels.length; i++) if (now[i] !== was[i]) pixels[i] += now[i] - was[i]; const w = Math.max(1, texture.width >> at), h = Math.max(1, texture.height >> at); rows = rows.map(row => smaller(row, w, h)); at++; return pixels; }; };
   const rows = pictures(model), jobs = rows.reduce((sum, row) => sum + row.base.levels.length + (row.shade?.levels.length ?? 0), 0); let done = 0;
   for (const {base, shade} of rows) { let image = images[base.name], shadeImage = shade && images[shade.name];
     const own = shade && shade.width === base.width && shade.height === base.height;
-    base.levels.forEach((level, i) => { const block = base.block, before = LEVEL({...level, block}), after = image ? Uint8ClampedArray.from(image) : before.slice(); let base0 = after;
+    const brighter = lift(base), brighterShade = shade && lift(shade); base.levels.forEach((level, i) => { const block = base.block, before = LEVEL({...level, block}), after = brighter(image ? Uint8ClampedArray.from(image) : before.slice()); let base0 = after;
       if (rules.length) { base0 = after.slice(); recolor(after, after, rules); }
-      if (own && shade.levels[i]) { const target = shade.levels[i], old = LEVEL({...target, block: shade.block}), now = shadeImage ? Uint8ClampedArray.from(shadeImage) : old.slice(); if (rules.length) recolor(now, base0, rules); encodeChanges(target.raw, old, now, target.width, target.height, shade.block, shade.block); if (shadeImage) shadeImage = smaller(shadeImage, target.width, target.height); progress(++done / jobs); }
+      if (own && shade.levels[i]) { const target = shade.levels[i], old = LEVEL({...target, block: shade.block}), now = brighterShade(shadeImage ? Uint8ClampedArray.from(shadeImage) : old.slice()); if (rules.length) recolor(now, base0, rules); encodeChanges(target.raw, old, now, target.width, target.height, shade.block, shade.block); if (shadeImage) shadeImage = smaller(shadeImage, target.width, target.height); progress(++done / jobs); }
       encodeChanges(level.raw, before, after, level.width, level.height, block, block); if (image) image = smaller(image, level.width, level.height); progress(++done / jobs); });
-    if (shade && !own) shade.levels.forEach(level => { const old = LEVEL({...level, block: shade.block}), now = shadeImage ? Uint8ClampedArray.from(shadeImage) : old.slice(); if (rules.length) recolor(now, now, rules); encodeChanges(level.raw, old, now, level.width, level.height, shade.block, shade.block); if (shadeImage) shadeImage = smaller(shadeImage, level.width, level.height); progress(++done / jobs); }); }
+    if (shade && !own) shade.levels.forEach(level => { const old = LEVEL({...level, block: shade.block}), now = brighterShade(shadeImage ? Uint8ClampedArray.from(shadeImage) : old.slice()); if (rules.length) recolor(now, now, rules); encodeChanges(level.raw, old, now, level.width, level.height, shade.block, shade.block); if (shadeImage) shadeImage = smaller(shadeImage, level.width, level.height); progress(++done / jobs); }); }
+  const drawn = new Set(rows.flatMap(({base, shade}) => [base, shade])); for (const texture of evened.keys()) if (!drawn.has(texture)) { const more = lift(texture); for (const level of texture.levels) { const before = LEVEL({...level, block: texture.block}); encodeChanges(level.raw, before, more(before.slice()), level.width, level.height, texture.block, texture.block); } }
 }
 
 /** Whether two outfits are the same cut, so that the pictures of one fit the other. */
