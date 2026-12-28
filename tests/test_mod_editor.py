@@ -53,3 +53,23 @@ def test_apps_open_the_page_that_the_server_has():
     android = (ROOT / "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/ModEditorActivity.java").read_text(encoding="utf-8")
     ios = (ROOT / "ios-unified/native/IdolyMods.m").read_text(encoding="utf-8")
     assert f"http://127.0.0.1:8080{ROUTE}/" in android and f"http://127.0.0.1:8080{ROUTE}/" in ios
+
+
+def test_a_chosen_file_arrives_from_a_web_view_that_forgets_inputs_outside_the_page():
+    """iOS drops an input that is not in the page while its file window is open, and then no choice arrives."""
+    source = (ROOT / "mod-editor/editor.js").read_text()
+    asks = next(line for line in source.splitlines() if "choose = accept" in line)
+    script = """
+const inside = new Set(), inputs = [], document = {body: {append: node => inside.add(node)}};
+const h = (tag, props) => { const node = {...props, tag, remove: () => inside.delete(node), click: () => node.opened = inside.has(node)}; inputs.push(node); return node; };
+const pick = (input, file) => { input.files = file ? [file] : []; if (inside.has(input)) input.onchange(); };
+""" + asks + """
+const check = (ok, text) => { if (!ok) { console.error(text); process.exit(1); } };
+const first = choose(".zip"); check(inputs[0].opened && inputs[0].hidden && inputs[0].type === "file" && inputs[0].accept === ".zip", "not in the page");
+pick(inputs[0], "a.glb"); check(await first === "a.glb" && !inside.size, "the file is lost or its input stays");
+choose(""); const next = choose(""); check(inside.size === 1, "an unanswered input stays"); pick(inputs[2], "b.fbx"); check(await next === "b.fbx" && !inside.size, "the second file is lost");
+const none = choose(""); inputs[3].oncancel(); check(await none === null && !inside.size, "cancelling does not answer");
+"""
+    done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert 'input", {type: "file"' not in source.replace(asks, ""), "Every file goes through choose"
