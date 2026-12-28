@@ -1,6 +1,6 @@
 """Prepare a private, readable AudioClip bundle without touching game storage.
 
-Only manifest-verified sud_music_* bundles and the two audited live-cheer clips
+Only manifest-verified sud_music_* bundles and the five audited live-cheer clips
 with the serialized-file 22 AudioClip/AssetBundle schemas are accepted. UnityFS
 blocks are decoded with a bounded pure-Python LZ4 decoder and repacked
 uncompressed. The FSB resource stays byte-for-byte identical: Unity's original
@@ -24,7 +24,9 @@ MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 MAX_EXPANDED_BYTES = 96 * 1024 * 1024
 MAX_SERIALIZED_BYTES = 1024 * 1024
 _NAME = re.compile(r"sud_music_[a-z0-9][a-z0-9_-]{0,111}\Z")
-_AUDITED_CHEERS = frozenset(("sud_se_live_cheers-mix-l", "sud_se_live_cheers-clap-l"))
+# Every crowd clip that the 3D MV timelines play, for the large and the small stages.
+_AUDITED_CHEERS = frozenset(("sud_se_live_cheers-mix-l", "sud_se_live_cheers-clap-l", "sud_se_live_cheers-l",
+                             "sud_se_live_cheers-mix-s", "sud_se_live_cheers-clap-s"))
 _HEX32 = re.compile(r"[0-9a-f]{32}\Z")
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _CAB = re.compile(r"CAB-([0-9a-f]{32})\Z")

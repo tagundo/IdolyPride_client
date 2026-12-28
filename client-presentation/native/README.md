@@ -15,7 +15,7 @@ boolean configure(int schema, long revision, boolean customGraphics,
     int quality, int fps, float scale, int maxBufferPixel,
     int aaMode, int shadow, boolean expandPhotography);
 String status();
-boolean configurePlayback(int schema, long revision, boolean waitForOrientation);
+boolean configurePlayback(int schema, long revision, boolean waitForOrientation, boolean muteAudience);
 String playbackStatus();
 ```
 

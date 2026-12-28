@@ -342,13 +342,14 @@ inline void queue_publish(){
         queue_available?"true":"false",command_pending?"true":"false",queue_error,queue_last_added,
         queue_running?"true":"false",queue_paused?"true":"false",queue_phase,queue_model::max_jobs,queue_active_id,queue_replay_available?"true":"false",queue_can_run?"true":"false",can_add?"true":"false",add_error,queue_store().storage_stage(),queue_store().storage_errno());
     for(size_t i=0;i<queue_store().count();++i){const auto* queued=queue_store().at(i);if(!queued)continue;
-        append("%s{\"job_id\":\"%s\",\"output_id\":\"%s\",\"timeline\":\"%s\",\"actor_count\":%u,\"width\":%u,\"height\":%u,\"source_width\":%u,\"source_height\":%u,\"fps_num\":%u,\"video_codec\":%u,\"video_bitrate\":%u,\"output_mode\":\"%s\",\"state\":\"%s\",\"error_code\":\"%s\"}",
+        append("%s{\"job_id\":\"%s\",\"output_id\":\"%s\",\"timeline\":\"%s\",\"actor_count\":%u,\"width\":%u,\"height\":%u,\"source_width\":%u,\"source_height\":%u,\"fps_num\":%u,\"video_codec\":%u,\"video_bitrate\":%u,\"output_mode\":\"%s\",\"state\":\"%s\",\"error_code\":\"%s\"%s}",
             i?",":"",queued->id,queued->output_id,queued->descriptor.timeline_asset,queued->descriptor.actor_count,
             queued->options.output_width?queued->options.output_width:queued->options.width&~1U,
             queued->options.output_height?queued->options.output_height:queued->options.height&~1U,
             queued->options.width,queued->options.height,queued->options.fps_num,queued->options.codec,queued->options.video_bitrate,
             queued->options.output_width?"custom":"current",
-            queue_model::state_name(queued->state),queued->error[0]?queued->error:"none");
+            queue_model::state_name(queued->state),queued->error[0]?queued->error:"none",
+            queued->options.exclude_audience?",\"exclude_audience\":true":"");
     }append("%s","]}");
     if(at>=sizeof(next))snprintf(next,sizeof(next),"{\"schema\":1,\"available\":false,\"error_code\":\"queue_status_overflow\",\"jobs\":[]}");
     pthread_mutex_lock(&control_mutex);memcpy(queue_published,next,sizeof(next));queue_active_published=queue_active_id[0]!=0;queue_scene_owned=queue_active_published||queue_running;pthread_mutex_unlock(&control_mutex);
@@ -399,7 +400,7 @@ inline bool queue_enqueue_candidate(const Options& requested){
     queue_model::Options options{};options.fps_num=requested.fps_num;options.fps_den=requested.fps_den;
     options.codec=requested.codec;options.audio_bitrate=requested.audio_bitrate;
     options.width=queue_candidate.width;options.height=queue_candidate.height;options.graphics=queue_candidate.graphics;
-    options.output_width=requested.output_width;options.output_height=requested.output_height;
+    options.output_width=requested.output_width;options.output_height=requested.output_height;options.exclude_audience=requested.exclude_audience;
     uint32_t width=0,height=0;
     if(!idoly_mp4_output::resolved_dimensions(options.width,options.height,options.output_width,options.output_height,width,height)){
         queue_set_error("invalid_export_options");queue_publish();pthread_mutex_unlock(&queue_owner_mutex);return false;
@@ -641,7 +642,7 @@ inline void queue_execute(){
     snprintf(pending_queue_exports,sizeof(pending_queue_exports),"%s",queue_export_root);
     pending_queue_exports_fd=queue_exports;pending_queue_width=next->options.width;pending_queue_height=next->options.height;
     pthread_mutex_unlock(&control_mutex);
-    if(!start({next->options.fps_num,next->options.fps_den,next->options.codec,next->options.video_bitrate,next->options.audio_bitrate,next->options.output_width,next->options.output_height},true)){
+    if(!start({next->options.fps_num,next->options.fps_den,next->options.codec,next->options.video_bitrate,next->options.audio_bitrate,next->options.output_width,next->options.output_height,next->options.exclude_audience},true)){
         if(!fresh)return;
         char error[96]{};pthread_mutex_lock(&control_mutex);
         snprintf(error,sizeof(error),"%s",!configured_valid?"session_not_configured":control_busy||start_pending?"export_already_owned":!published.ready?readiness_error:"invalid_export_options");
@@ -689,6 +690,7 @@ inline bool queue_command(int operation,const char* id,int position){
 extern "C" IDMP4_SESSION_API int IDMP4QueueConfigure(const char*r,const char*e){return idoly_mp4_runtime::queue_configure(r,e)?0:-1;}
 extern "C" IDMP4_SESSION_API int IDMP4QueueEnqueue(uint32_t n,uint32_t d,uint32_t c,uint32_t v,uint32_t a){return idoly_mp4_runtime::queue_accept(idoly_mp4_runtime::QueueCommandKind::enqueue,{n,d,c,v,a})?0:-1;}
 extern "C" IDMP4_SESSION_API int IDMP4QueueEnqueueV2(uint32_t n,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h){return idoly_mp4_runtime::queue_accept(idoly_mp4_runtime::QueueCommandKind::enqueue,{n,d,c,v,a,w,h})?0:-1;}
+extern "C" IDMP4_SESSION_API int IDMP4QueueEnqueueV3(uint32_t n,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h,uint32_t x){return idoly_mp4_runtime::queue_accept(idoly_mp4_runtime::QueueCommandKind::enqueue,{n,d,c,v,a,w,h,x})?0:-1;}
 extern "C" IDMP4_SESSION_API void IDMP4QueueInvalidateSelection(){idoly_mp4_runtime::invalidate_queue_selection();}
 extern "C" IDMP4_SESSION_API int IDMP4QueueRun(){return idoly_mp4_runtime::queue_accept(idoly_mp4_runtime::QueueCommandKind::run)?0:-1;}
 extern "C" IDMP4_SESSION_API int IDMP4QueuePause(){return idoly_mp4_runtime::queue_accept(idoly_mp4_runtime::QueueCommandKind::pause)?0:-1;}

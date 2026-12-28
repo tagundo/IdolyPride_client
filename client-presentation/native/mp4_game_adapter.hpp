@@ -115,6 +115,8 @@ struct Api {
     void* (*track_get_clips)(void*,Method*)=nullptr;
     float (*audio_source_get_volume)(void*,Method*)=nullptr;
     void (*audio_source_set_volume)(void*,float,Method*)=nullptr;
+    // Optional, and never used in the scene of an export.
+    void (*audio_source_set_mute)(void*,bool,Method*)=nullptr;
     int32_t (*audio_clip_samples)(void*,Method*)=nullptr;
     int32_t (*audio_clip_channels)(void*,Method*)=nullptr;
     int32_t (*audio_clip_frequency)(void*,Method*)=nullptr;
@@ -373,6 +375,15 @@ public:
     SceneKind scene_kind()const{return scene_kind_;}
     void* selected_presenter()const {void* value=get(presenter_);return value&&live(value)?value:nullptr;}
     void* selected_player()const {return resolve_selected_player(true);}
+    // The crowd of the MV that is being watched, silent or not; the song plays on.
+    // Called on every tick: nothing is looked up again while the same MV is open.
+    // How many sources are silent after a change, or -1 while nothing changes.
+    int mute_audience(bool wanted);
+    // Muted by us, not by the game.
+    bool audience_muted(void* source)const {
+        for(size_t i=0;source&&i<audience_count_;++i)if(get(audience_sources_[i])==source)return true;
+        return false;
+    }
     // Exact selected AudioTrack bindings, not an isPlaying/clip heuristic.
     // Timeline AudioPlayableOutput may legitimately leave AudioSource.clip
     // null while its graph owns the audible clip position.
@@ -495,6 +506,9 @@ private:
     struct AudioScope {uint32_t director=0,asset=0,track=0,source=0;const char* name=nullptr;float source_gain=0,mixer_gain=1;};
     AudioScope audio_scope_[idoly_mp4_timeline_audio::max_audio_tracks]{};
     size_t audio_scope_count_=0;double audio_scope_duration_=0;
+    void release_audience();
+    uint32_t audience_player_=0,audience_asset_=0,audience_sources_[idoly_mp4_timeline_audio::max_audience_sources]{};
+    size_t audience_count_=0;
     struct SnapshotAttempt {
         GameAdapter& owner;bool committed=false;
         ~SnapshotAttempt(){if(!committed)owner.drop_audio_scope();}
@@ -796,6 +810,35 @@ inline Result GameAdapter::collect_audio_tracks(void* timeline,double duration,A
         if(appended!=Result::ok)return appended;
     }
     return output.count?Result::ok:fail(Result::unsupported,"selected_music_not_found");
+}
+inline void GameAdapter::release_audience() {
+    for(size_t i=0;i<audience_count_;++i){
+        void* source=get(audience_sources_[i]);
+        if(live(source)&&api_.audio_source_set_mute)api_.audio_source_set_mute(source,false,nullptr);
+        drop(audience_sources_[i]);
+    }
+    audience_count_=0;drop(audience_player_);drop(audience_asset_);
+}
+inline int GameAdapter::mute_audience(bool wanted) {
+    if(!api_.audio_source_set_mute||!valid_api())return -1;
+    void* player=wanted?resolve_selected_player(true):nullptr;
+    void* timeline=player?field<void*>(player,layout_.player_director_controller):nullptr;
+    void* master=type(timeline,"Solis.Common.Live.SolisLiveTimelineController")&&live(timeline)
+        ?field<void*>(timeline,layout_.controller_master):nullptr;
+    void* asset=type(master,"UnityEngine.Playables.PlayableDirector")&&live(master)?api_.director_get_asset(master,nullptr):nullptr;
+    if(asset&&get(audience_player_)==player&&get(audience_asset_)==asset)return -1;
+    const int before=static_cast<int>(audience_count_);
+    if(audience_player_||audience_count_)release_audience();
+    if(!asset)return before?0:-1;
+    const auto found=idoly_mp4_timeline_audio::audience_sources(timeline,timeline_audio_api(api_),api_.director_get_binding,
+        layout_.audio_asset_clip,timeline_audio_layout(layout_));
+    // Not loaded yet, for example: looked at again on the next tick.
+    if(!found.ok()||!keep(audience_player_,player)||!keep(audience_asset_,asset)){drop(audience_player_);drop(audience_asset_);return before?0:-1;}
+    for(size_t i=0;i<found.count;++i){
+        if(!keep(audience_sources_[audience_count_],found.values[i]))continue;
+        ++audience_count_;api_.audio_source_set_mute(found.values[i],true,nullptr);
+    }
+    return static_cast<int>(audience_count_);
 }
 inline bool GameAdapter::audio_scope_current(void* timeline) const {
     if(!audio_scope_count_||audio_scope_duration_<=0)return false;
@@ -1542,7 +1585,7 @@ inline Result GameAdapter::abandon_automatic(const char* reason){
 }
 inline void GameAdapter::reset_observations() {
     restore();if(restoration_pending())return;
-    drop(presenter_);drop(photo_mode_);drop(photo_data_);drop(camera_controller_);drop(player_);drop(director_);drop(timeline_asset_);drop(camera_);
+    release_audience();drop(presenter_);drop(photo_mode_);drop(photo_data_);drop(camera_controller_);drop(player_);drop(director_);drop(timeline_asset_);drop(camera_);
     drop(bgm_source_);drop(voice_source_);drop(brain_);drop_actor_graphs();drop_audio_scope();snapshot_={};error_="none";
     drop(camera_timeline_director_);drop(camera_timeline_asset_);drop(camera_timeline_track_);camera_scope_identity_=0;
     scene_kind_=SceneKind::none;owner_replaced_=false;

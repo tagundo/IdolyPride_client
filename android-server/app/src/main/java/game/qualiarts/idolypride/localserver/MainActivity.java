@@ -157,7 +157,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private Button mp4Enqueue, mp4QueueRun, mp4QueuePause, mp4QueueResume;
     private TextView mp4QueueStatus, mp4BackgroundStatus;
     private LinearLayout mp4QueueRows;
-    private CheckBox mp4Background;
+    private CheckBox mp4NoAudience, mp4Background;
     private boolean mp4BackgroundLoading;
     private String mp4QueueRendered;
     private final Runnable mp4Refresh = this::refreshMp4;
@@ -169,7 +169,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private boolean presentationServerRunning;
     private boolean presentationObserved;
     private PlaybackSettings playbackSettings;
-    private CheckBox waitForOrientation;
+    private CheckBox waitForOrientation, muteAudience;
     private TextView playbackStatus;
     private boolean playbackLoading, playbackInvalid, playbackSaveFailed, playbackRuntimeRunning;
     private JSONObject playbackRuntime;
@@ -363,6 +363,22 @@ public final class MainActivity extends Activity implements ServerService.Observ
         return result;
     }
 
+    /** The unified app targets a level at which Android 15 draws an activity under the status bar, the cutout and the
+        keyboard: the version line sat on the clock. Older systems have already taken these insets and report none. */
+    private static void keepClearOfBars(View content) {
+        int left = content.getPaddingLeft(), top = content.getPaddingTop(),
+                right = content.getPaddingRight(), bottom = content.getPaddingBottom();
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                view.setPadding(left + bars.left, top + bars.top, right + bars.right, bottom + bars.bottom);
+            } else view.setPadding(left + insets.getSystemWindowInsetLeft(), top + insets.getSystemWindowInsetTop(),
+                    right + insets.getSystemWindowInsetRight(), bottom + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+    }
+
     private void addNativeHeading(LinearLayout content, boolean compact) {
         TextView heading = text(R.string.app_name, compactHeader ? 18 : compact ? 20 : 25, TEXT_PRIMARY);
         heading.setText(getString(R.string.app_name) + "  " + BuildConfig.VERSION_NAME);
@@ -535,7 +551,8 @@ public final class MainActivity extends Activity implements ServerService.Observ
 
         LinearLayout graphicsCard = panel(categoryParent("graphics"), R.string.graphics_panel_title, "graphics", true);
         addPresentationControls(graphicsCard);
-        if (UnifiedRuntime.isEnabled(this)) addMp4Controls(graphicsCard);
+        if (UnifiedRuntime.isEnabled(this))
+            addMp4Controls(panel(categoryParent("graphics"), R.string.mp4_title, "mp4", true));
         LinearLayout playbackCard = panel(categoryParent("graphics"), R.string.playback_section_title, "playback", true);
         addPlaybackControls(playbackCard);
 
@@ -640,6 +657,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         content.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
         showCategory(selectedCategory);
         readableControls(content);
+        keepClearOfBars(content);
         setContentView(content);
         // Rebuild this native menu for the new window/density while the service
         // and the back-stack Unity activity keep their existing instances.
@@ -2088,12 +2106,20 @@ public final class MainActivity extends Activity implements ServerService.Observ
         waitForOrientation.setTextSize(14);
         waitForOrientation.setChecked(playbackSettings.waitForOrientation);
         body.addView(waitForOrientation);
+        muteAudience = new CheckBox(this);
+        muteAudience.setText(R.string.playback_mute_audience);
+        muteAudience.setTextColor(TEXT_PRIMARY);
+        muteAudience.setTextSize(14);
+        muteAudience.setChecked(playbackSettings.muteAudience);
+        body.addView(muteAudience);
         playbackStatus = text(R.string.playback_waiting, 12, TEXT_MUTED);
         playbackStatus.setTextIsSelectable(true);
         playbackStatus.setPadding(0, 0, 0, dp(8));
         body.addView(playbackStatus);
-        addHelp(body, R.string.playback_section_title, R.string.playback_wait_notice);
-        waitForOrientation.setOnCheckedChangeListener((button, checked) -> savePlaybackControl(checked));
+        addHelp(body, R.string.playback_section_title, R.string.playback_wait_notice,
+                R.string.playback_mute_audience_notice);
+        waitForOrientation.setOnCheckedChangeListener((button, checked) -> savePlaybackControls());
+        muteAudience.setOnCheckedChangeListener((button, checked) -> savePlaybackControls());
         updatePlaybackStatus();
     }
 
@@ -2177,10 +2203,11 @@ public final class MainActivity extends Activity implements ServerService.Observ
                 ? WARNING : TEXT_MUTED);
     }
 
-    private void savePlaybackControl(boolean wait) {
-        if (playbackLoading || playbackSettings.waitForOrientation == wait) return;
+    private void savePlaybackControls() {
+        if (playbackLoading) return;
         try {
-            PlaybackSettings requested = playbackSettings.changed(wait);
+            PlaybackSettings requested = playbackSettings.changed(waitForOrientation.isChecked(), muteAudience.isChecked());
+            if (requested == playbackSettings) return;
             PlaybackStorage.save(getFilesDir(), requested);
             playbackSettings = requested;
             playbackSaveFailed = playbackInvalid = false;
@@ -2188,6 +2215,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
             playbackSaveFailed = true;
             playbackLoading = true;
             waitForOrientation.setChecked(playbackSettings.waitForOrientation);
+            muteAudience.setChecked(playbackSettings.muteAudience);
             playbackLoading = false;
             Toast.makeText(this, R.string.playback_save_failed, Toast.LENGTH_LONG).show();
         }
@@ -2216,7 +2244,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
             return;
         }
         JSONObject client = playbackRuntime == null ? null : playbackRuntime.optJSONObject("client");
-        if (client != null && client.length() != 6) client = null;
+        if (client != null && client.length() != 7) client = null;
         Object revision = client == null ? null : client.opt("revision");
         long ackRevision = revision instanceof Integer || revision instanceof Long
                 ? ((Number) revision).longValue() : -1;
@@ -2224,6 +2252,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
                 PlaybackSettings.fresh(SystemClock.elapsedRealtime(), ServerService.runtimeDetailsReceivedAt()),
                 playbackSettings, playbackInteger(client, "schema"), playbackInteger(client, "bridge_version"),
                 ackRevision, playbackBoolean(client, "wait_for_orientation"),
+                playbackBoolean(client, "mute_audience"),
                 playbackBoolean(client, "supported"), playbackBoolean(client, "applied"));
         int message = feedback == PlaybackSettings.APPLIED ? R.string.playback_received
                 : feedback == PlaybackSettings.UNSUPPORTED ? R.string.playback_unsupported
@@ -2287,7 +2316,6 @@ public final class MainActivity extends Activity implements ServerService.Observ
     }
 
     private void addMp4Controls(LinearLayout body) {
-        TextView title = text(R.string.mp4_title, 17, TEXT_PRIMARY); title.setPadding(0, dp(20), 0, dp(6)); body.addView(title);
         body.addView(text(R.string.mp4_queue_hint, 13, TEXT_MUTED));
         mp4Fps = mp4Spinner(body, R.string.mp4_fps, new String[] {"30", "60", "120"});
         mp4Codec = mp4Spinner(body, R.string.mp4_codec, new String[] {"H.264", "HEVC"});
@@ -2306,6 +2334,9 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4CustomResolution.addView(separator, new LinearLayout.LayoutParams(-2, -2));
         mp4CustomResolution.addView(mp4Height, new LinearLayout.LayoutParams(0, -2, 1)); body.addView(mp4CustomResolution);
         body.addView(text(R.string.mp4_output_resolution_hint, 12, TEXT_MUTED));
+        mp4NoAudience = new CheckBox(this); mp4NoAudience.setText(R.string.mp4_no_audience);
+        mp4NoAudience.setTextColor(TEXT_PRIMARY); mp4NoAudience.setMinHeight(dp(48)); body.addView(mp4NoAudience);
+        body.addView(text(R.string.mp4_no_audience_hint, 12, TEXT_MUTED));
         mp4OptionsSummary = mp4Text("", 13, TEXT_MUTED); mp4OptionsSummary.setPadding(0, dp(8), 0, 0); body.addView(mp4OptionsSummary);
         mp4OptionsError = mp4Text("", 13, Color.rgb(180, 40, 40)); mp4OptionsError.setPadding(0, dp(4), 0, dp(4)); body.addView(mp4OptionsError);
         restoreMp4Options();
@@ -2350,7 +2381,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4Save = button(R.string.mp4_save); body.addView(mp4Save);
         mp4Enqueue.setOnClickListener(view -> {
             if (!UnifiedMP4Export.requestEnqueue(this, mp4Settings.fps, mp4Settings.codec, mp4Settings.requestBitrate(),
-                    mp4Settings.requestWidth(), mp4Settings.requestHeight()))
+                    mp4Settings.requestWidth(), mp4Settings.requestHeight(), mp4Settings.excludeAudience))
                 Toast.makeText(this, UnifiedMP4Export.enqueueFailureText(this), Toast.LENGTH_LONG).show();
             refreshMp4();
         });
@@ -2365,7 +2396,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         });
         mp4Start.setOnClickListener(view -> {
             if (!UnifiedMP4Export.requestStart(this, mp4Settings.fps, mp4Settings.codec, mp4Settings.requestBitrate(),
-                    mp4Settings.requestWidth(), mp4Settings.requestHeight()))
+                    mp4Settings.requestWidth(), mp4Settings.requestHeight(), mp4Settings.excludeAudience))
                 Toast.makeText(this, R.string.mp4_not_ready, Toast.LENGTH_LONG).show();
             refreshMp4();
         });
@@ -2412,6 +2443,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4Bitrate.setSelection(mp4Settings.customBitrate ? 1 : 0);
         mp4Resolution.setSelection(mp4Settings.customResolution ? 1 : 0);
         mp4BitrateValue.setText(mp4Settings.bitrateMbps); mp4Width.setText(mp4Settings.width); mp4Height.setText(mp4Settings.height);
+        mp4NoAudience.setChecked(mp4Settings.excludeAudience);
         mp4OptionsLoading = false;
         AdapterView.OnItemSelectedListener selected = new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { saveMp4Options(); }
@@ -2424,6 +2456,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
             @Override public void afterTextChanged(Editable text) { }
         };
         for (EditText field : new EditText[] {mp4BitrateValue, mp4Width, mp4Height}) field.addTextChangedListener(changed);
+        mp4NoAudience.setOnCheckedChangeListener((control, checked) -> saveMp4Options());
         refreshMp4Options();
     }
 
@@ -2432,7 +2465,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4Settings = new Mp4ExportSettings(Mp4ExportSettings.fpsAt(mp4Fps.getSelectedItemPosition()),
                 mp4Codec.getSelectedItemPosition() + 1, mp4Bitrate.getSelectedItemPosition() == 1,
                 mp4BitrateValue.getText().toString(), mp4Resolution.getSelectedItemPosition() == 1,
-                mp4Width.getText().toString(), mp4Height.getText().toString());
+                mp4Width.getText().toString(), mp4Height.getText().toString(), mp4NoAudience.isChecked());
         mp4Settings.save(mp4OptionsStore());
         refreshMp4Options();
         if (mp4Enqueue != null && mp4Status != null) refreshMp4();
@@ -2498,6 +2531,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4Save.setVisibility(UnifiedMP4Export.hasCompletedOutput() && !ownsCurrent ? View.VISIBLE : View.GONE);
         for (Spinner option : new Spinner[] {mp4Fps, mp4Codec, mp4Bitrate, mp4Resolution}) option.setEnabled(!busy && !commandPending);
         for (EditText field : new EditText[] {mp4BitrateValue, mp4Width, mp4Height}) field.setEnabled(!busy && !commandPending);
+        mp4NoAudience.setEnabled(!busy && !commandPending);
         refreshMp4Options();
 
         String summary = count == 0 ? getString(R.string.mp4_queue_empty)
@@ -2598,6 +2632,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
                 description += " · " + (codec == 2 ? "HEVC" : "H.264") + " · "
                         + java.math.BigDecimal.valueOf(bitrate, 6).stripTrailingZeros().toPlainString() + " Mbps";
             int cast = job.optInt("actor_count"); if (cast > 0 && cast <= 32) description += " · " + getString(R.string.mp4_queue_cast, cast);
+            if (job.optBoolean("exclude_audience")) description += " · " + getString(R.string.mp4_queue_no_audience);
             String error = job.optString("error_code");
             if ("failed".equals(state) && !error.isEmpty() && !"none".equals(error)) description += "\n" + mp4SafeCode(error);
             details.setText(description); row.addView(details);

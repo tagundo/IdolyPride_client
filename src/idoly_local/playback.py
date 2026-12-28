@@ -1,4 +1,4 @@
-"""Independent public MV rotation preferences and client receipt observations."""
+"""Independent public MV playback preferences and client receipt observations."""
 from __future__ import annotations
 
 import json
@@ -27,19 +27,27 @@ def _decode(raw):
 def _identity(value):
     if (type(value["schema"]) is not int or value["schema"] != 1
             or type(value["revision"]) is not int or not 0 <= value["revision"] <= 2**63-1
-            or type(value["wait_for_orientation"]) is not bool):
+            or type(value["wait_for_orientation"]) is not bool
+            or type(value["mute_audience"]) is not bool):
         raise ValueError("Invalid playback identity")
 
 
+def _audience(value):
+    """Files and clients from before the crowd could be muted do not name it."""
+    return {**value, "mute_audience": False} if isinstance(value, dict) and "mute_audience" not in value else value
+
+
 def validate_settings(value):
-    if not isinstance(value, dict) or value.keys() != {"schema", "revision", "wait_for_orientation"}:
+    value = _audience(value)
+    if not isinstance(value, dict) or value.keys() != {"schema", "revision", "wait_for_orientation", "mute_audience"}:
         raise ValueError("Invalid playback settings fields")
     _identity(value)
     return dict(value)
 
 
 def validate_report(value):
-    fields = {"schema", "bridge_version", "revision", "wait_for_orientation", "supported", "applied"}
+    value = _audience(value)
+    fields = {"schema", "bridge_version", "revision", "wait_for_orientation", "mute_audience", "supported", "applied"}
     if not isinstance(value, dict) or value.keys() != fields:
         raise ValueError("Invalid playback report fields")
     _identity(value)
@@ -57,7 +65,8 @@ class PlaybackState:
         if type(default_wait) is not bool:
             raise ValueError("Playback default must be a boolean")
         self.path, self.clock = Path(path), clock
-        self._default = {"schema": 1, "revision": 0, "wait_for_orientation": default_wait}
+        self._default = {"schema": 1, "revision": 0, "wait_for_orientation": default_wait,
+                         "mute_audience": False}
         self._settings = dict(self._default)
         self._lock = threading.Lock()
         self._invalid_file = False
@@ -91,6 +100,7 @@ class PlaybackState:
             else:
                 client = dict(self._client)
                 if (client["revision"] != settings["revision"]
-                        or client["wait_for_orientation"] != settings["wait_for_orientation"]):
+                        or client["wait_for_orientation"] != settings["wait_for_orientation"]
+                        or client["mute_audience"] != settings["mute_audience"]):
                     client["applied"] = False
             return {"settings": settings, "client": client, "invalid_settings_file": self._invalid_file}

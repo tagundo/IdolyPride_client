@@ -9,17 +9,20 @@ from idoly_local.assets import create_asset_server
 from idoly_local.playback import PlaybackState, validate_settings, validate_report
 
 
-def report(revision=0, wait=True, **changes):
-    return {"schema": 1, "bridge_version": 1, "revision": revision,
-            "wait_for_orientation": wait, "supported": True, "applied": True, **changes}
+def report(revision=0, wait=True, mute=False, **changes):
+    return {"schema": 1, "bridge_version": 1, "revision": revision, "wait_for_orientation": wait,
+            "mute_audience": mute, "supported": True, "applied": True, **changes}
 
 
 @pytest.mark.parametrize("default_wait", [False, True])
 def test_platform_defaults_and_invalid_file_preserve_last_valid_setting(tmp_path, default_wait):
     path = tmp_path / "client-playback.json"
     state = PlaybackState(path, default_wait=default_wait)
-    assert state.settings() == {"schema": 1, "revision": 0, "wait_for_orientation": default_wait}
-    setting = {"schema": 1, "revision": 3, "wait_for_orientation": not default_wait}
+    assert state.settings() == {"schema": 1, "revision": 0, "wait_for_orientation": default_wait, "mute_audience": False}
+    # A file from before the crowd could be muted: read as it is, and still off.
+    path.write_text(json.dumps({"schema": 1, "revision": 2, "wait_for_orientation": not default_wait}))
+    assert state.settings() == {"schema": 1, "revision": 2, "wait_for_orientation": not default_wait, "mute_audience": False}
+    setting = {"schema": 1, "revision": 3, "wait_for_orientation": not default_wait, "mute_audience": True}
     path.write_text(json.dumps(setting))
     assert state.settings() == setting
     for raw in ('{"schema":1,"schema":1,"revision":4,"wait_for_orientation":true}',
@@ -30,7 +33,8 @@ def test_platform_defaults_and_invalid_file_preserve_last_valid_setting(tmp_path
 
 
 @pytest.mark.parametrize("changes", [{"schema": True}, {"revision": -1}, {"revision": 2**63},
-    {"wait_for_orientation": 0}, {"wait_for_orientation": "false"}, {"quality": 0}])
+    {"wait_for_orientation": 0}, {"wait_for_orientation": "false"}, {"quality": 0},
+    {"mute_audience": 1}, {"mute_audience": None}])
 def test_strict_settings_identity(changes):
     with pytest.raises(ValueError):
         validate_settings({"schema": 1, "revision": 0, "wait_for_orientation": True, **changes})
@@ -48,6 +52,11 @@ def test_receipt_is_current_configuration_only_and_expires(tmp_path):
     state.receive(json.dumps(report(revision=1, wait=False)).encode())
     assert state.status()["client"]["applied"] is False
     state.receive(json.dumps(report(revision=1, wait=True)).encode())
+    assert state.status()["client"]["applied"] is True
+    path.write_text('{"schema":1,"revision":2,"wait_for_orientation":true,"mute_audience":true}')
+    state.receive(json.dumps(report(revision=2, wait=True)).encode())
+    assert state.status()["client"]["applied"] is False
+    state.receive(json.dumps(report(revision=2, wait=True, mute=True)).encode())
     assert state.status()["client"]["applied"] is True
     clock[0] = 21
     assert state.status()["client"]["applied"] is False
@@ -69,7 +78,8 @@ def test_loopback_http_contract_preserves_graphics_schema_and_account_files(tmp_
     try:
         with urlopen(base+"/client/playback", timeout=3) as response:
             assert response.headers["Cache-Control"] == "no-store"
-            assert json.load(response) == {"schema": 1, "revision": 0, "wait_for_orientation": False}
+            assert json.load(response) == {"schema": 1, "revision": 0, "wait_for_orientation": False,
+                                           "mute_audience": False}
         request = Request(base+"/client/playback/status", data=json.dumps(report(wait=False)).encode(),
                           headers={"Content-Type": "application/json"})
         with urlopen(request, timeout=3) as response:

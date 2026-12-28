@@ -16,4 +16,8 @@ int main() {
     assert(settings.revision()==4 && settings.wait());
     assert(settings.accept(1,INT64_MAX,false));
     assert(settings.revision()==INT64_MAX && !settings.wait());
+    PlaybackSettings crowd; // Heard until the viewer turns it off.
+    assert(!crowd.mute_audience() && crowd.accept(1,1,true) && !crowd.mute_audience());
+    assert(!crowd.accept(1,1,true,true) && crowd.accept(1,2,true,true) && crowd.mute_audience() && crowd.wait());
+    assert(!crowd.accept(1,2,true,false) && crowd.accept(1,3,true,false) && !crowd.mute_audience());
 }

@@ -26,10 +26,10 @@ Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeStart(
     return IDMP4SessionStart(static_cast<uint32_t>(n),static_cast<uint32_t>(d),static_cast<uint32_t>(c),static_cast<uint32_t>(v),static_cast<uint32_t>(a));
 }
 extern "C" JNIEXPORT jint JNICALL
-Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeStartV2(
-    JNIEnv*,jclass,jint n,jint d,jint c,jint v,jint a,jint w,jint h) {
+Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeStartV3(
+    JNIEnv*,jclass,jint n,jint d,jint c,jint v,jint a,jint w,jint h,jboolean noAudience) {
     if(n<=0||d<=0||c<=0||v<0||a<=0||w<0||h<0)return -1;
-    return IDMP4SessionStartV2(n,d,c,v,a,w,h);
+    return IDMP4SessionStartV3(n,d,c,v,a,w,h,noAudience==JNI_TRUE?1:0);
 }
 extern "C" JNIEXPORT jstring JNICALL
 Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeStatus(JNIEnv*env,jclass) {
@@ -67,8 +67,8 @@ Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeQueueEnqueue(J
     return n>0&&d>0&&c>0&&v>0&&a>0?IDMP4QueueEnqueue(n,d,c,v,a):-1;
 }
 extern "C" JNIEXPORT jint JNICALL
-Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeQueueEnqueueV2(JNIEnv*,jclass,jint n,jint d,jint c,jint v,jint a,jint w,jint h){
-    return n>0&&d>0&&c>0&&v>=0&&a>0&&w>=0&&h>=0?IDMP4QueueEnqueueV2(n,d,c,v,a,w,h):-1;
+Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeQueueEnqueueV3(JNIEnv*,jclass,jint n,jint d,jint c,jint v,jint a,jint w,jint h,jboolean noAudience){
+    return n>0&&d>0&&c>0&&v>=0&&a>0&&w>=0&&h>=0?IDMP4QueueEnqueueV3(n,d,c,v,a,w,h,noAudience==JNI_TRUE?1:0):-1;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_nativeInvalidateQueueSelection(JNIEnv*,jclass){IDMP4QueueInvalidateSelection();}

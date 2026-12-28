@@ -20,9 +20,15 @@ final class Mp4ExportSettings {
     final int fps, codec;
     final boolean customBitrate, customResolution;
     final String bitrateMbps, width, height;
+    final boolean excludeAudience;
 
     Mp4ExportSettings(int fps, int codec, boolean customBitrate, String bitrateMbps,
             boolean customResolution, String width, String height) {
+        this(fps, codec, customBitrate, bitrateMbps, customResolution, width, height, false);
+    }
+
+    Mp4ExportSettings(int fps, int codec, boolean customBitrate, String bitrateMbps,
+            boolean customResolution, String width, String height, boolean excludeAudience) {
         this.fps = supportedFps(fps) ? fps : 30;
         this.codec = codec == 2 ? 2 : 1;
         this.customBitrate = customBitrate;
@@ -30,6 +36,7 @@ final class Mp4ExportSettings {
         this.customResolution = customResolution;
         this.width = bounded(width);
         this.height = bounded(height);
+        this.excludeAudience = excludeAudience;
     }
 
     static boolean supportedFps(int value) { return value == 30 || value == 60 || value == 120; }
@@ -48,7 +55,8 @@ final class Mp4ExportSettings {
                 "custom".equals(store.read(PREFIX + "bitrate_mode", "recommended")),
                 store.read(PREFIX + "bitrate_mbps", defaults.bitrateMbps),
                 "custom".equals(store.read(PREFIX + "resolution_mode", "current")),
-                store.read(PREFIX + "width", defaults.width), store.read(PREFIX + "height", defaults.height));
+                store.read(PREFIX + "width", defaults.width), store.read(PREFIX + "height", defaults.height),
+                "1".equals(store.read(PREFIX + "exclude_audience", "0")));
     }
 
     void save(Store store) {
@@ -60,6 +68,7 @@ final class Mp4ExportSettings {
         values.put(PREFIX + "resolution_mode", customResolution ? "custom" : "current");
         values.put(PREFIX + "width", width);
         values.put(PREFIX + "height", height);
+        values.put(PREFIX + "exclude_audience", excludeAudience ? "1" : "0");
         store.write(values);
     }
 

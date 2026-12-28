@@ -47,6 +47,8 @@
     <string name="mp4_width_pixels">横 (ピクセル)</string>
     <string name="mp4_height_pixels">縦 (ピクセル)</string>
     <string name="mp4_output_resolution_hint">選択した解像度・縦横比でMVを描画します。</string>
+    <string name="mp4_no_audience">MP4に観客の音を入れない</string>
+    <string name="mp4_no_audience_hint">MVに入っている観客の歓声と拍手を除き、曲だけを入れます。リストに追加したときの選択で書き出します。</string>
     <string name="mp4_bitrate_invalid">ビットレートを0.1～200 Mbpsの数値で入力してください。</string>
     <string name="mp4_resolution_invalid">横・縦をそれぞれ16～8192の偶数で入力してください。</string>
     <string name="mp4_bitrate_recommendation">推奨 %1$s Mbps</string>

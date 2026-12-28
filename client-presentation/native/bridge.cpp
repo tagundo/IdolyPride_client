@@ -118,10 +118,14 @@ bool master_costume_order_enabled() {
     pthread_mutex_lock(&media_mutex); const bool enabled=media_settings.use_master_costume_order();
     pthread_mutex_unlock(&media_mutex); return enabled;
 }
-bool accept_playback_configuration(int schema,int64_t revision,bool wait) {
+bool accept_playback_configuration(int schema,int64_t revision,bool wait,bool mute_audience) {
     pthread_mutex_lock(&playback_mutex);
-    const bool accepted=playback_settings.accept(schema,revision,wait);
+    const bool accepted=playback_settings.accept(schema,revision,wait,mute_audience);
     pthread_mutex_unlock(&playback_mutex);return accepted;
+}
+bool playback_mute_audience() {
+    pthread_mutex_lock(&playback_mutex);const bool mute=playback_settings.mute_audience();
+    pthread_mutex_unlock(&playback_mutex);return mute;
 }
 bool playback_wait_for_orientation() {
     pthread_mutex_lock(&playback_mutex);
@@ -143,12 +147,12 @@ void playback_status_json(char *output,size_t size) {
     const bool supported=ready.load(std::memory_order_acquire);
     pthread_mutex_lock(&playback_mutex);
     const bool applied=supported && playback_settings.known();
-    const bool wait=playback_settings.wait();
+    const bool wait=playback_settings.wait(),mute=playback_settings.mute_audience();
     const int64_t revision=playback_settings.revision();
     pthread_mutex_unlock(&playback_mutex);
     std::snprintf(output,size,"{\"schema\":1,\"bridge_version\":1,\"revision\":%lld,"
-        "\"wait_for_orientation\":%s,\"supported\":%s,\"applied\":%s}",
-        static_cast<long long>(revision),wait?"true":"false",supported?"true":"false",applied?"true":"false");
+        "\"wait_for_orientation\":%s,\"mute_audience\":%s,\"supported\":%s,\"applied\":%s}",
+        static_cast<long long>(revision),wait?"true":"false",mute?"true":"false",supported?"true":"false",applied?"true":"false");
 }
 
 struct Status {
@@ -34159,6 +34163,19 @@ bool mp4_prepare_runtime() {
 #endif
     mp4_api.automatic_playback=idoly_mp4_playback::with_original_calls(
         mp4_api.automatic_playback,image_base,playback);
+#ifdef IDOLY_DARWIN_BRIDGE
+    const auto& set_mute=idoly_mp4_timeline_audio::ios_source_set_mute;
+#else
+    const auto& set_mute=idoly_mp4_timeline_audio::android_source_set_mute;
+#endif
+    mp4game::Binding mute_pin{};mute_pin.rva=set_mute.rva;std::memcpy(mute_pin.prefix,set_mute.prefix,16);
+    const auto mute_slot=image_base+set_mute.registration_pointer_slot;
+    // Optional: without it an MV sounds as the game made it, and exports are the same.
+    if(mp4_prefix(mute_pin)&&mp4_mapped(mute_slot,sizeof(uintptr_t),false)
+        &&read<uintptr_t>(reinterpret_cast<void*>(mute_slot),0)==image_base+set_mute.rva){
+        mp4_api.audio_source_set_mute=reinterpret_cast<decltype(mp4_api.audio_source_set_mute)>(image_base+set_mute.rva);
+        idoly_mp4_runtime::audience_muted_by_viewer=playback_mute_audience;
+    }
     // A new client must never select the former manual-seek exporter while
     // any native scene/dependent closure remains unverified.
     idoly_mp4_runtime::require_native_scene_pipeline();
@@ -56180,8 +56197,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_game_qualiarts_idolypride_presentation
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_game_qualiarts_idolypride_presentation_NativePresentation_configurePlayback(
-        JNIEnv *,jclass,jint schema,jlong revision,jboolean wait) {
-    return accept_playback_configuration(schema,revision,wait!=0)?JNI_TRUE:JNI_FALSE;
+        JNIEnv *,jclass,jint schema,jlong revision,jboolean wait,jboolean mute_audience) {
+    return accept_playback_configuration(schema,revision,wait!=0,mute_audience!=0)?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jstring JNICALL Java_game_qualiarts_idolypride_presentation_NativePresentation_playbackStatus(JNIEnv *env,jclass) {
     char json[256];playback_status_json(json,sizeof json);return env->NewStringUTF(json);
@@ -58913,8 +58930,11 @@ const char*mp4_fresh_audio_source_error(void*,void*source,float*mixer_gain){
  idoly_mp4_timeline_audio::SourcePcmApi api{};api.context=&context;
  api.current=[](void*c,void*s){auto&v=*static_cast<Context*>(c);return v.source==s&&game_call()&&mp4_type_is(s,"UnityEngine.AudioSource")&&mp4_alive(s);};
 #define MP4_FRESH_PCM(field,type) api.field=[](void*c,void*s){auto&v=*static_cast<Context*>(c);return reinterpret_cast<type(*)(void*,Method*)>(image_base+v.profile->field.rva)(s,nullptr);}
- MP4_FRESH_PCM(pitch,float);MP4_FRESH_PCM(mute,bool);MP4_FRESH_PCM(loop,bool);MP4_FRESH_PCM(spatial_blend,float);MP4_FRESH_PCM(pan_stereo,float);MP4_FRESH_PCM(output_mixer,void*);MP4_FRESH_PCM(clip,void*);
+ MP4_FRESH_PCM(pitch,float);MP4_FRESH_PCM(loop,bool);MP4_FRESH_PCM(spatial_blend,float);MP4_FRESH_PCM(pan_stereo,float);MP4_FRESH_PCM(output_mixer,void*);MP4_FRESH_PCM(clip,void*);
 #undef MP4_FRESH_PCM
+ // The crowd may be silent because its viewer asked for that. An export opens the MV again and mixes it by its own choice.
+ api.mute=[](void*c,void*s){auto&v=*static_cast<Context*>(c);
+  return reinterpret_cast<bool(*)(void*,Method*)>(image_base+v.profile->mute.rva)(s,nullptr)&&!idoly_mp4_runtime::game.audience_muted(s);};
  api.enabled=[](void*,void*s){return mp4_api.active_enabled(s,nullptr);};
  api.mixer_gain=mp4_fresh_mixer_gain;
  const char*error=idoly_mp4_timeline_audio::source_pcm_error(api,source,mixer_gain);

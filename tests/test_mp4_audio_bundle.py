@@ -14,7 +14,8 @@ from idoly_local import mp4_audio_bundle as audio
 from idoly_local.mp4_audio_bundle import AudioBundleError, prepare_audio_bundle
 
 NAME = "sud_music_short_tri-004"
-CHEERS = ("sud_se_live_cheers-mix-l", "sud_se_live_cheers-clap-l")
+CHEERS = ("sud_se_live_cheers-mix-l", "sud_se_live_cheers-clap-l", "sud_se_live_cheers-l",
+          "sud_se_live_cheers-mix-s", "sud_se_live_cheers-clap-s")
 CAB = "CAB-a6930837b387dee77f81c34c3fd30443"
 RESOURCE = b"FSB5" + bytes(range(256)) * 7
 AUDIO_ROWS = [[0,"AudioClip","Base",-1,32768,1,0,0],[1,"string","m_Name",-1,557057,1,0,0],[2,"Array","Array",-1,540673,1,1,0],[3,"int","size",4,524289,1,0,0],[3,"char","data",1,524289,1,0,0],[1,"int","m_LoadType",4,0,1,0,0],[1,"int","m_Channels",4,0,1,0,0],[1,"int","m_Frequency",4,0,1,0,0],[1,"int","m_BitsPerSample",4,0,1,0,0],[1,"float","m_Length",4,0,1,0,0],[1,"bool","m_IsTrackerFormat",1,0,1,0,0],[1,"bool","m_Ambisonic",1,16384,1,0,0],[1,"int","m_SubsoundIndex",4,0,1,0,0],[1,"bool","m_PreloadAudioData",1,0,1,0,0],[1,"bool","m_LoadInBackground",1,0,1,0,0],[1,"bool","m_Legacy3D",1,16384,1,0,0],[1,"StreamedResource","m_Resource",-1,32768,1,0,0],[2,"string","m_Source",-1,32769,1,0,0],[3,"Array","Array",-1,16385,1,1,0],[4,"int","size",4,1,1,0,0],[4,"char","data",1,1,1,0,0],[2,"FileSize","m_Offset",8,1,1,0,0],[2,"UInt64","m_Size",8,1,1,0,0],[1,"int","m_CompressionFormat",4,16384,1,0,0]]

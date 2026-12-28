@@ -156,7 +156,7 @@ struct Configuration {
     int root=-1,req=-1,rsp=-1,prepared=-1,exports=-1;
 };
 inline void close_configuration(Configuration& c){for(int*fd:{&c.root,&c.req,&c.rsp,&c.prepared,&c.exports})if(*fd>=0){close(*fd);*fd=-1;}}
-struct Options{uint32_t fps_num=30,fps_den=1,codec=1,bitrate=16000000,audio_bitrate=192000,output_width=0,output_height=0;};
+struct Options{uint32_t fps_num=30,fps_den=1,codec=1,bitrate=16000000,audio_bitrate=192000,output_width=0,output_height=0,exclude_audience=0;};
 struct PublicStatus {
     char phase[24]="idle",id[33]{},error[192]="none";
     char restoration_error[96]="none",stage[24]="idle",cleanup[64]="none";
@@ -335,6 +335,9 @@ inline void invalidate_queue_selection(const char* reason="selected_mv_snapshot_
     pthread_mutex_lock(&control_mutex);invalidate_queue_selection_locked(reason);pthread_mutex_unlock(&control_mutex);
 }
 inline void queue_tick();
+inline bool export_owns_scene();
+// Host preference, any thread: whether the crowd is silent while an MV is watched.
+inline bool (*audience_muted_by_viewer)()=nullptr;
 inline void queue_refresh_candidate(Result readiness);
 inline Result probe_selection_source();
 static bool installed=false;
@@ -460,10 +463,11 @@ inline const char* trace_stage(Stage stage){
  case Stage::frame_submit:return "encoder_append";case Stage::finishing:return "encoder_finish_save";case Stage::retiring:return "restore_retire";}
  return "unknown";
 }
-inline void diagnostic_event(const char*stage,const char*code,uint64_t frame=0,uint64_t tick=0,bool failure=false){
+// export_stage: false for a note about an MV that is only watched.
+inline void diagnostic_event(const char*stage,const char*code,uint64_t frame=0,uint64_t tick=0,bool failure=false,bool export_stage=true){
  char safe_stage[96]{},safe_code[96]{};trace_code(safe_stage,sizeof safe_stage,stage);trace_code(safe_code,sizeof safe_code,code);
  pthread_mutex_lock(&trace_mutex);auto&t=export_trace;
- snprintf(t.current_stage,sizeof t.current_stage,"%s",safe_stage);
+ if(export_stage)snprintf(t.current_stage,sizeof t.current_stage,"%s",safe_stage);
  if(failure)snprintf(t.last_error,sizeof t.last_error,"%s",safe_code);
  if(t.count){const auto&last=t.events[(t.next+trace_capacity-1)%trace_capacity];
   if(!strcmp(last.stage,safe_stage)&&!strcmp(last.code,safe_code)&&last.frame==frame&&last.tick==tick){pthread_mutex_unlock(&trace_mutex);return;}}
@@ -671,7 +675,7 @@ inline void terminal(const char* error,bool cancelled=false) {
     if(job.encoder)job.api.cancel(job.encoder);
     job.stage=Stage::retiring;phase(cancelled?"cancelling":"failed");
 }
-inline bool valid_options(const Options& o){return o.fps_den==1&&idoly_mp4_output::supported_fps(o.fps_num)&&(o.codec==1||o.codec==2)&&idoly_mp4_output::bitrate(o.bitrate)&&o.audio_bitrate==192000&&idoly_mp4_output::requested_dimensions(o.output_width,o.output_height);}
+inline bool valid_options(const Options& o){return o.exclude_audience<=1&&o.fps_den==1&&idoly_mp4_output::supported_fps(o.fps_num)&&(o.codec==1||o.codec==2)&&idoly_mp4_output::bitrate(o.bitrate)&&o.audio_bitrate==192000&&idoly_mp4_output::requested_dimensions(o.output_width,o.output_height);}
 // Typed outer URP hooks call these on Unity only. Neither CapturePass nor an
 // arbitrary end-camera notification can consume a render ticket. An output
 // tick waits for its capture request before its FIRST draw; held retries reuse
@@ -983,6 +987,9 @@ inline void setup_audio_job(){
         if(game.set_output_geometry(output_width,output_height)!=Result::ok){terminal(game.last_error());return;}
         job.expected_width=output_width;job.expected_height=output_height;
     }
+    // Left out here, the crowd is neither read nor mixed, and its sample rate no longer has to be the song's.
+    if(job.options.exclude_audience)for(size_t i=0;i<job.snapshot.audio.count;++i){auto& c=job.snapshot.audio.clips[i];
+        if(idoly_mp4_timeline_audio::audience_clip(c.clip_name))c.muted=true;}
     for(size_t i=0;i<job.snapshot.audio.count;++i){const auto& c=job.snapshot.audio.clips[i];if(!c.muted&&c.track_gain*c.clip_gain*c.source_gain>0){if(!job.rate)job.rate=static_cast<uint32_t>(c.sample_rate);if(job.rate!=static_cast<uint32_t>(c.sample_rate)){terminal("mixed_sample_rates_unsupported");return;}}}
     if(!job.rate){terminal("selected_mv_has_no_audible_music");return;}
     job.total_audio=static_cast<uint64_t>(__builtin_llround(job.snapshot.duration_seconds*job.rate));
@@ -2141,6 +2148,14 @@ inline void on_unity_tick_impl() {
     publish();
 }
 inline void on_unity_tick(){
+    try{
+        // The scene of an export stays as the game made it: its sound is mixed
+        // apart from what is heard, by the choice made for that export.
+        if(installed&&audience_muted_by_viewer&&!export_owns_scene()){
+            const int silent=game.mute_audience(audience_muted_by_viewer());
+            if(silent>=0)diagnostic_event("viewer",silent?"audience_muted":"audience_heard",static_cast<uint64_t>(silent),0,false,false);
+        }
+    }catch(...){export_observer_failed();}
     try{on_unity_tick_impl();}
     catch(...){export_observer_failed();publish();}
 }
@@ -2207,6 +2222,7 @@ inline size_t status(char*buffer,size_t capacity){
 extern "C" IDMP4_SESSION_API int IDMP4SessionConfigure(const char*b,uint64_t e,const char*c,const char*o,int p){return idoly_mp4_runtime::configure(b,e,c,o,p)?0:-1;}
 extern "C" IDMP4_SESSION_API int IDMP4SessionStart(uint32_t n,uint32_t d,uint32_t c,uint32_t v,uint32_t a){return idoly_mp4_runtime::start({n,d,c,v,a})?0:-1;}
 extern "C" IDMP4_SESSION_API int IDMP4SessionStartV2(uint32_t n,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h){return idoly_mp4_runtime::start({n,d,c,v,a,w,h})?0:-1;}
+extern "C" IDMP4_SESSION_API int IDMP4SessionStartV3(uint32_t n,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h,uint32_t x){return idoly_mp4_runtime::start({n,d,c,v,a,w,h,x})?0:-1;}
 extern "C" IDMP4_SESSION_API size_t IDMP4SessionStatus(char*b,size_t c){return idoly_mp4_runtime::status(b,c);}
 extern "C" IDMP4_SESSION_API size_t IDMP4SessionDiagnostics(char*b,size_t c){return idoly_mp4_runtime::diagnostics(b,c);}
 extern "C" IDMP4_SESSION_API void IDMP4SessionCancel(){idoly_mp4_runtime::cancel();}

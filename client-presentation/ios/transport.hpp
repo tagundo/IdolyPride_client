@@ -24,7 +24,7 @@ void *presentation_poll(void *) {
         if (exchange_http("GET","/client/playback",nullptr,settings,sizeof settings)) {
             PlaybackConfigMessage next;
             if (decode_playback_settings(settings,&next)
-                    && accept_playback_configuration(1,next.revision,next.wait_for_orientation)) {
+                    && accept_playback_configuration(1,next.revision,next.wait_for_orientation,next.mute_audience)) {
                 char report[512], accepted[256]; playback_status_json(report,sizeof report);
                 exchange_http("POST","/client/playback/status",report,accepted,sizeof accepted);
             }

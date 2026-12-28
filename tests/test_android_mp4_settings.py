@@ -75,6 +75,14 @@ public final class Mp4ActivitySettingsHarness {
     void addTextChangedListener(TextWatcher listener){listeners.add(listener);}
   }
   static class TextView {}
+  static class CheckBox {
+    interface OnCheckedChangeListener {void onCheckedChanged(CheckBox control,boolean checked);}
+    boolean checked;OnCheckedChangeListener listener;
+    boolean isChecked(){return checked;}
+    void setChecked(boolean value){if(checked==value)return;checked=value;if(listener!=null)listener.onCheckedChanged(this,value);}
+    void setOnCheckedChangeListener(OnCheckedChangeListener value){listener=value;}
+  }
+  final CheckBox mp4NoAudience=new CheckBox();
   final Spinner mp4Fps=new Spinner(),mp4Codec=new Spinner(),mp4Bitrate=new Spinner(),mp4Resolution=new Spinner();
   final EditText mp4BitrateValue=new EditText(),mp4Width=new EditText(),mp4Height=new EditText();
   Mp4ExportSettings mp4Settings;boolean mp4OptionsLoading;Object mp4Enqueue;TextView mp4Status;
@@ -86,10 +94,12 @@ public final class Mp4ActivitySettingsHarness {
     need(first.mp4Fps.selected==0&&first.mp4Codec.selected==0&&first.mp4Bitrate.selected==0,"fresh Activity has automatic defaults");
     first.mp4Fps.setSelection(1);first.mp4Codec.setSelection(1);first.mp4Bitrate.setSelection(1);first.mp4Resolution.setSelection(1);
     first.mp4BitrateValue.setText("17.25");first.mp4Width.setText("3840");first.mp4Height.setText("2160");
+    need(!first.mp4Settings.excludeAudience,"the crowd stays in the sound until it is taken out");first.mp4NoAudience.setChecked(true);
     need(first.mp4Settings.valid()&&first.mp4Settings.requestBitrate()==17250000,"production listeners save decimal options without an Export or Save button");
     Mp4ActivitySettingsHarness rotated=new Mp4ActivitySettingsHarness();rotated.restoreMp4Options();
     need(rotated.mp4Fps.selected==1&&rotated.mp4Codec.selected==1&&rotated.mp4Bitrate.selected==1&&rotated.mp4Resolution.selected==1,"Activity recreation restores all four selectors");
     need(rotated.mp4BitrateValue.value.equals("17.25")&&rotated.mp4Width.value.equals("3840")&&rotated.mp4Height.value.equals("2160"),"recreation retains raw numeric values despite immediate Spinner callbacks");
+    need(rotated.mp4NoAudience.checked&&rotated.mp4Settings.excludeAudience,"the choice about the crowd survives recreation");
     rotated.mp4Fps.setSelection(2);
     Mp4ActivitySettingsHarness highRate=new Mp4ActivitySettingsHarness();highRate.restoreMp4Options();
     need(highRate.mp4Fps.selected==2&&highRate.mp4Settings.fps==120,"actual120fps spinner survives Activity recreation without30fps coercion");
@@ -137,7 +147,12 @@ public final class Mp4SettingsHarness {
     settings=Mp4ExportSettings.load(disk);
     need(settings.fps==60&&settings.codec==2&&settings.customBitrate&&settings.customResolution,"new Activity restores selectors after recreation or language change");
     need(settings.valid()&&settings.requestBitrate()==17250000&&settings.requestWidth()==3840&&settings.requestHeight()==2160,"numeric preferences reach native request without preset coercion");
-    need(disk.writes==1&&disk.values.size()==7,"one edit writes a complete independent editor snapshot");
+    need(!settings.excludeAudience,"options without the choice keep the crowd");
+    need(disk.writes==1&&disk.values.size()==8,"one edit writes a complete independent editor snapshot");
+    new Mp4ExportSettings(60,2,true,"17.25",true,"3840","2160",true).save(disk);
+    need(Mp4ExportSettings.load(disk).excludeAudience,"leaving the crowd out is stored");
+    disk.values.keySet().removeIf(key->key.endsWith("exclude_audience"));
+    need(!Mp4ExportSettings.load(disk).excludeAudience&&Mp4ExportSettings.load(disk).fps==60,"options saved before the choice existed are read unchanged");
     new Mp4ExportSettings(120,2,false,"17.25",true,"3840","2160").save(disk);
     settings=Mp4ExportSettings.load(disk);need(settings.fps==120&&settings.codec==2,"120fps survives durable reload");
     need(Mp4ExportSettings.fpsAt(Mp4ExportSettings.fpsPosition(120))==120,"120fps spinner round trip");

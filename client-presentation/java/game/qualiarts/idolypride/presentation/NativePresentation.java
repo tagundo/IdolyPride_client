@@ -8,7 +8,8 @@ public final class NativePresentation {
             int fps, float scale, int maxBufferPixel, int aaMode, int shadow,
             boolean expandPhotography);
     public static native String status();
-    public static native boolean configurePlayback(int schema, long revision, boolean waitForOrientation);
+    public static native boolean configurePlayback(int schema, long revision, boolean waitForOrientation,
+            boolean muteAudience);
     public static native String playbackStatus();
     public static native String renderProbeStatus();
     public static native boolean configureMedia(int schema, long revision, boolean useMasterCostumeOrder);

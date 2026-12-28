@@ -75,7 +75,7 @@ ANDROID_JNI_METHODS = {
     "start": ("void", ()),
     "configure": ("boolean", ("int", "long", "boolean", "int", "int", "float", "int", "int", "int", "boolean")),
     "status": ("String", ()),
-    "configurePlayback": ("boolean", ("int", "long", "boolean")),
+    "configurePlayback": ("boolean", ("int", "long", "boolean", "boolean")),
     "playbackStatus": ("String", ()),
     "renderProbeStatus": ("String", ()),
     "configureMedia": ("boolean", ("int", "long", "boolean")),

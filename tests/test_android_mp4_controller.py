@@ -128,12 +128,12 @@ public final class ControllerHarness {
   static boolean nativeSelectionReady(){return allowNative;}
   static JSONObject queueSnapshot(){return lastQueue;}
   static boolean oneShotCompletionReady(){return completionStorageReady;}
-  static int nativeStartV2(int n,int d,int c,int v,int a,int width,int height){starts++;startedOptions=new int[]{n,d,c,v,a,width,height};return 0;}
+  static int nativeStartV3(int n,int d,int c,int v,int a,int width,int height,boolean quiet){starts++;startedOptions=new int[]{n,d,c,v,a,width,height,quiet?1:0};return 0;}
   static void nativeCancel(){cancels++;}static void nativeSuspend(int value){suspends++;reason=value;}
   static void nativeResume(){resumes++;}static void wake(){wakes++;}
   static void nativeInvalidateQueueSelection(){invalidations++;}
   static int nativeQueueRun(){if(!allowQueueRun)return -1;queueRuns++;return 0;}static void prepareBackground(Activity a){backgroundPrepares++;}
-  static int nativeQueueEnqueueV2(int n,int d,int c,int v,int a,int width,int height){enqueueCalls++;if(!allowEnqueue)return -1;enqueues++;enqueueWasResumed=resumed;enqueuedOptions=new int[]{n,d,c,v,a,width,height};return 0;}
+  static int nativeQueueEnqueueV3(int n,int d,int c,int v,int a,int width,int height,boolean quiet){enqueueCalls++;if(!allowEnqueue)return -1;enqueues++;enqueueWasResumed=resumed;enqueuedOptions=new int[]{n,d,c,v,a,width,height,quiet?1:0};return 0;}
   static class UnifiedMP4Background {static void stopCurrent(){}static void focusLost(Activity a){}static boolean ownsSurface(Activity a){return backgroundOwns;}}
   static void require(boolean b,String message){if(!b)throw new AssertionError(message);}
   interface Action {void run()throws Exception;}
@@ -143,21 +143,21 @@ public final class ControllerHarness {
   public static void main(String[] args)throws Exception {
     Activity live=new Activity(),menu=new Activity();game=new WeakReference<>(live);
     completionStorageReady=false;
-    require(!requestStart(menu,60,2,17250000,3840,2160)&&menu.intent==null&&pending==null&&starts==0,"failed completion recovery admission cannot navigate or start capture");
+    require(!requestStart(menu,60,2,17250000,3840,2160,true)&&menu.intent==null&&pending==null&&starts==0,"failed completion recovery admission cannot navigate or start capture");
     lastQueue.put("running",true);last.put("phase","idle");
     require(busy()&&!ready(),"queued scene preparation retains progress and ownership before encoder starts");
     lastQueue.put("running",false).put("command_pending",true);
     require(busy()&&!ready(),"accepted queue command retains progress before its first Unity callback");
     lastQueue.put("command_pending",false);
     completionStorageReady=true;
-    require(requestStart(menu,60,2,17250000,3840,2160),"custom bitrate and output geometry accepted");
+    require(requestStart(menu,60,2,17250000,3840,2160,true),"custom bitrate and output geometry accepted");
     require(!dismissed,"next job restores dismissed progress UI");
     require(menu.intent.target==live.getClass()&&menu.intent.flags==3,"existing explicit game/reorder/singleTop");
     require(starts==0,"never start while original Unity is paused");
     beginPending();require(starts==0&&pending!=null&&MAIN.scheduled>0,"wait for original onResume");
     resumed=true;allowNative=false;beginPending();require(starts==0&&pending!=null,"MV readiness recheck");
     allowNative=true;beginPending();require(starts==1&&pending==null&&busy(),"accepted start visible immediately");
-    require(Arrays.equals(startedOptions,new int[]{60,1,2,17250000,192000,3840,2160}),"exact codec clock, numeric bitrate, and output geometry options");
+    require(Arrays.equals(startedOptions,new int[]{60,1,2,17250000,192000,3840,2160,1}),"exact codec clock, numeric bitrate, output geometry and audience options");
     gamePaused(new Activity());require(suspends==0,"stale instance cannot pause current export");
     gamePaused(live);require(suspends==1&&reason==1&&cancels==0&&!resumed,"background parks current session");
     last.put("phase","paused");require(busy()&&!ready(),"paused export retains ownership");
@@ -207,8 +207,8 @@ public final class ControllerHarness {
     require(foregroundSelectionReady&&ready(),"onPause captures a positive native MV before Unity pauses even without a focused poll");
     int startsBeforeQueue=starts,preparesBeforeQueue=backgroundPrepares,resumesBeforeQueue=resumes;
     menu.intent=null;
-    require(requestEnqueue(menu,60,2,0,1920,1080)&&enqueues==2&&!enqueueWasResumed,"paused cached MV accepts its exact V2 queue request");
-    require(Arrays.equals(enqueuedOptions,new int[]{60,1,2,0,192000,1920,1080}),"recommended bitrate sentinel and custom dimensions reach queue admission unchanged");
+    require(requestEnqueue(menu,60,2,0,1920,1080,true)&&enqueues==2&&!enqueueWasResumed,"paused cached MV accepts its exact V2 queue request");
+    require(Arrays.equals(enqueuedOptions,new int[]{60,1,2,0,192000,1920,1080,1}),"recommended bitrate sentinel and custom dimensions reach queue admission unchanged");
     require(game.get()==photo&&menu.intent==null&&!resumed,"Add leaves the existing paused player and server Activity in place");
     require(pending==null&&!pendingQueueRun&&starts==startsBeforeQueue,"enqueue does not silently start a one-shot or start the queue");
     require(resumes==resumesBeforeQueue&&backgroundPrepares==preparesBeforeQueue,"Add never resumes Unity or prepares offscreen capture");
@@ -311,7 +311,7 @@ public final class ControllerHarness {
     lastQueue.put("can_add",true);
     foregroundSelectionReady=true;
     require(!requestEnqueue(menu,24,1,16000000)&&!requestEnqueue(menu,30,3,16000000)
-      &&!requestEnqueue(menu,30,1,1)&&!requestEnqueue(menu,30,1,16000000,1919,1080)&&enqueueCalls==calls,"invalid options do not reach JNI");
+      &&!requestEnqueue(menu,30,1,1)&&!requestEnqueue(menu,30,1,16000000,1919,1080,false)&&enqueueCalls==calls,"invalid options do not reach JNI");
     int beforeSameOwner=invalidations;observeGameOwner(split);require(invalidations==beforeSameOwner,"reattaching the same Activity does not discard native selection");
     Activity replacement=new Activity();observeGameOwner(replacement);
     require(invalidations==beforeSameOwner+1&&!foregroundSelectionReady&&game.get()==replacement,"replacement Activity retires the old owner snapshot");

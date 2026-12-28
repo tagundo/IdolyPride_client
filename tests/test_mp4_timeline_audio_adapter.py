@@ -67,6 +67,43 @@ void connect_scene(){
         ptr(audio_clip_("sud_se_live_cheers-clap-l",94.607374999999,0,16.892625))};
     bgm_volume=voice_volume=1;
 }
+std::map<void*,bool> silent_sources;unsigned mute_calls=0;
+void set_mute(void* source,bool value,Method*){assert(ptr(bgm)!=source);++mute_calls;silent_sources[source]=value;}
+void viewer_mutes(const std::string& scenario,Api api_){
+    void* song=*reinterpret_cast<void**>(player->mem.data()+0x28);void* crowd=*reinterpret_cast<void**>(player->mem.data()+0x30);
+    auto* scene_source=make("UnityEngine.AudioSource","AudioSource_cheer");
+    selected_sources[ptr(track)]=song;selected_sources[ptr(voice_track)]=crowd;api_.audio_source_set_mute=set_mute;
+    GameAdapter game(api_);game.observe_presenter(ptr(presenter));
+    const auto loaded=[](Obj* clip_,const char* name_){write(objects.at(*reinterpret_cast<void**>(clip_->mem.data()+0x28)),0x18,name_?ptr(make("UnityEngine.AudioClip",name_)):static_cast<void*>(nullptr));};
+    Obj* shout=objects.at(selected_clips[ptr(voice_track)][0]);
+    if(scenario=="watch_own"){voice_track->name="Voice (1)";selected_sources[ptr(voice_track)]=ptr(scene_source);}
+    if(scenario=="watch_shared")selected_sources[ptr(voice_track)]=song;
+    if(scenario=="watch_singer")loaded(shout,"sud_music_short_thrx-006-vocal");
+    if(scenario=="watch_late"){loaded(shout,nullptr);game.mute_audience(true);game.mute_audience(true);assert(!mute_calls);loaded(shout,"sud_se_live_cheers-mix-s");}
+    // An ordinary viewer changes nothing at all.
+    game.mute_audience(false);assert(!mute_calls);
+    const int first=game.mute_audience(true);for(int tick=0;tick<3;++tick)assert(game.mute_audience(true)==-1);
+    if(scenario=="watch_shared"||scenario=="watch_singer"){
+        assert(first==0&&!mute_calls&&!game.audience_muted(song)&&!game.audience_muted(crowd));game.reset_observations();assert(handles.empty());return;
+    }
+    void* quiet=scenario=="watch_own"?ptr(scene_source):crowd;
+    assert(first==1&&mute_calls==1&&silent_sources.size()==1&&silent_sources[quiet]&&game.audience_muted(quiet)&&!game.audience_muted(song));
+    if(scenario=="watch_next_mv"){
+        // The same player opens another MV, whose crowd is elsewhere.
+        selected_assets[ptr(director)]=ptr(make("UnityEngine.Timeline.TimelineAsset"));
+        selected_tracks[selected_assets[ptr(director)]]=selected_tracks[ptr(timeline)];selected_sources[ptr(voice_track)]=ptr(scene_source);
+        game.mute_audience(true);game.mute_audience(true);
+        assert(mute_calls==3&&!silent_sources[crowd]&&silent_sources[ptr(scene_source)]&&!game.audience_muted(crowd));
+    }else if(scenario=="watch_closed"){
+        game.observe_presenter_ended(ptr(presenter));game.mute_audience(true);
+        assert(mute_calls==2&&!silent_sources[quiet]&&!game.audience_muted(quiet));
+    }else{
+        assert(game.mute_audience(false)==0&&game.mute_audience(false)==-1);
+        assert(mute_calls==2&&!silent_sources[quiet]&&!game.audience_muted(quiet));
+        game.mute_audience(true);assert(mute_calls==3&&silent_sources[quiet]);
+    }
+    game.reset_observations();assert(handles.empty()&&!silent_sources[quiet]);
+}
 bool rooted(void* target_){for(const auto& h:handles)if(h.second==target_)return true;return false;}
 int main(int argc,char** argv){
     assert(argc==2);const std::string scenario=argv[1];connect_scene();Api api_=api();
@@ -74,6 +111,7 @@ int main(int argc,char** argv){
     api_.director_get_binding=nested_binding;api_.director_get_reference=nested_reference;
     api_.component_game_object=nested_game_object;api_.track_muted_hierarchy=nested_muted;api_.active_enabled=nested_active;
     api_.director_get_duration=nested_duration;api_.audio_clip_samples=nested_samples;api_.retain=nested_retain;
+    if(scenario.rfind("watch_",0)==0){viewer_mutes(scenario,api_);return 0;}
     if(scenario=="silent_voice"){write(voice_props,0x10,0.f);selected_clips.erase(ptr(voice_track));}
     if(scenario=="muted_voice_hierarchy"){voice_muted=true;selected_clips.erase(ptr(voice_track));}
     if(scenario=="silent_voice_clips"||scenario=="audible_voice_missing"){
@@ -155,6 +193,11 @@ def nested_audio_adapter(tmp_path_factory):
     result=subprocess.run([compiler,'-std=c++17','-Wall','-Wextra','-Werror','-I',str(ROOT/'client-presentation/native'),str(source),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
     return binary
+
+@pytest.mark.parametrize('scenario',['watch_crowd','watch_own','watch_shared','watch_singer','watch_late','watch_next_mv','watch_closed'])
+def test_only_the_crowd_is_silent_while_an_mv_is_watched(nested_audio_adapter,scenario):
+    result=subprocess.run([str(nested_audio_adapter),scenario],capture_output=True,text=True)
+    assert result.returncode==0,result.stdout+result.stderr
 
 @pytest.mark.parametrize('scenario',['actual_bittersweet_echo','own_voice','own_voice_unbound','silent_voice','muted_voice_hierarchy','silent_voice_clips','audible_voice_missing','handle_failure','changed_audio_reference','changed_audio_control_time','changed_audio_asset','inactive_audio_child','failed_snapshot','reused_during_manual','snapshot_while_manual'])
 def test_nested_audio_adapter_clock_lifetime_and_silence(nested_audio_adapter,scenario):

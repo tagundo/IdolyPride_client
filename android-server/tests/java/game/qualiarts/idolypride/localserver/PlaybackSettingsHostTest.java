@@ -12,7 +12,7 @@ public final class PlaybackSettingsHostTest {
         catch (IllegalArgumentException expected) { checks++; }
     }
     private static int feedback(PlaybackSettings saved, long revision, Boolean wait, Boolean supported, Boolean applied) {
-        return PlaybackSettings.feedback(true, true, true, saved, 1, 1, revision, wait, supported, applied);
+        return PlaybackSettings.feedback(true, true, true, saved, 1, 1, revision, wait, saved.muteAudience, supported, applied);
     }
     public static void main(String[] args) {
         PlaybackSettings initial = PlaybackSettings.defaults();
@@ -67,15 +67,32 @@ public final class PlaybackSettingsHostTest {
         check(feedback(off, -1, false, true, true) == PlaybackSettings.WAIT_CLIENT);
         check(feedback(off, 1, false, null, true) == PlaybackSettings.WAIT_CLIENT);
         check(feedback(off, 1, false, true, null) == PlaybackSettings.WAIT_CLIENT);
-        check(PlaybackSettings.feedback(false, true, true, off, 1, 1, 1, false, true, true) == PlaybackSettings.WAIT_SERVER);
-        check(PlaybackSettings.feedback(true, false, true, off, 1, 1, 1, false, true, true) == PlaybackSettings.WAIT_SERVER);
-        check(PlaybackSettings.feedback(true, true, false, off, 1, 1, 1, false, true, true) == PlaybackSettings.WAIT_SERVER);
-        check(PlaybackSettings.feedback(true, true, true, off, 2, 1, 1, false, true, true) == PlaybackSettings.WAIT_CLIENT);
-        check(PlaybackSettings.feedback(true, true, true, off, 1, 2, 1, false, true, true) == PlaybackSettings.WAIT_CLIENT);
+        check(PlaybackSettings.feedback(false, true, true, off, 1, 1, 1, false, false, true, true) == PlaybackSettings.WAIT_SERVER);
+        check(PlaybackSettings.feedback(true, false, true, off, 1, 1, 1, false, false, true, true) == PlaybackSettings.WAIT_SERVER);
+        check(PlaybackSettings.feedback(true, true, false, off, 1, 1, 1, false, false, true, true) == PlaybackSettings.WAIT_SERVER);
+        check(PlaybackSettings.feedback(true, true, true, off, 2, 1, 1, false, false, true, true) == PlaybackSettings.WAIT_CLIENT);
+        check(PlaybackSettings.feedback(true, true, true, off, 1, 2, 1, false, false, true, true) == PlaybackSettings.WAIT_CLIENT);
         check(!PlaybackSettings.fresh(10_000, 0));
         check(PlaybackSettings.fresh(10_001, 1));
         check(!PlaybackSettings.fresh(10_002, 1));
         check(!PlaybackSettings.fresh(99, 100));
+        // The crowd: heard by default and in a file from before the choice existed; each choice has its own revision.
+        check(!initial.muteAudience && !PlaybackSettings.parse("{\"schema\":1,\"revision\":4,\"wait_for_orientation\":false}").muteAudience);
+        PlaybackSettings quiet = off.changed(false, true);
+        check(quiet.revision == 2 && quiet.muteAudience && !quiet.waitForOrientation && quiet.changed(false, true) == quiet);
+        check(quiet.changed(true).muteAudience && quiet.changed(true).revision == 3);
+        parsed = PlaybackSettings.parse(quiet.json());
+        check(parsed.revision == 2 && parsed.muteAudience && !parsed.waitForOrientation);
+        check(PlaybackSettings.parse("{\"mute_audience\":true,\"schema\":1,\"wait_for_orientation\":true,\"revision\":5}").muteAudience);
+        for (String bad : new String[]{
+                "{\"schema\":1,\"revision\":0,\"mute_audience\":true}",
+                "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":1}",
+                "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":true,}",
+                "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":true,\"extra\":true}",
+                "{\"schema\":1,\"revision\":0,\"mute_audience\":true,\"mute_audience\":true}"}) reject(bad);
+        check(PlaybackSettings.feedback(true, true, true, quiet, 1, 1, 2, false, false, true, true) == PlaybackSettings.PENDING);
+        check(PlaybackSettings.feedback(true, true, true, quiet, 1, 1, 2, false, null, true, true) == PlaybackSettings.WAIT_CLIENT);
+        check(PlaybackSettings.feedback(true, true, true, quiet, 1, 1, 2, false, true, true, true) == PlaybackSettings.APPLIED);
         System.out.println("PASS: " + checks + " playback settings and acknowledgement checks");
     }
 }

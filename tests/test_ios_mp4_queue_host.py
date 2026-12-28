@@ -154,8 +154,9 @@ static NSString *JSON(id value){return [[NSString alloc]initWithData:[NSJSONSeri
 static size_t fakeQueueStatus(char*p,size_t cap){if(!nativeQueue)return 0;NSData*d=[JSON(nativeQueue)dataUsingEncoding:NSUTF8StringEncoding];if(d.length>=cap)return 0;memcpy(p,d.bytes,d.length);p[d.length]=0;return d.length;}
 static int fakeConfigure(const char*b,uint64_t e,const char*c,const char*o,int p){assert(b&&e&&c&&o&&p==2);++configurations;return 0;}
 static int fakeConfigureQueue(const char*q,const char*o){assert(q&&o);++queueConfigurations;return 0;}
-static int fakeEnqueue(uint32_t f,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h){assert(f==60&&d==1&&c==2&&a==192000);lastVideoBitrate=v;lastWidth=w;lastHeight=h;++enqueues;return 0;}
-static int fakeStart(uint32_t f,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h){assert(f==60&&d==1&&c==2&&a==192000);lastVideoBitrate=v;lastWidth=w;lastHeight=h;++starts;return nativeSceneReady?0:-1;}
+static uint32_t lastNoAudience;
+static int fakeEnqueue(uint32_t f,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h,uint32_t x){lastNoAudience=x;assert(f==60&&d==1&&c==2&&a==192000);lastVideoBitrate=v;lastWidth=w;lastHeight=h;++enqueues;return 0;}
+static int fakeStart(uint32_t f,uint32_t d,uint32_t c,uint32_t v,uint32_t a,uint32_t w,uint32_t h,uint32_t x){lastNoAudience=x;assert(f==60&&d==1&&c==2&&a==192000);lastVideoBitrate=v;lastWidth=w;lastHeight=h;++starts;return nativeSceneReady?0:-1;}
 static int fakeRun(void){++runs;return 0;}
 static int fakePause(void){++pauses;return 0;}
 static int fakeResume(void){++resumes;return 0;}
@@ -170,8 +171,8 @@ static void* fakeDlsym(void*scope,const char*name){(void)scope;
  if(!strcmp(name,"IDMP4SessionConfigure"))return(void*)fakeConfigure;
  if(!strcmp(name,"IDMP4QueueConfigure"))return(void*)fakeConfigureQueue;
  if(!strcmp(name,"IDMP4QueueStatus"))return(void*)fakeQueueStatus;
- if(!strcmp(name,"IDMP4QueueEnqueueV2"))return(void*)fakeEnqueue;
- if(!strcmp(name,"IDMP4SessionStartV2"))return(void*)fakeStart;
+ if(!strcmp(name,"IDMP4QueueEnqueueV3"))return(void*)fakeEnqueue;
+ if(!strcmp(name,"IDMP4SessionStartV3"))return(void*)fakeStart;
  if(!strcmp(name,"IDMP4QueueRun"))return(void*)fakeRun;
  if(!strcmp(name,"IDMP4QueuePause"))return(void*)fakePause;
  if(!strcmp(name,"IDMP4QueueResume"))return(void*)fakeResume;
@@ -200,12 +201,12 @@ int main(int argc,char**argv){@autoreleasepool{
  assert(argc==2||argc==3);rootDirectory=[[NSString stringWithUTF8String:argv[1]]stringByResolvingSymlinksInPath];
  if(argc==3){
    NSString *phase=[NSString stringWithUTF8String:argv[2]];
-   NSDictionary *options=@{@"schema":@1,@"fps":@120,@"video_codec":@2,@"bitrate_mode":@"custom",@"video_bitrate":@12345678,@"resolution_mode":@"custom",@"width":@1280,@"height":@720};
+   NSDictionary *options=@{@"schema":@1,@"fps":@120,@"video_codec":@2,@"bitrate_mode":@"custom",@"video_bitrate":@12345678,@"resolution_mode":@"custom",@"width":@1280,@"height":@720,@"exclude_audience":@YES};
    if([phase isEqual:@"prefs-write"]){
      [NSUserDefaults.standardUserDefaults removeObjectForKey:@"IdolyMP4ExportOptions.v1"];
      assert([request(@{@"id":@1,@"action":@"mp4_options"})[@"result"][@"options"]isEqual:mp4DefaultOptions()]);
      NSDictionary *r=request(@{@"id":@2,@"action":@"mp4_options_save",@"options":options});assert([r[@"ok"]isEqual:@YES]&&[r[@"result"][@"options"]isEqual:options]);
-     for(NSDictionary *change in @[@{@"width":@17},@{@"height":@YES},@{@"video_bitrate":@99999},@{@"video_bitrate":@200000001},@{@"fps":@90},@{@"path":@"/private/forbidden"}]){
+     for(NSDictionary *change in @[@{@"width":@17},@{@"height":@YES},@{@"video_bitrate":@99999},@{@"video_bitrate":@200000001},@{@"fps":@90},@{@"path":@"/private/forbidden"},@{@"exclude_audience":@1}]){
        NSMutableDictionary *bad=[options mutableCopy];[bad addEntriesFromDictionary:change];assert([request(@{@"id":@3,@"action":@"mp4_options_save",@"options":bad})[@"ok"]isEqual:@NO]);
      }
      assert([request(@{@"id":@4,@"action":@"mp4_options"})[@"result"][@"options"]isEqual:options]);
@@ -215,6 +216,10 @@ int main(int argc,char**argv){@autoreleasepool{
    }
    assert([phase isEqual:@"prefs-read"]);
    assert([request(@{@"id":@5,@"action":@"mp4_options"})[@"result"][@"options"]isEqual:options]);
+   // Saved by an app that did not have the choice about the crowd yet.
+   NSMutableDictionary *older=[options mutableCopy];[older removeObjectForKey:@"exclude_audience"];
+   [NSUserDefaults.standardUserDefaults setObject:older forKey:@"IdolyMP4ExportOptions.v1"];
+   older[@"exclude_audience"]=@NO;assert([request(@{@"id":@7,@"action":@"mp4_options"})[@"result"][@"options"]isEqual:older]);
    [NSUserDefaults.standardUserDefaults setObject:@{@"width":@YES}forKey:@"IdolyMP4ExportOptions.v1"];
    assert([request(@{@"id":@6,@"action":@"mp4_options"})[@"result"][@"options"]isEqual:mp4DefaultOptions()]);
    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"IdolyMP4ExportOptions.v1"];puts("PASS persistent MP4 preferences relaunch");return 0;
@@ -259,7 +264,9 @@ int main(int argc,char**argv){@autoreleasepool{
  assert([request(@{@"id":@2,@"action":@"mp4_status"})[@"result"][@"ready"]isEqual:@YES]);
  r=request(@{@"id":@2,@"action":@"mp4_start",@"fps":@60,@"video_codec":@2,@"video_bitrate":@16000000});assert([r[@"ok"]isEqual:@YES]&&starts==2);
  r=request(@{@"id":@2,@"action":@"mp4_start",@"fps":@60,@"video_codec":@2,@"video_bitrate":@0,@"width":@1280,@"height":@720});assert([r[@"ok"]isEqual:@YES]&&starts==3&&lastVideoBitrate==0&&lastWidth==1280&&lastHeight==720);
- r=request(@{@"id":@2,@"action":@"mp4_enqueue",@"fps":@60,@"video_codec":@2,@"video_bitrate":@12345678,@"width":@3840,@"height":@2160});assert([r[@"ok"]isEqual:@YES]&&enqueues==2&&lastVideoBitrate==12345678&&lastWidth==3840&&lastHeight==2160);
+ r=request(@{@"id":@2,@"action":@"mp4_enqueue",@"fps":@60,@"video_codec":@2,@"video_bitrate":@12345678,@"width":@3840,@"height":@2160});assert([r[@"ok"]isEqual:@YES]&&enqueues==2&&lastVideoBitrate==12345678&&lastWidth==3840&&lastHeight==2160&&lastNoAudience==0);
+ r=request(@{@"id":@2,@"action":@"mp4_enqueue",@"fps":@60,@"video_codec":@2,@"video_bitrate":@0,@"width":@0,@"height":@0,@"exclude_audience":@YES});assert([r[@"ok"]isEqual:@YES]&&enqueues==3&&lastNoAudience==1&&lastWidth==0);--enqueues;
+ assert([request(@{@"id":@2,@"action":@"mp4_enqueue",@"fps":@60,@"video_codec":@2,@"video_bitrate":@0,@"width":@0,@"height":@0,@"exclude_audience":@1})[@"ok"]isEqual:@NO]);
  for(NSDictionary *change in @[@{@"width":@0},@{@"width":@17},@{@"height":@4098},@{@"height":@YES},@{@"video_bitrate":@99999},@{@"video_bitrate":@200000001}]){
    NSMutableDictionary *bad=[@{@"id":@2,@"action":@"mp4_start",@"fps":@60,@"video_codec":@2,@"video_bitrate":@0,@"width":@1280,@"height":@720}mutableCopy];[bad addEntriesFromDictionary:change];assert([request(bad)[@"ok"]isEqual:@NO]);
  }

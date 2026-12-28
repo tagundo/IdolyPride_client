@@ -458,7 +458,7 @@ class EmbeddedRuntimeTests(unittest.TestCase):
                 address = runtime.status()["asset_url"]
                 with urlopen(address + "/client/playback", timeout=3) as response:
                     setting = json.load(response)
-                self.assertEqual(setting, {"schema": 1, "revision": 0, "wait_for_orientation": True})
+                self.assertEqual(setting, {"schema": 1, "revision": 0, "wait_for_orientation": True, "mute_audience": False})
                 self.assertEqual(runtime.status()["playback"]["settings"], setting)
                 self.assertFalse(runtime.status()["playback"]["client"]["applied"])
                 with urlopen(address + "/client/presentation", timeout=3) as response:

@@ -1126,6 +1126,7 @@ static NSDictionary *mp4QueueStatus(void) {
         NSMutableDictionary *safeRow = [@{@"job_id":identifier,@"output_id":output,@"timeline":row[@"timeline"],@"actor_count":row[@"actor_count"],
             @"width":row[@"width"],@"height":row[@"height"],@"fps_num":row[@"fps_num"],@"video_codec":row[@"video_codec"],
             @"state":row[@"state"],@"error_code":errorCode} mutableCopy];
+        if ([row[@"exclude_audience"] isEqual:@YES]) safeRow[@"exclude_audience"] = @YES;
         NSDictionary *localizedTitles = mp4Titles(row[@"timeline"]);
         if (localizedTitles.count) safeRow[@"title_localizations"] = localizedTitles;
         NSString *copy = [row[@"state"] isEqual:@"completed"] ? IDMP4FilesShown(output)[@"file_copy"] : nil;
@@ -1205,22 +1206,30 @@ static BOOL mp4EnsureConfiguration(BOOL queueRequired, NSString **failure) {
 }
 static NSDictionary *mp4DefaultOptions(void) {
     return @{@"schema":@1,@"fps":@60,@"video_codec":@1,@"bitrate_mode":@"recommended",@"video_bitrate":@16000000,
-        @"resolution_mode":@"current",@"width":@1920,@"height":@1080};
+        @"resolution_mode":@"current",@"width":@1920,@"height":@1080,@"exclude_audience":@NO};
+}
+static BOOL mp4Boolean(id value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
 }
 static BOOL mp4ValidOptions(id candidate) {
     if (![candidate isKindOfClass:NSDictionary.class]) return NO;
     NSDictionary *value = candidate;
-    NSSet *keys = [NSSet setWithArray:@[@"schema",@"fps",@"video_codec",@"bitrate_mode",@"video_bitrate",@"resolution_mode",@"width",@"height"]];
+    NSSet *keys = [NSSet setWithArray:@[@"schema",@"fps",@"video_codec",@"bitrate_mode",@"video_bitrate",@"resolution_mode",@"width",@"height",@"exclude_audience"]];
     return value.count == keys.count && [[NSSet setWithArray:value.allKeys] isEqual:keys]
         && mp4Choice(value[@"schema"],@[@1]) && mp4Choice(value[@"fps"],@[@30,@60,@120]) && mp4Choice(value[@"video_codec"],@[@1,@2])
         && [@[@"recommended",@"custom"] containsObject:value[@"bitrate_mode"] ?: @""]
         && mp4Integer(value[@"video_bitrate"],200000000) && [value[@"video_bitrate"] unsignedIntValue] >= 100000
         && [@[@"current",@"custom"] containsObject:value[@"resolution_mode"] ?: @""]
         && mp4Integer(value[@"width"],4096) && [value[@"width"] unsignedIntValue] >= 16 && [value[@"width"] unsignedIntValue] % 2 == 0
-        && mp4Integer(value[@"height"],4096) && [value[@"height"] unsignedIntValue] >= 16 && [value[@"height"] unsignedIntValue] % 2 == 0;
+        && mp4Integer(value[@"height"],4096) && [value[@"height"] unsignedIntValue] >= 16 && [value[@"height"] unsignedIntValue] % 2 == 0
+        && mp4Boolean(value[@"exclude_audience"]);
 }
 static NSDictionary *mp4SavedOptions(void) {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:@"IdolyMP4ExportOptions.v1"];
+    // Saved by an app that did not have this choice yet.
+    if ([value isKindOfClass:NSDictionary.class] && !value[@"exclude_audience"]) {
+        NSMutableDictionary *known = [value mutableCopy]; known[@"exclude_audience"] = @NO; value = known;
+    }
     return mp4ValidOptions(value) ? value : mp4DefaultOptions();
 }
 static NSURL *mp4ResolveCompleted(NSString *jobID,NSString *exportID,NSString **error,NSString **selectedJob);
@@ -1258,11 +1267,14 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
     NSString *action = [object[@"action"] isKindOfClass:NSString.class] ? object[@"action"] : nil;
     BOOL start = [action isEqual:@"mp4_start"], enqueue = [action isEqual:@"mp4_enqueue"];
     BOOL queueAction = enqueue || [action hasPrefix:@"mp4_queue_"];
-    BOOL dimensions = object.count == 7 && mp4Integer(object[@"width"],4096) && mp4Integer(object[@"height"],4096)
+    BOOL audienceChoice = (start || enqueue) && mp4Boolean(object[@"exclude_audience"]);
+    NSUInteger exportFields = object.count - (audienceChoice ? 1 : 0);
+    uint32_t noAudience = audienceChoice && [object[@"exclude_audience"] boolValue] ? 1 : 0;
+    BOOL dimensions = exportFields == 7 && mp4Integer(object[@"width"],4096) && mp4Integer(object[@"height"],4096)
         && (([object[@"width"] unsignedIntValue] == 0 && [object[@"height"] unsignedIntValue] == 0)
             || ([object[@"width"] unsignedIntValue] >= 16 && [object[@"width"] unsignedIntValue] % 2 == 0
                 && [object[@"height"] unsignedIntValue] >= 16 && [object[@"height"] unsignedIntValue] % 2 == 0));
-    BOOL preset = (start || enqueue) && (object.count == 5 || dimensions) && mp4Choice(object[@"fps"],@[@30,@60,@120])
+    BOOL preset = (start || enqueue) && (exportFields == 5 || dimensions) && mp4Choice(object[@"fps"],@[@30,@60,@120])
         && mp4Integer(object[@"video_bitrate"],200000000)
         && ([object[@"video_bitrate"] unsignedIntValue] == 0 || [object[@"video_bitrate"] unsignedIntValue] >= 100000)
         && mp4Choice(object[@"video_codec"],@[@1,@2]);
@@ -1336,10 +1348,10 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
             if ([action isEqual:@"mp4_queue_status"]) { (void)mp4NoteOutputs(); reply(YES,mp4QueueStatus(),nil); return; }
             int accepted = -1;
             if (enqueue) {
-                typedef int (*Enqueue)(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
-                Enqueue add = (Enqueue)dlsym(RTLD_DEFAULT,"IDMP4QueueEnqueueV2");
+                typedef int (*Enqueue)(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
+                Enqueue add = (Enqueue)dlsym(RTLD_DEFAULT,"IDMP4QueueEnqueueV3");
                 if (add) accepted = add([object[@"fps"] unsignedIntValue],1,[object[@"video_codec"] unsignedIntValue],[object[@"video_bitrate"] unsignedIntValue],192000,
-                    dimensions ? [object[@"width"] unsignedIntValue] : 0,dimensions ? [object[@"height"] unsignedIntValue] : 0);
+                    dimensions ? [object[@"width"] unsignedIntValue] : 0,dimensions ? [object[@"height"] unsignedIntValue] : 0,noAudience);
             } else if ([@[@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume"] containsObject:action]) {
                 if (([action isEqual:@"mp4_queue_run"] || [action isEqual:@"mp4_queue_resume"]) && ![mp4QueueStatus()[@"can_run"] isEqual:@YES]) {
                     reply(NO,nil,@"mp4_scene_not_ready"); return;
@@ -1358,14 +1370,14 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
             }
             reply(accepted == 0,accepted == 0 ? mp4QueueStatus() : nil,accepted == 0 ? nil : @"mp4_queue_busy"); return;
         }
-        typedef int (*Start)(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
-        Start begin = (Start)dlsym(RTLD_DEFAULT,"IDMP4SessionStartV2");
+        typedef int (*Start)(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
+        Start begin = (Start)dlsym(RTLD_DEFAULT,"IDMP4SessionStartV3");
         if (!begin) { reply(NO,nil,@"mp4_unavailable"); return; }
         if(!IDMP4LibraryBookmark(IDNativeDataDirectory().stringByResolvingSymlinksInPath,mp4ExportDirectory,&error)) {
             reply(NO,nil,error ?: @"mp4_catalog_unavailable");return;
         }
         int accepted = begin([object[@"fps"] unsignedIntValue],1,[object[@"video_codec"] unsignedIntValue],[object[@"video_bitrate"] unsignedIntValue],192000,
-            dimensions ? [object[@"width"] unsignedIntValue] : 0,dimensions ? [object[@"height"] unsignedIntValue] : 0);
+            dimensions ? [object[@"width"] unsignedIntValue] : 0,dimensions ? [object[@"height"] unsignedIntValue] : 0,noAudience);
         if (accepted != 0) { reply(NO,nil,accepted > 0 ? @"mp4_busy" : @"mp4_scene_not_ready"); return; }
         mp4SetUserPaused(NO); reply(YES,mp4ShownStatus(),nil);
     }];

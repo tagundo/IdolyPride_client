@@ -94,7 +94,7 @@ struct Graphics {
     uint8_t expand_photography=0;
 };
 struct Options { uint32_t fps_num=30,fps_den=1,codec=1,video_bitrate=16000000,audio_bitrate=192000,width=0,height=0;
-    uint32_t output_width=0,output_height=0;Graphics graphics{}; };
+    uint32_t output_width=0,output_height=0,exclude_audience=0;Graphics graphics{}; };
 struct Job {
     char id[33]{},output_id[33]{};Descriptor descriptor{};Options options{};
     State state=State::pending;uint32_t attempts=0;char error[65]{},pause_reason[65]{};
@@ -184,7 +184,7 @@ inline bool graphics(const Graphics&g){return g.revision>=0&&g.custom_graphics<=
 inline bool options(const Options& o){return o.fps_den==1&&idoly_mp4_output::supported_fps(o.fps_num)&&(o.codec==1||o.codec==2)
     &&o.video_bitrate>=100000&&o.video_bitrate<=200000000&&o.audio_bitrate==192000
     &&o.width>=16&&o.height>=16&&o.width<=16384&&o.height<=16384
-    &&idoly_mp4_output::requested_dimensions(o.output_width,o.output_height)&&graphics(o.graphics);}
+    &&idoly_mp4_output::requested_dimensions(o.output_width,o.output_height)&&o.exclude_audience<=1&&graphics(o.graphics);}
 inline bool safe_file_stat(const struct stat& s){return (s.st_mode&0170000)==0100000&&(s.st_mode&0777)==0600&&s.st_uid==geteuid()&&s.st_nlink==1&&s.st_size>=0&&static_cast<uint64_t>(s.st_size)<=max_wire_bytes;}
 inline bool safe_file(int fd,struct stat& s){return fd>=0&&::fstat(fd,&s)==0&&safe_file_stat(s);}
 inline int install_new(int directory,const char* temporary,const char* journal){
@@ -229,20 +229,26 @@ struct Reader {
     float f32(){const uint32_t n=u32();float v=0;memcpy(&v,&n,4);return v;}
     void str(char*s,size_t cap){uint8_t b[2]{};raw(b,2);size_t n=size_t(b[0])|(size_t(b[1])<<8);if(!ok||n>=cap){ok=false;return;}raw(s,n);if(ok){for(size_t i=0;i<n;++i)if(!s[i]){ok=false;return;}s[n]=0;}}
 };
-// Version 4 only adds the 360 LIVE. A list without one is written as version 3,
-// which the apps before 2026.12.27.1 read too.
+// Version 4 only adds the 360 LIVE, and version 5 an export without the crowd.
+// A list with neither is written as version 3, which the apps before
+// 2026.12.27.1 read too.
 inline uint32_t wire_version(const Store&s){
-    for(size_t i=0;i<s.count;++i)if(s.jobs[i].descriptor.photo.source_kind==2)return 4;
-    return 3;
+    uint32_t version=3;
+    for(size_t i=0;i<s.count;++i){
+        if(s.jobs[i].options.exclude_audience)return 5;
+        if(s.jobs[i].descriptor.photo.source_kind==2)version=4;
+    }
+    return version;
 }
 inline void encode(Writer&w,const Job&j,uint32_t version=3){
-    if(version<1||version>4||!descriptor(j.descriptor)||(version<3&&j.descriptor.photo.source_kind)
-        ||(version<4&&j.descriptor.photo.source_kind==2)){
+    if(version<1||version>5||!descriptor(j.descriptor)||(version<3&&j.descriptor.photo.source_kind)
+        ||(version<4&&j.descriptor.photo.source_kind==2)||(version<5&&j.options.exclude_audience)){
         w.ok=false;return;
     }
     w.str(j.id,33);w.str(j.output_id,33);w.u32(static_cast<uint32_t>(j.state));w.u32(j.attempts);w.str(j.error,65);w.str(j.pause_reason,65);
     const Options&o=j.options;for(uint32_t v:{o.fps_num,o.fps_den,o.codec,o.video_bitrate,o.audio_bitrate,o.width,o.height})w.u32(v);
     if(version>=2){w.u32(o.output_width);w.u32(o.output_height);}
+    if(version>=5)w.u32(o.exclude_audience);
     const Graphics&g=o.graphics;w.u64(static_cast<uint64_t>(g.revision));w.u32(g.custom_graphics);w.u32(static_cast<uint32_t>(g.quality));w.u32(static_cast<uint32_t>(g.target_fps));uint32_t scale=0;memcpy(&scale,&g.render_scale,4);w.u32(scale);w.u32(static_cast<uint32_t>(g.max_buffer_pixel));w.u32(static_cast<uint32_t>(g.aa_mode));w.u32(static_cast<uint32_t>(g.shadow_resolution));w.u32(g.expand_photography);
     const Descriptor&d=j.descriptor;w.str(d.stage_asset,name_capacity);w.str(d.timeline_asset,name_capacity);w.u32(static_cast<uint32_t>(d.stage_max_capacity));w.u32(d.detach_actors_on_player_destroyed);w.u32(d.actor_count);
     for(size_t i=0;i<d.actor_count;++i){const Actor&a=d.actors[i];w.str(a.character_id,name_capacity);w.str(a.descriptor_name,name_capacity);for(int32_t v:{a.actor_index,a.track_index,a.audience_amount,a.psyllium_color_type,a.collider_type,a.render_layer_base})w.u32(static_cast<uint32_t>(v));w.u32(a.humanoid);w.u32(a.trigger);w.u32(a.auto_blink_disabled);w.u32(a.use_adv_settings);w.u32(a.name_is_null);w.u32(a.asset_count);for(size_t k=0;k<a.asset_count;++k)w.str(a.assets[k],name_capacity);}
@@ -259,11 +265,12 @@ inline void encode(Writer&w,const Job&j,uint32_t version=3){
     }
 }
 inline bool decode(Reader&r,Job&j,uint32_t version=3){
-    if(version<1||version>4)return false;
+    if(version<1||version>5)return false;
     r.str(j.id,33);r.str(j.output_id,33);uint32_t s=r.u32();if(s<1||s>7)return false;j.state=static_cast<State>(s);j.attempts=r.u32();r.str(j.error,65);r.str(j.pause_reason,65);
     Options&o=j.options;o.fps_num=r.u32();o.fps_den=r.u32();o.codec=r.u32();o.video_bitrate=r.u32();o.audio_bitrate=r.u32();o.width=r.u32();o.height=r.u32();
     if(version>=2){o.output_width=r.u32();o.output_height=r.u32();}
     else {o.output_width=o.output_height=0;}
+    o.exclude_audience=version>=5?r.u32():0;
     Graphics&g=o.graphics;g.revision=static_cast<int64_t>(r.u64());uint32_t custom=r.u32();g.quality=static_cast<int32_t>(r.u32());g.target_fps=static_cast<int32_t>(r.u32());uint32_t scale=r.u32();memcpy(&g.render_scale,&scale,4);g.max_buffer_pixel=static_cast<int32_t>(r.u32());g.aa_mode=static_cast<int32_t>(r.u32());g.shadow_resolution=static_cast<int32_t>(r.u32());uint32_t expanded=r.u32();if(custom>1||expanded>1)return false;g.custom_graphics=static_cast<uint8_t>(custom);g.expand_photography=static_cast<uint8_t>(expanded);
     Descriptor&d=j.descriptor;reset_value(d.photo);r.str(d.stage_asset,name_capacity);r.str(d.timeline_asset,name_capacity);d.stage_max_capacity=static_cast<int32_t>(r.u32());uint32_t detach=r.u32();if(detach>1)return false;d.detach_actors_on_player_destroyed=static_cast<uint8_t>(detach);d.actor_count=r.u32();if(d.actor_count>max_actors)return false;
     for(size_t i=0;i<d.actor_count;++i){Actor&a=d.actors[i];r.str(a.character_id,name_capacity);r.str(a.descriptor_name,name_capacity);a.actor_index=static_cast<int32_t>(r.u32());a.track_index=static_cast<int32_t>(r.u32());a.audience_amount=static_cast<int32_t>(r.u32());a.psyllium_color_type=static_cast<int32_t>(r.u32());a.collider_type=static_cast<int32_t>(r.u32());a.render_layer_base=static_cast<int32_t>(r.u32());uint32_t human=r.u32(),trigger=r.u32(),blink=r.u32(),adv=r.u32(),isnull=r.u32();if(human>1||trigger>1||blink>1||adv>1||isnull>1)return false;a.humanoid=static_cast<uint8_t>(human);a.trigger=static_cast<uint8_t>(trigger);a.auto_blink_disabled=static_cast<uint8_t>(blink);a.use_adv_settings=static_cast<uint8_t>(adv);a.name_is_null=static_cast<uint8_t>(isnull);a.asset_count=r.u32();if(a.asset_count>max_assets)return false;for(size_t k=0;k<a.asset_count;++k)r.str(a.assets[k],name_capacity);}
@@ -310,7 +317,7 @@ public:
         bool stable=::fstat(fd,&after)==0&&detail::same(s,after);::close(fd);
         Error result=Error::corrupt;
         const uint32_t version=detail::get32(bytes+8);
-        if(at==n&&extra==0&&stable&&memcmp(bytes,"IDMPQ001",8)==0&&(version>=1&&version<=4)&&detail::get32(bytes+12)==header_bytes
+        if(at==n&&extra==0&&stable&&memcmp(bytes,"IDMPQ001",8)==0&&(version>=1&&version<=5)&&detail::get32(bytes+12)==header_bytes
             &&detail::get32(bytes+92)==n-header_bytes&&detail::get32(bytes+88)<=max_jobs
             &&detail::get64(bytes+96)==detail::checksum(bytes+header_bytes,n-header_bytes,detail::checksum(bytes,96))){
             if(memcmp(bytes+16,profile_,64)!=0)result=Error::profile_mismatch;
