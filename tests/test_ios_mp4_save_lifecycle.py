@@ -27,7 +27,7 @@ def test_save_callbacks_and_completed_overlay_use_captured_output_ownership(tmp_
         pytest.skip("Actual Apple Foundation SDK required")
     text=UI.read_text()
     owner=text[text.index("@interface IDMP4SaveDelegate"):text.index("static BOOL IDMP4PresenterAvailable")]
-    action=objc_method(text,"- (void)buttonPressed {")
+    action="\n".join(objc_method(text,"- (void)"+name+" {") for name in ("close","pausePressed","buttonPressed"))
     can_close=objc_method(text,"BOOL IDMP4CanCloseSettings(void)")
     set_saving=objc_method(text,"static void IDMP4SetSaving(BOOL saving)")
     close_settings=objc_method((ROOT/"ios-unified/native/IdolySettings.m").read_text(),"- (void)closeSettings {")
@@ -67,24 +67,32 @@ static void IdolyEmbeddedServerMP4EndSave(uint64_t token){++retireCalls;retiredL
 @end
 @implementation TestButton @end
 static UIViewController *IDMP4TopPresenter(UIViewController *p){return p;}
-static NSString *savedOutput;static unsigned saves,cancels;static BOOL sheetPresented;
+static NSString *IDMP4Encode(id object){return [[NSString alloc]initWithData:[NSJSONSerialization dataWithJSONObject:object options:0 error:NULL] encoding:NSUTF8StringEncoding];}
+static NSString *savedOutput;static unsigned saves,cancels,pauses;static BOOL sheetPresented;
 static void IDMP4Save(UIViewController*p,NSString*job,NSString*output,void(^done)(BOOL,NSString*)){
  assert(p&&!job);savedOutput=[output copy];++saves;done(sheetPresented,sheetPresented?nil:@"cancelled");
 }
 static void IdolyEmbeddedServerMP4Command(NSString*request,void(^done)(NSString*)){
- assert([request containsString:@"mp4_cancel"]);++cancels;done(@"{}");
+ if([request containsString:@"mp4_pause"])++pauses;
+ else{assert([request containsString:@"mp4_cancel"]);++cancels;}
+ done(@"{}");
 }
 @interface TestProgress:NSObject
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) TestPanel *panel;
 @property(nonatomic,strong) TestWindow *gameWindow;
-@property(nonatomic,strong) TestButton *button;
-@property(nonatomic) BOOL queueMode,completed,terminal;
+@property(nonatomic,strong) TestButton *button,*pauseButton;
+@property(nonatomic) BOOL queueMode,completed,terminal,paused,pausePending;
+@property(nonatomic) unsigned ticks;
 @property(nonatomic,copy) NSString *completedExportID;
 - (void)buttonPressed;
+- (void)pausePressed;
+- (void)close;
+- (void)tick;
 @end
 static TestProgress *IDMP4ActiveProgress;
 @implementation TestProgress
+- (void)tick{++_ticks;}
 ''' + action + r'''
 @end
 @interface TestSettings:NSObject
@@ -117,12 +125,17 @@ int main(void){@autoreleasepool{
  IDMP4PickerDelegate=newPicker;IDMP4FileSheetVisible=YES;
  [picker documentPicker:nil didPickDocumentsAtURLs:@[]];assert(IDMP4PickerDelegate==newPicker&&IDMP4FileSheetVisible&&retireCalls==1);
  [newPicker documentPicker:nil didPickDocumentsAtURLs:@[]];assert(!IDMP4PickerDelegate&&!IDMP4FileSheetVisible&&retireCalls==2&&retiredLease==2);
- TestProgress*p=[TestProgress new];p.panel=[TestPanel new];p.button=[TestButton new];p.gameWindow=[TestWindow new];p.gameWindow.rootViewController=[UIViewController new];
+ TestProgress*p=[TestProgress new];p.panel=[TestPanel new];p.button=[TestButton new];p.pauseButton=[TestButton new];p.gameWindow=[TestWindow new];p.gameWindow.rootViewController=[UIViewController new];
  p.completed=YES;p.terminal=YES;p.completedExportID=@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";IDMP4ActiveProgress=p;
  // Cancel, successful sheet admission, and repeated Save leave the completed
  // overlay available and keep its original output, even after native changed.
  for(unsigned i=0;i<3;++i){sheetPresented=i!=0;[p buttonPressed];assert(IDMP4ActiveProgress==p&&p.panel.removals==0&&[savedOutput isEqual:p.completedExportID]);}
  assert(saves==3&&cancels==0);
+ // The other button of a finished MV leaves the view, and nothing else.
+ [p pausePressed];assert(!IDMP4ActiveProgress&&p.panel.removals==1&&saves==3&&cancels==0&&pauses==0);
+ // While the MV is made it pauses, and the view stays.
+ p.panel=[TestPanel new];p.completed=NO;p.terminal=NO;IDMP4ActiveProgress=p;
+ [p pausePressed];assert(IDMP4ActiveProgress==p&&p.panel.removals==0&&pauses==1&&p.ticks==1);
  p.completed=NO;p.terminal=NO;p.button.enabled=YES;[p buttonPressed];assert(cancels==1&&!p.button.enabled&&p.panel.removals==0);
  p.queueMode=YES;[p buttonPressed];assert(!IDMP4ActiveProgress&&p.panel.removals==1&&cancels==1);
  puts("PASS native save ownership and retained completed overlay");
