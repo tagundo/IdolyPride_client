@@ -77,7 +77,7 @@ static void IdolyEmbeddedServerMP4Command(NSString*request,void(^done)(NSString*
  else{assert([request containsString:@"mp4_cancel"]);++cancels;}
  done(@"{}");
 }
-@interface TestProgress:NSObject
+@interface IDMP4Progress:NSObject
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) TestPanel *panel;
 @property(nonatomic,strong) TestWindow *gameWindow;
@@ -90,8 +90,8 @@ static void IdolyEmbeddedServerMP4Command(NSString*request,void(^done)(NSString*
 - (void)close;
 - (void)tick;
 @end
-static TestProgress *IDMP4ActiveProgress;
-@implementation TestProgress
+static IDMP4Progress *IDMP4ActiveProgress;
+@implementation IDMP4Progress
 - (void)tick{++_ticks;}
 ''' + action + r'''
 @end
@@ -125,7 +125,7 @@ int main(void){@autoreleasepool{
  IDMP4PickerDelegate=newPicker;IDMP4FileSheetVisible=YES;
  [picker documentPicker:nil didPickDocumentsAtURLs:@[]];assert(IDMP4PickerDelegate==newPicker&&IDMP4FileSheetVisible&&retireCalls==1);
  [newPicker documentPicker:nil didPickDocumentsAtURLs:@[]];assert(!IDMP4PickerDelegate&&!IDMP4FileSheetVisible&&retireCalls==2&&retiredLease==2);
- TestProgress*p=[TestProgress new];p.panel=[TestPanel new];p.button=[TestButton new];p.pauseButton=[TestButton new];p.gameWindow=[TestWindow new];p.gameWindow.rootViewController=[UIViewController new];
+ IDMP4Progress*p=[IDMP4Progress new];p.panel=[TestPanel new];p.button=[TestButton new];p.pauseButton=[TestButton new];p.gameWindow=[TestWindow new];p.gameWindow.rootViewController=[UIViewController new];
  p.completed=YES;p.terminal=YES;p.completedExportID=@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";IDMP4ActiveProgress=p;
  // Cancel, successful sheet admission, and repeated Save leave the completed
  // overlay available and keep its original output, even after native changed.
