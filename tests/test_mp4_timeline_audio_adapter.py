@@ -79,12 +79,20 @@ void viewer_mutes(const std::string& scenario,Api api_){
     if(scenario=="watch_own"){voice_track->name="Voice (1)";selected_sources[ptr(voice_track)]=ptr(scene_source);}
     if(scenario=="watch_shared")selected_sources[ptr(voice_track)]=song;
     if(scenario=="watch_singer")loaded(shout,"sud_music_short_thrx-006-vocal");
+    if(scenario=="watch_unbound"){
+        // The track is there before its source: not the same as an MV without a crowd.
+        selected_sources.erase(ptr(voice_track));for(int tick=0;tick<300;++tick)assert(game.mute_audience(true)==-1);
+        assert(!mute_calls);selected_sources[ptr(voice_track)]=crowd;
+        int found=-1,ticks=0;while(found<0&&ticks<31){found=game.mute_audience(true);++ticks;}
+        assert(found==1&&mute_calls==1&&silent_sources[crowd]);game.mute_audience(false);
+        assert(!silent_sources[crowd]);game.reset_observations();assert(handles.empty());return;
+    }
     if(scenario=="watch_late"){loaded(shout,nullptr);game.mute_audience(true);game.mute_audience(true);assert(!mute_calls);loaded(shout,"sud_se_live_cheers-mix-s");}
     // An ordinary viewer changes nothing at all.
     game.mute_audience(false);assert(!mute_calls);
     const int first=game.mute_audience(true);for(int tick=0;tick<3;++tick)assert(game.mute_audience(true)==-1);
     if(scenario=="watch_shared"||scenario=="watch_singer"){
-        assert(first==0&&!mute_calls&&!game.audience_muted(song)&&!game.audience_muted(crowd));game.reset_observations();assert(handles.empty());return;
+        assert(first==-1&&!mute_calls&&!game.audience_muted(song)&&!game.audience_muted(crowd));game.reset_observations();assert(handles.empty());return;
     }
     void* quiet=scenario=="watch_own"?ptr(scene_source):crowd;
     assert(first==1&&mute_calls==1&&silent_sources.size()==1&&silent_sources[quiet]&&game.audience_muted(quiet)&&!game.audience_muted(song));
@@ -194,7 +202,7 @@ def nested_audio_adapter(tmp_path_factory):
     assert result.returncode==0,result.stdout+result.stderr
     return binary
 
-@pytest.mark.parametrize('scenario',['watch_crowd','watch_own','watch_shared','watch_singer','watch_late','watch_next_mv','watch_closed'])
+@pytest.mark.parametrize('scenario',['watch_crowd','watch_own','watch_shared','watch_singer','watch_late','watch_unbound','watch_next_mv','watch_closed'])
 def test_only_the_crowd_is_silent_while_an_mv_is_watched(nested_audio_adapter,scenario):
     result=subprocess.run([str(nested_audio_adapter),scenario],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr

@@ -865,7 +865,8 @@ class _Host:
             module.save_settings(path, value)
         else:
             value["revision"] = max(value["revision"] + 1, time.time_ns() // 1_000_000)
-            _atomic_json(path, module.validate_settings(value))
+            value = module.validate_settings(value)
+            _atomic_json(path, playback.saved(value) if action == "save_playback" else value)
 
     def _check_live_engine(self):
         """Load the bundled engine on request and complete one real call."""

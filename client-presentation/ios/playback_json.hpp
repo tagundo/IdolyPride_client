@@ -8,7 +8,7 @@
 namespace idoly::presentation {
 struct PlaybackConfigMessage {
     std::int64_t revision = 0;
-    bool wait_for_orientation = true, mute_audience = false;
+    bool wait_for_orientation = true;
 };
 
 inline void playback_space(const char *&cursor) {
@@ -20,11 +20,11 @@ inline bool decode_playback_settings(const char *input, PlaybackConfigMessage *o
     size_t bytes = 0;
     while (bytes <= 8192 && input[bytes]) ++bytes;
     if (!bytes || bytes > 8192) return false;
-    const char *keys[] = {"schema", "revision", "wait_for_orientation", "mute_audience"};
+    const char *keys[] = {"schema", "revision", "wait_for_orientation"};
     const char *cursor = input;
     PlaybackConfigMessage value; unsigned seen = 0; std::int64_t schema = 0;
     playback_space(cursor); if (*cursor++ != '{') return false;
-    for (unsigned count = 0; count < 4; ++count) {
+    for (unsigned count = 0; count < 3; ++count) {
         playback_space(cursor); if (*cursor++ != '"') return false;
         char key[32]; unsigned size = 0;
         while (*cursor && *cursor != '"' && size + 1 < sizeof key) {
@@ -34,14 +34,13 @@ inline bool decode_playback_settings(const char *input, PlaybackConfigMessage *o
         }
         key[size] = 0; if (*cursor++ != '"') return false;
         int field = -1;
-        for (int index = 0; index < 4; ++index) if (!std::strcmp(key, keys[index])) field = index;
+        for (int index = 0; index < 3; ++index) if (!std::strcmp(key, keys[index])) field = index;
         if (field < 0 || (seen & (1u << field))) return false;
         seen |= 1u << field;
         playback_space(cursor); if (*cursor++ != ':') return false; playback_space(cursor);
-        if (field >= 2) {
-            bool &choice = field == 2 ? value.wait_for_orientation : value.mute_audience;
-            if (!std::strncmp(cursor, "true", 4)) { choice = true; cursor += 4; }
-            else if (!std::strncmp(cursor, "false", 5)) { choice = false; cursor += 5; }
+        if (field == 2) {
+            if (!std::strncmp(cursor, "true", 4)) { value.wait_for_orientation = true; cursor += 4; }
+            else if (!std::strncmp(cursor, "false", 5)) { value.wait_for_orientation = false; cursor += 5; }
             else return false;
         } else {
             if (*cursor < '0' || *cursor > '9') return false;
@@ -55,11 +54,11 @@ inline bool decode_playback_settings(const char *input, PlaybackConfigMessage *o
             if (field == 0) schema = integer; else value.revision = integer;
         }
         playback_space(cursor);
-        if (count == 3) { if (*cursor++ != '}') return false; }
+        if (count == 2) { if (*cursor++ != '}') return false; }
         else if (*cursor++ != ',') return false;
     }
     playback_space(cursor);
-    if (*cursor || schema != 1 || seen != 15) return false;
+    if (*cursor || schema != 1 || seen != 7) return false;
     *output = value; return true;
 }
 }

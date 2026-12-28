@@ -29,11 +29,11 @@ final class PlaybackSettings {
     String json() {
         return "{\"schema\":1,\"revision\":" + revision
                 + ",\"wait_for_orientation\":" + waitForOrientation
-                + ",\"mute_audience\":" + muteAudience + "}";
+                + (muteAudience ? ",\"mute_audience\":true}" : "}");
     }
 
-    /** Parse exactly the typed keys, rejecting duplicates and trailing input. A file from before the crowd could be
-        muted has three; the fourth is then off. */
+    /** Parse exactly the typed keys, rejecting duplicates and trailing input. The fourth, mute_audience, is
+        written only when it is on, so apps from before it can read the file of everybody else. */
     static PlaybackSettings parse(String raw) {
         if (raw == null || raw.length() > MAX_BYTES) throw new IllegalArgumentException("Playback size");
         Reader reader = new Reader(raw);
@@ -66,13 +66,12 @@ final class PlaybackSettings {
     }
 
     static int feedback(boolean observed, boolean running, boolean fresh, PlaybackSettings saved,
-            int schema, int bridgeVersion, long revision, Boolean wait, Boolean mute, Boolean supported, Boolean applied) {
+            int schema, int bridgeVersion, long revision, Boolean wait, Boolean supported, Boolean applied) {
         if (!observed || !running || !fresh) return WAIT_SERVER;
-        if (schema != 1 || bridgeVersion != 1 || revision < 0 || wait == null || mute == null
+        if (schema != 1 || bridgeVersion != 1 || revision < 0 || wait == null
                 || supported == null || applied == null) return WAIT_CLIENT;
         if (!supported) return UNSUPPORTED;
-        return revision == saved.revision && wait == saved.waitForOrientation && mute == saved.muteAudience
-                && applied ? APPLIED : PENDING;
+        return revision == saved.revision && wait == saved.waitForOrientation && applied ? APPLIED : PENDING;
     }
 
     static boolean fresh(long now, long received) {

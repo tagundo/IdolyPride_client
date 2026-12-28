@@ -318,7 +318,7 @@ class EmbeddedRuntimeTests(unittest.TestCase):
         self.assertNotIn("private-query", json.dumps(current))
 
     def test_invalid_actual_http_readiness_json_blocks_start_and_preserves_failure(self):
-        with mock.patch("idoly_local.playback.PlaybackState.settings", return_value={"schema": 2}):
+        with mock.patch("idoly_local.playback.PlaybackState.client_settings", return_value={"schema": 2}):
             with self.assertRaisesRegex(ValueError, "readiness JSON"):
                 self.start()
         previous = app_runtime.server_settings_status(self.root)
@@ -458,8 +458,8 @@ class EmbeddedRuntimeTests(unittest.TestCase):
                 address = runtime.status()["asset_url"]
                 with urlopen(address + "/client/playback", timeout=3) as response:
                     setting = json.load(response)
-                self.assertEqual(setting, {"schema": 1, "revision": 0, "wait_for_orientation": True, "mute_audience": False})
-                self.assertEqual(runtime.status()["playback"]["settings"], setting)
+                self.assertEqual(setting, {"schema": 1, "revision": 0, "wait_for_orientation": True})
+                self.assertEqual(runtime.status()["playback"]["settings"], {**setting, "mute_audience": False})
                 self.assertFalse(runtime.status()["playback"]["client"]["applied"])
                 with urlopen(address + "/client/presentation", timeout=3) as response:
                     graphics = json.load(response)

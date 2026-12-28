@@ -2244,7 +2244,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
             return;
         }
         JSONObject client = playbackRuntime == null ? null : playbackRuntime.optJSONObject("client");
-        if (client != null && client.length() != 7) client = null;
+        if (client != null && client.length() != 6) client = null;
         Object revision = client == null ? null : client.opt("revision");
         long ackRevision = revision instanceof Integer || revision instanceof Long
                 ? ((Number) revision).longValue() : -1;
@@ -2252,7 +2252,6 @@ public final class MainActivity extends Activity implements ServerService.Observ
                 PlaybackSettings.fresh(SystemClock.elapsedRealtime(), ServerService.runtimeDetailsReceivedAt()),
                 playbackSettings, playbackInteger(client, "schema"), playbackInteger(client, "bridge_version"),
                 ackRevision, playbackBoolean(client, "wait_for_orientation"),
-                playbackBoolean(client, "mute_audience"),
                 playbackBoolean(client, "supported"), playbackBoolean(client, "applied"));
         int message = feedback == PlaybackSettings.APPLIED ? R.string.playback_received
                 : feedback == PlaybackSettings.UNSUPPORTED ? R.string.playback_unsupported

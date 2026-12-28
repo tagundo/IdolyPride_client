@@ -118,15 +118,14 @@ bool master_costume_order_enabled() {
     pthread_mutex_lock(&media_mutex); const bool enabled=media_settings.use_master_costume_order();
     pthread_mutex_unlock(&media_mutex); return enabled;
 }
-bool accept_playback_configuration(int schema,int64_t revision,bool wait,bool mute_audience) {
+bool accept_playback_configuration(int schema,int64_t revision,bool wait) {
     pthread_mutex_lock(&playback_mutex);
-    const bool accepted=playback_settings.accept(schema,revision,wait,mute_audience);
+    const bool accepted=playback_settings.accept(schema,revision,wait);
     pthread_mutex_unlock(&playback_mutex);return accepted;
 }
-bool playback_mute_audience() {
-    pthread_mutex_lock(&playback_mutex);const bool mute=playback_settings.mute_audience();
-    pthread_mutex_unlock(&playback_mutex);return mute;
-}
+// Read by poll_audience() below: the viewer wants no crowd in the MV on screen.
+std::atomic<bool> audience_unwanted{false};
+bool playback_mute_audience() { return audience_unwanted.load(std::memory_order_acquire); }
 bool playback_wait_for_orientation() {
     pthread_mutex_lock(&playback_mutex);
     const bool wait=playback_settings.wait();
@@ -147,12 +146,12 @@ void playback_status_json(char *output,size_t size) {
     const bool supported=ready.load(std::memory_order_acquire);
     pthread_mutex_lock(&playback_mutex);
     const bool applied=supported && playback_settings.known();
-    const bool wait=playback_settings.wait(),mute=playback_settings.mute_audience();
+    const bool wait=playback_settings.wait();
     const int64_t revision=playback_settings.revision();
     pthread_mutex_unlock(&playback_mutex);
     std::snprintf(output,size,"{\"schema\":1,\"bridge_version\":1,\"revision\":%lld,"
-        "\"wait_for_orientation\":%s,\"mute_audience\":%s,\"supported\":%s,\"applied\":%s}",
-        static_cast<long long>(revision),wait?"true":"false",mute?"true":"false",supported?"true":"false",applied?"true":"false");
+        "\"wait_for_orientation\":%s,\"supported\":%s,\"applied\":%s}",
+        static_cast<long long>(revision),wait?"true":"false",supported?"true":"false",applied?"true":"false");
 }
 
 struct Status {
@@ -858,6 +857,14 @@ void poll_photo_pictures() {
     pace.done(!known && *response);
 }
 // END_PHOTO_PICTURE_HOOKS
+
+// Every round of the polling thread. A missing or unknown answer keeps the last choice.
+void poll_audience() {
+    char reply[65],response[4161];*reply=0;*response=0;
+    if (!exchange_http("GET","/client/mv-audience",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1)) return;
+    if (!std::strcmp(reply,"{\"muted\":true}")) audience_unwanted.store(true,std::memory_order_release);
+    else if (!std::strcmp(reply,"{\"muted\":false}")) audience_unwanted.store(false,std::memory_order_release);
+}
 
 // BEGIN_OCTO_REFRESH
 octo_refresh::Refresh list_refresh;
@@ -55852,10 +55859,10 @@ bool install_optional(Hook *hooks,size_t count) {
     for (size_t i=0;!installed && i<count;++i) if (hooks[i].stub) shadowhook_unhook(hooks[i].stub);
     return installed;
 }
-// The packaged Java poller predates call subtitles and photo pictures, so this
-// library asks for both. The argument tells whether the subtitle hooks work.
+// The packaged Java poller predates call subtitles, photo pictures and the
+// choice about the crowd, so this library asks for them. The argument tells whether the subtitle hooks work.
 void *phone_poll(void *subtitles) {
-    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();announce_guest_tiles();poll_mod_revision();pause_ms(2000); }
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_audience();poll_same_idol_pick();announce_guest_tiles();poll_mod_revision();pause_ms(2000); }
 }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
@@ -56197,8 +56204,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_game_qualiarts_idolypride_presentation
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_game_qualiarts_idolypride_presentation_NativePresentation_configurePlayback(
-        JNIEnv *,jclass,jint schema,jlong revision,jboolean wait,jboolean mute_audience) {
-    return accept_playback_configuration(schema,revision,wait!=0,mute_audience!=0)?JNI_TRUE:JNI_FALSE;
+        JNIEnv *,jclass,jint schema,jlong revision,jboolean wait) {
+    return accept_playback_configuration(schema,revision,wait!=0)?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jstring JNICALL Java_game_qualiarts_idolypride_presentation_NativePresentation_playbackStatus(JNIEnv *env,jclass) {
     char json[256];playback_status_json(json,sizeof json);return env->NewStringUTF(json);

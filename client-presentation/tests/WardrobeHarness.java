@@ -14,8 +14,8 @@ public final class WardrobeHarness {
     private static final String EVENT="{\"schema\":1,\"phase\":\"show_begin\",\"show_failures\":0,\"released_waits\":0,\"sequence\":1,\"sample_age_ms\":0}";
     private static final String CONFIG="{\"schema\":1,\"revision\":0,\"custom_graphics\":false,\"quality\":0,\"target_fps\":0,\"render_scale\":1,\"max_buffer_pixel\":4096,\"anti_aliasing\":-1,\"shadow_resolution\":0,\"expand_photography\":false}";
     private static final String MEDIA="{\"schema\":1,\"revision\":0,\"hide_video_mv\":false,\"mv_sort\":\"recent\",\"outfit_sort\":\"original\"}";
-    private static final String PLAYBACK="{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":false}";
-    private static final String PLAYBACK_STATUS="{\"schema\":1,\"bridge_version\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":false,\"supported\":true,\"applied\":true}";
+    private static final String PLAYBACK="{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true}";
+    private static final String PLAYBACK_STATUS="{\"schema\":1,\"bridge_version\":1,\"revision\":0,\"wait_for_orientation\":true,\"supported\":true,\"applied\":true}";
     private static final String RENDER="{\"schema\":1,\"state\":\"waiting\",\"actual_mode\":null,\"graphics_api\":null,\"callback_tid\":null,\"observations\":0,\"sample_age_ms\":null,\"cpu_frame_ms\":null,\"gpu_frame_ms\":null,\"timing_age_ms\":null}";
     private static void check(boolean ok) { ++checks;if(!ok)throw new AssertionError("wardrobe boundary "+checks); }
     private static String field(String source,String key,String value) {

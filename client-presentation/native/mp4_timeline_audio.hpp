@@ -259,6 +259,8 @@ constexpr size_t max_audience_sources = 4;
 struct AudienceSources {
     void* values[max_audience_sources]{};
     size_t count = 0;
+    // false: a track has no source or no clip yet, so this may not be all of it.
+    bool complete = true;
     const char* error = "audience_scan_not_run";
     bool ok() const { return error && !::strcmp(error, "none"); }
 };
@@ -273,7 +275,6 @@ inline AudienceSources audience_sources(void* timeline, const Api& api,
     const auto typed = [&api](void* value, const char* name) { return value && api.owned.is_type(value, name); };
     void* others[max_audio_tracks]{};
     size_t other_count = 0;
-    bool unloaded = false;
     try {
     const auto owned = idoly_mp4_timeline_camera::collect(timeline, api.owned, layout.owned);
     if (!owned.ok()) return fail(owned.error);
@@ -290,8 +291,9 @@ inline AudienceSources audience_sources(void* timeline, const Api& api,
             return fail("selected_owned_track_array_invalid");
         for (size_t j = 0; j < count; ++j) {
             if (!typed(values[j], "UnityEngine.Timeline.AudioTrack") || !api.owned.alive(values[j])) continue;
+            if (api.track_muted_hierarchy && api.track_muted_hierarchy(values[j], nullptr)) continue;
             void* source = get_binding(owned.values[i], values[j], nullptr);
-            if (!typed(source, "UnityEngine.AudioSource") || !api.owned.alive(source)) continue;
+            if (!typed(source, "UnityEngine.AudioSource") || !api.owned.alive(source)) { result.complete = false; continue; }
             void* clips = api.track_get_clips(values[j], nullptr);
             if (!typed(clips, "UnityEngine.Timeline.TimelineClip[]")) return fail("audio_clip_array_invalid");
             const size_t clip_count = api.owned.array_length(clips);
@@ -304,7 +306,7 @@ inline AudienceSources audience_sources(void* timeline, const Api& api,
                 void* audio = typed(playable, "UnityEngine.Timeline.AudioPlayableAsset")
                     ? field<void*>(playable, asset_clip) : nullptr;
                 const bool loaded = typed(audio, "UnityEngine.AudioClip") && api.owned.alive(audio);
-                unloaded |= !loaded;
+                if (!loaded) result.complete = false;
                 char name[192]{};
                 const size_t length = loaded
                     ? api.string_utf8(api.object_get_name(audio, nullptr), name, sizeof name) : 0;
@@ -328,7 +330,6 @@ inline AudienceSources audience_sources(void* timeline, const Api& api,
         for (size_t n = 0; n < other_count; ++n) shared |= others[n] == result.values[i];
         if (!shared) result.values[kept++] = result.values[i];
     }
-    if (!kept && unloaded) return fail("audience_clip_not_loaded");
     result.count = kept;
     result.error = "none";
     return result;

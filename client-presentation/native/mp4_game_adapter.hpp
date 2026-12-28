@@ -509,6 +509,7 @@ private:
     void release_audience();
     uint32_t audience_player_=0,audience_asset_=0,audience_sources_[idoly_mp4_timeline_audio::max_audience_sources]{};
     size_t audience_count_=0;
+    uint32_t audience_looks_=0;bool audience_settled_=false;
     struct SnapshotAttempt {
         GameAdapter& owner;bool committed=false;
         ~SnapshotAttempt(){if(!committed)owner.drop_audio_scope();}
@@ -817,7 +818,7 @@ inline void GameAdapter::release_audience() {
         if(live(source)&&api_.audio_source_set_mute)api_.audio_source_set_mute(source,false,nullptr);
         drop(audience_sources_[i]);
     }
-    audience_count_=0;drop(audience_player_);drop(audience_asset_);
+    audience_count_=0;audience_settled_=false;audience_looks_=0;drop(audience_player_);drop(audience_asset_);
 }
 inline int GameAdapter::mute_audience(bool wanted) {
     if(!api_.audio_source_set_mute||!valid_api())return -1;
@@ -826,19 +827,33 @@ inline int GameAdapter::mute_audience(bool wanted) {
     void* master=type(timeline,"Solis.Common.Live.SolisLiveTimelineController")&&live(timeline)
         ?field<void*>(timeline,layout_.controller_master):nullptr;
     void* asset=type(master,"UnityEngine.Playables.PlayableDirector")&&live(master)?api_.director_get_asset(master,nullptr):nullptr;
-    if(asset&&get(audience_player_)==player&&get(audience_asset_)==asset)return -1;
-    const int before=static_cast<int>(audience_count_);
-    if(audience_player_||audience_count_)release_audience();
-    if(!asset)return before?0:-1;
+    const size_t before=audience_count_;
+    if(!asset||get(audience_player_)!=player||get(audience_asset_)!=asset){
+        if(audience_player_||audience_count_)release_audience();
+        if(!asset||!keep(audience_player_,player)||!keep(audience_asset_,asset)){release_audience();return before?0:-1;}
+    }
+    // Bindings and clips may come after the player. Look on every tick at first,
+    // then now and then: a track that never gets a source must not cost a scan per tick.
+    if(audience_settled_||(audience_looks_>=240&&audience_looks_%30)){if(!audience_settled_)++audience_looks_;return -1;}
+    ++audience_looks_;
     const auto found=idoly_mp4_timeline_audio::audience_sources(timeline,timeline_audio_api(api_),api_.director_get_binding,
         layout_.audio_asset_clip,timeline_audio_layout(layout_));
-    // Not loaded yet, for example: looked at again on the next tick.
-    if(!found.ok()||!keep(audience_player_,player)||!keep(audience_asset_,asset)){drop(audience_player_);drop(audience_asset_);return before?0:-1;}
-    for(size_t i=0;i<found.count;++i){
-        if(!keep(audience_sources_[audience_count_],found.values[i]))continue;
-        ++audience_count_;api_.audio_source_set_mute(found.values[i],true,nullptr);
+    if(!found.ok())return before&&!audience_count_?0:-1;
+    bool same=found.count==audience_count_;
+    for(size_t i=0;same&&i<found.count;++i)same=audience_muted(found.values[i]);
+    if(!same){
+        for(size_t i=0;i<audience_count_;++i){
+            void* source=get(audience_sources_[i]);if(live(source))api_.audio_source_set_mute(source,false,nullptr);
+            drop(audience_sources_[i]);
+        }
+        audience_count_=0;
+        for(size_t i=0;i<found.count;++i){
+            if(!keep(audience_sources_[audience_count_],found.values[i]))continue;
+            ++audience_count_;api_.audio_source_set_mute(found.values[i],true,nullptr);
+        }
     }
-    return static_cast<int>(audience_count_);
+    audience_settled_=found.complete;
+    return !same||before!=audience_count_?static_cast<int>(audience_count_):-1;
 }
 inline bool GameAdapter::audio_scope_current(void* timeline) const {
     if(!audio_scope_count_||audio_scope_duration_<=0)return false;

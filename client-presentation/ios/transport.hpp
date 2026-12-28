@@ -24,7 +24,7 @@ void *presentation_poll(void *) {
         if (exchange_http("GET","/client/playback",nullptr,settings,sizeof settings)) {
             PlaybackConfigMessage next;
             if (decode_playback_settings(settings,&next)
-                    && accept_playback_configuration(1,next.revision,next.wait_for_orientation,next.mute_audience)) {
+                    && accept_playback_configuration(1,next.revision,next.wait_for_orientation)) {
                 char report[512], accepted[256]; playback_status_json(report,sizeof report);
                 exchange_http("POST","/client/playback/status",report,accepted,sizeof accepted);
             }
@@ -40,6 +40,7 @@ void *presentation_poll(void *) {
         }
         poll_phone_subtitles();
         poll_photo_pictures();
+        poll_audience();
         poll_same_idol_pick();
         announce_guest_tiles();
         poll_mod_revision();

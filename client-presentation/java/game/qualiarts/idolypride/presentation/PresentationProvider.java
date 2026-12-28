@@ -22,8 +22,8 @@ public final class PresentationProvider extends ContentProvider {
         boolean loaded = false;
         PresentationClient client = new PresentationClient();
         PresentationClient.PlaybackNative playback = new PresentationClient.PlaybackNative() {
-            @Override public boolean configure(int schema, long revision, boolean wait, boolean muteAudience) {
-                return NativePresentation.configurePlayback(schema, revision, wait, muteAudience);
+            @Override public boolean configure(int schema, long revision, boolean wait) {
+                return NativePresentation.configurePlayback(schema, revision, wait);
             }
             @Override public String status() { return NativePresentation.playbackStatus(); }
         };

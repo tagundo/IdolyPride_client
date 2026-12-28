@@ -18,6 +18,7 @@ from urllib.parse import quote, unquote, urlsplit
 from google.protobuf.json_format import ParseDict, ParseError
 
 from . import mod_service, phone_subtitles, photo_store
+from .playback import AUDIENCE_ROUTE
 
 # Asked by the Android presentation library: may a further tap on a chosen idol
 # of the 3D MV selection add her to another place (docs/guest-performers.md).
@@ -293,13 +294,22 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
                 else:
                     self._json(200, render_probe.status())
                 return
+            if unquote(urlsplit(self.path).path).startswith(AUDIENCE_ROUTE):
+                # The native library compares this text; anything else keeps the crowd as it was.
+                if self.path != AUDIENCE_ROUTE or playback is None:
+                    self._json(404, {"error": "not_found"})
+                elif not self._loopback():
+                    self._json(403, {"error": "loopback_required"})
+                else:
+                    self._body(200, playback.audience_reply(), "application/json")
+                return
             if unquote(urlsplit(self.path).path).startswith("/client/playback"):
                 if self.path != "/client/playback" or playback is None:
                     self._json(404, {"error": "not_found"})
                 elif not self._loopback():
                     self._json(403, {"error": "loopback_required"})
                 else:
-                    self._json(200, playback.settings())
+                    self._json(200, playback.client_settings())
                 return
             if unquote(urlsplit(self.path).path).startswith("/client/presentation"):
                 if self.path != "/client/presentation" or presentation is None:
@@ -333,7 +343,7 @@ def create_asset_server(host: str, port: int, root: Path, *, diagnostics=None,
         def do_HEAD(self):
             from . import resource_routes
             if resource_routes.handles(self.path) or unquote(urlsplit(self.path).path).startswith(
-                    ("/client/media", "/client/wardrobe", SAME_IDOL_PICK_ROUTE, GUEST_TILES_ROUTE, phone_subtitles.ROUTE, photo_store.ROUTE)):
+                    ("/client/media", "/client/wardrobe", SAME_IDOL_PICK_ROUTE, AUDIENCE_ROUTE, GUEST_TILES_ROUTE, phone_subtitles.ROUTE, photo_store.ROUTE)):
                 self._json(404, {"error": "not_found"})
                 return
             if _render_probe_route(self.path):

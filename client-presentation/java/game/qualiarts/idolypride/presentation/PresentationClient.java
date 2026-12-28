@@ -43,9 +43,9 @@ public final class PresentationClient {
     private static final Set<String> METRICS = keys("screen_width", "screen_height", "render_width", "render_height",
             "camera_aspect", "base_vertical_fov", "vertical_fov");
     private static final Set<String> STATUSES = keys("waiting", "applied", "disabled", "unsupported", "waiting_for_scene", "init_failed");
-    private static final Set<String> PLAYBACK_KEYS = keys("schema", "revision", "wait_for_orientation", "mute_audience");
+    private static final Set<String> PLAYBACK_KEYS = keys("schema", "revision", "wait_for_orientation");
     private static final Set<String> PLAYBACK_STATUS_KEYS = keys("schema", "bridge_version", "revision",
-            "wait_for_orientation", "mute_audience", "supported", "applied");
+            "wait_for_orientation", "supported", "applied");
     private static final Set<String> MEDIA_KEYS = keys("schema", "revision", "hide_video_mv", "mv_sort", "outfit_sort");
     private static final Set<String> RENDER_PROBE_KEYS = keys("schema", "state", "actual_mode", "graphics_api",
             "callback_tid", "observations", "sample_age_ms", "cpu_frame_ms", "gpu_frame_ms", "timing_age_ms");
@@ -94,18 +94,17 @@ public final class PresentationClient {
 
     public static final class PlaybackConfig {
         public final long revision;
-        public final boolean waitForOrientation, muteAudience;
+        public final boolean waitForOrientation;
         PlaybackConfig(Map<String, Object> row) throws IOException {
             if (!row.keySet().equals(PLAYBACK_KEYS) || integer(row.get("schema")) != 1) throw invalid();
             revision = integer(row.get("revision"));
             waitForOrientation = bool(row.get("wait_for_orientation"));
-            muteAudience = bool(row.get("mute_audience"));
             if (revision < 0) throw invalid();
         }
     }
 
     public interface PlaybackNative {
-        boolean configure(int schema, long revision, boolean waitForOrientation, boolean muteAudience);
+        boolean configure(int schema, long revision, boolean waitForOrientation);
         String status();
     }
 
@@ -157,7 +156,6 @@ public final class PresentationClient {
         if (!row.keySet().equals(PLAYBACK_STATUS_KEYS) || integer(row.get("schema")) != 1
                 || integer(row.get("bridge_version")) != 1 || integer(row.get("revision")) < 0) throw invalid();
         bool(row.get("wait_for_orientation"));
-        bool(row.get("mute_audience"));
         boolean supported = bool(row.get("supported")), applied = bool(row.get("applied"));
         if (applied && !supported) throw invalid();
     }
@@ -321,7 +319,7 @@ public final class PresentationClient {
     /** Only native acknowledgement is posted; a stored preference is not playback completion. */
     public boolean pollPlayback(PlaybackNative receiver) throws IOException {
         PlaybackConfig config = fetchPlayback();
-        if (!receiver.configure(1, config.revision, config.waitForOrientation, config.muteAudience)) return false;
+        if (!receiver.configure(1, config.revision, config.waitForOrientation)) return false;
         postPlaybackStatus(receiver.status());
         return true;
     }

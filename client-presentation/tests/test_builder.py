@@ -27,7 +27,7 @@ def java_jni_contract():
             "public static native boolean configure(int schema, long revision, boolean custom, int quality, "
             "int fps, float scale, int maxBufferPixel, int aaMode, int shadow, boolean expandPhotography);\n"
             "public static native String status();\n"
-            "public static native boolean configurePlayback(int schema, long revision, boolean waitForOrientation, boolean muteAudience);\n"
+            "public static native boolean configurePlayback(int schema, long revision, boolean waitForOrientation);\n"
             "public static native String playbackStatus();\n"
             "public static native String renderProbeStatus();\n"
             "public static native boolean configureMedia(int schema, long revision, boolean useMasterCostumeOrder);\n"

@@ -11,9 +11,9 @@ import java.nio.charset.StandardCharsets;
 /** Host-only loopback protocol checks; no JNI or Android process executes. */
 public final class PlaybackHarness {
     private static int checks;
-    private static final String CONFIG = "{\"schema\":1,\"revision\":8,\"wait_for_orientation\":false,\"mute_audience\":true}";
+    private static final String CONFIG = "{\"schema\":1,\"revision\":8,\"wait_for_orientation\":false}";
     private static final String STATUS = "{\"schema\":1,\"bridge_version\":1,\"revision\":8,"
-            + "\"wait_for_orientation\":false,\"mute_audience\":true,\"supported\":true,\"applied\":true}";
+            + "\"wait_for_orientation\":false,\"supported\":true,\"applied\":true}";
     private static void check(boolean value) { ++checks; if (!value) throw new AssertionError("playback boundary " + checks); }
     private static void reject(String json, boolean status) throws Exception {
         try { if (status) PresentationClient.validatePlaybackStatus(json); else PresentationClient.parsePlayback(json); }
@@ -40,10 +40,10 @@ public final class PlaybackHarness {
     }
     private static final class Native implements PresentationClient.PlaybackNative {
         int configurations, statuses;
-        boolean accepted = true, wait = true, muted;
-        @Override public boolean configure(int schema, long revision, boolean value, boolean mute) {
+        boolean accepted = true, wait = true;
+        @Override public boolean configure(int schema, long revision, boolean value) {
             check(schema == 1 && revision == 8); ++configurations;
-            if (accepted) { wait = value; muted = mute; }
+            if (accepted) wait = value;
             return accepted;
         }
         @Override public String status() { ++statuses; return STATUS; }
@@ -63,9 +63,9 @@ public final class PlaybackHarness {
     }
     public static void main(String[] args) throws Exception {
         PresentationClient.PlaybackConfig value = PresentationClient.parsePlayback(CONFIG);
-        check(value.revision == 8 && !value.waitForOrientation && value.muteAudience);
-        value = PresentationClient.parsePlayback(" { \"mute_audience\":false,\"wait_for_orientation\":true,\"revision\":9223372036854775807,\"schema\":1 } ");
-        check(value.revision == Long.MAX_VALUE && value.waitForOrientation && !value.muteAudience);
+        check(value.revision == 8 && !value.waitForOrientation);
+        value = PresentationClient.parsePlayback(" { \"wait_for_orientation\":true,\"revision\":9223372036854775807,\"schema\":1 } ");
+        check(value.revision == Long.MAX_VALUE && value.waitForOrientation);
         for (String bad : new String[]{CONFIG.replace("\"schema\":1", "\"schema\":1.0"),
                 CONFIG.replace("\"schema\":1", "\"schema\":true"), CONFIG.replace("\"schema\":1", "\"schema\":2"),
                 CONFIG.replace("\"revision\":8", "\"revision\":-1"), CONFIG.replace("\"revision\":8", "\"revision\":8.0"),
@@ -74,7 +74,7 @@ public final class PlaybackHarness {
                 CONFIG.replace("false", "0"), CONFIG.replace("false", "\"false\""), CONFIG.replace("false", "null"),
                 CONFIG.replace("\"schema\":1", "\"schema\":1,\"schema\":1"),
                 CONFIG.substring(0, CONFIG.length() - 1) + ",\"custom_graphics\":false}",
-                CONFIG.replace("\"wait_for_orientation\"", "\"custom_graphics\""), CONFIG.replace(",\"mute_audience\":true", ""), CONFIG + "{}", "[]", "null", ""}) reject(bad, false);
+                CONFIG.replace("\"wait_for_orientation\"", "\"custom_graphics\""), CONFIG + "{}", "[]", "null", ""}) reject(bad, false);
         for (int at = 1; at < CONFIG.length(); ++at) reject(CONFIG.substring(0, at), false);
         PresentationClient.validatePlaybackStatus(STATUS); ++checks;
         PresentationClient.validatePlaybackStatus(STATUS.replace("\"supported\":true,\"applied\":true", "\"supported\":false,\"applied\":false")); ++checks;
@@ -82,7 +82,7 @@ public final class PlaybackHarness {
                 STATUS.replace("\"revision\":8", "\"revision\":-1"), STATUS.replace("\"revision\":8", "\"revision\":8.0"),
                 STATUS.replace("\"wait_for_orientation\":false", "\"wait_for_orientation\":0"),
                 STATUS.replace("\"supported\":true", "\"supported\":false"),
-                STATUS.replace("\"supported\":true", "\"supported\":1"), STATUS.replace("\"mute_audience\":true,", ""),
+                STATUS.replace("\"supported\":true", "\"supported\":1"),
                 STATUS.replace("\"applied\":true", "\"applied\":\"true\""),
                 STATUS.replace("\"schema\":1", "\"schema\":1,\"schema\":1"),
                 STATUS.substring(0, STATUS.length() - 1) + ",\"error\":\"private\"}"}) reject(bad, true);
@@ -92,7 +92,7 @@ public final class PlaybackHarness {
             // An older server's graphics endpoint can fail independently.
             try { client.fetch(); throw new AssertionError("Unexpected graphics success"); }
             catch (IOException expected) { ++checks; }
-            check(client.pollPlayback(target) && !target.wait && target.muted && target.configurations == 1 && target.statuses == 1);
+            check(client.pollPlayback(target) && !target.wait && target.configurations == 1 && target.statuses == 1);
             check(get.closed && get.disconnected && post.closed && post.disconnected && !get.getInstanceFollowRedirects());
             check(new String(post.posted.toByteArray(), StandardCharsets.UTF_8).equals(STATUS) && router.posts == 1);
         }

@@ -17,9 +17,9 @@ public final class RenderProbeHarness {
             + "\"callback_tid\":123,\"observations\":2,\"sample_age_ms\":0,\"cpu_frame_ms\":null,\"gpu_frame_ms\":null,\"timing_age_ms\":null}";
     private static final String CONFIG = "{\"schema\":1,\"revision\":0,\"custom_graphics\":false,\"quality\":0,\"target_fps\":0,"
             + "\"render_scale\":1,\"max_buffer_pixel\":4096,\"anti_aliasing\":-1,\"shadow_resolution\":0,\"expand_photography\":false}";
-    private static final String PLAYBACK = "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":false}";
+    private static final String PLAYBACK = "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true}";
     private static final String PLAYBACK_STATUS = "{\"schema\":1,\"bridge_version\":1,\"revision\":0,"
-            + "\"wait_for_orientation\":true,\"mute_audience\":false,\"supported\":true,\"applied\":true}";
+            + "\"wait_for_orientation\":true,\"supported\":true,\"applied\":true}";
 
     private static void check(boolean condition) { ++checks; if (!condition) throw new AssertionError("render probe boundary " + checks); }
     private static String field(String source, String name, String value) {
