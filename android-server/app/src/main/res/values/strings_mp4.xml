@@ -47,6 +47,8 @@
     <string name="mp4_width_pixels">가로 (픽셀)</string>
     <string name="mp4_height_pixels">세로 (픽셀)</string>
     <string name="mp4_output_resolution_hint">선택한 해상도·화면 비율로 MV를 렌더링합니다.</string>
+    <string name="mp4_no_audience">MP4에 관객 소리 넣지 않기</string>
+    <string name="mp4_no_audience_hint">MV에 들어 있는 관객의 환호와 박수를 빼고 노래만 넣습니다. 목록에 추가할 때 고른 값으로 내보냅니다.</string>
     <string name="mp4_bitrate_invalid">비트레이트를 0.1–200 Mbps 사이의 숫자로 입력하세요.</string>
     <string name="mp4_resolution_invalid">가로·세로를 각각 16–8192 사이의 짝수로 입력하세요.</string>
     <string name="mp4_bitrate_recommendation">추천 %1$s Mbps</string>

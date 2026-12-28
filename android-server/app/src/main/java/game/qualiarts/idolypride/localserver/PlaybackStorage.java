@@ -8,7 +8,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** App-private, atomic rotation preference storage beside graphics preferences. */
+/** App-private, atomic MV playback preference storage beside graphics preferences. */
 final class PlaybackStorage {
     static File path(File filesDirectory) {
         return new File(new File(filesDirectory, "data"), "client-playback.json");

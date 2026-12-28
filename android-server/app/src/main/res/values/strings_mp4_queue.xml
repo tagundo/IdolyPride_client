@@ -15,6 +15,7 @@
     <string name="mp4_queue_current_mv">선택한 MV</string>
     <string name="mp4_queue_unknown_title">MV %1$d</string>
     <string name="mp4_queue_cast">출연 %1$d명</string>
+    <string name="mp4_queue_no_audience">관객 소리 없음</string>
     <string name="mp4_queue_pending">대기</string>
     <string name="mp4_queue_active">내보내는 중</string>
     <string name="mp4_queue_paused">일시 정지</string>

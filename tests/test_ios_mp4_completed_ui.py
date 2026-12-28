@@ -6,7 +6,7 @@ const e=environment(),app=api.createSettingsApp(e.scope,e.document,e.timers);
 const latest=action=>[...e.posted].reverse().find(row=>row.action===action);
 e.respond(latest('status'),status());await flush();
 e.elements.get('category-graphics').fire('click');await flush();
-e.respond(latest('mp4_options'),{options:{schema:1,fps:60,video_codec:1,bitrate_mode:'recommended',video_bitrate:16000000,resolution_mode:'current',width:1920,height:1080}});
+e.respond(latest('mp4_options'),{options:{schema:1,fps:60,video_codec:1,bitrate_mode:'recommended',video_bitrate:16000000,resolution_mode:'current',width:1920,height:1080,exclude_audience:false}});
 e.respond(latest('mp4_status'),{phase:'idle',ready:false});
 e.respond(latest('mp4_queue_status'),{available:false,running:false,phase:'idle',jobs:[]});await flush();
 const id='b'.repeat(32),record={export_id:id,bytes:2048,created_ms:1795236000000};

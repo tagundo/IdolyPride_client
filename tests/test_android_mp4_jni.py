@@ -168,7 +168,7 @@ package game.qualiarts.idolypride.localserver;
 final class UnifiedMP4Export {
   static native void nativeInvalidateQueueSelection();
   static native boolean nativeReady();
-  static native int nativeQueueEnqueueV2(int n,int d,int codec,int bitrate,int audio,int width,int height);
+  static native int nativeQueueEnqueueV3(int n,int d,int codec,int bitrate,int audio,int width,int height,boolean noAudience);
   static native String nativeQueueStatus();
 }
 public final class SessionHarness {
@@ -179,7 +179,7 @@ public final class SessionHarness {
     Thread foreign=new Thread(UnifiedMP4Export::nativeInvalidateQueueSelection);foreign.start();foreign.join();
     if(generation()!=before+2)throw new AssertionError("real JNI did not reach scalar invalidation");
     if(UnifiedMP4Export.nativeReady())throw new AssertionError("cold runtime became ready");
-    if(UnifiedMP4Export.nativeQueueEnqueueV2(30,1,1,0,192000,0,0)!=-1)
+    if(UnifiedMP4Export.nativeQueueEnqueueV3(30,1,1,0,192000,0,0,true)!=-1)
       throw new AssertionError("cold host admission accepted without captured Unity selection");
     if(!UnifiedMP4Export.nativeQueueStatus().contains("queue_not_configured"))
       throw new AssertionError("actual native queue status missing");

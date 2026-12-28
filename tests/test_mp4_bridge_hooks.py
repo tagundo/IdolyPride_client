@@ -71,10 +71,10 @@ def test_typed_original_first_hooks_and_thread_guards(tmp_path):
     # declarations and bodies without pulling in unrelated producer hosts.
     declarations = ('struct Mp4RenderContext ', 'VoidMethod mp4_presenter_update_original;',
         'using Mp4CapturePass=', 'using Mp4EndCamera=', 'Mp4CapturePass mp4_capture_pass_original;',
-        'Mp4EndCamera mp4_end_camera_original;')
+        'Mp4EndCamera mp4_end_camera_original;', 'Mp4EndCamera mp4_inlined_camera_end_original;')
     wrappers = '\n'.join(next(line for line in source.splitlines() if line.startswith(prefix))
                          for prefix in declarations) + '\n'
-    for name in ('mp4_presenter_update_hook', 'mp4_capture_pass_hook', 'mp4_end_camera_hook'):
+    for name in ('mp4_presenter_update_hook', 'mp4_capture_pass_hook', 'mp4_end_camera_hook', 'mp4_inlined_camera_end_hook'):
         begin=source.index('void '+name+'(');opening=source.index('{',begin);depth=0
         for end in range(opening,len(source)):
             depth += (source[end]=='{')-(source[end]=='}')
@@ -103,14 +103,18 @@ void presenter_original(void*,Method*){calls.push_back(1);}
 void pass_original(void* self,Mp4RenderContext context,void* data,Method* method){assert(self==reinterpret_cast<void*>(11)&&context.pointer==reinterpret_cast<void*>(12)&&data==reinterpret_cast<void*>(13)&&method==reinterpret_cast<void*>(14));calls.push_back(4);}
 void camera_original(Mp4RenderContext context,void* camera,Method* method){assert(context.pointer==reinterpret_cast<void*>(12)&&camera==reinterpret_cast<void*>(15)&&method==reinterpret_cast<void*>(14));calls.push_back(6);}
 int main(){
-mp4_presenter_update_original=presenter_original;mp4_capture_pass_original=pass_original;mp4_end_camera_original=camera_original;
+mp4_presenter_update_original=presenter_original;mp4_capture_pass_original=pass_original;mp4_end_camera_original=mp4_inlined_camera_end_original=camera_original;
 mp4_presenter_update_hook(nullptr,nullptr);assert((calls==std::vector<int>{1,2,3}));calls.clear();
 mp4_capture_pass_hook(reinterpret_cast<void*>(11),{reinterpret_cast<void*>(12)},reinterpret_cast<void*>(13),reinterpret_cast<void*>(14));
 mp4_end_camera_hook({reinterpret_cast<void*>(12)},reinterpret_cast<void*>(15),reinterpret_cast<void*>(14));assert((calls==std::vector<int>{4,5,6,7}));calls.clear();
 unity_thread=false;mp4_presenter_update_hook(nullptr,nullptr);mp4_capture_pass_hook(reinterpret_cast<void*>(11),{reinterpret_cast<void*>(12)},reinterpret_cast<void*>(13),reinterpret_cast<void*>(14));mp4_end_camera_hook({reinterpret_cast<void*>(12)},reinterpret_cast<void*>(15),reinterpret_cast<void*>(14));assert((calls==std::vector<int>{1,4,6}));calls.clear();
 unity_thread=true;ready=false;mp4_presenter_update_hook(nullptr,nullptr);assert((calls==std::vector<int>{1}));calls.clear();
 ready=true;selected=nullptr;mp4_presenter_update_hook(nullptr,nullptr);assert((calls==std::vector<int>{1,2}));calls.clear();
-api_available=false;mp4_presenter_update_hook(nullptr,nullptr);assert((calls==std::vector<int>{1}));
+api_available=false;mp4_presenter_update_hook(nullptr,nullptr);assert((calls==std::vector<int>{1}));calls.clear();
+// The place where the iOS client ends a camera reports it in the same way.
+unity_thread=ready=mp4_api_installed=true;
+mp4_inlined_camera_end_hook({reinterpret_cast<void*>(12)},reinterpret_cast<void*>(15),reinterpret_cast<void*>(14));assert((calls==std::vector<int>{6,7}));calls.clear();
+unity_thread=false;mp4_inlined_camera_end_hook({reinterpret_cast<void*>(12)},reinterpret_cast<void*>(15),reinterpret_cast<void*>(14));assert((calls==std::vector<int>{6}));
 }
 '''
     path=tmp_path/'hooks.cpp';path.write_text(fixture);binary=tmp_path/'hooks'

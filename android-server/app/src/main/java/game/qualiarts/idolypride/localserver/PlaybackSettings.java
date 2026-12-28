@@ -1,40 +1,48 @@
 package game.qualiarts.idolypride.localserver;
 
-/** Independent rotation preferences; never extends the graphics JSON schema. */
+/** Independent MV playback preferences; never extends the graphics JSON schema. */
 final class PlaybackSettings {
     static final int MAX_BYTES = 8192;
     static final int WAIT_SERVER = 0, WAIT_CLIENT = 1, PENDING = 2, APPLIED = 3, UNSUPPORTED = 4;
     final long revision;
-    final boolean waitForOrientation;
+    final boolean waitForOrientation, muteAudience;
 
-    PlaybackSettings(long revision, boolean waitForOrientation) {
+    PlaybackSettings(long revision, boolean waitForOrientation) { this(revision, waitForOrientation, false); }
+
+    PlaybackSettings(long revision, boolean waitForOrientation, boolean muteAudience) {
         if (revision < 0) throw new IllegalArgumentException("Negative playback revision");
         this.revision = revision;
         this.waitForOrientation = waitForOrientation;
+        this.muteAudience = muteAudience;
     }
 
     static PlaybackSettings defaults() { return new PlaybackSettings(0, true); }
 
-    PlaybackSettings changed(boolean wait) {
-        if (wait == waitForOrientation) return this;
+    PlaybackSettings changed(boolean wait) { return changed(wait, muteAudience); }
+
+    PlaybackSettings changed(boolean wait, boolean mute) {
+        if (wait == waitForOrientation && mute == muteAudience) return this;
         if (revision == Long.MAX_VALUE) throw new IllegalStateException("Playback revision exhausted");
-        return new PlaybackSettings(revision + 1, wait);
+        return new PlaybackSettings(revision + 1, wait, mute);
     }
 
     String json() {
         return "{\"schema\":1,\"revision\":" + revision
-                + ",\"wait_for_orientation\":" + waitForOrientation + "}";
+                + ",\"wait_for_orientation\":" + waitForOrientation
+                + (muteAudience ? ",\"mute_audience\":true}" : "}");
     }
 
-    /** Parse exactly three typed keys, rejecting duplicates and trailing input. */
+    /** Parse exactly the typed keys, rejecting duplicates and trailing input. The fourth, mute_audience, is
+        written only when it is on, so apps from before it can read the file of everybody else. */
     static PlaybackSettings parse(String raw) {
         if (raw == null || raw.length() > MAX_BYTES) throw new IllegalArgumentException("Playback size");
         Reader reader = new Reader(raw);
         reader.expect('{');
-        boolean schema = false, revision = false, wait = false;
+        boolean schema = false, revision = false, wait = false, audience = false;
         long number = 0;
-        boolean enabled = true;
-        for (int count = 0; count < 3; count++) {
+        boolean enabled = true, muted = false;
+        for (int count = 0; count < 4; count++) {
+            if (count == 3 && !reader.at(',')) break;
             if (count != 0) reader.expect(',');
             String key = reader.string();
             reader.expect(':');
@@ -45,6 +53,8 @@ final class PlaybackSettings {
                 revision = true; number = reader.integer();
             } else if ("wait_for_orientation".equals(key) && !wait) {
                 wait = true; enabled = reader.bool();
+            } else if ("mute_audience".equals(key) && !audience) {
+                audience = true; muted = reader.bool();
             } else throw new IllegalArgumentException("Unknown or duplicate playback key");
         }
         reader.expect('}');
@@ -52,7 +62,7 @@ final class PlaybackSettings {
         if (!schema || !revision || !wait || reader.at != raw.length()) {
             throw new IllegalArgumentException("Playback fields");
         }
-        return new PlaybackSettings(number, enabled);
+        return new PlaybackSettings(number, enabled, muted);
     }
 
     static int feedback(boolean observed, boolean running, boolean fresh, PlaybackSettings saved,
@@ -75,6 +85,10 @@ final class PlaybackSettings {
         void space() {
             while (at < raw.length() && (raw.charAt(at) == ' ' || raw.charAt(at) == '\n'
                     || raw.charAt(at) == '\r' || raw.charAt(at) == '\t')) at++;
+        }
+        boolean at(char character) {
+            space();
+            return at < raw.length() && raw.charAt(at) == character;
         }
         void expect(char character) {
             space();

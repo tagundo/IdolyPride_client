@@ -40,6 +40,7 @@ void *presentation_poll(void *) {
         }
         poll_phone_subtitles();
         poll_photo_pictures();
+        poll_audience();
         poll_same_idol_pick();
         announce_guest_tiles();
         poll_mod_revision();

@@ -65,6 +65,8 @@
     "게임 적용 상태 확인 중": "Checking settings applied in the game",
     "MV 재생": "MV playback",
     "화면 회전 후 재생 시작": "Wait for rotation before playback",
+    "MV를 볼 때 관객 소리 끄기": "Mute the audience while watching an MV",
+    "관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.": "Mutes only the cheers and claps, not the song, also in the MV that is playing. An MP4 follows the export setting above.",
     "기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.": "Enabled by default. Waits until the screen turns to landscape.",
     "재생 설정 저장": "Save playback settings",
     "MV·의상 목록": "MV and outfit lists",
@@ -284,6 +286,8 @@
     "게임 적용 상태 확인 중": "ゲームへの適用状態を確認中",
     "MV 재생": "MV再生",
     "화면 회전 후 재생 시작": "画面の回転後に再生開始",
+    "MV를 볼 때 관객 소리 끄기": "MVを見るときに観客の音を消す",
+    "관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.": "観客の歓声と拍手だけを消し、曲はそのままです。再生中のMVにもすぐ反映されます。MP4は上の書き出し設定に従います。",
     "기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.": "初期設定はオンです。画面が横向きになるまで待機します。",
     "재생 설정 저장": "再生設定を保存",
     "MV·의상 목록": "MV・衣装一覧",
@@ -547,7 +551,7 @@
   const identity = value => object(value) && value.schema === 1 && integer(value.revision);
   const validOptions = value => object(value) && typeof value.media_mode === "boolean" && typeof value.download_missing_resources === "boolean" && (value.experimental_main_live === undefined || typeof value.experimental_main_live === "boolean") && choice(value.language, ["ko", "ja", "en"]) && (value.interface_language === undefined || choice(value.interface_language, INTERFACE_LANGUAGES));
   const validPresentation = value => exact(value, ["schema", "revision", "custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"]) && identity(value) && typeof value.custom_graphics === "boolean" && typeof value.expand_photography === "boolean" && choice(value.quality, [0, 10, 20, 30, 40, 100]) && choice(value.target_fps, [0, 30, 60, 90, 120]) && typeof value.render_scale === "number" && Number.isFinite(value.render_scale) && value.render_scale >= 0.25 && value.render_scale <= 2 && integer(value.max_buffer_pixel) && value.max_buffer_pixel >= 256 && value.max_buffer_pixel <= 4096 && value.max_buffer_pixel % 2 === 0 && choice(value.anti_aliasing, [-1, 0, 1, 2]) && choice(value.shadow_resolution, [0, 512, 1024, 2048, 4096]);
-  const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation"]) && identity(value) && typeof value.wait_for_orientation === "boolean";
+  const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation", "mute_audience"]) && identity(value) && typeof value.wait_for_orientation === "boolean" && typeof value.mute_audience === "boolean";
   const validMedia = value => exact(value, ["schema", "revision", "hide_video_mv", "mv_sort", "outfit_sort"]) && identity(value) && typeof value.hide_video_mv === "boolean" && choice(value.mv_sort, ["recent", "old", "title", "id"]) && choice(value.outfit_sort, ["original", "recent", "old", "title", "id"]);
   const EVENT_WINDOW_LIMIT = 366 * 86400000;
   const validEvents = (value, media = false) => exact(value, ["schema", "revision", "love_events"]) && identity(value)
@@ -645,7 +649,7 @@
     "MP4 설정을 불러오지 못했습니다.":"MP4設定を読み込めませんでした。","MP4 설정 확인 중…":"MP4設定を確認中…"
   });
   const MP4_QUEUE_CAPACITY = 24;
-  const MP4_OPTION_DEFAULTS = Object.freeze({schema:1,fps:60,video_codec:1,bitrate_mode:"recommended",video_bitrate:16000000,resolution_mode:"current",width:1920,height:1080});
+  const MP4_OPTION_DEFAULTS = Object.freeze({schema:1,fps:60,video_codec:1,bitrate_mode:"recommended",video_bitrate:16000000,resolution_mode:"current",width:1920,height:1080,exclude_audience:false});
   Object.assign(UI_TRANSLATIONS.en, {
     "보관된 영상":"Saved exports", "보관된 영상을 불러오는 중…":"Loading saved exports…",
     "보관된 영상이 없습니다.":"No saved exports.", "영상 목록을 불러오지 못했습니다.":"Could not load saved exports.",
@@ -662,6 +666,9 @@
   });
   Object.assign(UI_TRANSLATIONS.en, {
     "완성된 영상을 파일 앱에 자동 저장":"Save finished videos in the Files app",
+    "MP4에 관객 소리 넣지 않기":"Leave the audience out of the MP4","관객 소리 없음":"No audience",
+    "관객의 환호와 박수를 빼고 노래만 넣습니다.":"Leaves out the cheers and claps and keeps the song.",
+    "관객 소리와 화질 설정은 목록에 추가할 때 고른 값으로 내보냅니다.":"A queued video uses the audience and quality settings chosen when it was added.",
     "파일 앱의 이 앱 폴더 안 MP4에 곡 제목으로 저장합니다.":"Videos go to the MP4 folder of this app in Files, named after the song.",
     "남은 시간 약 {0}시간 {1}분":"About {0} h {1} min left",
     "남은 시간 약 {0}분 {1}초":"About {0} min {1} s left",
@@ -670,6 +677,9 @@
   });
   Object.assign(UI_TRANSLATIONS.ja, {
     "완성된 영상을 파일 앱에 자동 저장":"完成した動画を「ファイル」アプリに自動保存",
+    "MP4에 관객 소리 넣지 않기":"MP4に観客の音を入れない","관객 소리 없음":"観客の音なし",
+    "관객의 환호와 박수를 빼고 노래만 넣습니다.":"観客の歓声と拍手を除き、曲だけを入れます。",
+    "관객 소리와 화질 설정은 목록에 추가할 때 고른 값으로 내보냅니다.":"観客の音と画質は、リストに追加したときの設定で書き出します。",
     "파일 앱의 이 앱 폴더 안 MP4에 곡 제목으로 저장합니다.":"「ファイル」アプリにあるこのアプリのMP4フォルダーに、曲名で保存します。",
     "남은 시간 약 {0}시간 {1}분":"残り約{0}時間{1}分",
     "남은 시간 약 {0}분 {1}초":"残り約{0}分{1}秒",
@@ -678,10 +688,10 @@
   });
   const mp4Dimension = value => integer(value) && value >= 16 && value <= 4096 && value % 2 === 0;
   function validMP4ExportOptions(value) {
-    return exact(value,["schema","fps","video_codec","bitrate_mode","video_bitrate","resolution_mode","width","height"])
+    return exact(value,["schema","fps","video_codec","bitrate_mode","video_bitrate","resolution_mode","width","height","exclude_audience"])
       && value.schema === 1 && choice(value.fps,[30,60,120]) && choice(value.video_codec,[1,2])
       && choice(value.bitrate_mode,["recommended","custom"]) && integer(value.video_bitrate) && value.video_bitrate >= 100000 && value.video_bitrate <= 200000000
-      && choice(value.resolution_mode,["current","custom"]) && mp4Dimension(value.width) && mp4Dimension(value.height);
+      && choice(value.resolution_mode,["current","custom"]) && mp4Dimension(value.width) && mp4Dimension(value.height) && typeof value.exclude_audience === "boolean";
   }
   function recommendedMP4Bitrate(width,height,fps,codec) {
     if (!integer(width) || !integer(height) || width < 16 || height < 16 || width > 4096 || height > 4096 || !choice(fps,[30,60,120]) || !choice(codec,[1,2])) return null;
@@ -702,6 +712,9 @@
     if (action === "mp4_options") return exact(payload,[]);
     if (action === "mp4_files") return exact(payload,[]) || exact(payload,["enabled"]) && typeof payload.enabled === "boolean";
     if (action === "mp4_options_save") return exact(payload,["options"]) && validMP4ExportOptions(payload.options);
+    if ((action === "mp4_start" || action === "mp4_enqueue") && object(payload) && typeof payload.exclude_audience === "boolean") {
+      const {exclude_audience,...rest} = payload;return validRequest(action,rest);
+    }
     if (action === "mp4_start" || action === "mp4_enqueue") return (exact(payload,["fps","video_bitrate","video_codec"])
       || exact(payload,["fps","video_bitrate","video_codec","width","height"]) && ((payload.width === 0 && payload.height === 0) || mp4Dimension(payload.width) && mp4Dimension(payload.height)))
       && choice(payload.fps,[30,60,120]) && integer(payload.video_bitrate) && (payload.video_bitrate === 0 || payload.video_bitrate >= 100000 && payload.video_bitrate <= 200000000) && choice(payload.video_codec,[1,2]);
@@ -967,7 +980,7 @@
     const forms = {
       options: {fields: ["media_mode", "download_missing_resources", "experimental_main_live", "language"], valid: validOptions},
       presentation: {fields: ["custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"], valid: validPresentation},
-      playback: {fields: ["wait_for_orientation"], valid: validPlayback},
+      playback: {fields: ["wait_for_orientation", "mute_audience"], valid: validPlayback},
       media: {fields: ["hide_video_mv", "mv_sort", "outfit_sort"], valid: validMedia},
       events: {fields: [], valid: value => validEvents(value, eventMode === "media"), available: false, draft: null, intents: new Map(), intentVersions: new Map(), intentSequence: 0, rebaseAttempts: 0, rebaseNeeded: false}
     };
@@ -979,7 +992,7 @@
     let mp4OptionBase = {...MP4_OPTION_DEFAULTS}, mp4OptionsLoaded = false, mp4OptionsLoading = false, mp4OptionsVersion = 0, mp4OptionsError = "";
     let mp4Files = null, mp4FilesPending = false;
     const mp4EditedOptions = new Set(), mp4SavingOptions = new Set();
-    const mp4OptionFields = {"mp4-fps":"fps","mp4-codec":"video_codec","mp4-bitrate-mode":"bitrate_mode","mp4-bitrate":"video_bitrate","mp4-resolution-mode":"resolution_mode","mp4-width":"width","mp4-height":"height"};
+    const mp4OptionFields = {"mp4-fps":"fps","mp4-codec":"video_codec","mp4-bitrate-mode":"bitrate_mode","mp4-bitrate":"video_bitrate","mp4-resolution-mode":"resolution_mode","mp4-width":"width","mp4-height":"height","mp4-no-audience":"exclude_audience"};
     let visible = document.visibilityState !== "hidden";
     let disposed = false;
     let pollTimer = null;
@@ -1005,7 +1018,7 @@
 
     function mp4DraftOptions() {
       const value = {...mp4OptionBase,fps:Number(el("mp4-fps").value),video_codec:Number(el("mp4-codec").value),
-        bitrate_mode:el("mp4-bitrate-mode").value,resolution_mode:el("mp4-resolution-mode").value};
+        bitrate_mode:el("mp4-bitrate-mode").value,resolution_mode:el("mp4-resolution-mode").value,exclude_audience:el("mp4-no-audience").checked === true};
       const bitrateText = el("mp4-bitrate").value.trim(), widthText = el("mp4-width").value.trim(), heightText = el("mp4-height").value.trim();
       const bitrate = /^\d+(?:\.\d{1,6})?$/.test(bitrateText) ? Math.round(Number(bitrateText)*1000000) : NaN;
       const width = /^\d+$/.test(widthText) ? Number(widthText) : NaN, height = /^\d+$/.test(heightText) ? Number(heightText) : NaN;
@@ -1021,7 +1034,9 @@
     function applyMP4Options(options, preserveEdits = false) {
       mp4OptionBase = {...options};
       for (const [id,key] of Object.entries(mp4OptionFields)) {
-        if (!preserveEdits || !mp4EditedOptions.has(key)) el(id).value = String(key === "video_bitrate" ? options[key]/1000000 : options[key]);
+        if (preserveEdits && mp4EditedOptions.has(key)) continue;
+        if (typeof options[key] === "boolean") el(id).checked = options[key];
+        else el(id).value = String(key === "video_bitrate" ? options[key]/1000000 : options[key]);
       }
     }
     function renderMP4Options() {
@@ -1072,7 +1087,7 @@
       const draft = mp4DraftOptions();if (draft.error) {renderMP4();return null;}
       const options = draft.options;
       return {fps:options.fps,video_codec:options.video_codec,video_bitrate:options.bitrate_mode === "recommended" ? 0 : options.video_bitrate,
-        width:options.resolution_mode === "current" ? 0 : options.width,height:options.resolution_mode === "current" ? 0 : options.height};
+        width:options.resolution_mode === "current" ? 0 : options.width,height:options.resolution_mode === "current" ? 0 : options.height,exclude_audience:options.exclude_audience};
     }
     // On unless the user turned it off; read once per visit like the options.
     async function mp4KeepFiles(enabled) {
@@ -1238,7 +1253,7 @@
         const titles = object(job.title_localizations) ? job.title_localizations : {};
         title.textContent = (index+1)+". "+(plain(titles[language] || job.title,192) || "MV "+(index+1));
         const info = document.createElement("p"); info.className = "hint";
-        info.textContent = t(labels[job.state])+" · "+count(job.actor_count)+" "+t("명")+" · "+count(job.fps_num)+" fps · "+count(job.width)+" × "+count(job.height);
+        info.textContent = t(labels[job.state])+" · "+count(job.actor_count)+" "+t("명")+" · "+count(job.fps_num)+" fps · "+count(job.width)+" × "+count(job.height)+(job.exclude_audience === true ? " · "+t("관객 소리 없음") : "");
         const controls = document.createElement("div"); controls.className = "actions";
         const buttons = [];
         function button(label,action,payload) { const node = document.createElement("button"); node.type = "button"; node.className = "secondary"; node.textContent = t(label); node.disabled = locked; node.addEventListener("click",() => mp4Queue(action,payload)); buttons.push(node); }

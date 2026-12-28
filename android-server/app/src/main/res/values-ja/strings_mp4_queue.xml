@@ -15,6 +15,7 @@
     <string name="mp4_queue_current_mv">選択したMV</string>
     <string name="mp4_queue_unknown_title">MV %1$d</string>
     <string name="mp4_queue_cast">出演 %1$d人</string>
+    <string name="mp4_queue_no_audience">観客の音なし</string>
     <string name="mp4_queue_pending">待機中</string>
     <string name="mp4_queue_active">書き出し中</string>
     <string name="mp4_queue_paused">一時停止中</string>

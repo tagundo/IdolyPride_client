@@ -75,8 +75,8 @@ public final class UnifiedMP4Export {
     private static native int nativeConfigure(String brokerDirectory, long epoch, String capability,
                                                String exportDirectory, int platform);
     private static native int nativeStart(int fpsNumerator, int fpsDenominator, int codec, int videoBitrate, int audioBitrate);
-    private static native int nativeStartV2(int fpsNumerator, int fpsDenominator, int codec, int videoBitrate,
-                                             int audioBitrate, int outputWidth, int outputHeight);
+    private static native int nativeStartV3(int fpsNumerator, int fpsDenominator, int codec, int videoBitrate,
+                                             int audioBitrate, int outputWidth, int outputHeight, boolean excludeAudience);
     private static native String nativeStatus();
     private static native String nativeDiagnostics();
     private static native void nativeCancel();
@@ -86,8 +86,9 @@ public final class UnifiedMP4Export {
     private static native boolean nativeSelectionReady();
     private static native int nativeQueueConfigure(String queueRoot, String exportsRoot);
     private static native int nativeQueueEnqueue(int fpsNum, int fpsDen, int codec, int videoBitrate, int audioBitrate);
-    private static native int nativeQueueEnqueueV2(int fpsNum, int fpsDen, int codec, int videoBitrate,
-                                                   int audioBitrate, int outputWidth, int outputHeight);
+    private static native int nativeQueueEnqueueV3(int fpsNum, int fpsDen, int codec, int videoBitrate,
+                                                   int audioBitrate, int outputWidth, int outputHeight,
+                                                   boolean excludeAudience);
     private static native void nativeInvalidateQueueSelection();
     private static native int nativeQueueRun();
     private static native int nativeQueuePause();
@@ -468,16 +469,17 @@ public final class UnifiedMP4Export {
         return pendingQueueRun || lastQueue.optBoolean("running") || lastQueue.optBoolean("command_pending");
     }
     static boolean requestEnqueue(Activity caller, int fps, int codec, int bitrate) {
-        return requestEnqueue(caller, fps, codec, bitrate, 0, 0);
+        return requestEnqueue(caller, fps, codec, bitrate, 0, 0, false);
     }
-    static boolean requestEnqueue(Activity caller, int fps, int codec, int bitrate, int outputWidth, int outputHeight) {
+    static boolean requestEnqueue(Activity caller, int fps, int codec, int bitrate, int outputWidth, int outputHeight, boolean excludeAudience) {
         if (!canEnqueueSelection() || (fps != 30 && fps != 60 && fps != 120) || (codec != 1 && codec != 2)
                 || !Mp4ExportSettings.validBitrate(bitrate)
                 || !Mp4ExportSettings.validResolution(outputWidth, outputHeight)) return false;
         Activity current = game.get();
         if (current == null || current.isDestroyed() || current.isFinishing()) return false;
         try {
-            if (nativeQueueEnqueueV2(fps, 1, codec, bitrate, 192_000, outputWidth, outputHeight) != 0) return false;
+            if (nativeQueueEnqueueV3(fps, 1, codec, bitrate, 192_000, outputWidth, outputHeight,
+                    excludeAudience) != 0) return false;
             // Add commits an already observed selection; only Run or immediate
             // export needs to bring the original player window forward.
             wake(); return true;
@@ -560,15 +562,15 @@ public final class UnifiedMP4Export {
     static void removeObserver(Runnable observer) { observers.remove(observer); }
 
     static boolean requestStart(Activity caller, int fps, int codec, int bitrate) {
-        return requestStart(caller, fps, codec, bitrate, 0, 0);
+        return requestStart(caller, fps, codec, bitrate, 0, 0, false);
     }
-    static boolean requestStart(Activity caller, int fps, int codec, int bitrate, int outputWidth, int outputHeight) {
+    static boolean requestStart(Activity caller, int fps, int codec, int bitrate, int outputWidth, int outputHeight, boolean excludeAudience) {
         if (!ready() || (fps != 30 && fps != 60 && fps != 120) || (codec != 1 && codec != 2)
                 || !Mp4ExportSettings.validBitrate(bitrate)
                 || !Mp4ExportSettings.validResolution(outputWidth, outputHeight) || !oneShotCompletionReady()) return false;
         Activity current = game.get();
         if (current == null) return false;
-        pending = new int[] {fps, 1, codec, bitrate, 192_000, outputWidth, outputHeight};
+        pending = new int[] {fps, 1, codec, bitrate, 192_000, outputWidth, outputHeight, excludeAudience ? 1 : 0};
         dismissed = false;
         pendingDeadline = android.os.SystemClock.uptimeMillis() + 8000;
         try {
@@ -598,7 +600,8 @@ public final class UnifiedMP4Export {
             if (!nativeReady()) { MAIN.postDelayed(BEGIN, 100); return; }
             int[] options = pending; pending = null;
             userPaused = false;
-            if (nativeStartV2(options[0], options[1], options[2], options[3], options[4], options[5], options[6]) != 0)
+            if (nativeStartV3(options[0], options[1], options[2], options[3], options[4], options[5], options[6],
+                    options[7] != 0) != 0)
                 Toast.makeText(current, R.string.mp4_not_ready, Toast.LENGTH_LONG).show();
             else { last = new JSONObject().put("phase", "preparing_audio"); prepareBackground(current); }
         } catch (Exception | LinkageError unavailable) {

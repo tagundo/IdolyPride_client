@@ -34,9 +34,13 @@ def lifecycle_host(tmp_path_factory):
     signatures = ["template<class Observer> void mp4_lifecycle_observe_noexcept",
                   "void mp4_photography_source_changes", "void mp4_photography_root_initializing",
                   "void mp4_photography_player_initializing", "void mp4_photography_root_ending",
-                  "Mp4UniTask mp4_player_initialize_hook", "Mp4UniTask mp4_presenter_end_hook",
+                  "Mp4UniTask mp4_player_initialize_hook", "void mp4_presenter_ending", "Mp4UniTask mp4_presenter_end_hook",
                   "Mp4UniTask mp4_photography_initialize_hook", "Mp4UniTask mp4_photography_player_initialize_hook",
                   "void mp4_photography_end_hook"]
+    # What the iOS client calls in place of two of these; its layout check comes with it.
+    start = source.index("struct Mp4AsyncStep")
+    merged = source[start:source.index("// END_MP4_INLINED_HOOKS", start)]
+    (directory / "merged_hooks.inc").write_text(merged)
     (directory / "lifecycle_hooks.inc").write_text("\n".join(definition(source, name) for name in signatures))
     binary = directory / "lifecycle"
     built = subprocess.run([compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(directory),
@@ -46,7 +50,7 @@ def lifecycle_host(tmp_path_factory):
     return binary
 
 
-CASES = [(route, failure) for route in ("player", "end", "photo", "photo_player", "photo_end")
+CASES = [(route, failure) for route in ("player", "end", "photo", "photo_player", "photo_end", "merged_end", "merged_open")
          for failure in ("none", "globals", "scene", "actor", "original")]
 CASES += [("player", "runtime"), ("player", "player_observe"), ("player", "factory_request"),
           ("end", "end_observe"), ("photo", "source_observe"), ("photo", "runtime"), ("photo", "presenter_set"),

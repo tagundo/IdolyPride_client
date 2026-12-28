@@ -108,16 +108,16 @@ def test_actual_android_native_builder_emits_all_new_compiled_and_profile_source
     assert len(emitted) + 1 <= package.MAX_NATIVE_INPUTS  # It also counts its pinned dependency builder.
 
 
-def test_complete_session_jni_contract_includes_invalidation_and_v2_apis():
+def test_complete_session_jni_contract_includes_invalidation_and_v3_apis():
     source = (Path(__file__).resolve().parents[1] / "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/UnifiedMP4Export.java").read_text()
     prefix = "Java_game_qualiarts_idolypride_localserver_UnifiedMP4Export_"
     names = re.findall(r"\bstatic\s+native\s+[\w<>\[\]]+\s+(\w+)\s*\(", source)
     exports = [prefix + name for name in names]
-    assert {"nativeInvalidateQueueSelection","nativeStartV2","nativeQueueEnqueueV2"} <= set(names)
+    assert {"nativeInvalidateQueueSelection","nativeStartV3","nativeQueueEnqueueV3"} <= set(names)
     builder = delivery.module("mp4_session_jni_build_contract",Path(__file__).resolve().parents[1] / "client-presentation/native/build_native.py")
     assert builder.session_jni_exports() == set(exports)
     delivery.mp4_session_jni_exports(exports + ["JNI_OnLoad"],source)
-    for name in ("nativeInvalidateQueueSelection","nativeStartV2","nativeQueueEnqueueV2"):
+    for name in ("nativeInvalidateQueueSelection","nativeStartV3","nativeQueueEnqueueV3"):
         with pytest.raises(ValueError,match="mp4_native_exports_differ"):
             delivery.mp4_session_jni_exports([value for value in exports if value != prefix + name],source)
     with pytest.raises(ValueError,match="mp4_native_exports_differ"):
@@ -446,7 +446,7 @@ def test_stage_reads_back_six_assets_and_keeps_tag_source_in_final_draft_patch(t
     guides = (delivery.ROOT / "docs").glob("restoration-round-*.md")
     assert delivery.ROOT / delivery.GUIDE == max(guides, key=lambda path: int(path.stem.rsplit("-", 1)[1]))
     # What the update does to the accounts depends on the app that the owner has now.
-    assert body.index("2026.12.22.2부터 2026.12.27.4까지에서 올리면") < body.index("2026.12.22.1에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
+    assert body.index("2026.12.22.2부터 2026.12.27.5까지에서 올리면") < body.index("2026.12.22.1에서 올리면") < body.index("2026.11.23.10 이하에서 올리면") < body.index(delivery.GUIDE)
     assert delivery.VERSION not in delivery.update_notes(SOURCE), "A new preview needs a version that no owner has yet"
     assert "자동 사본은 만들지 않습니다" in body and "사진이 든 계정 ZIP은 모두 그 앱에서 가져올 수 없습니다" in body
     assert "굿즈 케이스를 저장했거나" in body and "기본 600장까지" in body

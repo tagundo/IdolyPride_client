@@ -76,6 +76,21 @@ public final class PlaybackSettingsHostTest {
         check(PlaybackSettings.fresh(10_001, 1));
         check(!PlaybackSettings.fresh(10_002, 1));
         check(!PlaybackSettings.fresh(99, 100));
+        // The crowd: heard by default and in a file from before the choice existed; each choice has its own revision.
+        check(!initial.muteAudience && !PlaybackSettings.parse("{\"schema\":1,\"revision\":4,\"wait_for_orientation\":false}").muteAudience);
+        PlaybackSettings quiet = off.changed(false, true);
+        check(quiet.revision == 2 && quiet.muteAudience && !quiet.waitForOrientation && quiet.changed(false, true) == quiet);
+        check(quiet.json().contains("\"mute_audience\":true") && !off.json().contains("mute_audience"));
+        check(quiet.changed(true).muteAudience && quiet.changed(true).revision == 3);
+        parsed = PlaybackSettings.parse(quiet.json());
+        check(parsed.revision == 2 && parsed.muteAudience && !parsed.waitForOrientation);
+        check(PlaybackSettings.parse("{\"mute_audience\":true,\"schema\":1,\"wait_for_orientation\":true,\"revision\":5}").muteAudience);
+        for (String bad : new String[]{
+                "{\"schema\":1,\"revision\":0,\"mute_audience\":true}",
+                "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":1}",
+                "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":true,}",
+                "{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"mute_audience\":true,\"extra\":true}",
+                "{\"schema\":1,\"revision\":0,\"mute_audience\":true,\"mute_audience\":true}"}) reject(bad);
         System.out.println("PASS: " + checks + " playback settings and acknowledgement checks");
     }
 }

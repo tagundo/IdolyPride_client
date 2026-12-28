@@ -32,8 +32,10 @@ PANORAMA_HOOKS = ('panorama_open', 'panorama_click', 'panorama_reset', 'panorama
 ACTOR_HOOKS = ('mp4_actor_solis_late',)
 PANORAMA_MP4_HOOKS = ('mp4_panorama_initialize', 'mp4_panorama_player_initialize', 'mp4_panorama_end',
                       'mp4_panorama_is_end')
+INLINED_HOOKS = ('mp4_inlined_camera_end', 'mp4_inlined_panorama_open', 'mp4_inlined_live_end')
 # What a step added besides its gateways: calls without a gateway, and sections.
-OTHER_ADDITIONS = {PANORAMA_MP4_HOOKS: (('mp4_panorama_',), ('mp4_panorama',)),
+OTHER_ADDITIONS = {INLINED_HOOKS: (('mp4_inlined_',), ('mp4_inlined',)),
+                   PANORAMA_MP4_HOOKS: (('mp4_panorama_',), ('mp4_panorama',)),
                    PANORAMA_HOOKS: (('panorama_',), ('panorama_pick',)),
                    GUEST_HOOKS: (('guest_',), ('guest_tiles',)),
                    SAME_IDOL_HOOKS: (('same_idol_',), ('same_idol_pick',)),
@@ -42,6 +44,7 @@ OTHER_ADDITIONS = {PANORAMA_MP4_HOOKS: (('mp4_panorama_',), ('mp4_panorama',)),
 # Every later addition, newest first: its trailing gateways, then the hook count
 # and the whole SHA-256 of the profile before it.
 PREDECESSORS = (
+    (INLINED_HOOKS, 211, '224c0b8e90393b1d74b0df9dfdc499063718d94941792ad86ffbd56e56ce3c27'),
     (PANORAMA_MP4_HOOKS, 207, 'dfc17b18910a619e040256280431a5d9160b4453f5b899827e4485fe2bced29e'),
     (PANORAMA_HOOKS, 199, '7afbd3a1c2ad7b4f57e6ce26d2e3d7afe43fe59837df8d4dbe4a6c9525e07119'),
     (ACTOR_HOOKS, 198, 'cb6a086363d2ca5c8fb684cc0ea13fb39fec9e469f0ac71562faba603798deaf'),

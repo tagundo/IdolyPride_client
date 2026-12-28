@@ -33,6 +33,10 @@ IDMP4_SESSION_API int IDMP4SessionStart(uint32_t fps_num, uint32_t fps_den,
 IDMP4_SESSION_API int IDMP4SessionStartV2(uint32_t fps_num, uint32_t fps_den,
     uint32_t codec, uint32_t video_bitrate, uint32_t audio_bitrate,
     uint32_t output_width, uint32_t output_height);
+// V3: exclude_audience=1 leaves the crowd's clips out of the sound; 0 is V2.
+IDMP4_SESSION_API int IDMP4SessionStartV3(uint32_t fps_num, uint32_t fps_den,
+    uint32_t codec, uint32_t video_bitrate, uint32_t audio_bitrate,
+    uint32_t output_width, uint32_t output_height, uint32_t exclude_audience);
 IDMP4_SESSION_API size_t IDMP4SessionStatus(char *buffer, size_t capacity);
 // Bounded scalar trace; use a 16KiB buffer. Reads never invoke game providers.
 IDMP4_SESSION_API size_t IDMP4SessionDiagnostics(char *buffer, size_t capacity);
@@ -63,6 +67,9 @@ IDMP4_SESSION_API int IDMP4QueueEnqueue(uint32_t fps_num, uint32_t fps_den,
 IDMP4_SESSION_API int IDMP4QueueEnqueueV2(uint32_t fps_num, uint32_t fps_den,
     uint32_t codec, uint32_t video_bitrate, uint32_t audio_bitrate,
     uint32_t output_width, uint32_t output_height);
+IDMP4_SESSION_API int IDMP4QueueEnqueueV3(uint32_t fps_num, uint32_t fps_den,
+    uint32_t codec, uint32_t video_bitrate, uint32_t audio_bitrate,
+    uint32_t output_width, uint32_t output_height, uint32_t exclude_audience);
 // Scalar-only invalidation for destroyed/replaced host owners and real active
 // window changes. Menu pause and menu-only target loss preserve the candidate.
 IDMP4_SESSION_API void IDMP4QueueInvalidateSelection(void);

@@ -15,6 +15,7 @@
     <string name="mp4_queue_current_mv">Selected MV</string>
     <string name="mp4_queue_unknown_title">MV %1$d</string>
     <string name="mp4_queue_cast">Cast: %1$d</string>
+    <string name="mp4_queue_no_audience">No audience</string>
     <string name="mp4_queue_pending">Waiting</string>
     <string name="mp4_queue_active">Exporting</string>
     <string name="mp4_queue_paused">Paused</string>

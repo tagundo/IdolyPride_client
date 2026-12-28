@@ -162,6 +162,7 @@ int main(int argc,char** argv){
         assert(pthread_attr_setstacksize(&attr,64*1024)==0);pthread_t worker;assert(pthread_create(&worker,&attr,add_on_small_stack,nullptr)==0);
         assert(pthread_attr_destroy(&attr)==0&&pthread_join(worker,nullptr)==0);accepted=small_stack_accepted;
     }else if(mode=="invalid_options")accepted=IDMP4QueueEnqueueV2(24,1,1,0,192000,0,0)==0;
+    else if(mode=="no_audience")accepted=IDMP4QueueEnqueueV3(60,1,2,0,192000,1920,1080,2)!=0&&IDMP4QueueEnqueueV3(60,1,2,0,192000,1920,1080,1)==0;
     else if(mode=="numeric")accepted=IDMP4QueueEnqueue(30,1,1,12340000,192000)==0;
     else accepted=IDMP4QueueEnqueueV2(60,1,2,0,192000,1920,1080)==0;
     const std::map<std::string,std::string> rejected={
@@ -189,6 +190,7 @@ int main(int argc,char** argv){
             &&saved->options.graphics.render_scale==1.5f&&saved->options.graphics.quality==30&&saved->options.graphics.target_fps==60
             &&saved->options.graphics.custom_graphics==1&&saved->options.graphics.max_buffer_pixel==3072
             &&saved->options.graphics.aa_mode==2&&saved->options.graphics.shadow_resolution==2048&&saved->options.graphics.expand_photography==1);
+        assert(saved->options.exclude_audience==(mode=="no_audience"?1U:0U));
         if(mode=="numeric")assert(saved->options.video_bitrate==12340000&&saved->options.output_width==0&&saved->options.output_height==0&&saved->options.fps_num==30);
         else assert(saved->options.video_bitrate==11200000&&saved->options.output_width==1920&&saved->options.output_height==1080&&saved->options.fps_num==60&&saved->options.codec==2);
         if(mode=="repeated"){
@@ -217,7 +219,7 @@ int main(int argc,char** argv){
     assert(session_core::queue_request.kind==session_core::QueueCommandKind::none);
     assert(original_calls==static_cast<unsigned>(calls)&&session_core::unity_ticks==ticks&&graph_steps==graphs&&actor_steps==actors
         &&loads==audio_loads&&data_calls==audio_reads&&opened==was_opened&&closed==was_closed&&time_value==old_time);
-    char status[16384]{};assert(IDMP4QueueStatus(status,sizeof(status))&&!std::strstr(status,"\"command_pending\":true"));
+    char status[16384]{};assert(IDMP4QueueStatus(status,sizeof(status))&&(std::strstr(status,"\"exclude_audience\":true")!=nullptr)==(mode=="no_audience")&&!std::strstr(status,"\"command_pending\":true"));
     std::printf("{\"queue\":%s,\"accepted\":%s,\"revision_reads\":%u,\"unity_ticks_advanced\":0,\"original_callbacks\":0}\n",status,accepted?"true":"false",revision_reads);
     close_test();
 }
@@ -279,7 +281,7 @@ def host_run(host_enqueue_binary,tmp_path,scenario):
     return json.loads(result.stdout)
 
 
-@pytest.mark.parametrize("scenario",["frozen","photo","numeric","repeated","same_configuration","small_stack","end_after_accept","paused_tick","surface_tick"])
+@pytest.mark.parametrize("scenario",["frozen","photo","no_audience","numeric","repeated","same_configuration","small_stack","end_after_accept","paused_tick","surface_tick"])
 def test_paused_host_add_commits_frozen_job_without_any_unity_callback(host_enqueue_binary,tmp_path,scenario):
     value = host_run(host_enqueue_binary,tmp_path,scenario)
     assert value["accepted"] is True

@@ -1955,8 +1955,24 @@ class ActualRun:
             # As every player has it. An export must start all the same: 2026.12.23.3 ended with
             # fresh_scene_admission_timeout because its own scene waited for a turn or a tap.
             return self.record("orientation_wait_enabled_before_export")
+        if getattr(self.args, "no_audience", False):
+            self.tick("playback_mute_audience")
         self.device.screenshot("orientation-wait-disabled")
         self.record("orientation_wait_disabled", {"control": "playback_wait_for_orientation", "qa_only": True})
+
+    def tick(self, name):
+        """Check one of the app's own check boxes on the page that is open."""
+        names = labels(name)
+        box = self.device.android_control(names, cls="android.widget.CheckBox", scrolls=40)
+        need(box is not None and box.get("enabled") == "true", name + "_unavailable")
+        if box.get("checked") != "true":
+            self.device.touch(box)
+
+        def checked():
+            current = self.device.android_control(names, cls="android.widget.CheckBox", scroll=False)
+            return current if current is not None and current.get("checked") == "true" else None
+        self.wait(checked, 30, name + "_not_checked")
+        self.record("option_checked", {"control": name, "qa_only": True})
 
     def set_render_scale(self, value):
         """Select the app's own custom "3D render scale" (Graphics tab) before Start.
@@ -2372,6 +2388,9 @@ class ActualRun:
         self.device.spinner("mp4_output_resolution", labels("mp4_custom"))
         self.device.number("mp4_width_pixels", self.args.width)
         self.device.number("mp4_height_pixels", self.args.height)
+        if getattr(self.args, "no_audience", False):
+            self.tick("mp4_no_audience")
+            self.device.screenshot("export-without-audience")
 
     def configure_and_start(self):
         self.disable_orientation_wait("true")
@@ -2943,6 +2962,8 @@ def main():
                              "over the old one. For finding faults, never the check of a release")
     parser.add_argument("--start-only", action="store_true", help="stop once the export has written its first 90 frames; they are kept without an index")
     parser.add_argument("--queue-first", action="store_true", help="add the MV to the list and run that, instead of the immediate export")
+    parser.add_argument("--no-audience", action="store_true",
+                        help="check the app's own options that mute the crowd while watching and leave it out of the MP4")
     parser.add_argument("--cancel-started", action="store_true", help="with --start-only: then cancel, and wait for the MV that was open before")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")

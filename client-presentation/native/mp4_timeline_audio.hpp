@@ -44,6 +44,12 @@ struct Layout {
 // (the crowd of a 360 LIVE is "Voice (1)" in hsm-018) keeps the AudioSource
 // that its timeline scene brings, and the original plays it there.
 inline constexpr const char* own_track = "Own";
+// The crowd of an MV: shouts and claps are clips of their own
+// (sud_se_live_cheers-mix-l, -clap-l, -l and the small-stage -s ones) on
+// another AudioSource than the song's.
+inline bool audience_clip(const char* name) {
+    return name && !::strncmp(name, "sud_se_live_cheers", 18);
+}
 struct TrackRef {
     void* director = nullptr;
     void* track = nullptr;
@@ -245,6 +251,93 @@ inline Scan scan(void* timeline, double duration, const Api& api, Layout layout 
     }
 }
 
+// The AudioSources that play nothing but the crowd in the MV that is open. One
+// that also plays another clip is left alone: muting it would take that too.
+// Unlike scan(), this decides nothing about an export, so the clocks between the
+// timelines do not matter here.
+constexpr size_t max_audience_sources = 4;
+struct AudienceSources {
+    void* values[max_audience_sources]{};
+    size_t count = 0;
+    // false: a track has no source or no clip yet, so this may not be all of it.
+    bool complete = true;
+    const char* error = "audience_scan_not_run";
+    bool ok() const { return error && !::strcmp(error, "none"); }
+};
+inline AudienceSources audience_sources(void* timeline, const Api& api,
+        void* (*get_binding)(void*, void*, Method*), size_t asset_clip, const Layout& layout = {}) {
+    AudienceSources result{};
+    const auto fail = [&result](const char* reason) { result.count = 0; result.error = reason; return result; };
+    if (!api.owned.is_type || !api.owned.alive || !api.owned.array_length || !api.owned.array_data
+        || !api.owned.director_get_asset || !api.owned.timeline_get_tracks || !api.track_get_clips
+        || !api.object_get_name || !api.string_utf8 || !get_binding)
+        return fail("audience_scan_api_unavailable");
+    const auto typed = [&api](void* value, const char* name) { return value && api.owned.is_type(value, name); };
+    void* others[max_audio_tracks]{};
+    size_t other_count = 0;
+    try {
+    const auto owned = idoly_mp4_timeline_camera::collect(timeline, api.owned, layout.owned);
+    if (!owned.ok()) return fail(owned.error);
+    for (size_t i = 0; i < owned.count; ++i) {
+        void* asset = api.owned.director_get_asset(owned.values[i], nullptr);
+        if (!asset) { if (i) continue; return fail("selected_master_timeline_not_loaded"); }
+        if (!typed(asset, "UnityEngine.Timeline.TimelineAsset") || !api.owned.alive(asset))
+            return fail("selected_owned_timeline_unsupported");
+        void* tracks = api.owned.timeline_get_tracks(asset, nullptr);
+        if (!typed(tracks, "UnityEngine.Timeline.TrackAsset[]")) return fail("selected_owned_track_array_invalid");
+        const size_t count = api.owned.array_length(tracks);
+        auto** values = static_cast<void**>(api.owned.array_data(tracks));
+        if (count > idoly_mp4_timeline_camera::max_tracks_per_director || (count && !values))
+            return fail("selected_owned_track_array_invalid");
+        for (size_t j = 0; j < count; ++j) {
+            if (!typed(values[j], "UnityEngine.Timeline.AudioTrack") || !api.owned.alive(values[j])) continue;
+            if (api.track_muted_hierarchy && api.track_muted_hierarchy(values[j], nullptr)) continue;
+            void* source = get_binding(owned.values[i], values[j], nullptr);
+            if (!typed(source, "UnityEngine.AudioSource") || !api.owned.alive(source)) { result.complete = false; continue; }
+            void* clips = api.track_get_clips(values[j], nullptr);
+            if (!typed(clips, "UnityEngine.Timeline.TimelineClip[]")) return fail("audio_clip_array_invalid");
+            const size_t clip_count = api.owned.array_length(clips);
+            auto** clip_values = static_cast<void**>(api.owned.array_data(clips));
+            if (clip_count && !clip_values) return fail("audio_clip_array_invalid");
+            bool audience = clip_count != 0;
+            for (size_t k = 0; k < clip_count && audience; ++k) {
+                void* playable = typed(clip_values[k], "UnityEngine.Timeline.TimelineClip")
+                    ? field<void*>(clip_values[k], layout.clip_asset) : nullptr;
+                void* audio = typed(playable, "UnityEngine.Timeline.AudioPlayableAsset")
+                    ? field<void*>(playable, asset_clip) : nullptr;
+                const bool loaded = typed(audio, "UnityEngine.AudioClip") && api.owned.alive(audio);
+                if (!loaded) result.complete = false;
+                char name[192]{};
+                const size_t length = loaded
+                    ? api.string_utf8(api.object_get_name(audio, nullptr), name, sizeof name) : 0;
+                audience = length && length < sizeof name && audience_clip(name);
+            }
+            if (audience) {
+                bool known = false;
+                for (size_t n = 0; n < result.count; ++n) known |= result.values[n] == source;
+                if (known) continue;
+                if (result.count == max_audience_sources) return fail("too_many_audience_sources");
+                result.values[result.count++] = source;
+            } else {
+                if (other_count == max_audio_tracks) return fail("too_many_audio_tracks");
+                others[other_count++] = source;
+            }
+        }
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < result.count; ++i) {
+        bool shared = false;
+        for (size_t n = 0; n < other_count; ++n) shared |= others[n] == result.values[i];
+        if (!shared) result.values[kept++] = result.values[i];
+    }
+    result.count = kept;
+    result.error = "none";
+    return result;
+    } catch (...) {
+        return fail("audience_scan_exception");
+    }
+}
+
 // BEGIN_MP4_FRESH_AUDIO_LISTENER
 // Original static AudioListener.volume only. This lease silences Unity's final
 // listener output; it neither reads DSP/voice memory nor changes AudioClip PCM.
@@ -276,6 +369,12 @@ inline constexpr ListenerProfile ios_listener_profile = {
     {0x77e07e0,{0xf4,0x4f,0xbe,0xa9,0xfd,0x7b,0x01,0xa9,0xfd,0x43,0x00,0x91,0xd3,0x89,0x01,0xb0},0xa782238,218714},
     {0x77e0820,{0xe9,0x23,0xbd,0x6d,0xf4,0x4f,0x01,0xa9,0xfd,0x7b,0x02,0xa9,0xfd,0x83,0x00,0x91},0xa782240,218715}
 };
+// Original AudioSource.set_mute(bool). The engine reads the flag again in every
+// AudioSource update, for the channels of a timeline too.
+inline constexpr ListenerBinding android_source_set_mute =
+    {0x8f31a64,{0xfe,0x57,0xbe,0xa9,0xf4,0x4f,0x01,0xa9,0x35,0x8a,0x00,0xb0,0xa2,0x72,0x42,0xf9},0xa0185d0,218250};
+inline constexpr ListenerBinding ios_source_set_mute =
+    {0x77e2870,{0xf6,0x57,0xbd,0xa9,0xf4,0x4f,0x01,0xa9,0xfd,0x7b,0x02,0xa9,0xfd,0x83,0x00,0x91},0xa7824d0,218797};
 struct SourcePcmProfile {
     ListenerBinding pitch, mute, loop, spatial_blend, pan_stereo, output_mixer, clip;
 };

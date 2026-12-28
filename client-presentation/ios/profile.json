@@ -6324,6 +6324,65 @@
       "registration_pointer_slot_rva": 175317544,
       "prefix16": "e923bc6df65701a9f44f02a9fd7b03a9",
       "native_abi": "bool(void*,const MethodInfo*)"
+    },
+    "mp4_inlined_camera_end": {
+      "name": "UnityEngine.Rendering.RenderPipeline.EndCameraRendering",
+      "module": "UnityEngine.CoreModule.dll",
+      "type_definition_index": 24450,
+      "metadata_method_index": 166752,
+      "token_row": 4840,
+      "rva": 126369840,
+      "return_type_index": 78027,
+      "parameters": [
+        {
+          "name": "context",
+          "metadata_type_index": 71423,
+          "type_name": "UnityEngine.Rendering.ScriptableRenderContext"
+        },
+        {
+          "name": "camera",
+          "metadata_type_index": 50645,
+          "type_name": "UnityEngine.Camera"
+        }
+      ],
+      "parameter_count": 2,
+      "method_flags": 148,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 175686080,
+      "prefix16": "f657bda9f44f01a9fd7b02a9fd830091",
+      "native_abi": "void(ScriptableRenderContext8,void*,const MethodInfo*)"
+    },
+    "mp4_inlined_panorama_open": {
+      "name": "Solis.Photography.Photography360LiveControlPresenter/<InitializeAsync>d__41.MoveNext",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 229,
+      "metadata_method_index": 1961,
+      "token_row": 1962,
+      "rva": 46149600,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 481,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 169973400,
+      "prefix16": "ff4302d1e923026dfc6f03a9fa6704a9",
+      "native_abi": "void(StateMachine*,const MethodInfo*)"
+    },
+    "mp4_inlined_live_end": {
+      "name": "Solis.OutGame.LivePlayerScreenPresenter/<EndAsync>d__13.MoveNext",
+      "module": "Assembly-CSharp.dll",
+      "type_definition_index": 7407,
+      "metadata_method_index": 36992,
+      "token_row": 36993,
+      "rva": 51324464,
+      "return_type_index": 78027,
+      "parameters": [],
+      "parameter_count": 0,
+      "method_flags": 481,
+      "return_type": "System.Void",
+      "registration_pointer_slot_rva": 170253648,
+      "prefix16": "ff8301d1fa6701a9f85f02a9f65703a9",
+      "native_abi": "void(StateMachine*,const MethodInfo*)"
     }
   },
   "hook_names": [
@@ -6537,7 +6596,10 @@
     "mp4_panorama_initialize",
     "mp4_panorama_player_initialize",
     "mp4_panorama_end",
-    "mp4_panorama_is_end"
+    "mp4_panorama_is_end",
+    "mp4_inlined_camera_end",
+    "mp4_inlined_panorama_open",
+    "mp4_inlined_live_end"
   ],
   "segments": {
     "__TEXT": {
@@ -6579,12 +6641,12 @@
   },
   "gateway_region": {
     "rva": 158892112,
-    "bytes": 6752,
+    "bytes": 6848,
     "original_zero": true
   },
   "slot_region": {
     "rva": 179886264,
-    "bytes": 1688,
+    "bytes": 1712,
     "zero_fill_after_all_sections": true
   },
   "field_offsets": {
@@ -7073,6 +7135,16 @@
       "dolly_places": 152,
       "dolly_rail": 160,
       "rail_offset": 104
+    },
+    "original_calls_forwarded_once": true,
+    "runtime_verified": false
+  },
+  "mp4_inlined": {
+    "schema": 1,
+    "scope": "Calls that the iOS compiler merged into their callers, for the MP4 export",
+    "field_offsets": {
+      "step_state": 0,
+      "step_owner": 24
     },
     "original_calls_forwarded_once": true,
     "runtime_verified": false

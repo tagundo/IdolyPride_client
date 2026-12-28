@@ -72,6 +72,21 @@ int main(int argc,char**argv){assert(argc>=3);const char*mode=argv[1];const char
         refused([](PhotoSelection&p){strcpy(p.panorama_asset,"../x");});refused([](PhotoSelection&p){p.source_kind=1;});
         printf("panorama\n");return 0;
     }
+    if(!strcmp(mode,"no_audience")){
+        // Only a list with such an export needs the newer version; the choice survives a restart.
+        const auto version=[&](){char file[4096];path(file,root,"queue-v1.bin");FILE*f=fopen(file,"rb");assert(f);uint8_t head[12];assert(fread(head,1,12,f)==12);fclose(f);return detail::get32(head+8);};
+        char plain[33],panorama[33],quiet[33];Options without=options();without.exclude_audience=1;
+        exact(q.enqueue(photo_selection(),options(),plain),Error::ok);assert(version()==3);
+        exact(q.enqueue(selection(),without,quiet),Error::ok);assert(version()==5);
+        exact(q.enqueue(panorama_selection(),without,panorama),Error::ok);assert(version()==5);
+        q.close();exact(q.open(root,profile),Error::ok);assert(q.count()==3);
+        assert(!q.find(plain)->options.exclude_audience&&q.find(quiet)->options.exclude_audience==1&&q.find(panorama)->options.exclude_audience==1);
+        assert(q.find(quiet)->options.width==1280&&q.find(panorama)->descriptor.photo.camera.type==2);
+        exact(q.cancel(quiet),Error::ok);exact(q.remove(quiet),Error::ok);assert(version()==5);
+        exact(q.cancel(panorama),Error::ok);exact(q.remove(panorama),Error::ok);assert(version()==3&&q.count()==1);
+        without.exclude_audience=2;exact(q.enqueue(selection(),without,quiet),Error::invalid_options);
+        printf("no_audience\n");return 0;
+    }
     if(!strcmp(mode,"photo_same_idol")){
         // One idol in both places, in one outfit: only the place and the track differ.
         Descriptor d=photo_selection();d.actors[1]=d.actors[0];d.actors[1].actor_index=1;d.actors[1].track_index=1;d.photo.actors[1]=d.photo.actors[0];char id[33];
@@ -199,7 +214,7 @@ def private(tmp_path):
     return folder
 
 
-@pytest.mark.parametrize("mode", ["basic", "limits", "snapshot", "maximum", "maximum_photo", "photo_roundtrip", "photo_same_idol", "panorama", "photo_limits", "pending_cancel", "random_failure", "replace", "transition_failure", "durability_failure", "inplace", "first_race", "single_owner"])
+@pytest.mark.parametrize("mode", ["basic", "limits", "snapshot", "maximum", "maximum_photo", "photo_roundtrip", "photo_same_idol", "panorama", "no_audience", "photo_limits", "pending_cancel", "random_failure", "replace", "transition_failure", "durability_failure", "inplace", "first_race", "single_owner"])
 def test_queue_executes_transactional_order_and_failures(queue_runner, private, mode):
     assert queue_runner(mode, private) == mode
     assert private.stat().st_mode & 0o777 == 0o700

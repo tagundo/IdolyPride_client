@@ -123,6 +123,9 @@ bool accept_playback_configuration(int schema,int64_t revision,bool wait) {
     const bool accepted=playback_settings.accept(schema,revision,wait);
     pthread_mutex_unlock(&playback_mutex);return accepted;
 }
+// Read by poll_audience() below: the viewer wants no crowd in the MV on screen.
+std::atomic<bool> audience_unwanted{false};
+bool playback_mute_audience() { return audience_unwanted.load(std::memory_order_acquire); }
 bool playback_wait_for_orientation() {
     pthread_mutex_lock(&playback_mutex);
     const bool wait=playback_settings.wait();
@@ -854,6 +857,14 @@ void poll_photo_pictures() {
     pace.done(!known && *response);
 }
 // END_PHOTO_PICTURE_HOOKS
+
+// Every round of the polling thread. A missing or unknown answer keeps the last choice.
+void poll_audience() {
+    char reply[65],response[4161];*reply=0;*response=0;
+    if (!exchange_http("GET","/client/mv-audience",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1)) return;
+    if (!std::strcmp(reply,"{\"muted\":true}")) audience_unwanted.store(true,std::memory_order_release);
+    else if (!std::strcmp(reply,"{\"muted\":false}")) audience_unwanted.store(false,std::memory_order_release);
+}
 
 // BEGIN_OCTO_REFRESH
 octo_refresh::Refresh list_refresh;
@@ -34159,6 +34170,19 @@ bool mp4_prepare_runtime() {
 #endif
     mp4_api.automatic_playback=idoly_mp4_playback::with_original_calls(
         mp4_api.automatic_playback,image_base,playback);
+#ifdef IDOLY_DARWIN_BRIDGE
+    const auto& set_mute=idoly_mp4_timeline_audio::ios_source_set_mute;
+#else
+    const auto& set_mute=idoly_mp4_timeline_audio::android_source_set_mute;
+#endif
+    mp4game::Binding mute_pin{};mute_pin.rva=set_mute.rva;std::memcpy(mute_pin.prefix,set_mute.prefix,16);
+    const auto mute_slot=image_base+set_mute.registration_pointer_slot;
+    // Optional: without it an MV sounds as the game made it, and exports are the same.
+    if(mp4_prefix(mute_pin)&&mp4_mapped(mute_slot,sizeof(uintptr_t),false)
+        &&read<uintptr_t>(reinterpret_cast<void*>(mute_slot),0)==image_base+set_mute.rva){
+        mp4_api.audio_source_set_mute=reinterpret_cast<decltype(mp4_api.audio_source_set_mute)>(image_base+set_mute.rva);
+        idoly_mp4_runtime::audience_muted_by_viewer=playback_mute_audience;
+    }
     // A new client must never select the former manual-seek exporter while
     // any native scene/dependent closure remains unverified.
     idoly_mp4_runtime::require_native_scene_pipeline();
@@ -34311,7 +34335,7 @@ Mp4UniTask mp4_player_initialize_hook(void* self,void* param,bool auto_setup,Mp4
 }
 using Mp4PresenterEnd=Mp4UniTask(*)(void*,Mp4CancellationToken,Method*);
 Mp4PresenterEnd mp4_presenter_end_original=nullptr;
-Mp4UniTask mp4_presenter_end_hook(void* self,Mp4CancellationToken token,Method* method){
+void mp4_presenter_ending(void* self) noexcept {
     mp4_lifecycle_observe_noexcept(self,[&]{
     if(game_call()&&mp4_actor_host.epoch&&(self==mp4_actor_host.player||self==mp4_actor_host.presenter))
         mp4_scene_restore_globals_before_source_change(nullptr);
@@ -34319,6 +34343,9 @@ Mp4UniTask mp4_presenter_end_hook(void* self,Mp4CancellationToken token,Method* 
     if(ready.load(std::memory_order_acquire)&&game_call(true))
         idoly_mp4_runtime::observe_presenter_ended(self);
     });
+}
+Mp4UniTask mp4_presenter_end_hook(void* self,Mp4CancellationToken token,Method* method){
+    mp4_presenter_ending(self);
     Mp4LifecycleOriginalDepth original_depth;
     return mp4_presenter_end_original(self,token,method);
 }
@@ -54487,6 +54514,46 @@ void mp4_end_camera_hook(Mp4RenderContext context,void *camera,Method *method) {
         idoly_mp4_runtime::camera_did_render(camera);
 }
 
+#ifdef IDOLY_DARWIN_BRIDGE
+// BEGIN_MP4_INLINED_HOOKS
+// The compiler of the iOS client merged three functions that are observed above
+// into their callers. Their entries are never reached there: no camera ever
+// "ended", so the first picture of every export was waited for in vain
+// (fresh_prewarm_render_timeout), and a 360 LIVE opened unnoticed. These follow
+// what the callers do call. tools/audit_ios_mp4_inlined.py proves both.
+Mp4EndCamera mp4_inlined_camera_end_original;
+void mp4_inlined_camera_end_hook(Mp4RenderContext context,void *camera,Method *method) {
+    mp4_inlined_camera_end_original(context,camera,method);
+    if(ready.load(std::memory_order_acquire)&&game_call()&&mp4_api_installed)
+        idoly_mp4_runtime::camera_did_render(camera);
+}
+// A step of an async method gets its state by address: which step comes next
+// (-1 before the first) and the object that the method belongs to.
+struct Mp4AsyncStep { int32_t state; uint8_t builder[20]; void *owner; };
+static_assert(__builtin_offsetof(Mp4AsyncStep,owner)==24,"Original async step layout differs");
+void *mp4_first_step_owner(const void *step) {
+    Mp4AsyncStep value{};if(!step)return nullptr;
+    std::memcpy(&value,step,sizeof value);return value.state==-1?value.owner:nullptr;
+}
+VoidMethod mp4_inlined_panorama_open_original,mp4_inlined_live_end_original;
+// Only the first step runs inside the call that is observed on Android.
+void mp4_inlined_panorama_open_hook(void *step,Method *method) {
+    void *self=mp4_first_step_owner(step);
+    if(!self){mp4_inlined_panorama_open_original(step,method);return;}
+    mp4_photography_root_initializing(self,idoly_mp4_panorama::control_type);
+    Mp4LifecycleOriginalDepth original_depth;
+    mp4_inlined_panorama_open_original(step,method);
+}
+void mp4_inlined_live_end_hook(void *step,Method *method) {
+    void *self=mp4_first_step_owner(step);
+    if(!self){mp4_inlined_live_end_original(step,method);return;}
+    mp4_presenter_ending(self);
+    Mp4LifecycleOriginalDepth original_depth;
+    mp4_inlined_live_end_original(step,method);
+}
+// END_MP4_INLINED_HOOKS
+#endif
+
 // BEGIN_MP4_OWNED_CLOCK_HOOKS
 using Mp4GraphMode=void(*)(mp4game::PlayableGraph*,int32_t,Method*);
 Mp4GraphMode mp4_graph_mode_original;
@@ -55835,10 +55902,10 @@ bool install_optional(Hook *hooks,size_t count) {
     for (size_t i=0;!installed && i<count;++i) if (hooks[i].stub) shadowhook_unhook(hooks[i].stub);
     return installed;
 }
-// The packaged Java poller predates call subtitles and photo pictures, so this
-// library asks for both. The argument tells whether the subtitle hooks work.
+// The packaged Java poller predates call subtitles, photo pictures and the
+// choice about the crowd, so this library asks for them. The argument tells whether the subtitle hooks work.
 void *phone_poll(void *subtitles) {
-    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_same_idol_pick();announce_guest_tiles();poll_mod_revision();pause_ms(2000); }
+    for (;;) { if (subtitles) poll_phone_subtitles();poll_photo_pictures();poll_audience();poll_same_idol_pick();announce_guest_tiles();poll_mod_revision();pause_ms(2000); }
 }
 // Offline source observers may remain uncertified while ordinary graphics and
 // readonly MV selection still use their independently verified original API.
@@ -58913,8 +58980,11 @@ const char*mp4_fresh_audio_source_error(void*,void*source,float*mixer_gain){
  idoly_mp4_timeline_audio::SourcePcmApi api{};api.context=&context;
  api.current=[](void*c,void*s){auto&v=*static_cast<Context*>(c);return v.source==s&&game_call()&&mp4_type_is(s,"UnityEngine.AudioSource")&&mp4_alive(s);};
 #define MP4_FRESH_PCM(field,type) api.field=[](void*c,void*s){auto&v=*static_cast<Context*>(c);return reinterpret_cast<type(*)(void*,Method*)>(image_base+v.profile->field.rva)(s,nullptr);}
- MP4_FRESH_PCM(pitch,float);MP4_FRESH_PCM(mute,bool);MP4_FRESH_PCM(loop,bool);MP4_FRESH_PCM(spatial_blend,float);MP4_FRESH_PCM(pan_stereo,float);MP4_FRESH_PCM(output_mixer,void*);MP4_FRESH_PCM(clip,void*);
+ MP4_FRESH_PCM(pitch,float);MP4_FRESH_PCM(loop,bool);MP4_FRESH_PCM(spatial_blend,float);MP4_FRESH_PCM(pan_stereo,float);MP4_FRESH_PCM(output_mixer,void*);MP4_FRESH_PCM(clip,void*);
 #undef MP4_FRESH_PCM
+ // The crowd may be silent because its viewer asked for that. An export opens the MV again and mixes it by its own choice.
+ api.mute=[](void*c,void*s){auto&v=*static_cast<Context*>(c);
+  return reinterpret_cast<bool(*)(void*,Method*)>(image_base+v.profile->mute.rva)(s,nullptr)&&!idoly_mp4_runtime::game.audience_muted(s);};
  api.enabled=[](void*,void*s){return mp4_api.active_enabled(s,nullptr);};
  api.mixer_gain=mp4_fresh_mixer_gain;
  const char*error=idoly_mp4_timeline_audio::source_pcm_error(api,source,mixer_gain);

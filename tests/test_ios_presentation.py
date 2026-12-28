@@ -172,9 +172,9 @@ def test_original_cache_conditional_gateway_executes_both_paths(item_pointer):
 def test_canonical_ios_plan_binds_formal_header_and_zero_fill_slots():
     plan, profile = p.make_plan(), p.load_profile()
     header = p.render_header(plan)
-    assert hashlib.sha256(header).hexdigest() == "d381257df7047ea6365303aae629e402b7eb3f49bed77a7f4d6d0ef816f5768d"
+    assert hashlib.sha256(header).hexdigest() == "212032439cf2167fdcadf596fb82a09b5e522e9f1e1492561c3adaf4dfa524c8"
     assert header == (p.PROFILE.parent / "ios_profile.hpp").read_bytes()
-    assert len(profile["aliases"]) == 311 and len(plan["entries"]) == 211
+    assert len(profile["aliases"]) == 314 and len(plan["entries"]) == 214
     data = profile["segments"]["__DATA"]
     for name, entry in plan["entries"].items():
         assert entry["slot"] >= max(data["section_end"], data["rva"] + data["filesize"])
@@ -234,14 +234,29 @@ PANORAMA_APPENDED = ('panorama_open', 'panorama_click', 'panorama_reset', 'panor
                   'panorama_figure', 'panorama_row', 'panorama_change', 'panorama_actor')
 ACTOR_APPENDED = ('mp4_actor_solis_late',)
 PANORAMA_MP4_APPENDED = ('mp4_panorama_initialize', 'mp4_panorama_player_initialize', 'mp4_panorama_end', 'mp4_panorama_is_end')
+INLINED_APPENDED = ('mp4_inlined_camera_end', 'mp4_inlined_panorama_open', 'mp4_inlined_live_end')
 PHOTO_LABEL_APPENDED = ('label_layout', 'photo_upload', 'photo_download_url', 'resource_can_reach')
 PHONE_APPENDED = ('phone_talk_step', 'phone_view_frame', 'phone_view_finish')
+
+
+def before_inlined(profile):
+    """The exact profile before the export followed the calls that the iOS compiler merged; no earlier gateway moved."""
+    import json
+    old = copy.deepcopy(profile)
+    assert tuple(old['hook_names'][-3:]) == INLINED_APPENDED
+    del old['hook_names'][-3:], old['mp4_inlined']
+    for name in INLINED_APPENDED:
+        del old['aliases'][name]
+    old['gateway_region']['bytes'] -= 3 * 32
+    old['slot_region']['bytes'] -= 3 * 8
+    assert hashlib.sha256((json.dumps(old, indent=2) + '\n').encode()).hexdigest() == '224c0b8e90393b1d74b0df9dfdc499063718d94941792ad86ffbd56e56ce3c27'
+    return old
 
 
 def before_panorama_mp4(profile):
     """The exact profile before a 360 LIVE could be exported; no earlier gateway moved."""
     import json
-    old = copy.deepcopy(profile)
+    old = before_inlined(profile)
     assert tuple(old['hook_names'][-4:]) == PANORAMA_MP4_APPENDED
     del old['hook_names'][-4:], old['mp4_panorama']
     old['aliases'] = {name: row for name, row in old['aliases'].items() if not name.startswith('mp4_panorama_')}
@@ -338,7 +353,7 @@ def before_phone_subtitles(profile):
 
 
 def header_before_phone_subtitles(plan):
-    header = re.sub(r'^(inline constexpr Entry (?:same_idol|guest|panorama|mp4_panorama|mp4_actor_solis)_\w+\{[^\n]+\};|    (?:same_idol|guest|panorama|mp4_panorama|mp4_actor_solis)_\w+,)\n', '', p.render_header(plan).decode(), flags=re.M)
+    header = re.sub(r'^(inline constexpr Entry (?:same_idol|guest|panorama|mp4_panorama|mp4_inlined|mp4_actor_solis)_\w+\{[^\n]+\};|    (?:same_idol|guest|panorama|mp4_panorama|mp4_inlined|mp4_actor_solis)_\w+,)\n', '', p.render_header(plan).decode(), flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '7398028a076caa11361459fcbf6b2bc76e5cca2d65c5020cb3f92dfa725ed3cf'
     header = re.sub(r'^(inline constexpr Entry (?:label|photo|resource)_\w+\{[^\n]+\};|    (?:label|photo|resource)_\w+,)\n', '', header, flags=re.M)
     assert hashlib.sha256(header.encode()).hexdigest() == '9c313547cb32a464e8762d897c77508f767c949feb222ea88e24026ab40802a5'
@@ -354,7 +369,7 @@ def test_the_original_binary_audit_knows_the_current_profile(monkeypatch):
     profile, plan = p.load_profile(), p.make_plan()
     before = copy.deepcopy(profile)
     assert audit.audit_profile(profile, plan) == [
-        *PANORAMA_MP4_APPENDED, *PANORAMA_APPENDED, *ACTOR_APPENDED, *GUEST_APPENDED, *SAME_IDOL_APPENDED, *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
+        *INLINED_APPENDED, *PANORAMA_MP4_APPENDED, *PANORAMA_APPENDED, *ACTOR_APPENDED, *GUEST_APPENDED, *SAME_IDOL_APPENDED, *PHOTO_LABEL_APPENDED, *PHONE_APPENDED, 'mp4_director_play', 'mp4_reset_actor_model', 'mp4_timeline_play', 'mp4_video_behaviour_play']
     assert profile == before
     for change in (lambda: profile['hook_names'].append('phone_later'),
                    lambda: profile['aliases']['mp4_director_play'].update(rva=4)):
@@ -601,8 +616,8 @@ def test_costume_sort_uses_original_typed_method_and_appends_one_static_gateway(
     hook = plan["entries"]["costume_sorted"]
     assert hook["gateway"] == profile["gateway_region"]["rva"] + 31 * 32
     assert hook["slot"] == profile["slot_region"]["rva"] + 31 * 8
-    assert profile["gateway_region"]["bytes"] == 211 * 32
-    assert profile["slot_region"]["bytes"] == 211 * 8
+    assert profile["gateway_region"]["bytes"] == 214 * 32
+    assert profile["slot_region"]["bytes"] == 214 * 8
     assert profile["media_costume_sort"]["same_character_predicate"] is True
     assert profile["media_costume_sort"]["account_data_or_acquisition_timestamps_changed"] is False
     installer = (p.PROFILE.parent / "static_install.hpp").read_text()
@@ -648,8 +663,8 @@ def test_prepare_preserves_existing_output_and_dangling_links(tmp_path):
 
 def test_gateway_and_slot_declared_extents_cover_every_hook(monkeypatch):
     original = p.load_profile()
-    assert original["gateway_region"]["bytes"] == 211 * 32
-    assert original["slot_region"]["bytes"] == 211 * 8
+    assert original["gateway_region"]["bytes"] == 214 * 32
+    assert original["slot_region"]["bytes"] == 214 * 8
     for region, length in (("gateway_region", 32 * 32), ("slot_region", 32 * 8)):
         changed = copy.deepcopy(original)
         changed[region]["bytes"] = length
@@ -1083,7 +1098,7 @@ def test_photo_and_label_gateways_follow_and_leave_every_earlier_one_alone():
 def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
     import json
     plan = p.make_plan()
-    assert tuple(plan['hook_names'][182:]) == SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED + PANORAMA_APPENDED + PANORAMA_MP4_APPENDED
+    assert tuple(plan['hook_names'][182:]) == SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED + PANORAMA_APPENDED + PANORAMA_MP4_APPENDED + INLINED_APPENDED
     earlier = [(name, plan['entries'][name]) for name in plan['hook_names'][:182]]
     assert hashlib.sha256(json.dumps(earlier).encode()).hexdigest() == '04443857bea074116d68b91b0948aabcd86b62b62297ae194455f01a198ef80d'
     first = p.load_profile()['gateway_region']['rva']
@@ -1095,7 +1110,7 @@ def test_same_idol_gateways_follow_and_leave_every_earlier_one_alone():
 @pytest.mark.parametrize('installed', [True, False])
 @pytest.mark.parametrize('name', PHOTO_LABEL_APPENDED + SAME_IDOL_APPENDED + GUEST_APPENDED + ACTOR_APPENDED + PANORAMA_APPENDED
                          # The end of a 360 LIVE first loads its player, like that of the ordinary MV.
-                         + PANORAMA_MP4_APPENDED[:2] + PANORAMA_MP4_APPENDED[3:])
+                         + PANORAMA_MP4_APPENDED[:2] + PANORAMA_MP4_APPENDED[3:] + INLINED_APPENDED)
 def test_optional_gateways_keep_every_argument_and_the_result_address(name, installed):
     """Execute the packaged branch to the hook, and the original's own start while the slot is empty."""
     unicorn = pytest.importorskip('unicorn')
@@ -1138,5 +1153,6 @@ def test_optional_gateways_keep_every_argument_and_the_result_address(name, inst
               'panorama_open': 0x20, 'panorama_click': 0x60, 'panorama_reset': 0x90, 'panorama_reset_all': 0xa0, 'panorama_figure': 0xb0,
               'panorama_row': 0x40, 'panorama_change': 0x10, 'panorama_actor': 0x30,
               'mp4_panorama_initialize': 0x90, 'mp4_panorama_player_initialize': 0xa0,
-              'mp4_panorama_is_end': 0x40}
+              'mp4_panorama_is_end': 0x40,
+              'mp4_inlined_camera_end': 0x30, 'mp4_inlined_panorama_open': 0x90, 'mp4_inlined_live_end': 0x60}
     assert machine.reg_read(r.UC_ARM64_REG_SP) == stack + 4096 - (0 if installed else frames[name])

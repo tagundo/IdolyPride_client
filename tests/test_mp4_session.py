@@ -152,7 +152,7 @@ void connect_scene(){
     write(playable,0x28,ptr(properties));write(clip,0x18,.1);write(clip,0x20,.2);
     write(clip,0x30,scenario=="overlap"?.5:.6);write(clip,0x38,1.0);write(clip,0x58,-1.0);write(clip,0x60,-1.0);
     selected_tracks={ptr(track),ptr(camera_track)};scheduled_clips[ptr(track)]={ptr(clip)};
-    if(scenario=="overlap"){
+    if(scenario=="overlap"||scenario=="no_audience"||scenario=="audience"){
         auto* voice_track=make("UnityEngine.Timeline.AudioTrack","Voice");
         auto* voice_clip=make("UnityEngine.Timeline.TimelineClip");
         auto* voice_playable=make("UnityEngine.Timeline.AudioPlayableAsset");
@@ -160,7 +160,7 @@ void connect_scene(){
         auto* voice_properties=make("UnityEngine.Timeline.AudioClipProperties");
         write(voice_mixer,0x10,1.f);write(voice_properties,0x10,1.f);
         write(voice_track,0xa0,ptr(voice_mixer));write(voice_clip,0x28,ptr(voice_playable));
-        write(voice_playable,0x18,ptr(source_clip));write(voice_playable,0x28,ptr(voice_properties));
+        write(voice_playable,0x18,ptr(scenario=="overlap"?source_clip:make("UnityEngine.AudioClip","sud_se_live_cheers-mix-l")));write(voice_playable,0x28,ptr(voice_properties));
         write(voice_clip,0x18,.1);write(voice_clip,0x20,0.0);write(voice_clip,0x30,.5);
         write(voice_clip,0x38,1.0);write(voice_clip,0x58,-1.0);write(voice_clip,0x60,-1.0);
         selected_tracks.push_back(ptr(voice_track));scheduled_clips[ptr(voice_track)]={ptr(voice_clip)};
@@ -266,11 +266,15 @@ int main(int argc,char** argv){
         selected.output_geometry=session_output_geometry;selected.output_projection=session_output_projection;
     }
     session_core::install_game_api(selected,Layout{});session_core::observe_presenter(ptr(presenter));session_core::observe_camera_controller(ptr(camera_controller));
-    session_core::on_unity_tick();
+    // What the viewer wants to hear is asked on idle ticks only: the scene of an export is not touched.
+    static unsigned viewer_asked=0;session_core::audience_muted_by_viewer=[]{++viewer_asked;assert(!session_core::export_owns_scene());return true;};
+    session_core::on_unity_tick();assert(viewer_asked==1);
     bool configured=session_core::configure(directory,epoch,argv[3],output_root.c_str(),platform);
     if(!configured){std::printf("{\"configured\":false}\n");return 0;}
     if(scenario=="custom_output"||scenario=="custom_render"||scenario=="custom_render_failed"||scenario=="custom_projection_failed"||scenario=="projection_lost_after_render")assert(IDMP4SessionStartV2(fps,1,1,0,192000,32,16)==0);
     else if(scenario=="odd_source_output")assert(IDMP4SessionStartV2(fps,1,1,0,192000,0,0)==0);
+    else if(scenario=="no_audience"||scenario=="audience")assert(IDMP4SessionStartV3(fps,1,1,16000000,192000,0,0,2)!=0
+        &&IDMP4SessionStartV3(fps,1,1,16000000,192000,0,0,scenario=="no_audience")==0);
     else if(scenario=="custom_bitrate")assert(IDMP4SessionStartV2(fps,1,1,12340000,192000,0,0)==0);
     else assert(session_core::start({static_cast<uint32_t>(fps),1,1,16000000,192000}));
     if(scenario=="source_lost_before_begin"){
@@ -490,6 +494,24 @@ def test_custom_output_fails_without_genuine_render_and_projection_and_restores_
     assert observed["session"]["error_code"]==error
     assert observed["session"]["frames"]==0
     assert not list(Path(observed["configuration"]["export_directory"]).glob("*.mp4"))
+
+
+def test_an_export_without_the_crowd_asks_only_for_the_song_and_mixes_only_that(run_session):
+    observed=run_session("no_audience")
+    assert observed["session"]["phase"]=="completed" and observed["session"]["error_code"]=="none"
+    assert observed["loads"]==observed["unloads"]==1 and len(observed["calls"])==1
+    exports=Path(observed["configuration"]["export_directory"])
+    samples=list(struct.iter_unpack("<ff",(exports/"observed.pcm").read_bytes()))
+    # The song's own clip, from 0.1 s for 0.6 s at half volume, exactly as when it is alone.
+    for index,(left,right) in enumerate(samples):
+        expected=.5*(index-4800+9600)*.00001 if 4800<=index<33600 else 0
+        assert left==pytest.approx(expected,abs=1e-6) and right==pytest.approx(-.5*expected,abs=1e-6)
+
+
+def test_the_crowd_stays_in_an_export_that_did_not_leave_it_out(run_session):
+    # Its clip is requested, which this store of one song cannot answer.
+    observed=run_session("audience")
+    assert observed["session"]["phase"]=="failed" and observed["broker"].status()["received_requests"]==2
 
 
 def test_overlapping_tracks_accumulate_before_one_final_clamp(run_session):
