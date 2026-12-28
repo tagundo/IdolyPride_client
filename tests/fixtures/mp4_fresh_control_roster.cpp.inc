@@ -128,10 +128,10 @@ int main(int argc,char**argv){assert(argc==2);configure();const std::string mode
   const int original=mode=="dsp"?0:1;
   assert(r->nodes[0].graph_mode==original&&!r->nodes[0].controlled&&r->nodes[0].desired_mode==1);
   static_cast<Object*>(a->graph)->mode=3;assert(mp4_fresh_control_roster_current(*r));assert(r->nodes[0].graph_mode==original);
-  if(expected==2)assert(r->nodes[1].controlled&&r->nodes[1].director_mode==(mode=="dsp"?0:(mode.rfind("path_",0)==0?3:1))&&r->nodes[1].desired_mode==3);
-  if(mode=="dsp"){a->mode=1;static_cast<Object*>(a->graph)->mode=1;assert(mp4_fresh_control_roster_current(*r));b->mode=3;static_cast<Object*>(b->graph)->mode=3;assert(mp4_fresh_control_roster_current(*r));r->converted=true;assert(mp4_fresh_control_roster_current(*r));b->mode=0;assert(!mp4_fresh_control_roster_current(*r));}
-  if(mode=="unreturned_conversion"){r->converted=true;assert(!mp4_fresh_control_roster_current(*r));}
-  if(mode=="born"){assert(r->nodes[1].graph_mode==-1);auto*g=make("graph");g->mode=3;b->graph=g;assert(mp4_fresh_control_roster_current(*r));}
+  if(expected==2)assert(r->nodes[1].controlled&&r->nodes[1].director_mode==(mode=="dsp"?0:(mode.rfind("path_",0)==0?3:1))&&r->nodes[1].desired_mode==(mode.rfind("path_",0)==0?3:1));
+  if(mode=="dsp"){a->mode=1;static_cast<Object*>(a->graph)->mode=1;assert(mp4_fresh_control_roster_current(*r));b->mode=1;static_cast<Object*>(b->graph)->mode=1;assert(mp4_fresh_control_roster_current(*r));r->converted=true;assert(mp4_fresh_control_roster_current(*r));b->mode=0;assert(!mp4_fresh_control_roster_current(*r));}
+  if(mode=="unreturned_conversion"){b->mode=0;r->converted=true;assert(!mp4_fresh_control_roster_current(*r));}
+  if(mode=="born"){assert(r->nodes[1].graph_mode==-1);auto*g=make("graph");g->mode=3;b->graph=g;assert(mp4_fresh_control_roster_current(*r));r->converted=true;g->mode=0;assert(mp4_fresh_control_roster_current(*r)&&g->mode==1);}
   if(mode=="changed_components"){auto*other=director(asset(),1,3);source->values={other};assert(!mp4_fresh_control_roster_current(*r));}
   if(mode=="changed_reference"){mp4game::PropertyName4 name{};assert(mp4_actor_field(c,24,name));references[name.id]={true,nullptr};assert(!mp4_fresh_control_roster_current(*r));}
   if(mode=="retired_reborn"){static_cast<Object*>(b->graph)->alive=false;assert(mp4_fresh_control_roster_current(*r));auto*g=make("graph");g->mode=3;b->graph=g;assert(mp4_fresh_control_roster_current(*r));}
