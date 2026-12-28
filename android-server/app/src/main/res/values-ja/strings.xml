@@ -202,8 +202,8 @@
     <string name="rendering_launch_conflict">既存のUnity起動引数とレンダリング実験は併用できません。実験を無効にして開き直してください。</string>
     <string name="playback_wait_for_orientation">MVの開始・終了時に画面回転を待つ</string>
     <string name="playback_wait_notice">有効にするとMVの開始・終了時に画面の回転を待ちます。初期設定は有効で、次回のMV開始・終了から適用します。</string>
-    <string name="playback_mute_audience_notice">観客の歓声と拍手だけを消し、曲はそのままです。再生中のMVにもすぐ反映されます。MP4はMVの書き出しの設定に従います。</string>
     <string name="playback_mute_audience">MVを見るときに観客の音を消す</string>
+    <string name="playback_mute_audience_notice">観客の歓声と拍手だけを消し、曲はそのままです。再生中のMVにもすぐ反映されます。MP4はMVの書き出しの設定に従います。</string>
     <string name="playback_waiting">再生設定 · サーバーとゲームの応答待ち</string>
     <string name="playback_saved_waiting">再生設定を保存済み · クライアントの受信確認待ち</string>
     <string name="playback_client_waiting">再生設定に対応したクライアントの応答待ち · 対応クライアントへの更新が必要です。</string>
