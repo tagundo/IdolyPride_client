@@ -202,6 +202,7 @@ static void IDMP4Save(UIViewController *presenter, NSString *jobID,NSString *exp
 - (void)tick;
 - (void)buttonPressed;
 - (void)pausePressed;
+- (void)close;
 @end
 static IDMP4Progress *IDMP4ActiveProgress;
 @implementation IDMP4Progress
@@ -338,7 +339,10 @@ static IDMP4Progress *IDMP4ActiveProgress;
             [owner.button setTitle:owner.terminal ? IDMP4Text(@"닫기",@"閉じる",@"Close") : IDMP4Text(@"숨기기",@"非表示",@"Hide") forState:UIControlStateNormal];
         }
         owner.progress.progress = total ? (float)MIN(1.0,(double)frames/(double)total) : 0;
-        owner.pauseButton.hidden = owner.terminal;
+        // A finished single MV keeps Save on the other button, so this one leaves
+        // the view: it covers the whole window, and a Mac has no other way out.
+        BOOL saveable = completed && !owner.queueMode;
+        owner.pauseButton.hidden = owner.terminal && !saveable;
         owner.pauseButton.enabled = !owner.pausePending && (owner.paused || [phase isEqual:@"preparing_audio"] || [phase isEqual:@"rendering"] || (owner.queueMode && [phase isEqual:@"queued"]));
         [owner.pauseButton setTitle:owner.paused ? IDMP4Text(@"계속",@"再開",@"Resume")
             : IDMP4Text(@"일시 정지",@"一時停止",@"Pause") forState:UIControlStateNormal];
@@ -346,14 +350,20 @@ static IDMP4Progress *IDMP4ActiveProgress;
             IDMP4EndFinalizationTask();
             [owner.timer invalidate]; owner.timer = nil;
             owner.button.enabled = YES;
-            [owner.button setTitle:completed && !owner.queueMode ? IDMP4Text(@"저장·공유",@"保存・共有",@"Save / Share") : IDMP4Text(@"닫기",@"閉じる",@"Close") forState:UIControlStateNormal];
+            owner.pauseButton.enabled = saveable;
+            [owner.pauseButton setTitle:IDMP4Text(@"닫기",@"閉じる",@"Close") forState:UIControlStateNormal];
+            [owner.button setTitle:saveable ? IDMP4Text(@"저장·공유",@"保存・共有",@"Save / Share") : IDMP4Text(@"닫기",@"閉じる",@"Close") forState:UIControlStateNormal];
             NSString *errorCode = owner.queueMode ? result[@"error_code"] : status[@"error_code"];
             if (failed && [errorCode isKindOfClass:NSString.class]) owner.label.text = [text stringByAppendingFormat:@"\n%@",errorCode];
         }
     });
 }
+- (void)close {
+    [_timer invalidate]; _timer = nil; [_panel removeFromSuperview]; IDMP4ActiveProgress = nil;
+}
 - (void)pausePressed {
-    if (_terminal || _pausePending) return;
+    if (_terminal) { [self close]; return; }
+    if (_pausePending) return;
     _pausePending = YES; _pauseButton.enabled = NO;
     NSString *action = _queueMode ? (_paused ? @"mp4_queue_resume" : @"mp4_queue_pause") : (_paused ? @"mp4_resume" : @"mp4_pause");
     NSString *request = IDMP4Encode(@{@"id":@1,@"action":action});
@@ -367,12 +377,12 @@ static IDMP4Progress *IDMP4ActiveProgress;
     if (_queueMode) {
         // Hiding this progress view does not cancel pending jobs. Per-job
         // cancellation and saved outputs remain in the server queue panel.
-        [_timer invalidate]; _timer = nil; [_panel removeFromSuperview]; IDMP4ActiveProgress = nil;
+        [self close];
     } else if (_completed) {
         UIViewController *presenter = IDMP4TopPresenter(_gameWindow.rootViewController);
         if (presenter) IDMP4Save(presenter, nil, _completedExportID, ^(BOOL presented,NSString *error) { (void)presented;(void)error; });
     } else if (_terminal) {
-        [_panel removeFromSuperview]; IDMP4ActiveProgress = nil;
+        [self close];
     } else {
         IdolyEmbeddedServerMP4Command(@"{\"id\":1,\"action\":\"mp4_cancel\"}", ^(NSString *reply) { (void)reply; });
         _button.enabled = NO;
