@@ -56569,7 +56569,7 @@ void mp4_render_hold_manual(VoidMethod original,void*camera,Method*method){
 struct Mp4FreshControlRoster {
  struct Node {void*director=nullptr,*asset=nullptr;uintptr_t native=0;int32_t instance=0;
   mp4game::PlayableGraph graph{};int32_t director_mode=-1,graph_mode=-1,desired_mode=-1;
-  bool flat=false,controlled=false;};
+  bool flat=false,controlled=false,path_driven=false;};
  struct List {void*owner=nullptr,*list=nullptr,*array=nullptr;const char*array_type=nullptr;size_t offset=0,begin=0,count=0;int32_t version=0;};
  struct Control {size_t parent=0;void*track=nullptr,*clip=nullptr,*asset=nullptr,*source=nullptr,*owner=nullptr,*excluded=nullptr;
   mp4game::PropertyName4 name{};void*default_go=nullptr,*prefab=nullptr;
@@ -56816,7 +56816,7 @@ bool mp4_fresh_path_owner(Mp4FreshControlRoster&r,void*component){
   if(!mp4_exact_type(b.script,"Solis.Common.PathBindingTimelinePlayable")||!mp4_root_track_field(b.script,"_playableDirector",16)
    ||!mp4_actor_field(b.script,16,target)||target!=b.director)return false;
   size_t child=0;if(!mp4_fresh_control_node(r,b.director,false,&child)||r.path_binding_count==1024)return false;
-  r.nodes[child].controlled=true;
+  r.nodes[child].controlled=r.nodes[child].path_driven=true;
   for(void*object:{binder,b.director,b.bindings,b.script})if(!mp4_fresh_control_keep(r,object))return false;
   r.path_bindings[r.path_binding_count++]=b;
  }
@@ -57028,7 +57028,12 @@ bool mp4_fresh_path_current(const Mp4FreshControlRoster&r){
   for(size_t i=0;i<r.edge_count;++i){const auto&e=r.edges[i];if(r.controls[e.control].parent==node&&!self(self,e.child))return false;}
   color[node]=2;return true;};
  for(size_t i=0;i<r.count;++i)if(!visit(visit,i))return fail("fresh_control_director_cycle");
- for(size_t i=0;i<r.count;++i){auto&n=r.nodes[i];n.desired_mode=n.controlled?3:1;
+ // A Control track's child keeps its own running clock, as in the game: the
+ // parent then finds it in step. A Manual child would be set to its time and
+ // evaluated on every tick, which every track below it takes for a seek, and
+ // the actor track answers a seek with ResetModel: no ribbon, skirt or hair
+ // would ever swing. Only what the game itself drives by hand stays Manual.
+ for(size_t i=0;i<r.count;++i){auto&n=r.nodes[i];n.desired_mode=n.path_driven||(n.controlled&&n.director_mode==3)?3:1;
   const auto known=[](int32_t mode){return mode==0||mode==1||mode==3;};
   if(n.controlled){if(!known(n.director_mode)||(n.graph.handle&&!known(n.graph_mode)))return fail("fresh_control_child_clock_unsupported");}
   else if((n.director_mode!=0&&n.director_mode!=1)||(n.graph.handle?(n.graph_mode!=0&&n.graph_mode!=1):bool(n.asset)))return fail("fresh_control_root_clock_unsupported");
@@ -58388,25 +58393,32 @@ Mp4FreshResult mp4_fresh_hold(void*){
  h.brain_serial=0;
  // Hold scheduling without generating OnBehaviourPause/Resume every frame.
  // Video and other original ScriptPlayables retain their real playing state.
+ // Unity stops a graph that becomes Manual, and playing it again pauses and
+ // restarts every child of a Control track: one more seek, one more
+ // ResetModel. So the timelines run on from the first tick; the held clock
+ // gives them a delta of zero. Only the actors' own graphs must stop here,
+ // because ActorSwing steps 1/60 s in every evaluation, whatever the delta.
+ const bool run_on=idoly_mp4_runtime::native_clock_scope().active()&&idoly_mp4_runtime::native_clock_scope().have_tick();
  for(size_t i=0;i<h.director_count;++i){
   const double time=mp4_api.director_get_time(h.directors[i],nullptr);
-  if(!std::isfinite(time)||(h.held&&std::fabs(time-h.director_times[i])>0.000001))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_director_advanced_while_held");
+  // The parent may start, stop or place its child while nothing advances.
+  if(!std::isfinite(time)||(h.held&&!h.roster->nodes[i].controlled&&std::fabs(time-h.director_times[i])>0.000001))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_director_advanced_while_held");
   if(mp4_api.director_get_asset(h.directors[i],nullptr)&&mp4_api.director_get_mode(h.directors[i],nullptr)!=h.director_modes[i])return mp4_fresh_fail(Mp4FreshResult::unsupported,"fresh_owned_director_clock_changed");
   mp4game::PlayableGraph raw{};mp4_api.director_graph_injected(h.directors[i],&raw,nullptr);
   mp4actor::Handle graph{};std::memcpy(&graph,&raw,16);if(graph.handle&&!mp4_api.graph_valid(&raw,nullptr))graph={};h.director_graphs[i]=graph;
   if(graph.handle&&mp4_api.graph_valid(&raw,nullptr)){int32_t mode=-1;if(!mp4_actor_graph_mode(&graph,&mode)||(mode!=h.director_modes[i]&&mode!=3))return mp4_fresh_fail(Mp4FreshResult::unsupported,"fresh_owned_graph_clock_unsupported");
-   if(mode!=3){h.director_playing[i]=mp4_fresh_graph_playing(graph);mp4_actor_graph_set(&graph,3,nullptr);
+   if(mode!=3&&!run_on){h.director_playing[i]=mp4_fresh_graph_playing(graph);mp4_actor_graph_set(&graph,3,nullptr);
     if(h.directors[i]==h.source.director&&!h.playing_traced){h.playing_traced=true;
      // frame = playing before the switch to Manual, tick = playing after it.
      idoly_mp4_runtime::diagnostic_event("fresh_hold","master_graph_playing_around_manual",uint64_t(h.director_playing[i]),uint64_t(mp4_fresh_graph_playing(graph)));}}
    mp4game::PlayableGraph after{};mp4_api.director_graph_injected(h.directors[i],&after,nullptr);
-   if(!mp4_fresh_current(nullptr)||std::memcmp(&raw,&after,16)||!mp4_actor_graph_mode(&graph,&mode)||mode!=3)return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_graph_hold_failed");}
+   if(!mp4_fresh_current(nullptr)||std::memcmp(&raw,&after,16)||!mp4_actor_graph_mode(&graph,&mode)||(mode!=3&&!(run_on&&mode==h.director_modes[i])))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_graph_hold_failed");}
   h.director_times[i]=time;
  }
  for(size_t i=0;i<h.roster->path_graph_count;++i){auto graph=h.roster->path_graphs[i].graph;int32_t mode=-1;
   if(!mp4_actor_graph_mode(&graph,&mode)||(mode!=1&&mode!=3))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_path_graph_mode_changed");
-  if(mode!=3){h.path_playing[i]=mp4_fresh_graph_playing(graph);mp4_actor_graph_set(&graph,3,nullptr);}
-  if(!mp4_actor_graph_mode(&graph,&mode)||mode!=3||!mp4_fresh_current(nullptr))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_path_graph_hold_failed");}
+  if(mode!=3&&!run_on){h.path_playing[i]=mp4_fresh_graph_playing(graph);mp4_actor_graph_set(&graph,3,nullptr);}
+  if(!mp4_actor_graph_mode(&graph,&mode)||(mode!=3&&!run_on)||!mp4_fresh_current(nullptr))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_path_graph_hold_failed");}
  h.held=true;
  for(size_t i=0;i<h.actor_count;++i){uintptr_t native=0;
   if(!mp4_actor_field(h.actors[i].animator,16,native)||!native||native+0x238<native
@@ -58640,11 +58652,13 @@ Mp4FreshResult mp4_fresh_grant(void*,uint64_t tick){
   int32_t mode=-1;mp4_actor_graph_set(&graph,h.director_modes[i],nullptr);
   mp4game::PlayableGraph after{};mp4_api.director_graph_injected(h.directors[i],&after,nullptr);
   if(!mp4_fresh_current(nullptr)||std::memcmp(&raw,&after,16)||!mp4_actor_graph_mode(&graph,&mode)||mode!=h.director_modes[i])return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_graph_grant_failed");
-  if(h.director_modes[i]!=3&&!mp4_fresh_graph_replay(graph,h.director_playing[i]))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_graph_replay_failed");}
+  if(h.director_modes[i]!=3&&!mp4_fresh_graph_replay(graph,h.director_playing[i]))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_owned_graph_replay_failed");
+  h.director_playing[i]=false;} // Played once: what the game pauses later stays paused.
  for(size_t i=0;i<h.roster->path_graph_count;++i){auto graph=h.roster->path_graphs[i].graph;int32_t mode=-1;
   mp4_actor_graph_set(&graph,h.roster->path_graphs[i].desired_mode,nullptr);
   if(!mp4_actor_graph_mode(&graph,&mode)||mode!=h.roster->path_graphs[i].desired_mode||!mp4_fresh_current(nullptr))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_path_graph_grant_failed");
-  if(h.roster->path_graphs[i].desired_mode!=3&&!mp4_fresh_graph_replay(graph,h.path_playing[i]))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_path_graph_replay_failed");}
+  if(h.roster->path_graphs[i].desired_mode!=3&&!mp4_fresh_graph_replay(graph,h.path_playing[i]))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_path_graph_replay_failed");
+  h.path_playing[i]=false;}
  if(!mp4_actor_mono_gate.grant(h.source.generation,tick+1))return mp4_fresh_fail(Mp4FreshResult::stale,"fresh_actor_grant_failed");
  h.held=false;h.brain_serial=tick+1;return Mp4FreshResult::ok;
 }
@@ -58748,10 +58762,11 @@ Mp4FreshResult mp4_fresh_prepare_finish(void*){
    for(size_t i=0;i<h.director_count;++i){mp4game::PlayableGraph raw{};mp4_api.director_graph_injected(h.directors[i],&raw,nullptr);
     if(raw.handle&&mp4_api.graph_valid(&raw,nullptr)){mp4actor::Handle graph{};int32_t mode=-1;std::memcpy(&graph,&raw,16);
      if(!mp4_actor_graph_mode(&graph,&mode)||(mode!=h.director_modes[i]&&mode!=3)){failed("fresh_release_director_mode_failed");continue;}
+     mp4_actor_graph_set(&graph,3,nullptr); // Stops it: the real clock returns before the scene ends.
      mp4_actor_graph_set(&graph,h.director_modes[i],nullptr);
      if(!mp4_actor_graph_mode(&graph,&mode)||mode!=h.director_modes[i])failed("fresh_release_director_mode_failed");}}
    for(size_t i=0;i<h.roster->path_graph_count;++i){auto graph=h.roster->path_graphs[i].graph;int32_t mode=-1;
-    mp4_actor_graph_set(&graph,h.roster->path_graphs[i].desired_mode,nullptr);if(!mp4_actor_graph_mode(&graph,&mode)||mode!=h.roster->path_graphs[i].desired_mode)failed("fresh_release_path_mode_failed");}
+    mp4_actor_graph_set(&graph,3,nullptr);mp4_actor_graph_set(&graph,h.roster->path_graphs[i].desired_mode,nullptr);if(!mp4_actor_graph_mode(&graph,&mode)||mode!=h.roster->path_graphs[i].desired_mode)failed("fresh_release_path_mode_failed");}
    if(!h.actor_count){}
    else if(mp4_fresh_actors_current())for(size_t i=0;i<h.actor_count;++i){auto graph=h.actors[i].graph;int32_t mode=-1;
     mp4_actor_graph_set(&graph,h.actor_modes[i],nullptr);if(!mp4_actor_graph_mode(&graph,&mode)||mode!=h.actor_modes[i])failed("fresh_release_actor_mode_failed");}

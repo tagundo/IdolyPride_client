@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Choosing triangles of an outfit and taking them away. A set is a Uint8Array with one byte for each triangle of a mesh, in the order of its parts.
-import {isSkin} from "./model.js";
 import {leaveOutOf, piecesOf, together} from "./pieces.js";
 
 const SPOT = 1e-5, CELL = .01; // Metres: points this near are one; the grid of the search for the other side.
@@ -65,15 +64,3 @@ export function area(screen, row, [left, top, right, bottom], inside, through) {
   return [...out];
 }
 
-// ---- The one thing that stays ----
-const TURNS = 180, ROW = .01, ENOUGH = 14, LINE = [.49, .078, .02]; // Directions, height of a row, cells that count as nothing, and the outline that the artists gave to skin.
-/** Of the triangles to take away, those that alone cover the skin of the chest or the hips. Holes and other cloth do not matter. */
-export function covers(model, mesh, gone) {
-  const world = model.world(), place = name => { const bone = model.byName.get(name); return bone && world.get(bone.id); }, leg = place("LeftUpLeg"), hips = place("Hips"), bust = place("LeftBust1_S") ?? place("Spine2"); if (!leg || !hips || !mesh.weights) return []; const {triangles} = piecesOf(model, mesh); if (!triangles.length) return [];
-  const points = mesh.original ?? mesh.positions, low = Math.min(leg[13] - .06, (bust?.[13] ?? 9) - .07), rows = Math.ceil((Math.max(leg[13] + .09, (bust?.[13] ?? 0) + .07) - low) / ROW), wanted = (turn, height) => height > leg[13] - .06 && height < leg[13] + .09 || bust && Math.abs(height - bust[13]) < .07 && (turn < TURNS * .21 || turn > TURNS * .79);
-  const cells = mesh.round ??= (() => { const map = new Map(); triangles.forEach(({corners, texel, area}, t) => { if (!area) return; const p = corners.map(point => [points[point * 3] - hips[12], (points[point * 3 + 1] - low) / ROW, points[point * 3 + 2] - hips[14]]); if (p.every(q => q[1] < 0) || p.every(q => q[1] > rows) || p.some(q => Math.abs(q[0]) > .3)) return;
-      const skin = isSkin(...texel) && (!mesh.colors || corners.some(point => LINE.every((v, k) => Math.abs(mesh.colors[point * 4 + k] - v) < .06))), q = p.map(([x, y, z]) => [Math.atan2(x, z) / Math.PI / 2 * TURNS, y, Math.hypot(x, z)]); for (const row of q.slice(1)) row[0] += Math.round((q[0][0] - row[0]) / TURNS) * TURNS; const d = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]); if (Math.abs(d) < 1e-9) return;
-      for (let y = Math.max(0, Math.ceil(Math.min(...q.map(r => r[1])))); y < Math.min(rows, Math.max(...q.map(r => r[1]))); y++) for (let x = Math.ceil(Math.min(...q.map(r => r[0]))); x < Math.max(...q.map(r => r[0])); x++) { const u = ((x - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (y - q[0][1])) / d, v = ((q[1][0] - q[0][0]) * (y - q[0][1]) - (x - q[0][0]) * (q[1][1] - q[0][1])) / d; if (u < 0 || v < 0 || u + v > 1) continue; const turn = (x % TURNS + TURNS) % TURNS; if (!wanted(turn, low + y * ROW)) continue; const at = y * TURNS + turn, row = [q[0][2] + u * (q[1][2] - q[0][2]) + v * (q[2][2] - q[0][2]), t, skin]; if (map.has(at)) map.get(at).push(row); else map.set(at, [row]); } });
-    for (const cell of map.values()) cell.sort((a, b) => b[0] - a[0]); return [...map.values()]; })();
-  const keep = new Set(); let bare = 0; for (const cell of cells) { const at = cell.findIndex(row => row[2]); if (at < 1 || cell.slice(0, at).some(row => !gone[row[1]])) continue; bare++; keep.add(cell[at - 1][1]); } return bare > ENOUGH ? [...keep] : [];
-}

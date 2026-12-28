@@ -186,11 +186,16 @@ const shapeOf = c => { const centre = v3(c.vector3_A), out = {type: c.type, mask
 class Sway {
   constructor(actor, before) {
     const rows = [], byNode = new Map(), nodes = new Map(actor.nodes.map(node => [node.part + ":" + node.name, node])), nodeOf = (part, name) => nodes.get(part + ":" + name); this.bodies = []; this.chains = [];
-    for (const [part, {model}] of actor.parts) for (const script of model.scripts) { const {kind, bone, value} = script, node = value.m_Enabled && nodeOf(part, bone); if (!node) continue; const v = kind === "ActorSwingDynamicBone" ? model.swayOf(script) : value;
-      if (kind === "ActorSwingDynamicBone") { const row = {node, v, body: shapeOf(v.dynamicCollider), local: node.p0, long: Math.hypot(...node.p0), speed: [0, 0, 0]}; row.axis = scaled(row.local, 1 / (row.long || 1)); rows.push(row); byNode.set(node, row); }
-      if (kind === "ActorSwingStaticBone") this.bodies.push({node, ...shapeOf(v.staticCollider)}); }
+    const add = (node, v, body) => { const row = {node, v, body, local: node.p0, long: Math.hypot(...node.p0), speed: [0, 0, 0]}; row.axis = scaled(row.local, 1 / (row.long || 1)); rows.push(row); byNode.set(node, row); }, chains = [];
+    for (const [part, {model}] of actor.parts) for (const script of model.scripts) { const {kind, bone} = script, v = model.swayOf ? model.swayOf(script) : script.value, node = v.m_Enabled && nodeOf(part, bone); if (!node) continue;
+      if (kind === "ActorSwingDynamicBone") add(node, v, shapeOf(v.dynamicCollider));
+      if (kind === "ActorSwingStaticBone") this.bodies.push({node, ...shapeOf(v.staticCollider)});
+      if (kind === "ActorSwingChain") chains.push([part, model, v]);
+      if (kind === "ActorSwingBreastBone") for (const side of ["left", "right"]) { // Like a swinging bone with its end, a little like the game, which also keeps the arms out.
+        const [at, end] = [side + "Breast", side + "BreastEnd"].map(key => nodeOf(part, model.bones.get(v[key]?.m_PathID)?.name)), none = {type: 0, mask: 0, r1: 0, r2: 0, a0: [0, 0, 0], b0: [0, 0, 0]}; if (!at || !end || end.parent !== at || byNode.has(at)) continue;
+        add(at, {limitInfo: v.limitInfo}, none); add(end, {damping: v.damping, stiffness: v.stiffness, spring: v.spring, mass: 0, limitInfo: {useLimit: 0}}, none); } }
     rows.sort((a, b) => a.node.depth - b.node.depth); this.rows = rows; for (const row of rows) { row.above = byNode.get(row.node.parent) ?? null; if (row.above && !row.above.next) row.above.next = row; const id = row.v.referenceLimitInfo?.bone.m_PathID, model = actor.parts.get(row.node.part).model; row.guide = id ? byNode.get(nodeOf(row.node.part, model.owners.get(id))) : null; }
-    for (const [part, {model}] of actor.parts) for (const {kind, value: v} of model.scripts) if (kind === "ActorSwingChain" && v.m_Enabled) for (const layer of v.chains.layers) if (layer.active) { const list = layer.bones.map(row => byNode.get(nodeOf(part, model.owners.get(row.m_PathID)))); // Neighbours keep a rounded line between them.
+    for (const [part, model, v] of chains) for (const layer of v.chains.layers) if (layer.active) { const list = layer.bones.map(row => byNode.get(nodeOf(part, model.owners.get(row.m_PathID)))); // Neighbours keep a rounded line between them.
       for (let i = 0; i + 1 < list.length; i++) if (list[i] && list[i + 1]) this.chains.push({a: list[i], b: list[i + 1], depth: list[0]?.node.depth, type: 2, r1: layer.radius, r2: layer.radius, mask: list[i].body.mask | list[i + 1].body.mask}); }
     this.fresh = true; if (before) for (const row of rows) { const old = before.rows.find(item => item.node === row.node); if (old?.place) { Object.assign(row, {place: old.place, speed: old.speed}); this.fresh = false; } } // An edit goes on from the present swing.
   }

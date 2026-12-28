@@ -2,7 +2,7 @@
 // Taking pieces of an outfit away, and its picture for the lists, on made-up data; tests/test_mod_editor.py runs it.
 import assert from "node:assert/strict";
 import {ICON, boxOf, clothOnly, sticker} from "../mod-editor/icon.js";
-import {apply, area, covers, fromText, goneIn, island, mirrored, piece, screenOf, sizeOf, toText, under, wider} from "../mod-editor/cut.js";
+import {apply, area, fromText, goneIn, island, mirrored, piece, screenOf, sizeOf, toText, under, wider} from "../mod-editor/cut.js";
 import {piecesOf, together} from "../mod-editor/pieces.js";
 
 // A figure of rings: an inner dress, a skirt around it, an apron over the skirt, a button on the apron, legs of skin and a sock.
@@ -29,11 +29,11 @@ const colour = (mesh, piece) => Math.round(mesh.colors[piece.id * 4] * 255), all
   const pair = {count: 6, positions: Float32Array.from([.1, 1, 0, .12, 1, 0, .1, 1.02, 0, -.1, 1, 0, -.12, 1, .001, -.1, 1.02, 0]), parts: [Uint32Array.from([0, 1, 2, 3, 5, 4])]}; assert.deepEqual(mirrored(pair, [0]), [1]); assert.deepEqual(mirrored(pair, [1]), [0]); assert.deepEqual(mirrored({...pair, form: undefined, sides: undefined, positions: pair.positions.map((v, i) => i > 8 && i % 3 === 1 ? v + .1 : v)}, [0]), []);
   // The picture shows the cloth without skin and socks.
   const only = clothOnly(model, mesh)[0]; for (let t = 0; t < size; t++) assert.equal(only[t * 3] !== only[t * 3 + 1], ![leg, sock].includes(of[t])); }
-{ const mesh = figure([DRESS]); mesh.colors = null; assert.equal(piecesOf(model, mesh).list.length, 0); assert.deepEqual(piece(model, mesh, 5), [5]); assert.deepEqual(covers(model, mesh, new Uint8Array(sizeOf(mesh)).fill(1)), []); assert.deepEqual(clothOnly(model, mesh), mesh.parts); }
+{ const mesh = figure([DRESS]); mesh.colors = null; assert.equal(piecesOf(model, mesh).list.length, 0); assert.deepEqual(piece(model, mesh, 5), [5]); assert.deepEqual(clothOnly(model, mesh), mesh.parts); }
 
-// Whatever leaves a hole or other cloth may go. Only what alone covers the skin of the chest or the hips stays.
-{ const line = 20, gone = rows => { const mesh = figure(rows), {list, of} = piecesOf(model, mesh), place = list.findIndex(row => colour(mesh, row) === line); return {kept: covers(model, mesh, setOf(of.length, [...of].flatMap((p, t) => p === place ? [t] : []))), of, place}; };
-  for (const rows of [[SKIRT], [DRESS, SKIRT], [{...SKIRT, low: .3, high: .7}, {...LEG, low: .2, high: .75}]]) assert.equal(gone(rows).kept.length, 0); const {kept, of, place} = gone([{...DRESS, skin: true, high: 1.04}, SKIRT]); assert.ok(kept.length > 0 && kept.every(t => of[t] === place)); assert.equal(gone([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]).kept.length, 0); }
+// The editor deletes what it is told to, garments as well as what sits on them.
+{ const mesh = figure([{...DRESS, skin: true, high: 1.04}, {...DRESS, radius: .11, high: 1.05, line: 11}, SKIRT]), size = sizeOf(mesh), all = new Uint8Array(size).fill(1); apply(mesh, all); assert.equal(sizeOf(mesh), size); assert.ok((mesh.parts ?? []).every(part => { for (let i = 0; i < part.length; i += 3) if (part[i] !== part[i + 1] || part[i + 1] !== part[i + 2]) return false; return true; })); }
+
 
 // Two squares seen from the front, one behind the other, and one that shows its back.
 { const square = (z, size, turned) => ({points: Float32Array.from([-size, -size, z, size, -size, z, size, size, z, -size, size, z]), index: Uint32Array.from(turned ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2])}), matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -.1, .2, 0, 0, 0, 1], rows = [square(-1, .3), square(1, .6), square(-2, .2, true)], screen = screenOf(rows, matrix, 100, 100);
