@@ -23,7 +23,9 @@ void mp4_scene_restore_globals_before_source_change(void* context){assert(!conte
 void mp4_scene_will_change(void* source){assert(source==self);step("scene");}
 void mp4_actor_scene_will_change(void* source){assert(source==self);step("actor");}
 bool mp4_prepare_runtime(){step("runtime");return true;}
-bool mp4_type_is(void* source,const char* name){assert(source==self&&std::string(name)=="Solis.Photography.PhotographyLivePresenter");return true;}
+const char* root_type="Solis.Photography.PhotographyLivePresenter";
+bool mp4_type_is(void* source,const char* name){assert(source==self&&std::string(name)==root_type);return true;}
+namespace idoly_mp4_panorama{const char* control_type="Solis.Photography.Photography360LiveControlPresenter";}
 namespace idoly_mp4_runtime {
 void observe_source_handoff_failed(void* source)noexcept{assert(source==self);++poisons;}
 void observe_source_will_change(void* source){assert(source==self);step("source_observe");}
@@ -62,20 +64,42 @@ Mp4PhotographyInitialize mp4_photography_initialize_original=photo;
 Mp4PhotographyPlayerInitialize mp4_photography_player_initialize_original=photo_player;
 VoidMethod mp4_photography_end_original=photo_end;
 #include "lifecycle_hooks.inc"
+#include "merged_hooks.inc"
+Mp4AsyncStep* sent=nullptr;
+unsigned merged_depth=1;
+void merged_original(void* value,Method* method){
+ assert(value==sent&&method==&metadata&&mp4_original_lifecycle_depth==merged_depth);
+ if(merged_depth)original();else{++original_calls;events.emplace_back("original");}}
 int main(int argc,char** argv){assert(argc==3);const std::string route=argv[1];fail_at=argv[2];
+ mp4_inlined_panorama_open_original=mp4_inlined_live_end_original=merged_original;
+ const bool merged=route=="merged_end"||route=="merged_open";
+ const auto merged_hook=route=="merged_end"?mp4_inlined_live_end_hook:mp4_inlined_panorama_open_hook;
+ if(route=="merged_open")root_type=idoly_mp4_panorama::control_type;
+ Mp4AsyncStep first{-1,{},self};
+ if(merged&&fail_at=="none"){
+  // Every later step, a finished method and an unreadable one only pass through.
+  merged_depth=0;
+  for(int32_t state:{0,1,-2}){Mp4AsyncStep later{state,{},self};sent=&later;merged_hook(&later,&metadata);}
+  sent=nullptr;merged_hook(nullptr,&metadata);
+  assert(original_calls==4&&events==std::vector<std::string>(4,"original")&&!poisons);original_calls=0;events.clear();merged_depth=1;
+ }
+ sent=&first;
  Mp4UniTask result{};bool threw=false;try{
   if(route=="player")result=mp4_player_initialize_hook(self,parameter,false,{token_source},&metadata);
   else if(route=="end")result=mp4_presenter_end_hook(self,{token_source},&metadata);
   else if(route=="photo")result=mp4_photography_initialize_hook(self,transition,capture,{token_source},&metadata);
   else if(route=="photo_player")result=mp4_photography_player_initialize_hook(self,parameter,{token_source},&metadata);
   else if(route=="photo_end")mp4_photography_end_hook(self,&metadata);
+  else if(merged)merged_hook(&first,&metadata);
   else assert(false);
  }catch(const std::runtime_error&){threw=true;}
  assert(original_calls==1&&events.back()=="original"&&mp4_original_lifecycle_depth==0);
  const bool original_throw=fail_at=="original";assert(threw==original_throw);
  const bool observed_exception=fail_at!="none"&&!original_throw;
  assert(poisons==(observed_exception?1u:0u));
- if(!threw&&route!="photo_end")assert(!std::memcmp(&result,&expected,sizeof result));
+ if(!threw&&route!="photo_end"&&!merged)assert(!std::memcmp(&result,&expected,sizeof result));
+ if(route=="merged_end"&&fail_at=="none")assert((events==std::vector<std::string>{"globals","scene","actor","end_observe","original"}));
+ if(route=="merged_open"&&fail_at=="none"){bool chosen=false;for(const auto& event:events)chosen=chosen||event=="presenter_set";assert(chosen);}
  if(observed_exception){unsigned calls=0;for(const auto& event:events)if(event==fail_at)++calls;assert(calls==1);}
  // Only the two factory initializers claim a pending fresh request, once each.
  unsigned requests=0;for(const auto& event:events)if(event=="factory_request")++requests;

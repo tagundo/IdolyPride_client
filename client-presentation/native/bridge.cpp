@@ -34335,7 +34335,7 @@ Mp4UniTask mp4_player_initialize_hook(void* self,void* param,bool auto_setup,Mp4
 }
 using Mp4PresenterEnd=Mp4UniTask(*)(void*,Mp4CancellationToken,Method*);
 Mp4PresenterEnd mp4_presenter_end_original=nullptr;
-Mp4UniTask mp4_presenter_end_hook(void* self,Mp4CancellationToken token,Method* method){
+void mp4_presenter_ending(void* self) noexcept {
     mp4_lifecycle_observe_noexcept(self,[&]{
     if(game_call()&&mp4_actor_host.epoch&&(self==mp4_actor_host.player||self==mp4_actor_host.presenter))
         mp4_scene_restore_globals_before_source_change(nullptr);
@@ -34343,6 +34343,9 @@ Mp4UniTask mp4_presenter_end_hook(void* self,Mp4CancellationToken token,Method* 
     if(ready.load(std::memory_order_acquire)&&game_call(true))
         idoly_mp4_runtime::observe_presenter_ended(self);
     });
+}
+Mp4UniTask mp4_presenter_end_hook(void* self,Mp4CancellationToken token,Method* method){
+    mp4_presenter_ending(self);
     Mp4LifecycleOriginalDepth original_depth;
     return mp4_presenter_end_original(self,token,method);
 }
@@ -54510,6 +54513,46 @@ void mp4_end_camera_hook(Mp4RenderContext context,void *camera,Method *method) {
     if(ready.load(std::memory_order_acquire)&&game_call()&&mp4_api_installed)
         idoly_mp4_runtime::camera_did_render(camera);
 }
+
+#ifdef IDOLY_DARWIN_BRIDGE
+// BEGIN_MP4_INLINED_HOOKS
+// The compiler of the iOS client merged three functions that are observed above
+// into their callers. Their entries are never reached there: no camera ever
+// "ended", so the first picture of every export was waited for in vain
+// (fresh_prewarm_render_timeout), and a 360 LIVE opened unnoticed. These follow
+// what the callers do call. tools/audit_ios_mp4_inlined.py proves both.
+Mp4EndCamera mp4_inlined_camera_end_original;
+void mp4_inlined_camera_end_hook(Mp4RenderContext context,void *camera,Method *method) {
+    mp4_inlined_camera_end_original(context,camera,method);
+    if(ready.load(std::memory_order_acquire)&&game_call()&&mp4_api_installed)
+        idoly_mp4_runtime::camera_did_render(camera);
+}
+// A step of an async method gets its state by address: which step comes next
+// (-1 before the first) and the object that the method belongs to.
+struct Mp4AsyncStep { int32_t state; uint8_t builder[20]; void *owner; };
+static_assert(__builtin_offsetof(Mp4AsyncStep,owner)==24,"Original async step layout differs");
+void *mp4_first_step_owner(const void *step) {
+    Mp4AsyncStep value{};if(!step)return nullptr;
+    std::memcpy(&value,step,sizeof value);return value.state==-1?value.owner:nullptr;
+}
+VoidMethod mp4_inlined_panorama_open_original,mp4_inlined_live_end_original;
+// Only the first step runs inside the call that is observed on Android.
+void mp4_inlined_panorama_open_hook(void *step,Method *method) {
+    void *self=mp4_first_step_owner(step);
+    if(!self){mp4_inlined_panorama_open_original(step,method);return;}
+    mp4_photography_root_initializing(self,idoly_mp4_panorama::control_type);
+    Mp4LifecycleOriginalDepth original_depth;
+    mp4_inlined_panorama_open_original(step,method);
+}
+void mp4_inlined_live_end_hook(void *step,Method *method) {
+    void *self=mp4_first_step_owner(step);
+    if(!self){mp4_inlined_live_end_original(step,method);return;}
+    mp4_presenter_ending(self);
+    Mp4LifecycleOriginalDepth original_depth;
+    mp4_inlined_live_end_original(step,method);
+}
+// END_MP4_INLINED_HOOKS
+#endif
 
 // BEGIN_MP4_OWNED_CLOCK_HOOKS
 using Mp4GraphMode=void(*)(mp4game::PlayableGraph*,int32_t,Method*);

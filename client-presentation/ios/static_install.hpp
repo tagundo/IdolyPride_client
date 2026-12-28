@@ -13,7 +13,7 @@ bool arm_branch(uintptr_t from, uintptr_t to, uint32_t *instruction) {
 // offline downloads, one idol in several places or the performers of an MP4
 // export, which names this when it is missing. Every other pin still decides
 // about the whole library.
-constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8, extra_guests=16, extra_actor=32, extra_panorama=64, extra_panorama_mp4=128;
+constexpr unsigned extra_label=1, extra_photo=2, extra_download=4, extra_pick=8, extra_guests=16, extra_actor=32, extra_panorama=64, extra_panorama_mp4=128, extra_inlined=256;
 unsigned extra_failures=0;
 unsigned extra_of(const pin::Entry &entry) {
     const uintptr_t at=entry.rva;
@@ -32,6 +32,8 @@ unsigned extra_of(const pin::Entry &entry) {
         || at==pin::panorama_actor.rva) return extra_panorama;
     if (at==pin::mp4_panorama_initialize.rva || at==pin::mp4_panorama_player_initialize.rva
         || at==pin::mp4_panorama_end.rva || at==pin::mp4_panorama_is_end.rva) return extra_panorama_mp4;
+    if (at==pin::mp4_inlined_camera_end.rva || at==pin::mp4_inlined_panorama_open.rva
+        || at==pin::mp4_inlined_live_end.rva) return extra_inlined;
     return at==pin::resource_can_reach.rva?extra_download:0;
 }
 bool verify_static_image(const void *header) {
@@ -337,6 +339,9 @@ void *install(void *) {
         {HOOK(mp4_panorama_player_initialize,mp4_panorama_player_initialize_hook,mp4_panorama_player_initialize_original),extra_panorama_mp4},
         {HOOK(mp4_panorama_end,mp4_panorama_end_hook,mp4_panorama_end_original),extra_panorama_mp4},
         {HOOK(mp4_panorama_is_end,mp4_panorama_is_end_hook,mp4_panorama_is_end_original),extra_panorama_mp4},
+        {HOOK(mp4_inlined_camera_end,mp4_inlined_camera_end_hook,mp4_inlined_camera_end_original),extra_inlined},
+        {HOOK(mp4_inlined_panorama_open,mp4_inlined_panorama_open_hook,mp4_inlined_panorama_open_original),extra_inlined},
+        {HOOK(mp4_inlined_live_end,mp4_inlined_live_end_hook,mp4_inlined_live_end_original),extra_inlined},
     };
 #undef HOOK
     for (auto &hook:hooks) {
@@ -396,6 +401,7 @@ void *install(void *) {
     prepare_list_refresh();
     mp4_bootstrap_note("panorama_pick",extra_failures&extra_panorama?"not_installed":"installed");
     mp4_bootstrap_note("panorama_mp4",extra_failures&extra_panorama_mp4?"not_installed":"installed");
+    mp4_bootstrap_note("inlined_calls",extra_failures&extra_inlined?"not_installed":"installed");
     mp4_bootstrap_note("actor_solis_late",extra_failures&extra_actor?"not_installed":"installed");
     mp4_bootstrap_note("same_idol_pick",extra_failures&extra_pick?"not_installed":"installed");
     ready.store(true,std::memory_order_release);

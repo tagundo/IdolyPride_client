@@ -24,7 +24,8 @@ EXTRAS = ("label_layout", "photo_upload", "photo_download_url", "resource_can_re
           "guest_panorama_voice", "mp4_actor_solis_late",
           "panorama_open", "panorama_click", "panorama_reset", "panorama_reset_all",
           "panorama_figure", "panorama_row", "panorama_change", "panorama_actor",
-          "mp4_panorama_initialize", "mp4_panorama_player_initialize", "mp4_panorama_end", "mp4_panorama_is_end")
+          "mp4_panorama_initialize", "mp4_panorama_player_initialize", "mp4_panorama_end", "mp4_panorama_is_end",
+          "mp4_inlined_camera_end", "mp4_inlined_panorama_open", "mp4_inlined_live_end")
 
 
 def double_bits(value):
@@ -325,7 +326,7 @@ def test_static_verifier_accepts_the_real_plan_and_rejects_native_relay_tamperin
 
 
 @pytest.mark.parametrize("damage, failed", [
-    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 255),
+    ("label_call", 1), ("label_gateway", 1), ("photo_entry", 2), ("photo_slot", 2), ("download_gateway", 4), ("older_image", 511),
     ("pick_live", 8), ("pick_tile", 8), ("pick_place", 8), ("pick_sheet", 8), ("pick_setter", 8),
     ("pick_actor", 8), ("pick_row", 8),
     ("guest_tile", 16), ("guest_voice", 16)])
