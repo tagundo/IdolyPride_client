@@ -14,7 +14,7 @@ export function writeZip(files) {
 
 export async function readZip(raw) {
   const bad = () => { throw new Error("mod_invalid"); }, view = new DataView(raw.buffer, raw.byteOffset, raw.length); let end = raw.length - 22; while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--; if (end < 0) bad();
-  const files = new Map(), count = view.getUint16(end + 10, true); let at = view.getUint32(end + 16, true); if (count > 64) bad();
+  const files = new Map(), count = view.getUint16(end + 10, true); let at = view.getUint32(end + 16, true); if (count > 256) bad(); // A mod holds a few files; a backup of them all holds one ZIP for each mod.
   for (let i = 0; i < count; i++) { if (view.getUint32(at, true) !== 0x02014b50) bad(); const method = view.getUint16(at + 10, true), packed = view.getUint32(at + 20, true), size = view.getUint32(at + 24, true), name = new TextDecoder().decode(raw.subarray(at + 46, at + 46 + view.getUint16(at + 28, true))), local = view.getUint32(at + 42, true);
     const from = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true), data = raw.subarray(from, from + packed); if (size > 64 * 1024 * 1024 || data.length !== packed) bad();
     if (method === 0) files.set(name, data); else if (method === 8) { const out = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()); if (out.length !== size) bad(); files.set(name, out); } else bad();

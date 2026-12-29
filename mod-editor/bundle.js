@@ -235,6 +235,12 @@ export class Bundle {
     const start = Number(row.offset); need(start + row.size <= node.size, "bundle_stream_invalid"); return node.bytes.subarray(start, start + row.size);
   }
 
+  /** The name under which the game looks for the file. The objects inside keep theirs: some refer to each other by it. */
+  rename(name, cab) {
+    const {assets} = this.nodes.find(node => node.assets), object = assets.objects.find(row => row.type === "AssetBundle"), value = assets.read(object); if (value.m_Container.length !== 1) throw new Error("model_container_unsupported");
+    assets.setTexts(object, [[value, "m_Name", name], [value.m_Container[0], "first", name], [value, "m_AssetBundleName", name]]); if (cab) this.setCab(cab);
+  }
+
   /** Another inner name of the same length: Unity refuses to open two bundles whose files have equal names. */
   setCab(name) {
     const old = this.nodes.find(node => node.assets).path; need(old.length === name.length, "bundle_name_invalid"); const from = new TextEncoder().encode(old), to = new TextEncoder().encode(name);

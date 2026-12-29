@@ -198,10 +198,7 @@ export class Model {
   }
 
   /** The names under which the game looks for the file; the mod of another outfit takes the wearer's. */
-  rename(name, cab) {
-    const object = this.assets.objects.find(row => row.type === "AssetBundle"), value = this.assets.read(object); if (value.m_Container.length !== 1) fail("model_container_unsupported");
-    this.assets.setTexts(object, [[value, "m_Name", name], [value.m_Container[0], "first", name], [value, "m_AssetBundleName", name]]); if (cab) this.bundle.setCab(cab);
-  }
+  rename(name, cab) { this.bundle.rename(name, cab); }
 }
 
 // The bones of the body itself. All characters have them; every other bone belongs to the outfit.
@@ -408,6 +405,6 @@ export function relight(mesh) {
 export const ownerOf = ({asset, donor}, body) => donor && !body ? donor : asset;
 export function shape(model, recipe, wearer, body) {
   model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
-  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), asset, recipe.donor ?? recipe.asset);
+  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, {...Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), chestLeft: measure.chestLeft, chestRight: measure.chestRight, chestRibs: measure.chestRibs, chestFit: measure.chestFit}, asset, recipe.donor ?? recipe.asset);
   const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways; model.meshes.forEach(relight);
 }

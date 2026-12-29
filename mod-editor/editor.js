@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The page: the list of mods, the choice of an outfit, and the editor.
 import {Bundle} from "./bundle.js";
-import {limitOf} from "./figure.js";
-import {MEASURES, Model, SWAY, TUNE, colorRule, outlines, pictures, recolor, sameCut, shape, swaysOf, takePictures} from "./model.js";
+import {held as holdTo, limitOf, ribsFor} from "./figure.js";
+import {GROUPS, SIZE, hasGroup, ownBones, resize} from "./bones.js";
+import {MEASURES, Model, SWAY, TUNE, colorRule, outlines, ownerOf, pictures, recolor, sameCut, shape, swaysOf, takePictures} from "./model.js";
 import {LOOK_FILES, Look} from "./look.js";
 import {bodyFor} from "./body.js";
 import {Actor, Motion} from "./motion.js";
@@ -12,7 +13,7 @@ import {ICON, boxOf, clothOnly, sticker} from "./icon.js";
 import {apply, area, goneIn, island, mirrored, piece as pieceAt, screenOf, fromText, sizeOf, toText, under, wider, withoutParts} from "./cut.js";
 import {askOf} from "./even.js";
 import {PLACE, nextNumber, numberOf, prepare, preview} from "./graft.js";
-import {neededFiles} from "./worker.js";
+import {fileName, neededFiles} from "./worker.js";
 import {readZip, writeZip} from "./zip.js";
 
 const page = document.getElementById("page"), notice = document.getElementById("notice"), params = new URLSearchParams(location.search);
@@ -38,7 +39,7 @@ const ERRORS = () => ({
   graft_empty: t("먼저 옮길 부분을 고르세요.", "先に移す部分を選んでください。", "Choose the part to bring first."), graft_material: t("이 부분의 재질은 옮길 수 없습니다.", "この部分の材質は移せません。", "The material of this part cannot be brought over."),
   model_mesh_unsupported: t("이 모델의 형식은 아직 고칠 수 없습니다.", "このモデル形式はまだ編集できません。", "This model format cannot be edited yet."), webgl_unavailable: t("이 기기의 웹 화면이 3D 보기를 지원하지 않습니다. iOS는 15 이상이 필요합니다.", "この端末は3D表示に対応していません。iOSは15以上が必要です。", "This device cannot show the 3D view. iOS 15 or later is needed.")});
 const explain = error => ERRORS()[error?.message] ?? t("처리하지 못했습니다", "処理できませんでした", "It did not work") + ` (${error?.message ?? error})`;
-const guard = action => async (...rest) => { try { return await action(...rest); } catch (error) { console.error(error); say(explain(error)); } };
+const guard = action => async (...rest) => { try { return await action(...rest); } catch (error) { console.error(error); say((error?.file ? error.file + ": " : "") + explain(error)); } };
 
 async function ask(path, options) {
   const reply = await fetch("../" + path, options).catch(() => { throw new Error("server_unreachable"); }); if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error ?? "http_" + reply.status); return reply;
@@ -69,7 +70,7 @@ async function give(name, path, blob) {
 }
 /** Asks for a file. The input has to be in the page: the web view of iOS forgets one that is not, and then no choice ever arrives.
  *  Older web views do not tell when nothing was chosen: never wait for it with locked buttons. */
-let asked; const choose = accept => new Promise(done => { asked?.remove(); const input = asked = h("input", {type: "file", accept, hidden: true}), end = file => { input.remove(); done(file); }; input.onchange = () => end(input.files[0] ?? null); input.oncancel = () => end(null); document.body.append(input); input.click(); });
+let asked; const choose = (accept, multiple = false) => new Promise(done => { asked?.remove(); const input = asked = h("input", {type: "file", accept, multiple, hidden: true}), end = file => { input.remove(); done(file); }; input.onchange = () => end(multiple && input.files.length ? [...input.files] : input.files[0] ?? null); input.oncancel = () => end(null); document.body.append(input); input.click(); });
 
 const personOf = key => catalog.characters.find(row => row.id === key), itemOf = (kind, asset) => (kind === "body" ? catalog.bodies : catalog.hairs).find(row => row.asset === asset);
 const label = (kind, asset) => { const item = itemOf(kind, asset); return item ? `${personOf(item.character)?.name ?? item.character} · ${item.name}` : asset; };
@@ -99,41 +100,116 @@ function liveCard() {
   const look = async () => { if (screen !== here) return; if (!document.hidden && ["waiting", "sent"].includes(cardOf())) { try { const next = await (await ask("")).json(); if (screen !== here) return; Object.assign(state, {live: next.live, restart: next.restart}); draw(); } catch { /* The next look tells. */ } } setTimeout(look, 2000); };
   draw(); setTimeout(look, 2000); return node;
 }
+const VIEWING = () => t("새로 추가한 의상과 머리는 감상 모드에서만 나옵니다.", "追加した衣装と髪型は鑑賞モードだけに出ます。", "Added outfits and hairs appear in the viewing mode only.");
+let picking = false; const picked = new Set(); // Several mods at once: on, off, delete, or one ZIP that keeps them all.
 function home() {
+  for (const id of [...picked]) if (!state.mods.some(mod => mod.id === id)) picked.delete(id); if (!state.mods.length) picking = false;
   const rows = state.mods.map(mod => { const note = mod.note ?? {}, usable = mod.platform === state.platform;
-    const what = note.asset ? label(note.kind, note.asset) : mod.objects.map(row => row.name).join(", "), remove = h("button", {className: "bad", type: "button"}, t("삭제", "削除", "Delete"));
+    const what = note.asset ? label(note.kind, note.asset) : mod.objects.map(row => row.name).join(", "), beside = note.beside && (note.kind === "hair" ? t("새 머리", "新しい髪型", "New hair") : t("새 의상", "新しい衣装", "New outfit")), remove = h("button", {className: "bad", type: "button"}, t("삭제", "削除", "Delete"));
     remove.onclick = guard(async () => { if (remove.dataset.sure) { await send("remove", {id: mod.id}); home(); } else { remove.dataset.sure = "1"; remove.textContent = t("정말 삭제", "本当に削除", "Really delete"); setTimeout(() => { delete remove.dataset.sure; remove.textContent = t("삭제", "削除", "Delete"); }, 4000); } });
-    return h("article", {className: "card"}, h("div", {className: "row"}, h("div", {className: "grow"}, h("strong", {}, mod.name), h("p", {className: "soft"}, what), !usable && h("p", {className: "soft"}, t("다른 종류의 기기용입니다.", "別の種類の端末用です。", "Made for the other kind of device."))),
-      h("input", {type: "checkbox", className: "switch", checked: mod.enabled && usable, disabled: !usable, ariaLabel: t("켜기", "オン", "On") + ": " + mod.name, onchange: guard(async event => { try { await send("enable", {id: mod.id, enabled: event.target.checked}); } finally { home(); } })})),
-      h("div", {className: "row"}, note.asset && usable && h("button", {type: "button", onclick: guard(() => reopen(mod))}, t("고치기", "編集", "Edit")), h("button", {type: "button", onclick: guard(() => give(mod.name.replace(/[\\/:*?"<>|]+/g, "_") + ".zip", "export/" + mod.id))}, t("ZIP으로 내보내기", "ZIPで書き出す", "Export as ZIP")), remove)); });
-  show(h("header", {className: "row"}, h("h1", {className: "grow"}, t("의상 모드", "衣装MOD", "Outfit mods"))), liveCard(),
+    return h("article", {className: "card"}, h("div", {className: "row"}, h("div", {className: "grow"}, h("strong", {}, mod.name), h("p", {className: "soft"}, beside ? `${beside} · ${what}` : what), beside && usable && !state.beside && h("p", {className: "soft"}, VIEWING()), !usable && h("p", {className: "soft"}, t("다른 종류의 기기용입니다.", "別の種類の端末用です。", "Made for the other kind of device."))),
+      picking ? h("input", {type: "checkbox", checked: picked.has(mod.id), ariaLabel: t("고르기", "選ぶ", "Select") + ": " + mod.name, onchange: event => { if (event.target.checked) picked.add(mod.id); else picked.delete(mod.id); home(); }})
+        : h("input", {type: "checkbox", className: "switch", checked: mod.enabled && usable, disabled: !usable, ariaLabel: t("켜기", "オン", "On") + ": " + mod.name, onchange: guard(async event => { try { await send("enable", {id: mod.id, enabled: event.target.checked}); } finally { home(); } })})),
+      !picking && h("div", {className: "row"}, note.asset && usable && h("button", {type: "button", onclick: guard(() => reopen(mod))}, t("고치기", "編集", "Edit")), note.asset && usable && h("button", {type: "button", onclick: () => clone(mod)}, t("다른 아이돌에게도", "ほかのアイドルにも", "To other idols")), note.colors?.length > 0 && usable && h("button", {type: "button", onclick: () => spread(mod)}, t("다른 의상도 같은 색으로", "ほかの衣装も同じ色に", "Same colours on others")), h("button", {type: "button", onclick: guard(() => give(mod.name.replace(/[\\/:*?"<>|]+/g, "_") + ".zip", "export/" + mod.id))}, t("ZIP으로 내보내기", "ZIPで書き出す", "Export as ZIP")), remove)); });
+  show(h("header", {className: "row"}, h("h1", {className: "grow"}, t("의상 모드", "衣装MOD", "Outfit mods")), state.mods.length > 0 && h("button", {type: "button", ariaPressed: String(picking), onclick: () => { picking = !picking; picked.clear(); home(); }}, picking ? t("고르기 끝내기", "選ぶのをやめる", "Done") : t("여러 개 고르기", "まとめて選ぶ", "Select several"))), liveCard(),
     h("p", {className: "soft"}, t("이 기기의 게임에만 적용됩니다. 원본은 바뀌지 않아서 끄거나 지우면 원래 의상으로 돌아옵니다.", "この端末のゲームだけに反映されます。元データは変わらないので、オフや削除で元の衣装に戻ります。", "Mods apply to the game on this device only. The originals stay as they are: turn a mod off or delete it to get them back.")),
-    h("div", {className: "row"}, h("button", {type: "button", className: "main", onclick: guard(() => pick({kind: "body"}))}, t("새로 만들기", "新しく作る", "Make a new one")), h("button", {type: "button", onclick: guard(install)}, t("ZIP 가져오기", "ZIPを読み込む", "Import a ZIP"))),
+    picking ? several() : h("div", {className: "row"}, h("button", {type: "button", className: "main", onclick: guard(() => pick({kind: "body"}))}, t("새로 만들기", "新しく作る", "Make a new one")), h("button", {type: "button", onclick: guard(install)}, t("ZIP 가져오기", "ZIPを読み込む", "Import a ZIP"))),
     rows.length ? rows : h("section", {className: "card"}, t("아직 모드가 없습니다.", "まだMODがありません。", "There are no mods yet.")));
 }
+
+/** What to do with the mods that are picked: on, off, one ZIP that keeps them all, or away. */
+function several() {
+  const mine = () => state.mods.filter(mod => picked.has(mod.id)), many = picked.size;
+  const all = h("button", {type: "button", onclick: () => { const add = state.mods.some(mod => !picked.has(mod.id)); for (const mod of state.mods) if (add) picked.add(mod.id); else picked.delete(mod.id); home(); }}, t("모두", "すべて", "Every one"));
+  const turn = enabled => guard(async () => { const rows = mine().filter(mod => mod.platform === state.platform); for (const [i, mod] of rows.entries()) { say(`${i + 1}/${rows.length} · ${mod.name}`); await send("enable", {id: mod.id, enabled}); } home(); say(enabled ? t(`모드 ${rows.length}개를 켰습니다.`, `MODを${rows.length}個オンにしました。`, `${rows.length} mods are on.`) : t(`모드 ${rows.length}개를 껐습니다.`, `MODを${rows.length}個オフにしました。`, `${rows.length} mods are off.`)); });
+  const keep = h("button", {type: "button", disabled: !many, onclick: guard(() => give(t(`의상 모드 ${many}개.zip`, `衣装MOD ${many}個.zip`, `${many} outfit mods.zip`), "backup/" + mine().map(mod => mod.id).join(",")))}, t("ZIP으로 백업", "ZIPでバックアップ", "Keep as one ZIP"));
+  const remove = h("button", {className: "bad", type: "button", disabled: !many}, t("삭제", "削除", "Delete"));
+  remove.onclick = guard(async () => { if (!remove.dataset.sure) { remove.dataset.sure = "1"; remove.textContent = t(`${many}개 정말 삭제`, `${many}個を本当に削除`, `Really delete ${many}`); setTimeout(() => { delete remove.dataset.sure; remove.textContent = t("삭제", "削除", "Delete"); }, 4000); return; }
+    const rows = mine(); for (const [i, mod] of rows.entries()) { say(`${i + 1}/${rows.length} · ${mod.name}`); await send("remove", {id: mod.id}); } picked.clear(); home(); say(t(`모드 ${rows.length}개를 지웠습니다.`, `MODを${rows.length}個削除しました。`, `${rows.length} mods were deleted.`)); });
+  return h("section", {className: "card"}, h("p", {}, many ? t(`${many}개 골랐습니다.`, `${many}個選びました。`, `${many} picked.`) : t("켜고 끄거나, 한 번에 지우거나, ZIP 하나로 백업할 모드를 고르세요. 백업한 ZIP은 ‘ZIP 가져오기’로 그대로 되돌립니다.", "オン・オフ、まとめて削除、ZIP一つでバックアップするMODを選んでください。バックアップしたZIPは「ZIPを読み込む」でそのまま戻せます。", "Pick the mods to turn on or off, to delete together, or to keep as one ZIP. Import that ZIP to get them all back.")),
+    h("div", {className: "row"}, all, h("button", {type: "button", disabled: !many, onclick: turn(true)}, t("켜기", "オン", "On")), h("button", {type: "button", disabled: !many, onclick: turn(false)}, t("끄기", "オフ", "Off")), keep, remove));
+}
 async function install() {
-  const file = await choose(".zip,application/zip"); if (!file) return; const files = await readZip(new Uint8Array(await file.arrayBuffer())), head = files.get("mod.json"); if (!head) throw new Error("mod_invalid");
+  const chosen = await choose(".zip,application/zip", true); if (!chosen) return; let failed, added = 0;
+  for (const [i, file] of chosen.entries()) { if (chosen.length > 1) say(`${i + 1}/${chosen.length} · ${file.name}`); try { added += await unpackMod(new Uint8Array(await file.arrayBuffer())); } catch (error) { console.error(error); failed ??= [file, error]; } }
+  home(); if (failed) throw chosen.length > 1 ? Object.assign(new Error(failed[1].message), {file: failed[0].name}) : failed[1]; say(added > 1 ? t(`모드 ${added}개를 넣었습니다.`, `MODを${added}個追加しました。`, `${added} mods were added.`) : t("모드를 넣었습니다.", "MODを追加しました。", "The mod was added."));
+}
+/** One mod, or a ZIP that keeps several of them. Returns how many went in. */
+async function unpackMod(raw, inside = false) {
+  const files = await readZip(raw), head = files.get("mod.json");
+  if (!head && !inside) { const rows = [...files].filter(([name]) => /\.zip$/i.test(name)); if (!rows.length) throw new Error("mod_invalid");
+    let added = 0; for (const [i, [name, bytes]] of rows.entries()) { say(`${i + 1}/${rows.length} · ${name}`); added += await unpackMod(bytes, true); } return added; }
+  if (!head) throw new Error("mod_invalid");
   let row; try { row = JSON.parse(new TextDecoder().decode(head)); } catch { throw new Error("mod_invalid"); } if (row?.format !== "idoly-mod" || !Array.isArray(row.objects)) throw new Error("mod_invalid");
   let objects = row.objects.map(name => [name, files.get(name + ".bundle")]); if (objects.some(([, raw]) => !raw)) throw new Error("mod_invalid"); if (row.platform !== state.platform) { say(t("이 기기용으로 바꾸는 중입니다.", "この端末用に変換しています。", "Converting for this device.")); objects = await work("convert", {files: objects.map(([name, raw]) => [name, raw.slice()]), platform: state.platform}); }
-  await send("add", pack(row.name, objects, row.note)); home(); say(t("모드를 넣었습니다.", "MODを追加しました。", "The mod was added."));
+  await send("add", pack(row.name, objects, row.note)); return 1;
 }
 const pack = (name, objects, note) => writeZip(new Map([["mod.json", new TextEncoder().encode(JSON.stringify({format: "idoly-mod", version: 1, name, platform: state.platform, objects: objects.map(([file]) => file), note}))], ...objects.map(([file, raw]) => [file + ".bundle", raw])]));
 
 // ---- The choice of an outfit ----
 let lastPerson;
-function pick({kind, title, person = lastPerson ?? catalog.characters[0].id, fixed = false, done, back = home, only}) {
+function pick({kind, title, person = lastPerson ?? catalog.characters[0].id, fixed = false, done, back = home, only, chosen, foot}) {
   let shown = kind; const grid = h("div", {className: "grid"}), chips = h("div", {className: "chips"}), kinds = h("div", {className: "chips"});
   const fill = () => { lastPerson = person; [...chips.children].forEach(node => node.setAttribute("aria-pressed", node.dataset.id === person)); [...kinds.children].forEach(node => node.setAttribute("aria-pressed", node.dataset.kind === shown));
     const rows = (shown === "body" ? catalog.bodies : catalog.hairs).filter(row => row.character === person && (!only || only(row)));
-    grid.replaceChildren(...rows.map(row => h("button", {type: "button", onclick: guard(() => done ? done(row) : edit({recipe: {v: 1, kind: shown, asset: row.asset}}))}, row.thumb ? thumb(shown, row.asset) : h("canvas", {width: 1, height: 1}), h("span", {}, row.name)))); if (!rows.length) grid.replaceChildren(h("p", {}, t("맞는 것이 없습니다.", "該当するものがありません。", "Nothing fits."))); };
+    grid.replaceChildren(...rows.map(row => h("button", {type: "button", ...chosen && {ariaPressed: String(chosen.has(row.asset))}, onclick: guard(() => done ? done(row) : edit({recipe: {v: 1, kind: shown, asset: row.asset}}))}, row.thumb ? thumb(shown, row.asset) : h("canvas", {width: 1, height: 1}), h("span", {}, row.name)))); if (!rows.length) grid.replaceChildren(h("p", {}, t("맞는 것이 없습니다.", "該当するものがありません。", "Nothing fits."))); };
   const people = catalog.characters.filter(row => !only || (kind === "body" ? catalog.bodies : catalog.hairs).some(item => item.character === row.id && only(item))); if (!people.some(row => row.id === person) && people.length) person = people[0].id;
   chips.append(...people.map(row => h("button", {type: "button", onclick: () => { person = row.id; fill(); }, "data-id": row.id}, row.name))); if (!fixed && !done) kinds.append(...[["body", t("의상", "衣装", "Outfits")], ["hair", t("머리", "髪型", "Hair")]].map(([key, text]) => h("button", {type: "button", "data-kind": key, onclick: () => { shown = key; fill(); }}, text)));
-  show(h("header", {className: "row"}, h("button", {type: "button", onclick: back}, t("← 뒤로", "← 戻る", "← Back")), h("h1", {className: "grow"}, title ?? t("고칠 의상 고르기", "編集する衣装を選ぶ", "Choose what to change"))), kinds.children.length > 0 && kinds, chips, grid); fill();
+  show(h("header", {className: "row"}, h("button", {type: "button", onclick: back}, t("← 뒤로", "← 戻る", "← Back")), h("h1", {className: "grow"}, title ?? t("고칠 의상 고르기", "編集する衣装を選ぶ", "Choose what to change"))), kinds.children.length > 0 && kinds, foot, chips, grid); fill(); return fill;
 }
 
+/** The colours of a mod on further outfits, each as a mod of its own. */
+function spread(mod) {
+  const {kind, asset, colors, beside} = mod.note, chosen = new Set(), family = asset.replace(/^[^-]+/, ""), rows = kind === "body" ? catalog.bodies : catalog.hairs, others = rows.filter(row => row.asset !== asset && row.asset.replace(/^[^-]+/, "") === family);
+  const go = h("button", {type: "button", className: "main"}), bar = h("progress", {max: 1, value: 0, hidden: true}), told = h("p", {className: "soft", role: "status"}), all = h("button", {type: "button", onclick: () => { const add = others.some(row => !chosen.has(row.asset)); for (const row of others) if (add) chosen.add(row.asset); else chosen.delete(row.asset); update(); }}, t("같은 의상의 아이돌 모두", "同じ衣装のアイドル全員", "Every idol of this outfit"));
+  const update = () => { fill(); go.disabled = !chosen.size; go.textContent = t(`${chosen.size}벌 만들기`, `${chosen.size}着を作る`, `Make ${chosen.size}`); };
+  const foot = h("section", {className: "card"}, h("p", {}, t(`‘${mod.name}’의 색을 고른 의상에도 적용합니다. 의상마다 모드가 하나씩 생깁니다.`, `「${mod.name}」の色を、選んだ衣装にも使います。衣装ごとにMODが一つできます。`, `Puts the colours of “${mod.name}” on the outfits you choose. Each becomes a mod of its own.`)), others.length > 0 && h("div", {className: "row"}, all), bar, told, h("div", {className: "row"}, go));
+  const fill = pick({kind, fixed: true, title: t("같은 색으로 바꿀 의상", "同じ色にする衣装", "Outfits for these colours"), only: row => row.asset !== asset, chosen, foot, done: row => { if (go.dataset.busy) return; if (!chosen.delete(row.asset)) chosen.add(row.asset); update(); }}), here = screen; update();
+  go.onclick = guard(async () => { const list = [...chosen], plain = []; let made = 0, failed; go.dataset.busy = "1"; go.disabled = all.disabled = true; bar.hidden = false;
+    for (const [i, own] of list.entries()) { if (screen !== here) break; told.textContent = `${i + 1}/${list.length} · ${label(kind, own)}`; bar.value = i / list.length;
+      try { const recipe = {v: 1, kind, asset: own, colors: colors.map(color => ({...color})), ...beside && {beside: newMark()}}, files = await filesOf(recipe); if (await work("touched", {raw: files.original.slice(), colors}) < .001) { plain.push(own); continue; }
+        const objects = await work("build", {recipe, files, images: {}, platform: state.platform, bodies: {}}, share => { bar.value = (i + share) / list.length; }); await send("add", pack(`${label(kind, own)} (${mod.name})`.slice(0, 80), objects, recipe)); made++; } catch (error) { console.error(error); failed ??= error; } }
+    if (screen === here) home(); if (failed) throw failed; say(t(`모드 ${made}개를 만들었습니다.`, `MODを${made}個作りました。`, `${made} mods were made.`) + (plain.length ? " " + t(`바꿀 색이 없는 의상 ${plain.length}벌은 건너뛰었습니다.`, `変える色がない衣装${plain.length}着は作りませんでした。`, `${plain.length} outfits have none of these colours and were left out.`) : "")); });
+}
+/** The whole of a mod on further idols, each as a mod of its own: the outfit it wears, the parts on it, the sizes, the swing and the colours.
+ *  The body of every idol differs, so the outfit it wears and each part are measured and fitted to her anew, as the editor does. */
+function clone(mod) {
+  const note = mod.note, {kind, asset} = note, chosen = new Set(), family = asset.replace(/^[^-]+/, ""), rows = kind === "body" ? catalog.bodies : catalog.hairs, others = rows.filter(row => row.asset !== asset && row.asset.replace(/^[^-]+/, "") === family);
+  const go = h("button", {type: "button", className: "main"}), bar = h("progress", {max: 1, value: 0, hidden: true}), told = h("p", {className: "soft", role: "status"});
+  const all = h("button", {type: "button", onclick: () => { const add = others.some(row => !chosen.has(row.asset)); for (const row of others) if (add) chosen.add(row.asset); else chosen.delete(row.asset); update(); }}, t("같은 의상의 아이돌 모두", "同じ衣装のアイドル全員", "Every idol of this outfit"));
+  const update = () => { fill(); go.disabled = !chosen.size; go.textContent = t(`${chosen.size}벌 만들기`, `${chosen.size}着を作る`, `Make ${chosen.size}`); };
+  const foot = h("section", {className: "card"}, h("p", {}, t(`‘${mod.name}’에 한 편집을 고른 의상에도 그대로 넣습니다. 의상마다 모드가 하나씩 생깁니다.`, `「${mod.name}」の編集を、選んだ衣装にもそのまま入れます。衣装ごとにMODが一つできます。`, `Puts everything done in “${mod.name}” on the outfits you choose. Each becomes a mod of its own.`)),
+    h("p", {className: "soft"}, note.baked ? t("3D 파일에서 온 모델이라 메시를 그대로 옮깁니다. 아이돌마다 다른 몸매는 따라가지 않습니다.", "3Dファイルのモデルなので、メッシュをそのまま移します。アイドルごとの体型には合わせません。", "The model comes from a 3D file, so the mesh goes over as it is: it is not fitted to each body.")
+      : t("입힌 의상과 붙인 부분은 아이돌마다 몸에 맞춰 다시 맞춥니다.", "着せた衣装と付けた部分は、アイドルごとに体に合わせ直します。", "The outfit it wears and the parts on it are fitted to each body anew.")),
+    others.length > 0 && h("div", {className: "row"}, all), bar, told, h("div", {className: "row"}, go));
+  const fill = pick({kind, fixed: true, title: t("같은 편집을 넣을 의상", "同じ編集を入れる衣装", "Outfits for the same edits"), only: row => row.asset !== asset, chosen, foot, done: row => { if (go.dataset.busy) return; if (!chosen.delete(row.asset)) chosen.add(row.asset); update(); }}), here = screen; update();
+  go.onclick = guard(async () => { const list = [...chosen]; let made = 0, failed; go.dataset.busy = "1"; go.disabled = all.disabled = true; bar.hidden = false;
+    const own = note.baked || note.images?.length ? await fileOf(mod, note) : null, images = note.images?.length ? await paintedOf(own, note.images) : {};
+    for (const [i, to] of list.entries()) { if (screen !== here) break; told.textContent = `${i + 1}/${list.length} · ${label(kind, to)}`; bar.value = i / list.length;
+      try { const recipe = {...JSON.parse(JSON.stringify(note)), asset: to, ...note.beside && {beside: newMark()}, ...note.baked && {rename: true}};
+        if (recipe.images) recipe.images = recipe.images.map(name => otherName(name, asset, to));
+        const files = await filesOf(recipe, note.baked ? own : undefined), body = recipe.donor && await bodyBetween(kind, to, recipe.donor);
+        const bodies = Object.fromEntries(await Promise.all((recipe.grafts ?? []).map(async part => [part.id, await bodyBetween(kind, to, part.asset)])));
+        const objects = await work("build", {recipe, files, images: Object.fromEntries(Object.entries(images).map(([name, pixels]) => [otherName(name, asset, to), pixels])), platform: state.platform, body, bodies}, share => { bar.value = (i + share) / list.length; });
+        await send("add", pack(`${label(kind, to)} (${mod.name})`.slice(0, 80), objects, {...recipe, rename: undefined})); made++; } catch (error) { console.error(error); failed ??= error; } }
+    if (screen === here) home(); if (failed) throw failed; say(t(`모드 ${made}개를 만들었습니다.`, `MODを${made}個作りました。`, `${made} mods were made.`)); });
+}
+/** A picture of the mod itself, under the name that this idol's outfit gives it. */
+const otherName = (name, from, to) => name.startsWith(`t_chr_${from}_`) ? `t_chr_${to}_${name.slice(from.length + 7)}` : name;
+/** How the body of the idol who owns ``asset`` differs from the one who owns ``donor``, as far as their common outfits tell. */
+const bodyBetween = (kind, asset, donor) => bodyFor({kind, asset, donor}, original, async pairs => work("compare", {donor: await original(`mdl_chr_${donor}_${kind}`), original: await original(`mdl_chr_${asset}_${kind}`), pairs})).catch(error => { console.error(error); return undefined; });
+const newMark = () => [...crypto.getRandomValues(new Uint8Array(4))].map(v => v.toString(16).padStart(2, "0")).join("");
+/** The originals that a recipe needs. An outfit without a picture stays without one. */
+async function filesOf(recipe, base) { const files = {}; for (const [key, name] of Object.entries(neededFiles(recipe))) files[key] = base && key === "original" ? base.slice() : await original(name).then(raw => raw.slice()).catch(error => { if (/thumb|figure/i.test(key)) return undefined; throw error; }); return files; }
+
 // ---- The editor ----
+/** The file of a mod as it was saved. */
+const fileOf = async (mod, note) => new Uint8Array(await (await ask(`item/${mod.id}/${fileName(note, neededFiles(note).original)}`)).arrayBuffer());
+/** The pictures that were painted in it, by the name each has in the file. */
+async function paintedOf(raw, names) { const images = {}, model = new Model(new Bundle(raw)); for (const texture of model.textures.values()) if (names.includes(texture.name)) images[texture.name] = await pixelsOf(texture); return images; }
 async function reopen(mod) {
-  const recipe = JSON.parse(JSON.stringify(mod.note)), images = {}; if (recipe.baked) return edit({recipe, mod, base: new Uint8Array(await (await ask(`item/${mod.id}/mdl_chr_${recipe.asset}_${recipe.kind}`)).arrayBuffer())}); if (recipe.images?.length) { const model = new Model(new Bundle(new Uint8Array(await (await ask(`item/${mod.id}/mdl_chr_${recipe.asset}_${recipe.kind}`)).arrayBuffer()))); for (const texture of model.textures.values()) if (recipe.images.includes(texture.name)) images[texture.name] = await pixelsOf(texture); recipe.images = undefined; }
+  const recipe = JSON.parse(JSON.stringify(mod.note)); let images = {}; if (recipe.baked) return edit({recipe, mod, base: await fileOf(mod, recipe)});
+  if (recipe.images?.length) { images = await paintedOf(await fileOf(mod, recipe), recipe.images); recipe.images = undefined; }
   await edit({recipe, images, mod});
 }
 const pixelsOf = ({raw, levels, width, height, block}) => work("decode", {raw: levels[0].raw.slice(), width, height, block});
@@ -143,7 +219,7 @@ const FADE = .3, REST = 1; // Seconds from one motion to the next, and between t
 let shortcuts; addEventListener("keydown", event => shortcuts?.(event));
 async function edit({recipe, images = {}, mod, base}) {
   const item = itemOf(recipe.kind, recipe.asset); if (!item) throw new Error("mod_original_unknown"); const person = personOf(item.character), file = (asset, kind = recipe.kind) => `mdl_chr_${asset}_${kind}`;
-  Object.assign(recipe, {v: 1, colors: recipe.colors ?? [], measure: recipe.measure ?? {}, sway: swaysOf(recipe), cut: recipe.cut ?? {}, grafts: recipe.grafts ?? []}); delete recipe.length; delete recipe.swing;
+  Object.assign(recipe, {v: 1, colors: recipe.colors ?? [], measure: recipe.measure ?? {}, sway: swaysOf(recipe), cut: recipe.cut ?? {}, grafts: recipe.grafts ?? [], bone: recipe.bone ?? {}}); delete recipe.length; delete recipe.swing;
   const canvas = h("canvas", {ariaLabel: t("의상 3D 보기", "衣装の3D表示", "3D view of the outfit"), role: "img"}), hint = h("span", {className: "hint"}, t("불러오는 중…", "読み込み中…", "Loading…")), tabs = h("div", {className: "chips", role: "tablist"}), panel = h("div", {role: "tabpanel"}), save = h("button", {type: "button", className: "main", disabled: true}, t("저장", "保存", "Save"));
   const MOTIONS = {idle: t("대기", "待機", "Standing"), "action-001": t("동작 1", "動作 1", "Motion 1"), "action-002": t("동작 2", "動作 2", "Motion 2"), "change-001": t("갈아입기", "着替え", "Changing"), "changefinish-001": t("갈아입은 뒤", "着替え後", "After changing"), still: t("팔 벌린 자세", "腕を広げた姿勢", "Arms out")};
   const play = h("button", {type: "button"}), moves = h("select", {ariaLabel: t("동작", "動作", "Motion")}, ...Object.entries(MOTIONS).map(([key, name]) => h("option", {value: key}, name)));
@@ -262,7 +338,7 @@ async function edit({recipe, images = {}, mod, base}) {
   const run = () => { play.textContent = playing ? "❚❚" : "▶\uFE0E"; play.ariaLabel = playing ? t("멈추기", "止める", "Pause") : t("움직이기", "動かす", "Play"); view.play(playing && actor ? by => move(by) : null); view.draw(); };
   play.onclick = () => { playing = !playing; run(); }; moves.onchange = guard(async () => { const key = moves.value; if (!MOTIONS[key]) return; if (!(key in clips) && key !== "still") clips[key] = await clip(`mot_dress_chr_cmn_${key}-${person.motion}_in`); if (here !== screen || moves.value !== key) return; start(key); if (!playing) { playing = true; run(); } });
   const beside = new Map(); // The other files of the character stay as they are while the outfit changes.
-  const reshape = () => { if (!model) return; shape(model, recipe, wearer, difference); dress(false); };
+  const reshape = () => { if (!model) return; shape(model, recipe, wearer, difference); resize(model, recipe.bone); dress(false); };
   const textured = async (part, own) => { const jobs = [...new Set(part.materials.flatMap(material => Object.values(material.slots)))].filter(texture => texture?.block && (own || !view.textures.has(texture))); await Promise.all(jobs.map(async texture => { const pixels = own && images[texture.name] ? images[texture.name] : await pixelsOf(texture); if (here === screen) view.setTexture(texture, pixels, texture.width, texture.height); })); };
   async function load() {
     const turn = ++loading; save.disabled = true; hint.textContent = t("불러오는 중…", "読み込み中…", "Loading…"); const open = async name => new Model(new Bundle((await original(name)).slice())), maybe = name => { if (!beside.has(name)) beside.set(name, open(name).catch(() => { beside.delete(name); return null; })); return beside.get(name); };
@@ -351,7 +427,29 @@ async function edit({recipe, images = {}, mod, base}) {
         hanging.kind === "furisode" && h("p", {className: "soft"}, t("후리소데 소매는 3D 보기에서 움직이지 않고, 게임에서 바뀝니다.", "振袖は3D表示では動かず、ゲームで変わります。", "The 3D view does not move furisode sleeves; the game does.")),
         h("div", {className: "row"}, h("button", {type: "button", onclick: () => { recipe.sway = Object.fromEntries(Object.entries(recipe.sway).filter(([key]) => key !== name && (hanging.strand || !key.startsWith(name + "/")))); changed(); reshape(); draw(); }}, t("여기 원래대로", "ここを元に戻す", "Reset these")), h("button", {type: "button", onclick: () => { recipe.sway = {}; changed(); reshape(); draw(); }}, t("모두 원래대로", "すべて元に戻す", "Reset all"))),
         h("p", {className: "soft"}, t("전체와 하나씩 고른 부분의 값은 더해집니다. 화면 아래에서 동작을 고르면 흔들림을 바로 볼 수 있습니다.", "全体と個別の値は足し合わされます。画面の下で動作を選ぶと、揺れをすぐに確認できます。", "The numbers of All and of a single part add up. Choose a motion below the picture to see them sway."))]; }],
-    measure: recipe.kind === "body" && [t("치수", "寸法", "Fit"), () => [h("p", {}, t(`둘레와 굵기, 길이를 바꿉니다. 옷이 몸에 맞지 않거나 겹칠 때도 씁니다.`, `周囲・太さ・長さを変えます。衣装が体に合わないときや重なるときにも使えます。`, `Change girths and lengths, also when an outfit does not sit well.`)), h("section", {className: "card"}, ...Object.keys(MEASURES).map(key => slide(NAMES[key], recipe.measure[key] ?? 0, [...limitOf(key), .005], value => (value > 0 ? "+" : "") + (value * 100).toFixed(1) + "%", value => { recipe.measure[key] = value; reshape(); }))), h("button", {type: "button", onclick: () => { recipe.measure = {}; changed(); reshape(); draw(); }}, t("치수 원래대로", "寸法を元に戻す", "Reset measures"))]],
+    measure: recipe.kind === "body" && [t("치수", "寸法", "Fit"), () => { const {measure} = recipe, apart = measure.chestLeft !== undefined || measure.chestRight !== undefined;
+      const ribsText = () => t("가슴 주변까지", "胸のまわりまで", "The ribs with it") + ": " + (apart ? [["chestLeft", t("왼쪽", "左", "L")], ["chestRight", t("오른쪽", "右", "R")]] : [["chest", ""]]).map(([name, side]) => (side && side + " ") + Math.round(ribsFor(ownerOf(recipe, difference), holdTo("chest", measure[name] ?? measure.chest ?? 0)) * 100) + "%").join(" · "), ribsLine = h("p", {}, ribsText());
+      const girth = (key, name, text) => slide(text, measure[name] ?? measure[key] ?? 0, [...limitOf(key), .005], value => (value > 0 ? "+" : "") + (value * 100).toFixed(1) + "%", value => { measure[name] = value; if (measure.chestFit) ribsLine.textContent = ribsText(); reshape(); }); // The share it chose follows the slider as it moves.
+      // The table of the idols' own bodies has a larger chest come with wider ribs, so the middle of the chest rises with it: this keeps it down, and tells the halves apart.
+      const rows = key => key !== "chest" ? [girth(key, key, NAMES[key])] : [...(apart ? [["chestLeft", t("왼쪽 가슴", "左の胸", "Left side")], ["chestRight", t("오른쪽 가슴", "右の胸", "Right side")]] : [["chest", NAMES.chest]]).map(([name, text]) => girth("chest", name, text)),
+        measure.chestFit ? ribsLine : slide(t("가슴 주변까지", "胸のまわりまで", "The ribs with it"), measure.chestRibs ?? 1, [0, 1, .05], value => Math.round(value * 100) + "%", value => { measure.chestRibs = value; reshape(); }),
+        h("div", {className: "chips"}, h("button", {type: "button", onclick: () => { measure.chestFit = !measure.chestFit || undefined; changed(); reshape(); draw(); }}, measure.chestFit ? t("직접 정하기", "自分で決める", "Set it myself") : t("자연스럽게", "自然に", "As the idols differ")),
+          h("button", {type: "button", onclick: () => { if (apart) { delete measure.chestLeft; delete measure.chestRight; } else { measure.chestLeft = measure.chestRight = measure.chest ?? 0; } changed(); reshape(); draw(); }}, apart ? t("좌우 같이", "左右まとめて", "Both together") : t("좌우 따로", "左右べつべつ", "Each side apart"))),
+        h("p", {className: "soft"}, t("가슴 주변까지를 0%로 하면 갈비뼈와 가슴 사이는 그대로 두고 가슴만 커집니다. 100%는 표가 재어 둔 대로 주변도 함께 따라갑니다. 자연스럽게를 누르면, 게임 속 아이돌들의 몸이 실제로 벌어진 만큼(가슴이 나온 거리의 56%)까지만 주변이 따라오고, 공식 범위를 넘겨 키운 몫은 가슴에만 들어갑니다.", "「胸のまわりまで」を0%にすると、肋骨と胸の間はそのままで胸だけ大きくなります。100%は表が測ったとおりにまわりも付いてきます。「自然に」を押すと、ゲームのアイドルたちの体が実際に離れているぶん（胸が出る距離の56%）までだけまわりが付いてきて、公式の範囲を超えて大きくした分は胸だけに入ります。", "At 0% only the bust grows; at 100% the ribs follow as far as the table measured. Turned on, the middle comes forward by the 56% of the bust that the idols' own bodies show, and anything past their range goes to the bust alone."))];
+      return [h("p", {}, t(`둘레와 굵기, 길이를 바꿉니다. 옷이 몸에 맞지 않거나 겹칠 때도 씁니다.`, `周囲・太さ・長さを変えます。衣装が体に合わないときや重なるときにも使えます。`, `Change girths and lengths, also when an outfit does not sit well.`)), h("section", {className: "card"}, ...Object.keys(MEASURES).flatMap(rows)), h("button", {type: "button", onclick: () => { recipe.measure = {}; changed(); reshape(); draw(); }}, t("치수 원래대로", "寸法を元に戻す", "Reset measures"))]; }],
+    size: [t("크기", "大きさ", "Size"), () => { const NAMED = {head: t("머리", "頭", "Head"), hand: t("손", "手", "Hands"), finger: t("손가락", "指", "Fingers"), foot: t("발", "足", "Feet"), toe: t("발가락", "つま先", "Toes"), arm: t("팔뚝", "前腕", "Forearms"), leg: t("종아리", "すね", "Shins")};
+      const slider = (key, text) => slide(text, recipe.bone[key] ?? 0, [...SIZE, .01], value => (value > 0 ? "+" : "") + Math.round(value * 100) + "%", value => { if (!value && GROUPS[key]) delete recipe.bone[key]; else recipe.bone[key] = value; reshape(); }); // A part that was put back where it was leaves nothing behind; a bone that was chosen by name stays on the list.
+      const taken = Object.keys(recipe.bone).filter(key => !GROUPS[key]), found = h("div", {className: "chips"});
+      const list = () => { const rows = ownBones(model).filter(name => !(name in recipe.bone) && name.toLowerCase().includes(sought.trim().toLowerCase())), shown = rows.slice(0, 24);
+        found.replaceChildren(...shown.map(name => h("button", {type: "button", onclick: () => { recipe.bone[name] = 0; changed(); draw(); }}, name)), rows.length > shown.length && h("span", {className: "soft"}, t(`…그리고 ${rows.length - shown.length}개. 이름을 적어 좁히세요.`, `…ほか${rows.length - shown.length}個。名前を書いて絞り込めます。`, `…and ${rows.length - shown.length} more. Type to narrow them.`))); };
+      const search = h("input", {type: "search", value: sought, ariaLabel: t("뼈 이름 찾기", "ボーン名を探す", "Find a bone"), placeholder: t("뼈 이름", "ボーン名", "Bone name"), oninput: event => { sought = event.target.value; list(); }}); list();
+      return [h("p", {}, t("뼈에 매달린 것까지 함께 커지고 작아집니다. 머리는 모자와 목둘레, 손은 장갑과 손가락, 발은 신발이 따라옵니다.", "ボーンにぶら下がっているものも一緒に大きく・小さくなります。頭は帽子と首回り、手は手袋と指、足は靴が付いてきます。", "What hangs under a bone grows and shrinks with it: a hat and the collar with the head, a glove and the fingers with a hand, a shoe with a foot.")),
+        h("p", {className: "soft"}, recipe.kind === "body" ? t("얼굴과 머리카락은 다른 모델이라 이 의상에서는 바뀌지 않습니다. 머리 크기를 바꾸려면 머리 모드에서도 머리 뼈를 같은 만큼 바꾸세요.", "顔と髪は別のモデルなので、この衣装では変わりません。頭の大きさを変えるなら、髪のMODでも同じだけ変えてください。", "The face and the hair are models of their own, so this outfit does not change them. To resize the head, change the Head bone by the same amount in a hair mod too.")
+          : t("머리 뼈를 바꾸면 머리카락 전체가 함께 바뀝니다.", "頭のボーンを変えると髪全体が一緒に変わります。", "Changing the Head bone changes the whole hair with it.")),
+        h("section", {className: "card"}, ...Object.keys(GROUPS).filter(key => hasGroup(model, key)).map(key => slider(key, NAMED[key]))),
+        taken.length > 0 && h("section", {className: "card"}, ...taken.map(name => h("div", {className: "row"}, h("div", {className: "grow"}, slider(name, name)), h("button", {type: "button", onclick: () => { delete recipe.bone[name]; changed(); reshape(); draw(); }}, t("빼기", "外す", "Remove"))))),
+        h("section", {className: "card"}, h("p", {}, t("다른 뼈 하나씩 고르기", "ほかのボーンを一つずつ選ぶ", "Choose other bones one by one")), search, found),
+        Object.keys(recipe.bone).length > 0 && h("button", {type: "button", onclick: () => { recipe.bone = {}; changed(); reshape(); draw(); }}, t("크기 원래대로", "大きさを元に戻す", "Reset sizes"))]; }],
     part: [t("부분 붙이기", "パーツ移植", "Add a part"), () => source ? chooser() : [h("p", {}, recipe.kind === "body" ? t("다른 의상에서 고른 부분을 이 옷에 붙입니다. 리본이나 치마의 흔들림도 함께 옵니다. 다른 아이돌의 옷이면 체형에 맞춥니다.", "別の衣装から選んだ部分をこの服に付けます。リボンやスカートの揺れも一緒に移ります。別のアイドルの服なら体型に合わせます。", "Puts a part of another outfit on this one. The sway of ribbons and skirts comes along, and a part of another idol's outfit is fitted.") : t("다른 머리에서 고른 부분을 이 머리에 붙입니다. 흔들림도 함께 옵니다.", "別の髪型から選んだ部分をこの髪に付けます。揺れも一緒に移ります。", "Puts a part of another hairstyle on this one, together with its sway.")),
       h("div", {className: "row"}, h("button", {type: "button", className: "main", disabled: recipe.grafts.length >= PARTS_MOST, onclick: () => elsewhere({title: recipe.kind === "body" ? t("부분을 가져올 의상", "部分を取る衣装", "Which outfit to take from") : t("부분을 가져올 머리", "部分を取る髪型", "Which hairstyle to take from"), only: row => row.asset !== recipe.asset, done: guard(row => openSource(row.asset))})}, recipe.kind === "body" ? t("다른 의상에서 고르기", "別の衣装から選ぶ", "Choose from another outfit") : t("다른 머리에서 고르기", "別の髪型から選ぶ", "Choose from another hairstyle"))), recipe.grafts.length >= PARTS_MOST && h("p", {className: "soft"}, t(`${PARTS_MOST}개까지 붙일 수 있습니다.`, `${PARTS_MOST}個まで付けられます。`, `Up to ${PARTS_MOST} parts can be added.`)),
       ...recipe.grafts.map(part => h("section", {className: "card"}, h("div", {className: "row"}, h("strong", {className: "grow"}, label(recipe.kind, part.asset)), h("button", {type: "button", className: "bad", onclick: takeOff(part)}, t("떼기", "外す", "Take off"))),
@@ -372,13 +470,13 @@ async function edit({recipe, images = {}, mod, base}) {
   }
   async function putIn(file) {
     if (file.size > 96 * 1024 * 1024) throw new Error("mod_size_limit"); const [[, raw]] = await finish(), found = await work("importModel", {raw, file: new Uint8Array(await file.arrayBuffer())}), old = base, before = images;
-    base = found.raw; images = {}; try { await swap({baked: true, donor: undefined, paint: undefined, colors: [], measure: {}, sway: {}, cut: {}, grafts: []}); } catch (error) { base = old; images = before; throw error; }
+    base = found.raw; images = {}; try { await swap({baked: true, donor: undefined, paint: undefined, colors: [], measure: {}, sway: {}, cut: {}, grafts: [], bone: {}}); } catch (error) { base = old; images = before; throw error; }
     for (const {texture: name, data, type} of found.pictures) { const texture = [...model.textures.values()].find(row => row.name === name), {pixels, alpha} = await readPicture(new Blob([data], {type}), texture), now = await pixelsOf(texture); let changed = false; for (let i = 0; i < pixels.length; i += 4) { if (!alpha) pixels[i + 3] = now[i + 3]; if (!changed && [0, 1, 2, 3].some(k => Math.abs(pixels[i + k] - now[i + k]) > 2)) changed = true; } if (!changed) continue;
       images[name] = pixels; view.setTexture(texture, pixels, texture.width, texture.height); const shade = pictures(model).find(row => row.base === texture)?.shade; if (shade) { images[shade.name] = await work("reshade", {next: pixels, base: now, shade: await pixelsOf(shade), size: {width: texture.width, height: texture.height}, own: {width: shade.width, height: shade.height}}); view.setTexture(shade, images[shade.name], shade.width, shade.height); } }
     tinted(); draw(); const strange = [...found.unknown.bones, ...found.unknown.materials]; say(t(`넣었습니다. 점 ${found.points.toLocaleString()}개, 삼각형 ${found.triangles.toLocaleString()}개입니다.`, `入れました。頂点${found.points.toLocaleString()}個、三角形${found.triangles.toLocaleString()}個です。`, `Done: ${found.points.toLocaleString()} points, ${found.triangles.toLocaleString()} triangles.`) + (strange.length ? " " + t("이 의상에 없는 이름이 있어 가장 비슷한 곳에 붙였습니다: ", "この衣装にない名前は近いものに付けました: ", "Names that this outfit does not have were matched to the nearest: ") + strange.slice(0, 5).join(", ") : ""));
   }
 
-  let tab = "color"; const draw = () => { if (!model) return; const focus = document.activeElement?.dataset?.tab; tabs.replaceChildren(...Object.entries(TABS).filter(([, row]) => row).map(([key, [text]]) => h("button", {type: "button", role: "tab", "data-tab": key, ariaSelected: String(key === tab), onclick: () => { turnTo(key); draw(); }}, text))); panel.replaceChildren(...TABS[tab][1]().filter(Boolean)); if (focus) tabs.querySelector(`[data-tab=${focus}]`)?.focus(); };
+  let tab = "color", sought = ""; const draw = () => { if (!model) return; const focus = document.activeElement?.dataset?.tab; tabs.replaceChildren(...Object.entries(TABS).filter(([, row]) => row).map(([key, [text]]) => h("button", {type: "button", role: "tab", "data-tab": key, ariaSelected: String(key === tab), onclick: () => { turnTo(key); draw(); }}, text))); panel.replaceChildren(...TABS[tab][1]().filter(Boolean)); if (focus) tabs.querySelector(`[data-tab=${focus}]`)?.focus(); };
   view.ontap = (x, y) => { if (cutting() && model) return touch(x, y); if (tab !== "color" || !model || recipe.colors.length >= 8) return; const color = view.pick(x, y); if (!color) return; recipe.colors.push({from: color, to: color, range: .06}); tinted(); changed(); draw(); panel.querySelector("section:last-of-type input[type=color]")?.focus(); };
 
   /** The picture for the lists of the game, drawn from the model as it is now; null when nothing is left to draw. */
@@ -389,16 +487,20 @@ async function edit({recipe, images = {}, mod, base}) {
   /** The present picture with the present colours, as the file gets it without a new one. */
   async function oldIcon() { const name = Object.entries(neededFiles(recipe)).filter(([key]) => /thumb/i.test(key)).pop()[1], {pixels, width, height} = await work("thumb", {raw: (await original(name)).slice()}); if (recipe.colors.length) recolor(pixels, pixels, recipe.colors.map(colorRule)); return flip(pixels, width, height); }
   /** Whether the outfit no longer looks like its picture. */
-  const reshaped = () => !!(recipe.baked || recipe.grafts.length || Object.keys(recipe.cut).length || evened.size || Object.keys(images).length || Object.values(recipe.sway).some(row => Math.abs(row.length ?? 0) > .05 || row.thick || row.flare));
+  const reshaped = () => !!(recipe.baked || recipe.grafts.length || Object.keys(recipe.cut).length || evened.size || Object.keys(images).length || Object.values(recipe.sway).some(row => Math.abs(row.length ?? 0) > .05 || row.thick || row.flare) || Object.values(recipe.bone).some(Boolean));
   save.onclick = () => { if (pause) remember(); undo.disabled = redo.disabled = true; let icon = null; const picture = h("canvas", {width: ICON, height: ICON, className: "icon", role: "img", ariaLabel: t("게임 목록의 그림", "ゲームの一覧の画像", "Picture in the lists of the game")}), choices = h("div", {className: "chips"}), kinds = [["new", t("지금 모습으로 그리기", "今の見た目で描く", "Draw it as it is now")], ["old", t("원래 그림", "元の画像", "Original picture")]];
     const sketch = guard(async kind => { choices.replaceChildren(...kinds.map(([key, text]) => h("button", {type: "button", ariaPressed: String(key === kind), onclick: () => { recipe.icon = key; sketch(key); }}, text))); const pen = picture.getContext("2d"); icon = kind === "new" ? drawIcon() : null; const data = icon ? new ImageData(icon.pixels, icon.size, icon.size) : await oldIcon(); picture.width = data.width; picture.height = data.height; pen.putImageData(data, 0, 0); });
     const name = h("input", {type: "text", maxLength: 80, value: mod?.name ?? label(recipe.kind, recipe.asset), ariaLabel: t("모드 이름", "MODの名前", "Name of the mod")}), bar = h("progress", {max: 1, value: 0, hidden: true}), go = h("button", {type: "button", className: "main"}, t("저장하고 켜기", "保存してオンにする", "Save and turn on"));
-    turnTo(null); tabs.replaceChildren(); panel.replaceChildren(h("section", {className: "card"}, h("p", {}, t("모드 이름", "MODの名前", "Name of the mod")), name, item.thumb && h("p", {}, t("게임 목록의 그림", "ゲームの一覧の画像", "Picture in the lists of the game")), item.thumb && h("div", {className: "row"}, picture, choices), bar, h("div", {className: "row"}, go, h("button", {type: "button", onclick: () => { turnTo("color"); steps(); draw(); }}, t("더 고치기", "編集を続ける", "Keep editing"))))); if (item.thumb) sketch(recipe.icon ?? (reshaped() ? "new" : "old"));
+    const hair = recipe.kind === "hair", WAYS = [[false, t("원래 것과 바꾸기", "元のものと入れ替える", "Replace the original")], [true, hair ? t("새 머리로 추가", "新しい髪型として追加", "Add as a new hair") : t("새 의상으로 추가", "新しい衣装として追加", "Add as a new outfit")]], ways = h("div", {className: "chips"}), about = h("p", {className: "soft"});
+    const place = beside => { if (beside) recipe.beside = mark; else delete recipe.beside; ways.replaceChildren(...WAYS.map(([key, text]) => h("button", {type: "button", ariaPressed: String(key === beside), onclick: () => place(key)}, text)));
+      about.textContent = beside ? t("원래 것은 그대로 두고 목록에 하나를 더합니다. 모드 이름이 게임 안의 이름이 됩니다. 앱을 다시 시작하면 나옵니다.", "元のものはそのままで、一覧に一つ追加します。MODの名前がゲーム内の名前になります。アプリを再起動すると出ます。", "The original stays, and the list gets one more. The name of the mod is its name in the game. It appears after the app is restarted.") + (state.beside ? "" : " " + VIEWING()) : t("이 의상이 나오는 모든 곳이 바뀝니다.", "この衣装が出るすべての場所で変わります。", "It changes everywhere in the game."); };
+    const mark = recipe.beside ?? newMark(); place(!!recipe.beside);
+    turnTo(null); tabs.replaceChildren(); panel.replaceChildren(h("section", {className: "card"}, h("p", {}, t("모드 이름", "MODの名前", "Name of the mod")), name, h("p", {}, t("게임에 넣는 방법", "ゲームへの入れ方", "How it goes into the game")), ways, about, item.thumb && h("p", {}, t("게임 목록의 그림", "ゲームの一覧の画像", "Picture in the lists of the game")), item.thumb && h("div", {className: "row"}, picture, choices), bar, h("div", {className: "row"}, go, h("button", {type: "button", onclick: () => { turnTo("color"); steps(); draw(); }}, t("더 고치기", "編集を続ける", "Keep editing"))))); if (item.thumb) sketch(recipe.icon ?? (reshaped() ? "new" : "old"));
     go.onclick = guard(async () => { go.disabled = save.disabled = leave.disabled = true; bar.hidden = false; try { const objects = await finish(share => { bar.value = share; }, icon), note = objects.note; await send("add", pack(name.value.trim() || recipe.asset, objects, note)); if (mod) await send("remove", {id: mod.id}); dirty = false; home(); say(t("저장했습니다.", "保存しました。", "Saved.")); } finally { go.disabled = save.disabled = leave.disabled = false; } }); };
   async function finish(progress, icon) {
-    const files = {}; for (const [key, name] of Object.entries(neededFiles(recipe))) files[key] = recipe.baked && key === "original" ? base.slice() : await original(name).then(raw => raw.slice()).catch(error => { if (/thumb/i.test(key)) return undefined; throw error; }); // An outfit without a picture stays without one.
+    const files = await filesOf(recipe, recipe.baked && base);
     const objects = await work("build", {recipe, files, images, platform: state.platform, body: difference, bodies: await bodiesOf(recipe.grafts), icon}, progress), note = {...recipe, donor: recipe.donor, paint: recipe.paint}; if (Object.keys(images).length) { note.images = [...model.textures.values()].filter(texture => texture.block && /_(col|sdw|col_alp)$/.test(texture.name)).map(texture => texture.name); note.colors = []; note.paint = undefined; }
-    objects.note = JSON.parse(JSON.stringify(recipe.baked ? {v: 1, kind: recipe.kind, asset: recipe.asset, baked: true, icon: recipe.icon} : note)); return objects; // A model from a 3D program is kept as the finished file.
+    objects.note = JSON.parse(JSON.stringify(recipe.baked ? {v: 1, kind: recipe.kind, asset: recipe.asset, baked: true, icon: recipe.icon, beside: recipe.beside} : note)); return objects; // A model from a 3D program is kept as the finished file.
   }
   await load(); draw(); remember(); Object.assign(window, {editorView: view});
 }

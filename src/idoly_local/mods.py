@@ -5,6 +5,9 @@ A mod names original asset bundles and holds a complete changed copy of each. Th
 apps makes them. The server never changes an original: while a mod is on, the row of its bundle
 in the list that the game reads gets the size, hash and generation of the copy. Off, the row is
 the original one again. The game sees a newer list in both cases and fetches only what differs.
+A file whose name is that of an original with a mark (``original_name``) gets a row of its own
+instead: the mod is an outfit beside the original. Those rows come and go with the start of the
+server, together with the tables that name them (added_outfits.py).
 docs/mods.md explains the format.
 """
 from __future__ import annotations
@@ -27,6 +30,7 @@ MAX_OBJECT, MAX_OBJECTS, MAX_MODS, MAX_NOTE = 64 * 1024 * 1024, 16, 200, 256 * 1
 # Only characters and the pictures of their outfits. Nothing here is a program or a rule of the game.
 NAME = re.compile(r"(?:mdl_chr_[a-z0-9-]{1,60}_(?:body|hair|face)|img_(?:cos|hair)_thumb_[a-z0-9-]{1,60}"
                   r"|spi_sd_chr_(?:cos|hair)_[a-z0-9-]{1,60}(?:\.atlas|\.skl)?)\Z")
+_ADDED = re.compile(r"((?:mdl_chr|img_(?:cos|hair)_thumb|spi_sd_chr_cos)_[a-z0-9-]+)-m[0-9a-f]{8}((?:_body|_hair|\.atlas|\.skl)?)\Z")
 _ID, _HEX32, _HEX64 = re.compile(r"[0-9a-f]{16}\Z"), re.compile(r"[0-9a-f]{32}\Z"), re.compile(r"[0-9a-f]{64}\Z")
 _SDK_NAME = re.compile(r"[A-Za-z0-9]{6}\Z")
 _FIELDS = {"schema", "id", "name", "created", "enabled", "platform", "objects", "note"}
@@ -43,6 +47,21 @@ class ModError(ValueError):
 def need(condition, code):
     if not condition:
         raise ModError(code)
+
+
+def original_name(name):
+    """The original of a file that stands beside it under a name of its own, or none."""
+    found = _ADDED.match(name)
+    return found[1] + found[2] if found else None
+
+
+def _sdk_name(name, number):
+    """Six letters or digits, as the game wants them, and the same for the same file."""
+    value, letters = int.from_bytes(hashlib.sha256(f"{number}/{name}".encode()).digest(), "big"), ""
+    for _ in range(6):
+        value, place = divmod(value, 62)
+        letters += "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[place]
+    return letters
 
 
 def _pairs(items):
@@ -85,6 +104,8 @@ def _checked(row):
         need(type(item["bytes"]) is int and 0 < item["bytes"] <= MAX_OBJECT and type(item["md5"]) is str and _HEX32.match(item["md5"])
              and type(item["sha256"]) is str and _HEX64.match(item["sha256"]), "mod_invalid")
     need(len({item["name"] for item in objects}) == len(objects), "mod_invalid")
+    marks = {(match := _ADDED.match(item["name"])) and item["name"][match.end(1):match.start(2)] for item in objects}
+    need(len(marks) == 1 and (marks == {None} or any(item["name"].startswith("mdl_chr_") for item in objects)), "mod_invalid")
     return row
 
 
@@ -200,6 +221,8 @@ class ModLayer:
     def __init__(self, store, platform):
         self.platform, self.active, self.skipped, self.originals, self._files, self._store = platform, [], [], {}, {}, store
         self._before, self._chosen = {}, {}  # The original rows of the list, and the copies that now stand in their place.
+        self.added = {}  # Files beside the originals, with the name of their mod. The tables of the game name them until the next start.
+        self._homeless = set()  # Those whose original is not in the list.
         self.rows = self.wanted()
         store.serve(row["id"] for row in self.rows)
 
@@ -209,6 +232,42 @@ class ModLayer:
     @staticmethod
     def _choose(rows):
         return {item["name"]: (row, item) for row in rows for item in row["objects"]}  # The newest mod of a file wins.
+
+    @staticmethod
+    def _titles(rows):
+        return {item["name"]: row["name"] for row in rows for item in row["objects"] if original_name(item["name"])}
+
+    @property
+    def outdated(self):
+        """Whether an outfit beside the originals came, went or was renamed, which the game learns when it starts."""
+        return {name: title for name, title in self._titles(self.rows).items() if name not in self._homeless} != self.added
+
+    def _insert(self, database, chosen, identities):
+        """A row for each file beside an original. It opens what the original opens."""
+        originals, wanted = {row.name: row for row in database.assetBundleList}, [name for name in sorted(chosen) if original_name(name)]
+        if not wanted:
+            return
+        numbers = {row.id for row in database.assetBundleList}
+        places = {(row.uploadVersionId, row.objectName) for row in database.assetBundleList}
+        for name in wanted:
+            source = originals.get(original_name(name))
+            if name in originals or source is None or source.state == 4:
+                self._homeless.add(name)
+                continue
+            row, item = chosen[name]
+            entry = type(source).FromString(source.SerializeToString())
+            entry.name = name
+            entry.id = 10_000_000 + int(hashlib.sha256(name.encode()).hexdigest()[:6], 16)  # Far from the originals, and always the same.
+            while entry.id in numbers:
+                entry.id += 1
+            entry.objectName = next(text for text in (_sdk_name(name, number) for number in range(99)) if (entry.uploadVersionId, text) not in places)
+            if self._replace(entry, row, item, identities.__contains__):
+                self.originals.pop(name, None)
+                database.assetBundleList.append(entry)
+                numbers.add(entry.id)
+                places.add((entry.uploadVersionId, entry.objectName))
+                identities.add((entry.uploadVersionId, entry.objectName, entry.generation))
+                self.added[name] = row["name"]
 
     def _replace(self, entry, row, item, taken):
         """Let a row of the list name the copy. ``taken`` says whether another file has an identity."""
@@ -234,6 +293,8 @@ class ModLayer:
         for entry in database.assetBundleList:
             if entry.name in chosen and self._replace(entry, *chosen[entry.name], identities.__contains__):
                 used.add(entry.name)
+        self._insert(database, chosen, identities)
+        used |= self.added.keys()
         self.active = sorted(used)
         self.skipped = sorted(set(chosen) - used)
         # A game that holds the original list must not take the changed one for the same.
@@ -248,6 +309,8 @@ class ModLayer:
                   if self._chosen.get(name) != (chosen[name][1]["sha256"] if name in chosen else None)}
         listed = manifest.rows(differ - self._before.keys())
         for name in sorted(differ):
+            if original_name(name) and (name not in self.added or name not in chosen):
+                continue  # The next start brings it, or takes it away.
             if name in self._before:
                 entry = type(Database().assetBundleList.add()).FromString(self._before[name])
                 entry.state = 2  # The game takes a row of this state in place of the one it has.

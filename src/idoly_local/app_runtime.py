@@ -589,7 +589,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             from .guest_performers import open_guests
             media_tag, master_tag = master_tag, open_guests(
                 schema, master_tag, archive / "assets" / "master", master_dir, runtime._effective_language,
-                aes_cbc=aes_cbc)
+                aes_cbc=aes_cbc, mods=(root, resource_platform))
             guests = master_tag != media_tag
             if not guests:
                 runtime._log("의상 마스터의 사본을 준비하지 못해 게스트 의상은 제공하지 않습니다.")
@@ -640,7 +640,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
         stage = "resources"
         from .octo_runtime import create_octo_gateway, resource_cache_root
         from .mod_service import ModService, installed_rows, pack_names
-        mods = ModService(root, resource_platform, log=runtime._log,
+        mods = ModService(root, resource_platform, log=runtime._log, beside=guests,
             tables=lambda table: installed_rows(master_dir, table),
             names=lambda table: pack_names(schema, master_tag, archive / "assets" / "master", table, root / ".mod-names.plain", aes_cbc))
         gateway, runtime._resources = create_octo_gateway(

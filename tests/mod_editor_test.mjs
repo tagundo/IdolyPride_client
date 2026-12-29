@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
+import {held, limitOf, ribsFor} from "../mod-editor/figure.js";
 import {stages} from "../mod-editor/look.js";
 import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
 import {View} from "../mod-editor/view.js";
-import {neededFiles} from "../mod-editor/worker.js";
+import {build, fileName, neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
 import {CAB, encode, outfit, person} from "./made_up_outfit.mjs";
 
@@ -33,6 +34,14 @@ assert.throws(() => lz4Decode(new Uint8Array([0x10, 1, 9, 0]), 40), /bundle_bloc
 // The simple bodies that keep the cloth off belong to the cut of the outfit. The outfit in whose place it goes may have others.
 { const [model, wearer] = [person(), person({hips: 1.5})].map(file => new Model(new Bundle(file))), ball = size => ({kind: "ActorSwingStaticBone", bone: "Hips", value: {staticCollider: {vector3_A: {x: 0, y: size, z: 0}, vector3_B: {x: 0, y: 0, z: 0}, float_A: size, float_B: size}}});
   model.scripts.push(ball(.05)); wearer.scripts.push(ball(.08)); shape(model, {kind: "body", donor: "x"}, wearer); model.commit(); assert.deepEqual(model.scripts.at(-1), ball(.05)); }
+
+// The chest is told apart left from right and can be held to the bust alone; it reaches as far as the other girths.
+{ const model = new Model(new Bundle(person())), before = points((model.reset(), model));
+  shape(model, {kind: "body", measure: {chestLeft: .4, chestRight: -.2, chestRibs: 0}}); // This figure has no bust joints and nothing to grow by: the three pass through and move nothing.
+  points(model).forEach((value, i) => near(value, before[i]));
+  assert.deepEqual(limitOf("chest"), [-.6, 1]); near(held("chest", 3), 1); near(held("chest", -3), -.6);
+  // Inside what the table measured for her the ribs follow as the idols' own bodies do; past it they stay where the largest of them has them.
+  near(ribsFor("suz-idol-00", .2), .56); near(ribsFor("suz-idol-00", 1), .56 * (Math.exp(.112 + .137) - 1)); near(ribsFor("hrk-idol-00", .5), .56 * .15 / .5); near(ribsFor("suz-idol-00", 0), .56); }
 
 // Length, measures and sway: only the parts they name change, and a measure has a limit.
 { const model = new Model(new Bundle(person())), before = points((model.reset(), model)); shape(model, {kind: "body", length: {skirt: 1.4}, measure: {hip: 9}}); const after = points(model);
@@ -63,6 +72,28 @@ for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(
 // The game's shader text: both stages without the lines for desktop drivers and without the filling after the end.
 { const part = body => `#version 300 es\n#define UNITY_SUPPORTS_UNIFORM_LOCATION 1\n#if A\n#endif\n${body}\n`, wanted = part("x").replace("LOCATION 1", "LOCATION 0"); assert.deepEqual(stages(`#ifdef VERTEX\n${part("x")}#endif\n#ifdef FRAGMENT\n${part("y")}#endif\n\0\u00ff\u0001`), [wanted, wanted.replace("x\n", "y\n")]); }
 
+// An outfit beside the original: files of its own, which Unity can open together with those of the original.
+{ const recipe = {kind: "body", asset: "aa-idol-00", beside: "1a2b3c4d", colors: [], sway: {}, measure: {}}, names = neededFiles(recipe), files = Object.fromEntries(Object.keys(names).map(key => [key, person()])), inner = raw => new Bundle(raw).nodes.map(node => node.path);
+  assert.deepEqual(names, {original: "mdl_chr_aa-idol-00_body", thumb: "img_cos_thumb_aa-idol-00", figure: "spi_sd_chr_cos_aa-idol-00", figureAtlas: "spi_sd_chr_cos_aa-idol-00.atlas", figureBones: "spi_sd_chr_cos_aa-idol-00.skl"});
+  const made = build({recipe, files, images: {}, platform: "ios"}); assert.deepEqual(made.map(([name]) => name), Object.values(names).map(name => name.replace("idol-00", "idol-00-m1a2b3c4d"))); assert.equal(new Set(made.map(([, raw]) => inner(raw)[0])).size, 5);
+  for (const [name, raw] of made) { const bundle = new Bundle(raw), [assets] = bundle.assets, value = assets.read(assets.objects.find(row => row.type === "AssetBundle")); assert.deepEqual([value.m_Name, value.m_AssetBundleName, value.m_Container.map(row => row.first)], [name, name, [name]]); assert.notDeepEqual(inner(raw), inner(person())); }
+  // Without its small figure it has only the model and its picture; a hair never has one.
+  delete files.figureBones; assert.equal(build({recipe, files, images: {}, platform: "android"}).length, 2); assert.deepEqual(Object.keys(neededFiles({...recipe, kind: "hair"})), ["original", "thumb"]);
+  assert.equal(build({recipe: {...recipe, beside: undefined}, files: {original: person()}, images: {}, platform: "android"})[0][0], fileName({asset: "aa-idol-00"}, names.original)); }
+// The size of a part: the bone itself and everything that hangs under it, which the game reads from the file.
+{ const plain = new Model(new Bundle(outfit())), made = build({recipe: {v: 1, kind: "body", asset: "aa-idol-00", colors: [], sway: {}, measure: {}, cut: {}, grafts: [], bone: {head: .5, LeftBackBow1_S: -.5, Nothing1_S: 1}},
+    files: {original: outfit()}, images: {}, platform: "android"}), after = new Model(new Bundle(made[0][1]));
+  near(after.byName.get("Head").s.x, 1.5); near(after.byName.get("Head").s.z, 1.5); near(after.byName.get("LeftBackBow1_S").s.y, .5); near(after.byName.get("RightBackBow1_S").s.y, 1);
+  const under = model => model.world().get(model.byName.get("LeftBackBow2_S").id)[13]; // What hangs under a smaller bone comes in with it.
+  assert.ok(under(after) > under(plain) && under(after) < under(plain) + .06);
+  const same = new Model(new Bundle(build({recipe: {v: 1, kind: "body", asset: "aa-idol-00", colors: [], sway: {}, measure: {}, cut: {}, grafts: [], bone: {}}, files: {original: outfit()}, images: {}, platform: "android"})[0][1]));
+  near(same.byName.get("Head").s.x, 1); near(under(same), under(plain)); }
+
+// A finished mod copied to another idol: the file of the one it came from carries her name, so it is renamed to this outfit's own.
+{ const recipe = {v: 1, kind: "body", asset: "aa-idol-01", baked: true, rename: true}, named = raw => { const [assets] = new Bundle(raw).assets, value = assets.read(assets.objects.find(row => row.type === "AssetBundle")); return [value.m_Name, value.m_Container.map(row => row.first)]; };
+  const made = build({recipe, files: {original: person()}, images: {}, platform: "android"}); assert.deepEqual(made.map(([name]) => name), ["mdl_chr_aa-idol-01_body"]);
+  assert.deepEqual(named(made[0][1]), ["mdl_chr_aa-idol-01_body", ["mdl_chr_aa-idol-01_body"]]);
+  const kept = build({recipe: {...recipe, rename: undefined}, files: {original: person()}, images: {}, platform: "android"}); assert.deepEqual(named(kept[0][1])[0], "mdl_chr_aa-idol-00_body"); }
 assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original: "mdl_chr_a_hair", donor: "mdl_chr_b_hair", thumb: "img_hair_thumb_a", otherThumb: "img_hair_thumb_b"});
 { const files = new Map([["mod.json", encode("{}")], ["한글.bundle", Uint8Array.from({length: 999}, (_, i) => i)]]), raw = writeZip(files); assert.deepEqual([...await readZip(raw)].map(([name, data]) => [name, [...data]]), [...files].map(([name, data]) => [name, [...data]])); await assert.rejects(readZip(raw.slice(0, 80)), /mod_invalid/); if (process.argv[2]) writeFileSync(`${process.argv[2]}/mod.zip`, raw); }
 // Points that move reach the graphics chip: with their directions for a changed outfit, alone for a face that smiles.
@@ -72,8 +103,9 @@ assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original:
 { const raw = outfit({strands: ["LeftHip", "LeftUpLegOutSideSkin", "LeftBackBow"]}), open = () => new Model(new Bundle(raw)), value = (model, bone, kind = "ActorSwingDynamicBone") => model.scripts.find(row => row.kind === kind && row.bone === bone).value;
   const saved = (sway, feel) => { const model = open(); if (feel) model.feel = feel; model.swing(sway); model.commit(); return new Model(new Bundle(model.bundle.save())); };
   assert.deepEqual(open().others().map(({kind, name, rows}) => [kind, name, rows.length]), [["hip", "LeftHip1_S", 3], ["flesh", "LeftUpLegOutSideSkin1_S", 3], ["collider", "Hips", 1], ["link", "Hips", 1]]); assert.deepEqual(open().strands().map(row => row.kind), ["ribbon"]);
-  let model = saved({hip: {soft: 1, spring: 1, range: 1}}); near(value(model, "LeftHip1_S").damping, .4); near(value(model, "LeftHip1_S").spring, .5); assert.equal(value(model, "LeftHip1_S").limitInfo.axisX.y, 30);
-  model = saved({hip: {soft: -.5, spring: -.5}}); near(value(model, "LeftHip1_S").damping, .2); near(value(model, "LeftHip1_S").stiffness, .08); near(value(model, "LeftHip1_S").spring, .25); near(value(model, "LeftBackBow1_S").damping, .4); near(value(model, "LeftUpLegOutSideSkin1_S").damping, .4);
+  const own = value(saved({}), "LeftHip1_S"); // Softer: more damping and less stiffness. The numbers themselves are the tuning, which is free to move.
+  let model = saved({hip: {soft: 1, spring: 1, range: 1}}); assert.ok(value(model, "LeftHip1_S").damping > own.damping); assert.ok(value(model, "LeftHip1_S").stiffness < own.stiffness); assert.ok(value(model, "LeftHip1_S").spring > own.spring); assert.equal(value(model, "LeftHip1_S").limitInfo.axisX.y, 30);
+  model = saved({hip: {soft: -.5, spring: -.5}}); assert.ok(value(model, "LeftHip1_S").damping < own.damping); assert.ok(value(model, "LeftHip1_S").stiffness > own.stiffness); assert.ok(value(model, "LeftHip1_S").spring < own.spring); near(value(model, "LeftBackBow1_S").damping, own.damping); near(value(model, "LeftUpLegOutSideSkin1_S").damping, own.damping);
   model = saved({hip: {soft: -1}}); assert.deepEqual(["LeftHip1_S", "LeftHip2_S"].map(bone => value(model, bone).m_Enabled), [0, 0]); assert.equal(value(model, "LeftBackBow1_S").m_Enabled, 1);
   model = saved({"hip/LeftHip1_S": {ball: 1}}); near(value(model, "LeftHip1_S").dynamicCollider.float_A, .02);
   model = saved({collider: {ball: 1}, link: {ball: -1}}); near(value(model, "Hips", "ActorSwingStaticBone").staticCollider.float_A, .1); assert.equal(value(model, "Hips", "ActorSwingChain").chains.layers[0].active, 0);

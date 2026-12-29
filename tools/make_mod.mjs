@@ -14,7 +14,7 @@ const ask = async (route, options) => { const reply = await fetch(root + route, 
 const {platform} = await (await ask("")).json(), encode = text => new TextEncoder().encode(text);
 const original = async file => new Uint8Array(await (await ask("/original/" + file)).arrayBuffer());
 for (const {name, recipe, through} of JSON.parse(await readFile(path, "utf8"))) {
-  const files = {}; for (const [key, file] of Object.entries(neededFiles(recipe))) files[key] = await original(file).catch(error => { if (/thumb/i.test(key)) return undefined; throw error; });
+  const files = {}; for (const [key, file] of Object.entries(neededFiles(recipe))) files[key] = await original(file).catch(error => { if (/thumb|figure/i.test(key)) return undefined; throw error; });
   const body = await bodyFor(recipe, original, pairs => compare({donor: files.donor, original: files.original, pairs}));
   const bodies = {}; for (const {id, asset} of recipe.grafts ?? []) bodies[id] = await bodyFor({kind: recipe.kind, asset: recipe.asset, donor: asset}, original, pairs => compare({donor: files["graft" + id], original: files.original, pairs}));
   const objects = build({recipe, files, images: {}, platform, body, bodies}); if (through) { const [file, raw] = objects[0]; objects[0][1] = importModel({raw, file: await exportModel({raw, name: file, format: through})}).raw; }
