@@ -58,7 +58,7 @@ def test_apps_open_the_page_that_the_server_has():
 def test_a_chosen_file_arrives_from_a_web_view_that_forgets_inputs_outside_the_page():
     """iOS drops an input that is not in the page while its file window is open, and then no choice arrives."""
     source = (ROOT / "mod-editor/editor.js").read_text()
-    asks = next(line for line in source.splitlines() if "choose = accept" in line)
+    asks = next(line for line in source.splitlines() if "choose = (accept" in line)
     script = """
 const inside = new Set(), inputs = [], document = {body: {append: node => inside.add(node)}};
 const h = (tag, props) => { const node = {...props, tag, remove: () => inside.delete(node), click: () => node.opened = inside.has(node)}; inputs.push(node); return node; };
@@ -69,6 +69,7 @@ const first = choose(".zip"); check(inputs[0].opened && inputs[0].hidden && inpu
 pick(inputs[0], "a.glb"); check(await first === "a.glb" && !inside.size, "the file is lost or its input stays");
 choose(""); const next = choose(""); check(inside.size === 1, "an unanswered input stays"); pick(inputs[2], "b.fbx"); check(await next === "b.fbx" && !inside.size, "the second file is lost");
 const none = choose(""); inputs[3].oncancel(); check(await none === null && !inside.size, "cancelling does not answer");
+const many = choose(".zip", true); check(inputs[4].multiple === true && inputs[0].multiple === false, "only one file"); inputs[4].files = ["a.zip", "b.zip"]; inputs[4].onchange(); check((await many).join() === "a.zip,b.zip" && !inside.size, "files are lost");
 """
     done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr

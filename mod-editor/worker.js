@@ -10,7 +10,7 @@ import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
 import {readFbx, writeFbx} from "./fbx.js";
 import {readGlb, writeGlb} from "./glb.js";
-import {Model, colorRule, outlines, paint, pictures, reshade, sameCut, shape, swaysOf, takePictures} from "./model.js";
+import {Model, colorRule, outlines, paint, pictures, recolor, reshade, sameCut, shape, swaysOf, takePictures} from "./model.js";
 
 const PLATFORM = {android: 13, ios: 9};
 const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(assets.objects.find(row => row.type === "Texture2D")); return {width: t.m_Width, height: t.m_Height, block: t.m_TextureFormat === 50 ? 6 : t.m_TextureFormat === 48 ? 4 : 0, raw: t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"]}; };
@@ -58,6 +58,13 @@ export function build({recipe, files, images, platform, body, bodies, icon}, pro
   if (recipe.beside) { if (files.thumb && out.length === 1) give(names.thumb, new Bundle(files.thumb)); if (Object.keys(FIGURE).every(key => files[key])) for (const key of Object.keys(FIGURE)) give(names[key], new Bundle(files[key])); }
   return out;
 }
+/** The share of an outfit's pictures that a recipe's colours change, from their small sizes. */
+export function touched({raw, colors}) {
+  const rules = colors.map(colorRule); let all = 0, hit = 0;
+  for (const {base} of pictures(new Model(new Bundle(raw)))) { const level = base.levels.find(row => Math.max(row.width, row.height) <= 256) ?? base.levels.at(-1), before = decodeImage(level.raw, level.width, level.height, base.block, base.block), after = before.slice(); recolor(after, after, rules);
+    for (let i = 0; i < before.length; i += 4) { all++; if (Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1]) + Math.abs(before[i + 2] - after[i + 2]) > 6) hit++; } }
+  return all ? hit / all : 0;
+}
 /** The difference of two bodies (body.js) from the files of the outfit, of the wearer, and of pairs in the same cut. */
 export function compare({donor, original, pairs}) { const open = raw => new Model(new Bundle(raw.slice())), model = open(donor); model.reset(); model.fit(open(original)); return compareBodies(model, pairs.map(pair => pair.map(open))); }
 /** The finished file of an outfit as a GLB or FBX file, with the pictures of its lit side. */
@@ -86,6 +93,7 @@ const JOBS = {
   even: ({wish, images}) => { const found = [...evenOut(wish, images)].map(([texture, [, pixels]]) => ({name: texture.name, pixels})); return [found, found.map(row => row.pixels.buffer)]; },
   reshade: data => { const pixels = reshade(data); return [pixels, [pixels.buffer]]; },
   importModel: data => { const found = importModel(data); return [found, [found.raw.buffer, ...found.pictures.map(row => row.data.buffer)]]; },
+  touched: data => [touched(data), []],
   assemble: data => { const raw = assemble(data).save(); return [raw, [raw.buffer]]; },
   build: (data, progress) => { const objects = build(data, progress); return [objects, objects.map(([, raw]) => raw.buffer)]; },
   convert: ({files, platform}) => { const objects = files.map(([name, raw]) => [name, new Bundle(raw).save(PLATFORM[platform])]); return [objects, objects.map(([, raw]) => raw.buffer)]; },
