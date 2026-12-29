@@ -71,6 +71,15 @@ for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(
   // Without its small figure it has only the model and its picture; a hair never has one.
   delete files.figureBones; assert.equal(build({recipe, files, images: {}, platform: "android"}).length, 2); assert.deepEqual(Object.keys(neededFiles({...recipe, kind: "hair"})), ["original", "thumb"]);
   assert.equal(build({recipe: {...recipe, beside: undefined}, files: {original: person()}, images: {}, platform: "android"})[0][0], fileName({asset: "aa-idol-00"}, names.original)); }
+// The size of a part: the bone itself and everything that hangs under it, which the game reads from the file.
+{ const plain = new Model(new Bundle(outfit())), made = build({recipe: {v: 1, kind: "body", asset: "aa-idol-00", colors: [], sway: {}, measure: {}, cut: {}, grafts: [], bone: {head: .5, LeftBackBow1_S: -.5, Nothing1_S: 1}},
+    files: {original: outfit()}, images: {}, platform: "android"}), after = new Model(new Bundle(made[0][1]));
+  near(after.byName.get("Head").s.x, 1.5); near(after.byName.get("Head").s.z, 1.5); near(after.byName.get("LeftBackBow1_S").s.y, .5); near(after.byName.get("RightBackBow1_S").s.y, 1);
+  const under = model => model.world().get(model.byName.get("LeftBackBow2_S").id)[13]; // What hangs under a smaller bone comes in with it.
+  assert.ok(under(after) > under(plain) && under(after) < under(plain) + .06);
+  const same = new Model(new Bundle(build({recipe: {v: 1, kind: "body", asset: "aa-idol-00", colors: [], sway: {}, measure: {}, cut: {}, grafts: [], bone: {}}, files: {original: outfit()}, images: {}, platform: "android"})[0][1]));
+  near(same.byName.get("Head").s.x, 1); near(under(same), under(plain)); }
+
 // A finished mod copied to another idol: the file of the one it came from carries her name, so it is renamed to this outfit's own.
 { const recipe = {v: 1, kind: "body", asset: "aa-idol-01", baked: true, rename: true}, named = raw => { const [assets] = new Bundle(raw).assets, value = assets.read(assets.objects.find(row => row.type === "AssetBundle")); return [value.m_Name, value.m_Container.map(row => row.first)]; };
   const made = build({recipe, files: {original: person()}, images: {}, platform: "android"}); assert.deepEqual(made.map(([name]) => name), ["mdl_chr_aa-idol-01_body"]);

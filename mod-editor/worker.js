@@ -4,6 +4,7 @@ import {Bundle} from "./bundle.js";
 import {decodeImage} from "./astc.js";
 import {compareBodies} from "./body.js";
 import {apply, goneIn} from "./cut.js";
+import {resize} from "./bones.js";
 import {askOf, even} from "./even.js";
 import {graft} from "./graft.js";
 import {encodePng} from "./png.js";
@@ -43,7 +44,7 @@ export function assemble({recipe, files, body, bodies = {}}) {
 
 export function build({recipe, files, images, platform, body, bodies, icon}, progress) {
   const parts = recipe.grafts?.length > 0, start = parts ? {bundle: assemble({recipe, files, body, bodies})} : dressed({recipe, files}), {bundle} = start, model = start.model ?? new Model(bundle), rules = (recipe.colors ?? []).map(colorRule);
-  shape(model, recipe, files.donor && !parts ? new Model(new Bundle(files.original)) : null, body); if (files.feel) model.feel = new Model(new Bundle(files.feel)); model.swing(swaysOf(recipe)); model.commit();
+  shape(model, recipe, files.donor && !parts ? new Model(new Bundle(files.original)) : null, body); resize(model, recipe.bone); if (files.feel) model.feel = new Model(new Bundle(files.feel)); model.swing(swaysOf(recipe)); model.commit();
   if (recipe.hidden?.length || recipe.cut) model.meshes.forEach((mesh, i) => { if (apply(mesh, goneIn(recipe, model, i))) mesh.cut(mesh.parts); });
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();
