@@ -91,18 +91,25 @@ function chestMask(model, side, ribs) {
   model.grown?.set(key, mask); return mask;
 }
 
+// Between the two idols the game draws furthest apart, the middle of the chest comes forward by this much of what the bust does (measured on their own bodies in the same
+// close-fitting outfit). The mean table on its own carries the middle further than that, as the places around each one are smoothed into it.
+const NATURAL = .56;
+/** The share of a chest change the ribs around the bust take for it to grow as the idols' own bodies do: what the table really measured, no further. */
+export function ribsFor(asset, value) { const near = Math.abs(value); if (!near) return NATURAL; const [low, high] = measured("chest", asset); return NATURAL * Math.min(1, (value > 0 ? high : -low) / near); }
+
 /** A girth in the pieces it is asked for: the chest can be told apart left from right and held to the bust, the others move as one. */
-function halves(model, key, shares) {
+function halves(model, key, shares, asset) {
   const value = shares[key] || 0; if (key !== "chest") return [[value, null]];
-  const ribs = Math.max(0, Math.min(1, shares.chestRibs ?? 1)), left = held(key, shares.chestLeft ?? value), right = held(key, shares.chestRight ?? value);
-  if (left === right) return [[left, ribs < 1 ? chestMask(model, 0, ribs) : null]];
-  return [[left, chestMask(model, 1, ribs)], [right, chestMask(model, -1, ribs)]];
+  const given = Math.max(0, Math.min(1, shares.chestRibs ?? 1)), ribsOf = near => shares.chestFit ? ribsFor(asset, near) : given;
+  const left = held(key, shares.chestLeft ?? value), right = held(key, shares.chestRight ?? value);
+  if (left === right) { const ribs = ribsOf(left); return [[left, ribs < 1 ? chestMask(model, 0, ribs) : null]]; }
+  return [[left, chestMask(model, 1, ribsOf(left))], [right, chestMask(model, -1, ribsOf(right))]];
 }
 
 /** Changes the girths of a model that stands on its skeleton: ``shares`` like {chest: .05} for five per cent more. ``asset`` tells whose body it is, ``cut`` which outfit. */
 export function grow(model, shares, asset, cut = asset) {
   const own = ownOf(asset), close = CLOSE.test(cut), units = model.grown ??= new Map(), [mesh] = model.meshes, out = new Map(), wanted = [], take = (key, by, make, mask) => { if (!by) return; if (!units.has(key)) units.set(key, make()); wanted.push([units.get(key), by, mask]); };
-  for (const key of KEYS) for (const [value, mask] of halves(model, key, shares)) { const [low, high] = measured(key, asset), near = Math.max(low, Math.min(high, value)); take(key + own + close, Math.log(1 + near), () => unit(model, key, false, own, close), mask); take("beyond " + key, (1 + value) / (1 + near) - 1, () => unit(model, key, true, own), mask); }
+  for (const key of KEYS) for (const [value, mask] of halves(model, key, shares, asset)) { const [low, high] = measured(key, asset), near = Math.max(low, Math.min(high, value)); take(key + own + close, Math.log(1 + near), () => unit(model, key, false, own, close), mask); take("beyond " + key, (1 + value) / (1 + near) - 1, () => unit(model, key, true, own), mask); }
   const {thigh = 0} = shares; if (thigh > 0) take("thigh", thigh, () => skirts(model));
   for (const [{moves, hangs, turns}, by, mask] of wanted) { // All of them were taken from the outfit as it stood before the first one moves it.
     for (let i = 0; i < moves.length; i++) mesh.positions[i] += moves[i] * by * (mask ? mask.points[(i / 3) | 0] : 1); for (const [name, move] of hangs) { const bone = model.byName.get(name), share = mask ? mask.bone(name) : 1; if (share) for (const axis of ["x", "y", "z"]) bone.p[axis] += move[axis] * by * share; }

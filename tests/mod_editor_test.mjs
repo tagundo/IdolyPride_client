@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
-import {held, limitOf} from "../mod-editor/figure.js";
+import {held, limitOf, ribsFor} from "../mod-editor/figure.js";
 import {stages} from "../mod-editor/look.js";
 import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
 import {View} from "../mod-editor/view.js";
@@ -39,7 +39,9 @@ assert.throws(() => lz4Decode(new Uint8Array([0x10, 1, 9, 0]), 40), /bundle_bloc
 { const model = new Model(new Bundle(person())), before = points((model.reset(), model));
   shape(model, {kind: "body", measure: {chestLeft: .4, chestRight: -.2, chestRibs: 0}}); // This figure has no bust joints and nothing to grow by: the three pass through and move nothing.
   points(model).forEach((value, i) => near(value, before[i]));
-  assert.deepEqual(limitOf("chest"), [-.6, 1]); near(held("chest", 3), 1); near(held("chest", -3), -.6); }
+  assert.deepEqual(limitOf("chest"), [-.6, 1]); near(held("chest", 3), 1); near(held("chest", -3), -.6);
+  // Inside what the table measured for her the ribs follow as the idols' own bodies do; past it they stay where the largest of them has them.
+  near(ribsFor("suz-idol-00", .2), .56); near(ribsFor("suz-idol-00", 1), .56 * (Math.exp(.112 + .137) - 1)); near(ribsFor("hrk-idol-00", .5), .56 * .15 / .5); near(ribsFor("suz-idol-00", 0), .56); }
 
 // Length, measures and sway: only the parts they name change, and a measure has a limit.
 { const model = new Model(new Bundle(person())), before = points((model.reset(), model)); shape(model, {kind: "body", length: {skirt: 1.4}, measure: {hip: 9}}); const after = points(model);

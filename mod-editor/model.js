@@ -405,6 +405,6 @@ export function relight(mesh) {
 export const ownerOf = ({asset, donor}, body) => donor && !body ? donor : asset;
 export function shape(model, recipe, wearer, body) {
   model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
-  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, {...Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), chestLeft: measure.chestLeft, chestRight: measure.chestRight, chestRibs: measure.chestRibs}, asset, recipe.donor ?? recipe.asset);
+  const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, {...Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), chestLeft: measure.chestLeft, chestRight: measure.chestRight, chestRibs: measure.chestRibs, chestFit: measure.chestFit}, asset, recipe.donor ?? recipe.asset);
   const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways; model.meshes.forEach(relight);
 }
