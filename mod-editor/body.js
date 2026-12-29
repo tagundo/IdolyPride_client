@@ -9,6 +9,7 @@ import {BODY, multiply} from "./model.js";
 /** Outfits in the same cut for nearly everybody: a swimsuit, which lies on the body everywhere, and a stage outfit. */
 const COMMON = ["mizg-00", "idol-02"];
 const NEAR = .015, FAR = .1, FADE = .02, LAY = .03, FINE = .004; // Metres.
+const SAME = 1e-5, APART = .06; // The same place of the pictures; further than this in space is another part.
 const TRUNK = /^(Spine\d?|(Left|Right)Bust.*)$/, HANG = .1; // Cloth that hangs from the trunk rests on what is above it, so that height counts little.
 
 /** The files to compare, as pairs of the giver and the wearer. When both have the outfit itself, that is the best pair. */
@@ -36,10 +37,16 @@ class Grid {
 }
 const sameUv = (a, b) => a.count === b.count && a.uv.every((v, i) => Math.abs(v - b.uv[i]) < 1e-3);
 
-/** The point of ``b`` for every point of ``a``: the one at the same place of the pictures. -1 where the cut differs. */
-function partners(a, from, b, to) {
+/** The point of ``b`` for every point of ``a``: the one at the same place of the pictures. -1 where the cut differs.
+ *  The place in the pictures decides. Space only chooses between places that are the same, as on the two halves of a mirrored picture, and keeps
+ *  out a point too far off to be the same part. The nearest in space among nearby places let a point where two bodies differ most, as on a chest,
+ *  take a neighbour of its own partner, and the triangles between them folded flat or over. */
+export function partners(a, from, b, to) {
   if (sameUv(a, b)) return Int32Array.from({length: a.count}, (_, i) => i); const grid = new Grid(.004); for (let i = 0; i < b.count; i++) grid.add(i, b.uv[i * 2], b.uv[i * 2 + 1], 0);
-  return Int32Array.from({length: a.count}, (_, i) => { let best = -1, least = .06; for (const j of grid.near(a.uv[i * 2], a.uv[i * 2 + 1], 0)) { if (Math.abs(a.uv[i * 2] - b.uv[j * 2]) > .002 || Math.abs(a.uv[i * 2 + 1] - b.uv[j * 2 + 1]) > .002) continue; const d = Math.hypot(from[i * 3] - to[j * 3], from[i * 3 + 1] - to[j * 3 + 1], from[i * 3 + 2] - to[j * 3 + 2]); if (d < least) { least = d; best = j; } } return best; });
+  return Int32Array.from({length: a.count}, (_, i) => { let best = -1, close = Infinity, least = Infinity; for (const j of grid.near(a.uv[i * 2], a.uv[i * 2 + 1], 0)) {
+    const off = Math.max(Math.abs(a.uv[i * 2] - b.uv[j * 2]), Math.abs(a.uv[i * 2 + 1] - b.uv[j * 2 + 1])); if (off > .002) continue;
+    const d = Math.hypot(from[i * 3] - to[j * 3], from[i * 3 + 1] - to[j * 3 + 1], from[i * 3 + 2] - to[j * 3 + 2]); if (d >= APART) continue;
+    if (off < close - SAME) { close = off; least = d; best = j; } else if (off <= close + SAME && d < least) { least = d; best = j; } } return best; });
 }
 
 /** The difference between two bodies as one smooth field: what lies at the same place moves in the same way, whether it is
