@@ -220,7 +220,7 @@ const fleshOf = bone => /[Bb]ust|Breast/.test(bone) ? "chest" : /^(Left|Right)Hi
 const OTHER = {ActorSwingBreastBone: "chest", ActorSwingStaticBone: "collider", ActorSwingChain: "link", VLActorRigFurisodeBone: "furisode"}, FLESH = new Set(["chest", "hip", "flesh"]);
 /** What can be changed for each kind of ``others``, as in SWAY. Flesh can swing less, down to not at all, and keep more or less distance;
  *  more swing comes only from another official outfit (``feel``), never beyond what the game itself gives. */
-export const TUNE = {...Object.fromEntries([...FLESH].map(kind => [kind, {soft: [-1, 0], spring: [-1, 0], range: [-1, 0], ball: [-1, 1]}])), collider: {ball: [-1, 1]}, link: {ball: [-1, 1]}, furisode: {soft: [-1, 1], range: [-1, 1]}};
+export const TUNE = {...Object.fromEntries([...FLESH].map(kind => [kind, {soft: [-1, 1], spring: [-1, 1], range: [-1, 1], ball: [-1, 1]}])), collider: {ball: [-1, 1]}, link: {ball: [-1, 1]}, furisode: {soft: [-1, 1], range: [-1, 1]}};
 export const swingKind = bone => KINDS.find(([, test]) => test.test(bone))?.[0] ?? "other";
 /** What can be changed on a hanging part, with the least and the most of each. 0 is the original. */
 export const SWAY = {length: [-.7, 1], thick: [-.7, 1], flare: [-1, 1], soft: [-1, 1], spring: [-1, 1], mass: [-1, 1], range: [-1, 1], ball: [-1, 1]};
