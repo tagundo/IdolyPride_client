@@ -24,7 +24,7 @@ from google.protobuf import message_factory
 
 from .master_pack_copy import _decrypt, _aes_cbc
 from .client_master_patch import _read, _replace
-from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, _signature, need, plain_bundle
+from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, _signature, need, original_name, plain_bundle
 from .octo_cache import OctoCacheError
 from .octo_manifest import OctoObject
 
@@ -99,7 +99,8 @@ def pack_names(schema, tag_path, pack_dir, table, plain, aes_cbc=None):
 class ModService:
     """``tables`` and ``names`` are called with a table when the page first asks for the outfits."""
 
-    def __init__(self, root, platform, *, tables, names=None, log=None):
+    def __init__(self, root, platform, *, tables, names=None, log=None, beside=False):
+        self.beside = beside  # Whether the tables of this run can have outfits beside the originals: only the viewing account has them.
         self.store, self.platform, self.language = ModStore(root), platform, "ja"
         self.layer = ModLayer(self.store, platform)
         self.gateway, self._tables, self._names, self._log = None, tables, names, log or (lambda text: None)
@@ -167,7 +168,8 @@ class ModService:
         wanted = [row for row in rows if row["enabled"] and row["platform"] == self.platform]
         return {"platform": self.platform, "language": self.language, "available": self.gateway is not None,
                 "active": self.layer.active, "skipped": self.layer.skipped,
-                "restart": _signature(wanted) != _signature(self.layer.rows), "live": self._live(),
+                "restart": _signature(wanted) != _signature(self.layer.rows) or self.beside and self.layer.outdated,
+                "live": self._live(), "beside": self.beside,
                 "mods": [{**row, "objects": [{"name": item["name"], "bytes": item["bytes"]} for item in row["objects"]]} for row in reversed(rows)]}
 
     def _names_of(self, table):
@@ -195,7 +197,7 @@ class ModService:
         characters, bodies, heads = {}, {}, {}
         for row in sorted(costumes, key=lambda row: (row["order"], row["id"])):
             person, hair, asset = people.get(row["characterId"]), hairs.get(row["defaultHairId"]), row["bodyAssetId"]
-            if person is None or asset in bodies or f"mdl_chr_{asset}_body" not in files:
+            if person is None or asset in bodies or f"mdl_chr_{asset}_body" not in files or original_name(f"mdl_chr_{asset}_body"):
                 continue
             key = person["assetId"]
             base = key + "-base-00"
@@ -207,7 +209,7 @@ class ModService:
                              "thumb": f"img_cos_thumb_{asset}" in files}
         for row in sorted(hairs.values(), key=lambda row: (row["order"], row["id"])):
             person, asset = people.get(row["characterId"]), row["hairAssetId"]
-            if person is not None and asset not in heads and person["assetId"] in characters and f"mdl_chr_{asset}_hair" in files:
+            if person is not None and asset not in heads and person["assetId"] in characters and f"mdl_chr_{asset}_hair" in files and not original_name(f"mdl_chr_{asset}_hair"):
                 heads[asset] = {"asset": asset, "character": person["assetId"], "name": name("Hair", row), "thumb": f"img_hair_thumb_{asset}" in files}
         return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values())}
 
@@ -316,7 +318,7 @@ class ModService:
                 row, objects = read_zip(raw)
                 need(row.get("platform") == self.platform, "mod_platform_differs")
                 known = self.catalog_files()
-                need(all(name in known for name, _ in objects), "mod_original_unknown")
+                need(all((original_name(name) or name) in known for name, _ in objects), "mod_original_unknown")
                 saved = self.store.add(row.get("name"), self.platform, objects, row.get("note"))
                 self.apply()
                 self._json(handler, {"id": saved["id"], **self.status()})

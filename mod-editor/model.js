@@ -198,10 +198,7 @@ export class Model {
   }
 
   /** The names under which the game looks for the file; the mod of another outfit takes the wearer's. */
-  rename(name, cab) {
-    const object = this.assets.objects.find(row => row.type === "AssetBundle"), value = this.assets.read(object); if (value.m_Container.length !== 1) fail("model_container_unsupported");
-    this.assets.setTexts(object, [[value, "m_Name", name], [value.m_Container[0], "first", name], [value, "m_AssetBundleName", name]]); if (cab) this.bundle.setCab(cab);
-  }
+  rename(name, cab) { this.bundle.rename(name, cab); }
 }
 
 // The bones of the body itself. All characters have them; every other bone belongs to the outfit.

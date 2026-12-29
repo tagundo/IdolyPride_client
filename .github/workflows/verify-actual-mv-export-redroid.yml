@@ -67,13 +67,13 @@ on:
       cast:
         description: >-
           Performers of the song: its original singers, or the same singers dressed as three guests
-          (with pictures of the playback, before the export or instead of it); film for a video song; mods for changed outfits, on and then off;
+          (with pictures of the playback, before the export or instead of it); film for a video song; mods for changed outfits, on and then off; beside for an outfit added to the list;
           no-audience: the original singers without the crowd's sound, watched and exported
         required: true
         default: original
         type: choice
         options: [original, guests, guests-look-only, picked-look-only, panorama-look-only,
-                  panorama-same-look-only, film-look-only, mods-look-only, panorama, panorama-dolly, panorama-stage,
+                  panorama-same-look-only, film-look-only, mods-look-only, beside-look-only, panorama, panorama-dolly, panorama-stage,
                   panorama-start, panorama-dolly-start, panorama-stage-start,
                   panorama-drone-start, panorama-oshi-start, panorama-cancel, panorama-queue,
                   guests-export-start, no-audience, no-audience-start]
@@ -740,6 +740,8 @@ jobs:
             panorama-same-look-only) SETUP+=(--guest-cast panorama-same --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             mods-look-only) SETUP+=(--guest-cast mods --look-only
+              --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
+            beside-look-only) SETUP+=(--guest-cast beside --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             film-look-only) SETUP+=(--guest-cast film --look-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;

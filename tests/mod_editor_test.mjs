@@ -7,7 +7,7 @@ import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-edito
 import {stages} from "../mod-editor/look.js";
 import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
 import {View} from "../mod-editor/view.js";
-import {neededFiles} from "../mod-editor/worker.js";
+import {build, fileName, neededFiles} from "../mod-editor/worker.js";
 import {readZip, writeZip} from "../mod-editor/zip.js";
 import {CAB, encode, outfit, person} from "./made_up_outfit.mjs";
 
@@ -63,6 +63,14 @@ for (const color of [[0, 0, 0], [255, 255, 255], [12, 200, 90]]) toRgb(...toLab(
 // The game's shader text: both stages without the lines for desktop drivers and without the filling after the end.
 { const part = body => `#version 300 es\n#define UNITY_SUPPORTS_UNIFORM_LOCATION 1\n#if A\n#endif\n${body}\n`, wanted = part("x").replace("LOCATION 1", "LOCATION 0"); assert.deepEqual(stages(`#ifdef VERTEX\n${part("x")}#endif\n#ifdef FRAGMENT\n${part("y")}#endif\n\0\u00ff\u0001`), [wanted, wanted.replace("x\n", "y\n")]); }
 
+// An outfit beside the original: files of its own, which Unity can open together with those of the original.
+{ const recipe = {kind: "body", asset: "aa-idol-00", beside: "1a2b3c4d", colors: [], sway: {}, measure: {}}, names = neededFiles(recipe), files = Object.fromEntries(Object.keys(names).map(key => [key, person()])), inner = raw => new Bundle(raw).nodes.map(node => node.path);
+  assert.deepEqual(names, {original: "mdl_chr_aa-idol-00_body", thumb: "img_cos_thumb_aa-idol-00", figure: "spi_sd_chr_cos_aa-idol-00", figureAtlas: "spi_sd_chr_cos_aa-idol-00.atlas", figureBones: "spi_sd_chr_cos_aa-idol-00.skl"});
+  const made = build({recipe, files, images: {}, platform: "ios"}); assert.deepEqual(made.map(([name]) => name), Object.values(names).map(name => name.replace("idol-00", "idol-00-m1a2b3c4d"))); assert.equal(new Set(made.map(([, raw]) => inner(raw)[0])).size, 5);
+  for (const [name, raw] of made) { const bundle = new Bundle(raw), [assets] = bundle.assets, value = assets.read(assets.objects.find(row => row.type === "AssetBundle")); assert.deepEqual([value.m_Name, value.m_AssetBundleName, value.m_Container.map(row => row.first)], [name, name, [name]]); assert.notDeepEqual(inner(raw), inner(person())); }
+  // Without its small figure it has only the model and its picture; a hair never has one.
+  delete files.figureBones; assert.equal(build({recipe, files, images: {}, platform: "android"}).length, 2); assert.deepEqual(Object.keys(neededFiles({...recipe, kind: "hair"})), ["original", "thumb"]);
+  assert.equal(build({recipe: {...recipe, beside: undefined}, files: {original: person()}, images: {}, platform: "android"})[0][0], fileName({asset: "aa-idol-00"}, names.original)); }
 assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original: "mdl_chr_a_hair", donor: "mdl_chr_b_hair", thumb: "img_hair_thumb_a", otherThumb: "img_hair_thumb_b"});
 { const files = new Map([["mod.json", encode("{}")], ["한글.bundle", Uint8Array.from({length: 999}, (_, i) => i)]]), raw = writeZip(files); assert.deepEqual([...await readZip(raw)].map(([name, data]) => [name, [...data]]), [...files].map(([name, data]) => [name, [...data]])); await assert.rejects(readZip(raw.slice(0, 80)), /mod_invalid/); if (process.argv[2]) writeFileSync(`${process.argv[2]}/mod.zip`, raw); }
 // Points that move reach the graphics chip: with their directions for a changed outfit, alone for a face that smiles.

@@ -15,16 +15,22 @@ import {Model, colorRule, outlines, paint, pictures, reshade, sameCut, shape, sw
 const PLATFORM = {android: 13, ios: 9};
 const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(assets.objects.find(row => row.type === "Texture2D")); return {width: t.m_Width, height: t.m_Height, block: t.m_TextureFormat === 50 ? 6 : t.m_TextureFormat === 48 ? 4 : 0, raw: t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"]}; };
 
+const freshCab = () => "CAB-" + [...crypto.getRandomValues(new Uint8Array(16))].map(v => v.toString(16).padStart(2, "0")).join("");
+/** The name of a file of the mod. An outfit beside the original (``recipe.beside`` is its mark) has files of its own; the server reads the same form. */
+export const fileName = (recipe, name) => recipe.beside ? name.replace(recipe.asset, `${recipe.asset}-m${recipe.beside}`) : name;
+/** The small figure, whose name the game also uses for the picture of an outfit. */
+const FIGURE = {figure: "", figureAtlas: ".atlas", figureBones: ".skl"};
+
 /** The files that a recipe needs, by the name under which ``build`` expects them. */
 export function neededFiles(recipe) {
   const model = asset => `mdl_chr_${asset}_${recipe.kind}`, picture = asset => `img_${recipe.kind === "body" ? "cos" : "hair"}_thumb_${asset}`, other = recipe.paint ?? recipe.donor;
-  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), thumb: picture(recipe.asset), ...other && {otherThumb: picture(other)}};
+  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), thumb: picture(recipe.asset), ...recipe.beside && recipe.kind === "body" && Object.fromEntries(Object.entries(FIGURE).map(([key, end]) => [key, `spi_sd_chr_cos_${recipe.asset}${end}`])), ...other && {otherThumb: picture(other)}};
 }
 
 /** Another idol's outfit and colours in the place of the own ones, still without any other edit. */
 function dressed({recipe, files}) {
   const bundle = new Bundle(files.donor ?? files.original); let model = new Model(bundle);
-  if (files.donor) { const letters = crypto.getRandomValues(new Uint8Array(16)); model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, "CAB-" + [...letters].map(v => v.toString(16).padStart(2, "0")).join("")); model = new Model(bundle); }
+  if (files.donor) { model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, freshCab()); model = new Model(bundle); }
   if (files.paint) { const other = new Model(new Bundle(files.paint)); if (!sameCut(model, other)) throw new Error("editor_cut_differs"); takePictures(model, other); } return {bundle, model};
 }
 /** The outfit with the parts of others on it, as a file that all further edits start from. It fits the wearer already.
@@ -42,12 +48,14 @@ export function build({recipe, files, images, platform, body, bodies, icon}, pro
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();
   if (rules.length || Object.keys(images).length || evened.size) paint(model, {rules, images, evened}, progress);
-  const out = [[`mdl_chr_${recipe.asset}_${recipe.kind}`, bundle.save(PLATFORM[platform])]];
+  const out = [], names = neededFiles(recipe), give = (name, file) => { if (recipe.beside) file.rename(fileName(recipe, name), freshCab()); out.push([fileName(recipe, name), file.save(PLATFORM[platform])]); };
+  give(names.original, bundle);
   if (files.thumb && icon) { const picture = new Bundle(files.thumb), to = thumbOf(picture); if (to.block) { const {width, height, block} = to, pixels = new Uint8ClampedArray(width * height * 4); // A new picture, from the bottom as Unity keeps it.
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const from = (Math.floor((height - 1 - y) * icon.size / height) * icon.size + Math.floor(x * icon.size / width)) * 4; for (let k = 0; k < 4; k++) pixels[(y * width + x) * 4 + k] = icon.pixels[from + k]; }
-      paint({materials: [{slots: {_BaseMap: {name: "icon", block, levels: [{width, height, raw: to.raw.subarray(0, Math.ceil(width / block) * Math.ceil(height / block) * 16)}]}}}]}, {images: {icon: pixels}}); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); } }
+      paint({materials: [{slots: {_BaseMap: {name: "icon", block, levels: [{width, height, raw: to.raw.subarray(0, Math.ceil(width / block) * Math.ceil(height / block) * 16)}]}}}]}, {images: {icon: pixels}}); give(names.thumb, picture); } }
   else if (files.thumb && (files.otherThumb || rules.length)) { const picture = new Bundle(files.thumb), to = thumbOf(picture), from = files.otherThumb && thumbOf(new Bundle(files.otherThumb));
-    if (from && from.raw.length === to.raw.length && from.block === to.block) to.raw.set(from.raw); if (rules.length && to.block) paintThumb(to, rules); out.push([neededFiles(recipe).thumb, picture.save(PLATFORM[platform])]); }
+    if (from && from.raw.length === to.raw.length && from.block === to.block) to.raw.set(from.raw); if (rules.length && to.block) paintThumb(to, rules); give(names.thumb, picture); }
+  if (recipe.beside) { if (files.thumb && out.length === 1) give(names.thumb, new Bundle(files.thumb)); if (Object.keys(FIGURE).every(key => files[key])) for (const key of Object.keys(FIGURE)) give(names[key], new Bundle(files[key])); }
   return out;
 }
 /** The difference of two bodies (body.js) from the files of the outfit, of the wearer, and of pairs in the same cut. */

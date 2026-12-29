@@ -621,7 +621,9 @@ FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}, "film": {},
                # The three original singers of the default song, in the outfits that tools/qa_mods.json changes.
-               "mods": {"char-" + idol: (f"cos-{idol}-idol-02", f"hair-{idol}-idol-02") for idol in ("kor", "kan", "mhk")}}
+               "mods": {"char-" + idol: (f"cos-{idol}-idol-02", f"hair-{idol}-idol-02") for idol in ("kor", "kan", "mhk")},
+               # One singer in the outfit that tools/qa_mods_beside.json adds beside the original.
+               "beside": {"char-kor": ("cos-kor-guest-kor-idol-02-m1a2b3c4d", "hair-kor-idol-02")}}
 MODS_SERVER_PORT, MODS_BUILD_SECONDS = 8080, 1500
 GUEST_LOOKS, GUEST_LOOK_SECONDS = 20, 5
 FILM_START_SECONDS = 240
@@ -1833,6 +1835,9 @@ class ActualRun:
         if prepared:
             self.prepare_completed_opening_fixture()
         dressed = getattr(self.args, "guest_cast", None) is not None
+        if getattr(self.args, "guest_cast", None) == "beside":  # The tables of the game learn a new outfit when the server starts.
+            self.install_mods("qa_mods_beside.json", 1, restart=True)
+            self.restart_app(launcher_control)
         if dressed:
             self.dress_guest_cast()
         self.launcher_control = launcher_control
@@ -2137,22 +2142,35 @@ class ActualRun:
         finally:
             self.device.adb("forward", "--remove", "tcp:" + str(port), check=False)
 
-    def install_mods(self):
-        """QA ONLY: make the mods of tools/qa_mods.json with the editor's own code, from the originals of this app."""
+    def restart_app(self, launcher_control):
+        """Close the whole app, open it again and start its server: the outfit beside the originals must be there."""
+        self.device.adb("shell", "am", "force-stop", PACKAGE)
+        self.device.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                        "-n", MAIN, timeout=120, merge_error=True)
+        self.wait(launcher_control, 120, "unified_launch_control_unavailable")
+        self.start_embedded_server()
+        state = self.mods_request("")
+        self.record("mods_beside_the_originals", {key: state[key] for key in ("active", "skipped", "restart", "beside")})
+        need(state["beside"] is True and state["restart"] is False and len(state["active"]) == 5 and not state["skipped"],
+             "mods_not_beside_the_originals")
+
+    def install_mods(self, recipes="qa_mods.json", count=3, restart=False):
+        """QA ONLY: make the mods of tools/``recipes`` with the editor's own code, from the originals of this app."""
         for row in self.mods_request("")["mods"]:  # A guest that stayed on still has those of the last pass.
             self.mods_request("/remove", {"id": row["id"]})
         port = self.device.forward(MODS_SERVER_PORT)
         try:
-            made = subprocess.run(["node", str(ROOT / "tools/make_mod.mjs"), f"http://127.0.0.1:{port}", str(ROOT / "tools/qa_mods.json")],
+            made = subprocess.run(["node", str(ROOT / "tools/make_mod.mjs"), f"http://127.0.0.1:{port}", str(ROOT / "tools" / recipes)],
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=MODS_BUILD_SECONDS)
         finally:
             self.device.adb("forward", "--remove", "tcp:" + str(port), check=False)
         (self.proof / "make-mod.txt").write_text((made.stdout + made.stderr)[-16384:])
         need(made.returncode == 0, "mods_not_made")
         state = self.mods_request("")
-        need(state["restart"] is False and state["live"] == "waiting" and len(state["mods"]) == 3, "mods_not_installed")
+        need(state["restart"] is restart and (restart or state["live"] == "waiting") and len(state["mods"]) == count, "mods_not_installed")
         self.record("mods_installed", {"mods": [row["name"] for row in state["mods"]]})
-        self.look_at_editor()
+        if not restart:
+            self.look_at_editor()
 
     def page_part(self, *words):
         """A part of the editor page by its text. A web page shows its parts to the reader only after the first question."""

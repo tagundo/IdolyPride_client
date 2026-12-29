@@ -162,6 +162,7 @@
     "idoly_local.activity_promotion",
     "idoly_local.activity_refresh",
     "idoly_local.activity_tables",
+    "idoly_local.added_outfits",
     "idoly_local.app_runtime",
     "idoly_local.appearance",
     "idoly_local.application",

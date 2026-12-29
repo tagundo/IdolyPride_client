@@ -10,7 +10,8 @@ The game reads the tables from encrypted packs and the server reads them from JS
 both get the same rows. The installed files are never changed: the packs are copied under
 new names, and the rows for the server exist in memory only. When a pack cannot be copied
 completely, the game keeps the original tag and no guest is offered. The account itself
-never holds a guest, so that an older app can open it.
+never holds a guest, so that an older app can open it. Outfits and hairs that the mod editor
+added beside the originals (added_outfits.py) go the same way.
 docs/guest-performers.md explains the choices.
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ from typing import NamedTuple
 
 from google.protobuf import message_factory
 
+from .added_outfits import MARK as _MARK, NOTHING, added_rows, fit_rows, fitted
 from .client_master_patch import _read, _replace
 from .gameplay import _Catalog
 from .master_pack_copy import changed_tag, insert_rows
@@ -70,7 +72,6 @@ GUESTS = (
 )
 _LANGUAGES = ("ja", "ko", "en")
 _WEARERS = frozenset((1, 3))  # Character types: the twenty idols and Mana.
-_MARK = "-guest-"
 
 
 def is_guest(identity: str) -> bool:
@@ -146,7 +147,7 @@ def guest_rows(characters, costumes, hairs, language="ja"):
 
 # ---- The server's own tables ----
 
-_open_directories: dict[Path, tuple[list, ...]] = {}
+_open_directories: dict[Path, tuple[tuple[list, ...], dict]] = {}  # The new rows of each table, and the hairs of new outfits.
 _installed_only = threading.local()
 _original_rows = _Catalog.rows
 
@@ -158,7 +159,8 @@ def _rows(self, table, *, required=False):
         return _original_rows(self, table, required=required)
     rows = _original_rows(self, table, required=required)
     if rows:
-        rows = self.loaded[table] = [*rows, *guests[TABLES.index(table)]]
+        new, fitting = guests
+        rows = self.loaded[table] = [*(fitted(rows, fitting) if table == "Hair" else rows), *new[TABLES.index(table)]]
     return rows
 
 
@@ -182,23 +184,39 @@ def close_guests(master_dir):
 
 # ---- The packs that the game reads ----
 
-def open_guests(schema, master_tag, pack_dir, master_dir, language, *, aes_cbc=None) -> Path:
-    """The tag to serve: with both packs copied and the server's tables extended, or ``master_tag`` itself."""
-    path, master_dir = Path(master_tag), Path(master_dir)
+def open_guests(schema, master_tag, pack_dir, master_dir, language, *, aes_cbc=None, mods=None) -> Path:
+    """The tag to serve: with both packs copied and the server's tables extended, or ``master_tag`` itself.
+
+    ``mods`` names the directory and the platform of the outfits that the editor added. When their rows
+    do not fit, the guests come without them.
+    """
+    for source in ((mods, None) if mods else (None,)):
+        served = _open(schema, Path(master_tag), Path(pack_dir), Path(master_dir), language, aes_cbc, source)
+        if served != Path(master_tag):
+            break
+    return served
+
+
+def _open(schema, path, pack_dir, master_dir, language, aes_cbc, mods):
     close_guests(master_dir)
     try:
         catalog = _Catalog(master_dir)
         costumes = catalog.ids("Costume", required=True)
         rows = {name: guest_rows(catalog.rows("Character", required=True), costumes,
                                  catalog.rows("Hair", required=True), name) for name in {language, "ja"}}
+        added = added_rows(*mods, catalog.rows("Costume"), catalog.rows("Hair")) if mods else NOTHING
+        rows = {name: ([*costumes, *added.costumes], [*hairs, *added.hairs], *others) for name, (costumes, hairs, *others) in rows.items()}
         tag = json.loads(_read(path, _MAX_TAG).decode("utf-8"))
         changes = {table: partial(insert_rows, rows=new) for table, new in zip(TABLES, rows[language])}
-        patched = changed_tag(schema, tag, Path(pack_dir), changes, _PREFIX, "guest-performers-v2-", aes_cbc)
+        if added.fitting:
+            insert = changes["Hair"]
+            changes["Hair"] = lambda *database: (insert(*database), fit_rows(*database, added.fitting))
+        patched = changed_tag(schema, tag, pack_dir, changes, _PREFIX, "guest-performers-v2-", aes_cbc)
         destination = path.with_name(TAG_NAME)
         _replace(destination, json.dumps(patched, ensure_ascii=False, sort_keys=True).encode("utf-8"))
     except Exception:  # Also those of a platform's AES. The viewing account must open without guests, too.
         return path
-    _open_directories[master_dir] = rows["ja"]
+    _open_directories[master_dir] = rows["ja"], added.fitting
     return destination
 
 
@@ -221,7 +239,7 @@ class GuestState(State):
 
     def __init__(self, path, schema, master_dir, choices, offered=lambda: True):
         super().__init__(path)
-        costumes, hairs, persons, _groups = _open_directories[Path(master_dir)]
+        (costumes, hairs, persons, _groups), _fitting = _open_directories[Path(master_dir)]
         self._message = schema.response_type("/api.User/Get")
         worn = {row["id"]: (row["id"], row["defaultHairId"]) for row in costumes}
         self._persons = {row["id"]: dict(
