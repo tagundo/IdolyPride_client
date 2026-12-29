@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
+import {held, limitOf} from "../mod-editor/figure.js";
 import {stages} from "../mod-editor/look.js";
 import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
 import {View} from "../mod-editor/view.js";
@@ -33,6 +34,12 @@ assert.throws(() => lz4Decode(new Uint8Array([0x10, 1, 9, 0]), 40), /bundle_bloc
 // The simple bodies that keep the cloth off belong to the cut of the outfit. The outfit in whose place it goes may have others.
 { const [model, wearer] = [person(), person({hips: 1.5})].map(file => new Model(new Bundle(file))), ball = size => ({kind: "ActorSwingStaticBone", bone: "Hips", value: {staticCollider: {vector3_A: {x: 0, y: size, z: 0}, vector3_B: {x: 0, y: 0, z: 0}, float_A: size, float_B: size}}});
   model.scripts.push(ball(.05)); wearer.scripts.push(ball(.08)); shape(model, {kind: "body", donor: "x"}, wearer); model.commit(); assert.deepEqual(model.scripts.at(-1), ball(.05)); }
+
+// The chest is told apart left from right and can be held to the bust alone; it reaches as far as the other girths.
+{ const model = new Model(new Bundle(person())), before = points((model.reset(), model));
+  shape(model, {kind: "body", measure: {chestLeft: .4, chestRight: -.2, chestRibs: 0}}); // This figure has no bust joints and nothing to grow by: the three pass through and move nothing.
+  points(model).forEach((value, i) => near(value, before[i]));
+  assert.deepEqual(limitOf("chest"), [-.6, 1]); near(held("chest", 3), 1); near(held("chest", -3), -.6); }
 
 // Length, measures and sway: only the parts they name change, and a measure has a limit.
 { const model = new Model(new Bundle(person())), before = points((model.reset(), model)); shape(model, {kind: "body", length: {skirt: 1.4}, measure: {hip: 9}}); const after = points(model);
