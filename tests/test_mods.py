@@ -223,6 +223,20 @@ def test_page_adds_turns_off_exports_and_removes(server):
     assert server("/remove", json.dumps({"id": identity}), OWN)[0] == 404
 
 
+def test_a_backup_holds_the_zip_of_every_mod_that_is_asked_for(server):
+    """Several mods at once: one ZIP that the page reads back mod by mod."""
+    names = ["분홍/옷", "second"]
+    chosen = [server("/add", write_zip({"name": name, "platform": "android", "objects": [{"name": BODY}], "note": {}},
+                                       lambda name, i=i: RAW + bytes([i])), OWN)[1]["id"] for i, name in enumerate(names)]
+    status, body, reply = server("/backup/" + ",".join(chosen + [chosen[0]]))  # The same mod twice goes in once.
+    assert status == 200 and reply.getheader("Content-Type") == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        assert archive.namelist() == ["01 분홍_옷.zip", "02 second.zip"]
+        assert [read_zip(archive.read(name))[1] for name in archive.namelist()] == [[(BODY, RAW + b"\x00")], [(BODY, RAW + b"\x01")]]
+    assert server("/backup/" + chosen[0] + ",missing")[1]["error"] == "mod_unknown"
+    assert server("/backup/")[0] == 404 and server("/backup/,")[1]["error"] == "mod_unknown"
+
+
 def test_other_sites_and_wrong_files_are_refused(server):
     raw = write_zip({"name": "a", "platform": "android", "objects": [{"name": BODY}], "note": {}}, lambda name: RAW)
     assert server("/add", raw)[0] == 403 and server("", headers={"Host": "evil.example"})[0] == 403

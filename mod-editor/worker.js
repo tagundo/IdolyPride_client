@@ -30,7 +30,7 @@ export function neededFiles(recipe) {
 /** Another idol's outfit and colours in the place of the own ones, still without any other edit. */
 function dressed({recipe, files}) {
   const bundle = new Bundle(files.donor ?? files.original); let model = new Model(bundle);
-  if (files.donor) { model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, freshCab()); model = new Model(bundle); }
+  if (files.donor || recipe.rename) { model.rename(`mdl_chr_${recipe.asset}_${recipe.kind}`, freshCab()); model = new Model(bundle); } // ``rename``: the file of another idol's mod, copied to this outfit.
   if (files.paint) { const other = new Model(new Bundle(files.paint)); if (!sameCut(model, other)) throw new Error("editor_cut_differs"); takePictures(model, other); } return {bundle, model};
 }
 /** The outfit with the parts of others on it, as a file that all further edits start from. It fits the wearer already.

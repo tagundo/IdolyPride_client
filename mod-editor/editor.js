@@ -100,28 +100,48 @@ function liveCard() {
   draw(); setTimeout(look, 2000); return node;
 }
 const VIEWING = () => t("새로 추가한 의상과 머리는 감상 모드에서만 나옵니다.", "追加した衣装と髪型は鑑賞モードだけに出ます。", "Added outfits and hairs appear in the viewing mode only.");
+let picking = false; const picked = new Set(); // Several mods at once: on, off, delete, or one ZIP that keeps them all.
 function home() {
+  for (const id of [...picked]) if (!state.mods.some(mod => mod.id === id)) picked.delete(id); if (!state.mods.length) picking = false;
   const rows = state.mods.map(mod => { const note = mod.note ?? {}, usable = mod.platform === state.platform;
     const what = note.asset ? label(note.kind, note.asset) : mod.objects.map(row => row.name).join(", "), beside = note.beside && (note.kind === "hair" ? t("새 머리", "新しい髪型", "New hair") : t("새 의상", "新しい衣装", "New outfit")), remove = h("button", {className: "bad", type: "button"}, t("삭제", "削除", "Delete"));
     remove.onclick = guard(async () => { if (remove.dataset.sure) { await send("remove", {id: mod.id}); home(); } else { remove.dataset.sure = "1"; remove.textContent = t("정말 삭제", "本当に削除", "Really delete"); setTimeout(() => { delete remove.dataset.sure; remove.textContent = t("삭제", "削除", "Delete"); }, 4000); } });
     return h("article", {className: "card"}, h("div", {className: "row"}, h("div", {className: "grow"}, h("strong", {}, mod.name), h("p", {className: "soft"}, beside ? `${beside} · ${what}` : what), beside && usable && !state.beside && h("p", {className: "soft"}, VIEWING()), !usable && h("p", {className: "soft"}, t("다른 종류의 기기용입니다.", "別の種類の端末用です。", "Made for the other kind of device."))),
-      h("input", {type: "checkbox", className: "switch", checked: mod.enabled && usable, disabled: !usable, ariaLabel: t("켜기", "オン", "On") + ": " + mod.name, onchange: guard(async event => { try { await send("enable", {id: mod.id, enabled: event.target.checked}); } finally { home(); } })})),
-      h("div", {className: "row"}, note.asset && usable && h("button", {type: "button", onclick: guard(() => reopen(mod))}, t("고치기", "編集", "Edit")), note.colors?.length > 0 && usable && h("button", {type: "button", onclick: () => spread(mod)}, t("다른 의상도 같은 색으로", "ほかの衣装も同じ色に", "Same colours on others")), h("button", {type: "button", onclick: guard(() => give(mod.name.replace(/[\\/:*?"<>|]+/g, "_") + ".zip", "export/" + mod.id))}, t("ZIP으로 내보내기", "ZIPで書き出す", "Export as ZIP")), remove)); });
-  show(h("header", {className: "row"}, h("h1", {className: "grow"}, t("의상 모드", "衣装MOD", "Outfit mods"))), liveCard(),
+      picking ? h("input", {type: "checkbox", checked: picked.has(mod.id), ariaLabel: t("고르기", "選ぶ", "Select") + ": " + mod.name, onchange: event => { if (event.target.checked) picked.add(mod.id); else picked.delete(mod.id); home(); }})
+        : h("input", {type: "checkbox", className: "switch", checked: mod.enabled && usable, disabled: !usable, ariaLabel: t("켜기", "オン", "On") + ": " + mod.name, onchange: guard(async event => { try { await send("enable", {id: mod.id, enabled: event.target.checked}); } finally { home(); } })})),
+      !picking && h("div", {className: "row"}, note.asset && usable && h("button", {type: "button", onclick: guard(() => reopen(mod))}, t("고치기", "編集", "Edit")), note.asset && usable && h("button", {type: "button", onclick: () => clone(mod)}, t("다른 아이돌에게도", "ほかのアイドルにも", "To other idols")), note.colors?.length > 0 && usable && h("button", {type: "button", onclick: () => spread(mod)}, t("다른 의상도 같은 색으로", "ほかの衣装も同じ色に", "Same colours on others")), h("button", {type: "button", onclick: guard(() => give(mod.name.replace(/[\\/:*?"<>|]+/g, "_") + ".zip", "export/" + mod.id))}, t("ZIP으로 내보내기", "ZIPで書き出す", "Export as ZIP")), remove)); });
+  show(h("header", {className: "row"}, h("h1", {className: "grow"}, t("의상 모드", "衣装MOD", "Outfit mods")), state.mods.length > 0 && h("button", {type: "button", ariaPressed: String(picking), onclick: () => { picking = !picking; picked.clear(); home(); }}, picking ? t("고르기 끝내기", "選ぶのをやめる", "Done") : t("여러 개 고르기", "まとめて選ぶ", "Select several"))), liveCard(),
     h("p", {className: "soft"}, t("이 기기의 게임에만 적용됩니다. 원본은 바뀌지 않아서 끄거나 지우면 원래 의상으로 돌아옵니다.", "この端末のゲームだけに反映されます。元データは変わらないので、オフや削除で元の衣装に戻ります。", "Mods apply to the game on this device only. The originals stay as they are: turn a mod off or delete it to get them back.")),
-    h("div", {className: "row"}, h("button", {type: "button", className: "main", onclick: guard(() => pick({kind: "body"}))}, t("새로 만들기", "新しく作る", "Make a new one")), h("button", {type: "button", onclick: guard(install)}, t("ZIP 가져오기", "ZIPを読み込む", "Import a ZIP"))),
+    picking ? several() : h("div", {className: "row"}, h("button", {type: "button", className: "main", onclick: guard(() => pick({kind: "body"}))}, t("새로 만들기", "新しく作る", "Make a new one")), h("button", {type: "button", onclick: guard(install)}, t("ZIP 가져오기", "ZIPを読み込む", "Import a ZIP"))),
     rows.length ? rows : h("section", {className: "card"}, t("아직 모드가 없습니다.", "まだMODがありません。", "There are no mods yet.")));
 }
-async function install() {
-  const chosen = await choose(".zip,application/zip", true); if (!chosen) return; let failed;
-  for (const [i, file] of chosen.entries()) { if (chosen.length > 1) say(`${i + 1}/${chosen.length} · ${file.name}`); try { await unpackMod(file); } catch (error) { console.error(error); failed ??= [file, error]; } }
-  home(); if (failed) throw chosen.length > 1 ? Object.assign(new Error(failed[1].message), {file: failed[0].name}) : failed[1]; say(chosen.length > 1 ? t(`모드 ${chosen.length}개를 넣었습니다.`, `MODを${chosen.length}個追加しました。`, `${chosen.length} mods were added.`) : t("모드를 넣었습니다.", "MODを追加しました。", "The mod was added."));
+
+/** What to do with the mods that are picked: on, off, one ZIP that keeps them all, or away. */
+function several() {
+  const mine = () => state.mods.filter(mod => picked.has(mod.id)), many = picked.size;
+  const all = h("button", {type: "button", onclick: () => { const add = state.mods.some(mod => !picked.has(mod.id)); for (const mod of state.mods) if (add) picked.add(mod.id); else picked.delete(mod.id); home(); }}, t("모두", "すべて", "Every one"));
+  const turn = enabled => guard(async () => { const rows = mine().filter(mod => mod.platform === state.platform); for (const [i, mod] of rows.entries()) { say(`${i + 1}/${rows.length} · ${mod.name}`); await send("enable", {id: mod.id, enabled}); } home(); say(enabled ? t(`모드 ${rows.length}개를 켰습니다.`, `MODを${rows.length}個オンにしました。`, `${rows.length} mods are on.`) : t(`모드 ${rows.length}개를 껐습니다.`, `MODを${rows.length}個オフにしました。`, `${rows.length} mods are off.`)); });
+  const keep = h("button", {type: "button", disabled: !many, onclick: guard(() => give(t(`의상 모드 ${many}개.zip`, `衣装MOD ${many}個.zip`, `${many} outfit mods.zip`), "backup/" + mine().map(mod => mod.id).join(",")))}, t("ZIP으로 백업", "ZIPでバックアップ", "Keep as one ZIP"));
+  const remove = h("button", {className: "bad", type: "button", disabled: !many}, t("삭제", "削除", "Delete"));
+  remove.onclick = guard(async () => { if (!remove.dataset.sure) { remove.dataset.sure = "1"; remove.textContent = t(`${many}개 정말 삭제`, `${many}個を本当に削除`, `Really delete ${many}`); setTimeout(() => { delete remove.dataset.sure; remove.textContent = t("삭제", "削除", "Delete"); }, 4000); return; }
+    const rows = mine(); for (const [i, mod] of rows.entries()) { say(`${i + 1}/${rows.length} · ${mod.name}`); await send("remove", {id: mod.id}); } picked.clear(); home(); say(t(`모드 ${rows.length}개를 지웠습니다.`, `MODを${rows.length}個削除しました。`, `${rows.length} mods were deleted.`)); });
+  return h("section", {className: "card"}, h("p", {}, many ? t(`${many}개 골랐습니다.`, `${many}個選びました。`, `${many} picked.`) : t("켜고 끄거나, 한 번에 지우거나, ZIP 하나로 백업할 모드를 고르세요. 백업한 ZIP은 ‘ZIP 가져오기’로 그대로 되돌립니다.", "オン・オフ、まとめて削除、ZIP一つでバックアップするMODを選んでください。バックアップしたZIPは「ZIPを読み込む」でそのまま戻せます。", "Pick the mods to turn on or off, to delete together, or to keep as one ZIP. Import that ZIP to get them all back.")),
+    h("div", {className: "row"}, all, h("button", {type: "button", disabled: !many, onclick: turn(true)}, t("켜기", "オン", "On")), h("button", {type: "button", disabled: !many, onclick: turn(false)}, t("끄기", "オフ", "Off")), keep, remove));
 }
-async function unpackMod(file) {
-  const files = await readZip(new Uint8Array(await file.arrayBuffer())), head = files.get("mod.json"); if (!head) throw new Error("mod_invalid");
+async function install() {
+  const chosen = await choose(".zip,application/zip", true); if (!chosen) return; let failed, added = 0;
+  for (const [i, file] of chosen.entries()) { if (chosen.length > 1) say(`${i + 1}/${chosen.length} · ${file.name}`); try { added += await unpackMod(new Uint8Array(await file.arrayBuffer())); } catch (error) { console.error(error); failed ??= [file, error]; } }
+  home(); if (failed) throw chosen.length > 1 ? Object.assign(new Error(failed[1].message), {file: failed[0].name}) : failed[1]; say(added > 1 ? t(`모드 ${added}개를 넣었습니다.`, `MODを${added}個追加しました。`, `${added} mods were added.`) : t("모드를 넣었습니다.", "MODを追加しました。", "The mod was added."));
+}
+/** One mod, or a ZIP that keeps several of them. Returns how many went in. */
+async function unpackMod(raw, inside = false) {
+  const files = await readZip(raw), head = files.get("mod.json");
+  if (!head && !inside) { const rows = [...files].filter(([name]) => /\.zip$/i.test(name)); if (!rows.length) throw new Error("mod_invalid");
+    let added = 0; for (const [i, [name, bytes]] of rows.entries()) { say(`${i + 1}/${rows.length} · ${name}`); added += await unpackMod(bytes, true); } return added; }
+  if (!head) throw new Error("mod_invalid");
   let row; try { row = JSON.parse(new TextDecoder().decode(head)); } catch { throw new Error("mod_invalid"); } if (row?.format !== "idoly-mod" || !Array.isArray(row.objects)) throw new Error("mod_invalid");
   let objects = row.objects.map(name => [name, files.get(name + ".bundle")]); if (objects.some(([, raw]) => !raw)) throw new Error("mod_invalid"); if (row.platform !== state.platform) { say(t("이 기기용으로 바꾸는 중입니다.", "この端末用に変換しています。", "Converting for this device.")); objects = await work("convert", {files: objects.map(([name, raw]) => [name, raw.slice()]), platform: state.platform}); }
-  await send("add", pack(row.name, objects, row.note));
+  await send("add", pack(row.name, objects, row.note)); return 1;
 }
 const pack = (name, objects, note) => writeZip(new Map([["mod.json", new TextEncoder().encode(JSON.stringify({format: "idoly-mod", version: 1, name, platform: state.platform, objects: objects.map(([file]) => file), note}))], ...objects.map(([file, raw]) => [file + ".bundle", raw])]));
 
@@ -150,13 +170,45 @@ function spread(mod) {
         const objects = await work("build", {recipe, files, images: {}, platform: state.platform, bodies: {}}, share => { bar.value = (i + share) / list.length; }); await send("add", pack(`${label(kind, own)} (${mod.name})`.slice(0, 80), objects, recipe)); made++; } catch (error) { console.error(error); failed ??= error; } }
     if (screen === here) home(); if (failed) throw failed; say(t(`모드 ${made}개를 만들었습니다.`, `MODを${made}個作りました。`, `${made} mods were made.`) + (plain.length ? " " + t(`바꿀 색이 없는 의상 ${plain.length}벌은 건너뛰었습니다.`, `変える色がない衣装${plain.length}着は作りませんでした。`, `${plain.length} outfits have none of these colours and were left out.`) : "")); });
 }
+/** The whole of a mod on further idols, each as a mod of its own: the outfit it wears, the parts on it, the sizes, the swing and the colours.
+ *  The body of every idol differs, so the outfit it wears and each part are measured and fitted to her anew, as the editor does. */
+function clone(mod) {
+  const note = mod.note, {kind, asset} = note, chosen = new Set(), family = asset.replace(/^[^-]+/, ""), rows = kind === "body" ? catalog.bodies : catalog.hairs, others = rows.filter(row => row.asset !== asset && row.asset.replace(/^[^-]+/, "") === family);
+  const go = h("button", {type: "button", className: "main"}), bar = h("progress", {max: 1, value: 0, hidden: true}), told = h("p", {className: "soft", role: "status"});
+  const all = h("button", {type: "button", onclick: () => { const add = others.some(row => !chosen.has(row.asset)); for (const row of others) if (add) chosen.add(row.asset); else chosen.delete(row.asset); update(); }}, t("같은 의상의 아이돌 모두", "同じ衣装のアイドル全員", "Every idol of this outfit"));
+  const update = () => { fill(); go.disabled = !chosen.size; go.textContent = t(`${chosen.size}벌 만들기`, `${chosen.size}着を作る`, `Make ${chosen.size}`); };
+  const foot = h("section", {className: "card"}, h("p", {}, t(`‘${mod.name}’에 한 편집을 고른 의상에도 그대로 넣습니다. 의상마다 모드가 하나씩 생깁니다.`, `「${mod.name}」の編集を、選んだ衣装にもそのまま入れます。衣装ごとにMODが一つできます。`, `Puts everything done in “${mod.name}” on the outfits you choose. Each becomes a mod of its own.`)),
+    h("p", {className: "soft"}, note.baked ? t("3D 파일에서 온 모델이라 메시를 그대로 옮깁니다. 아이돌마다 다른 몸매는 따라가지 않습니다.", "3Dファイルのモデルなので、メッシュをそのまま移します。アイドルごとの体型には合わせません。", "The model comes from a 3D file, so the mesh goes over as it is: it is not fitted to each body.")
+      : t("입힌 의상과 붙인 부분은 아이돌마다 몸에 맞춰 다시 맞춥니다.", "着せた衣装と付けた部分は、アイドルごとに体に合わせ直します。", "The outfit it wears and the parts on it are fitted to each body anew.")),
+    others.length > 0 && h("div", {className: "row"}, all), bar, told, h("div", {className: "row"}, go));
+  const fill = pick({kind, fixed: true, title: t("같은 편집을 넣을 의상", "同じ編集を入れる衣装", "Outfits for the same edits"), only: row => row.asset !== asset, chosen, foot, done: row => { if (go.dataset.busy) return; if (!chosen.delete(row.asset)) chosen.add(row.asset); update(); }}), here = screen; update();
+  go.onclick = guard(async () => { const list = [...chosen]; let made = 0, failed; go.dataset.busy = "1"; go.disabled = all.disabled = true; bar.hidden = false;
+    const own = note.baked || note.images?.length ? await fileOf(mod, note) : null, images = note.images?.length ? await paintedOf(own, note.images) : {};
+    for (const [i, to] of list.entries()) { if (screen !== here) break; told.textContent = `${i + 1}/${list.length} · ${label(kind, to)}`; bar.value = i / list.length;
+      try { const recipe = {...JSON.parse(JSON.stringify(note)), asset: to, ...note.beside && {beside: newMark()}, ...note.baked && {rename: true}};
+        if (recipe.images) recipe.images = recipe.images.map(name => otherName(name, asset, to));
+        const files = await filesOf(recipe, note.baked ? own : undefined), body = recipe.donor && await bodyBetween(kind, to, recipe.donor);
+        const bodies = Object.fromEntries(await Promise.all((recipe.grafts ?? []).map(async part => [part.id, await bodyBetween(kind, to, part.asset)])));
+        const objects = await work("build", {recipe, files, images: Object.fromEntries(Object.entries(images).map(([name, pixels]) => [otherName(name, asset, to), pixels])), platform: state.platform, body, bodies}, share => { bar.value = (i + share) / list.length; });
+        await send("add", pack(`${label(kind, to)} (${mod.name})`.slice(0, 80), objects, {...recipe, rename: undefined})); made++; } catch (error) { console.error(error); failed ??= error; } }
+    if (screen === here) home(); if (failed) throw failed; say(t(`모드 ${made}개를 만들었습니다.`, `MODを${made}個作りました。`, `${made} mods were made.`)); });
+}
+/** A picture of the mod itself, under the name that this idol's outfit gives it. */
+const otherName = (name, from, to) => name.startsWith(`t_chr_${from}_`) ? `t_chr_${to}_${name.slice(from.length + 7)}` : name;
+/** How the body of the idol who owns ``asset`` differs from the one who owns ``donor``, as far as their common outfits tell. */
+const bodyBetween = (kind, asset, donor) => bodyFor({kind, asset, donor}, original, async pairs => work("compare", {donor: await original(`mdl_chr_${donor}_${kind}`), original: await original(`mdl_chr_${asset}_${kind}`), pairs})).catch(error => { console.error(error); return undefined; });
 const newMark = () => [...crypto.getRandomValues(new Uint8Array(4))].map(v => v.toString(16).padStart(2, "0")).join("");
 /** The originals that a recipe needs. An outfit without a picture stays without one. */
 async function filesOf(recipe, base) { const files = {}; for (const [key, name] of Object.entries(neededFiles(recipe))) files[key] = base && key === "original" ? base.slice() : await original(name).then(raw => raw.slice()).catch(error => { if (/thumb|figure/i.test(key)) return undefined; throw error; }); return files; }
 
 // ---- The editor ----
+/** The file of a mod as it was saved. */
+const fileOf = async (mod, note) => new Uint8Array(await (await ask(`item/${mod.id}/${fileName(note, neededFiles(note).original)}`)).arrayBuffer());
+/** The pictures that were painted in it, by the name each has in the file. */
+async function paintedOf(raw, names) { const images = {}, model = new Model(new Bundle(raw)); for (const texture of model.textures.values()) if (names.includes(texture.name)) images[texture.name] = await pixelsOf(texture); return images; }
 async function reopen(mod) {
-  const recipe = JSON.parse(JSON.stringify(mod.note)), images = {}, own = async () => new Uint8Array(await (await ask(`item/${mod.id}/${fileName(recipe, neededFiles(recipe).original)}`)).arrayBuffer()); if (recipe.baked) return edit({recipe, mod, base: await own()}); if (recipe.images?.length) { const model = new Model(new Bundle(await own())); for (const texture of model.textures.values()) if (recipe.images.includes(texture.name)) images[texture.name] = await pixelsOf(texture); recipe.images = undefined; }
+  const recipe = JSON.parse(JSON.stringify(mod.note)); let images = {}; if (recipe.baked) return edit({recipe, mod, base: await fileOf(mod, recipe)});
+  if (recipe.images?.length) { images = await paintedOf(await fileOf(mod, recipe), recipe.images); recipe.images = undefined; }
   await edit({recipe, images, mod});
 }
 const pixelsOf = ({raw, levels, width, height, block}) => work("decode", {raw: levels[0].raw.slice(), width, height, block});

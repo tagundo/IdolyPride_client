@@ -281,6 +281,18 @@ class ModService:
                 name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", row["name"]).strip(" .") or "mod"
                 self._reply(handler, 200, write_zip(row, lambda file: self.store.read(row["id"], file)), "application/zip",
                             (("Content-Disposition", f"attachment; filename=\"idoly-mod-{row['id']}.zip\"; filename*=UTF-8''{quote(name + '.zip')}"),))
+            elif parts[0] == "backup" and len(parts) == 2:
+                rows = {row["id"]: row for row in self.store.rows()}
+                chosen = [key for key in dict.fromkeys(parts[1].split(",")) if key]
+                need(bool(chosen) and all(key in rows for key in chosen), "mod_unknown")
+                buffer = io.BytesIO()
+                with ZipFile(buffer, "w", ZIP_STORED) as archive:  # One ZIP of the mod's own ZIPs, which the page reads back one by one.
+                    for number, key in enumerate(chosen, 1):
+                        row = rows[key]
+                        name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", row["name"]).strip(" .") or "mod"
+                        archive.writestr(ZipInfo(f"{number:02d} {name}.zip"), write_zip(row, lambda file, row=row: self.store.read(row["id"], file)))
+                self._reply(handler, 200, buffer.getvalue(), "application/zip",
+                            (("Content-Disposition", f"attachment; filename=\"idoly-mods-{len(chosen)}.zip\""),))
             elif parts[0] == "share" and len(parts) == 2 and self._shared is not None and parts[1] == self._shared[0]:
                 self._reply(handler, 200, self._shared[1], self._shared[2], (("Content-Disposition", "attachment"),))
             else:
