@@ -207,7 +207,7 @@ def preview_artifact(tmp_path, monkeypatch, change):
     entries = {app + name: path.read_bytes() for name, path in files.items()}
     fixed = {"Frameworks/IdolyEmbeddedServer.framework/IdolyEmbeddedServer": b"server", "Frameworks/IdolyPresentation.dylib": b"bridge",
              "LocalServer/ServerData.zip": b"data", "LocalServer/bundledTranslations.zip": b"text",
-             "Info.plist": plistlib.dumps({"CFBundleVersion": "2026.1228.3"})}
+             "Info.plist": plistlib.dumps({"CFBundleVersion": stager.BUILD})}  # The day's build number, as the stager works it out from the version.
     entries.update({app + name: raw for name, raw in fixed.items()})
     digest = lambda raw: hashlib.sha256(raw).hexdigest()
     build = json.loads((framework.parent / "build-report.json").read_text())
