@@ -10,6 +10,12 @@
 * { box-sizing: border-box; }
 html { min-width: 0; }
 body { margin: 0; background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
+/* A drag belongs to the control under the pointer: with a mouse, as on a Mac, the words of a menu row,
+   a button or a switch would otherwise be picked out and dragged away. The text of a message or a
+   failure code is left selectable, because it is worth copying. */
+button, label, summary, select, nav, header, .row, .section-title, .badge, .switch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, output, .hint, code { -webkit-user-select: text; user-select: text; }
+* { -webkit-user-drag: none; }
 main {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem;
   width: 100%; max-width: 92rem; margin: auto;

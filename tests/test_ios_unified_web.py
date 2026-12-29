@@ -1384,6 +1384,15 @@ def test_real_markup_groups_checks_with_diagnostics_and_provides_narrow_and_wide
     assert 'overflow-x: auto' in css and 'min-height: 2.8rem' in css
 
 
+def test_a_drag_on_a_menu_row_does_not_carry_its_words_away():
+    """With a mouse, as on a Mac under PlayCover, a drag over a row, a button or a switch selected its text."""
+    css = (WEB / "styles.css").read_text()
+    none = [line for line in css.splitlines() if "user-select: none" in line]
+    assert len(none) == 1 and all(part in none[0] for part in ("button", "label", "summary", "select", ".row", ".switch"))
+    assert "input, textarea, output, .hint, code { -webkit-user-select: text; user-select: text; }" in css
+    assert "* { -webkit-user-drag: none; }" in css
+
+
 def test_long_help_is_closed_and_action_consequences_remain_visible():
     from html.parser import HTMLParser
     class Help(HTMLParser):

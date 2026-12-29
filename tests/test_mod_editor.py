@@ -49,6 +49,14 @@ def test_the_editor_stays_inside_a_narrow_screen():
     assert ".edit { display: grid; grid-template-columns: minmax(0, 1fr);" in (ROOT / "mod-editor/editor.css").read_text(encoding="utf-8")
 
 
+def test_a_drag_turns_the_figure_instead_of_picking_out_the_words():
+    """With a mouse, as on a Mac, dragging over a button or the stage must not select and carry off its words."""
+    css = (ROOT / "mod-editor/editor.css").read_text(encoding="utf-8")
+    assert "body { -webkit-user-select: none; user-select: none;" in css and "* { -webkit-user-drag: none; }" in css
+    assert "input, textarea, output, #notice, #notice * { -webkit-user-select: text; user-select: text; }" in css
+    assert css.count("user-select: text") == 2  # Typed text and the message stay selectable, nothing else.
+
+
 def test_apps_open_the_page_that_the_server_has():
     android = (ROOT / "android-server/app/src/main/java/game/qualiarts/idolypride/localserver/ModEditorActivity.java").read_text(encoding="utf-8")
     ios = (ROOT / "ios-unified/native/IdolyMods.m").read_text(encoding="utf-8")

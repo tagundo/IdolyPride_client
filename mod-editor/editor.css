@@ -4,6 +4,10 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--back); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Noto Sans KR", sans-serif; }
+/* A drag belongs to the control under the pointer: with a mouse, as on a Mac, the words of a button, a tab or a slider
+   would otherwise be picked out and dragged away while turning the figure. Words worth copying stay selectable. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } * { -webkit-user-drag: none; }
+input, textarea, output, #notice, #notice * { -webkit-user-select: text; user-select: text; }
 main { max-width: 1180px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 20px 0 8px; } p { margin: 6px 0; } .soft { color: var(--soft); font-size: .9rem; }
 button, input, select { font: inherit; color: inherit; } button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer; }
