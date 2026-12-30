@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {writeFileSync} from "node:fs";
 import {Bundle, lz4Decode, lz4Encode} from "../mod-editor/bundle.js";
 import {decodeBlock, decodeImage, encodeBlock, encodeChanges} from "../mod-editor/astc.js";
+import {partners} from "../mod-editor/body.js";
 import {held, limitOf, ribsFor} from "../mod-editor/figure.js";
 import {stages} from "../mod-editor/look.js";
 import {multiply, Model, colorRule, recolor, shape, swaysOf, swingKind, SWAY, toLab, toRgb} from "../mod-editor/model.js";
@@ -113,5 +114,11 @@ assert.deepEqual(neededFiles({kind: "hair", asset: "a", donor: "b"}), {original:
   const other = open(); value(other, "LeftHip1_S").damping = .1; model = saved({}, other); near(value(model, "LeftHip1_S").damping, .1); near(value(model, "LeftHip2_S").damping, .4); near(value(model, "LeftBackBow1_S").damping, .4); model = saved({hip: {soft: -.5}}, other); near(value(model, "LeftHip1_S").damping, .05);
   const live = open(); live.tuned = {collider: {ball: 1}}; near(live.swayOf(live.scripts.find(row => row.kind === "ActorSwingStaticBone")).staticCollider.float_A, .1); live.tuned = {}; near(live.swayOf(live.scripts.find(row => row.kind === "ActorSwingStaticBone")).staticCollider.float_A, .05);
   const none = open(); none.swing({}); none.commit(); assert.deepEqual(none.bundle.save(), new Bundle(raw).save()); assert.equal(neededFiles({kind: "body", asset: "aa-idol-00", feel: "bb-idol-00"}).feel, "mdl_chr_bb-idol-00_body"); }
+
+// The partner of a point on the other idol's outfit is the point at the very same place of the pictures, however far the bodies differ there.
+// A neighbour that stands nearer in space is another point: taking it folded the triangles between them flat or over (a chest of a swimsuit).
+{ const a = {count: 3, uv: Float32Array.of(.5, .5, .2, .2, .8, .8)}, from = Float32Array.of(0, 1, .1, .1, 1, .1, 0, 0, 0);
+  const b = {count: 5, uv: Float32Array.of(.5, .5, .501, .5, .2, .2, .2, .2, .8, .8)}, to = Float32Array.of(0, 1, .14, 0, 1, .102, .1, 1, .1, -.1, 1, .1, 0, 0, .07);
+  assert.deepEqual([...partners(a, from, b, to)], [0, 2, -1]); } // Four centimetres off at the same place; of the two halves of a mirrored picture, the near one; seven centimetres off, no partner.
 
 console.log("editor rules hold");

@@ -335,7 +335,7 @@ def unified_build(tmp_path, monkeypatch, *options, packager=lambda command: "--l
         compose=lambda _stock, _plan, unity: unity.with_suffix(".json").write_text("{}")))
     monkeypatch.setattr(ci, "sys", SimpleNamespace(platform="darwin", executable=sys.executable))
     monkeypatch.setattr(ci, "platform", SimpleNamespace(machine=lambda: "arm64"))
-    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.29.2")
+    monkeypatch.setenv("IDOLY_RELEASE_VERSION", "2026.12.30.1")
     monkeypatch.setattr(sys, "argv", ["ci_build.py", "--inputs", str(inputs), "--work", str(work), "--output", str(output),
                                       "--source-commit", SOURCE, *options])
     ci.main()
