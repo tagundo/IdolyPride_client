@@ -1,8 +1,8 @@
 # IDOLY PRIDE 로컬 서버와 통합 클라이언트
 
-**[최신 릴리즈 2026.11.17.2](https://github.com/tagundo/IdolyPride_client/releases/tag/v2026.11.17.2)** · 서버 메뉴·가로 화면·모시코이·시작 준비 개선
+**[최신 릴리스 2027.01.01.1](https://github.com/tagundo/IdolyPride_client/releases/tag/v2027.01.01.1)** · 다른 아이돌의 옷을 입힐 때의 체형 맞춤 개선
 
-**일본 공식 계정 가져오기는 현재 작동하지 않습니다.** 로컬 계정 ZIP 가져오기는 별도 기능입니다. 이 안내와 사큐×마호 전용 홈 입구 수정은 개발 브랜치에 반영했으며, 위 릴리즈 파일에는 아직 포함되지 않았습니다. [후속 수정 검사](https://github.com/tagundo/IdolyPride_client/actions/runs/44687295964)
+**일본 공식 계정 가져오기는 현재 작동하지 않습니다.** 로컬 계정 ZIP 가져오기는 별도 기능입니다.
 
 원본 마스터 202개와 카드 504종·의상 1,011종·헤어 1,231종을 포함한 최신 공개 데이터를 반영했습니다. 한국어·일본어·영어의 일반/감상용 데이터를 같은 원본 목록에 맞춰 검증했습니다. 리소스 목록과 모델 의존성 검사는 실제 Unity 모델·MV 재생 검증과 구분합니다.
 
@@ -18,10 +18,10 @@
 
 | 파일 | 용도 |
 | --- | --- |
-| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.30.1/IdolyPride-Unified-2026.12.30.1-prototype.apk) | Android 11 이상, ARM64 |
-| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2026.12.30.1/IdolyPride-Unified-2026.12.30.1-prototype-abede53e36df-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
+| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2027.01.01.1/IdolyPride-Unified-2027.01.01.1-prototype.apk) | Android 11 이상, ARM64 |
+| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2027.01.01.1/IdolyPride-Unified-2027.01.01.1-prototype-89556bd25f4d-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
 
-두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2026.12.30.1 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2026.12.30.1)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
+두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2027.01.01.1 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2027.01.01.1)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
 
 이전 버전의 Android는 서버 APK와 원하는 언어의 게임 APK **하나**를 설치합니다. KO/JA/EN 게임은 같은 앱 ID·서명을 사용하는 교체 업데이트입니다. 게임을 완전히 종료하고 원하는 언어판으로 교체한 뒤 서버의 게임 언어도 맞춰 **서버 시작 → 아이프라 실행**을 누릅니다.
 
