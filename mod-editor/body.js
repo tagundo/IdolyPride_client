@@ -9,7 +9,8 @@ import {BODY, multiply} from "./model.js";
 /** Outfits in the same cut for nearly everybody: a swimsuit, which lies on the body everywhere, and a stage outfit. */
 const COMMON = ["mizg-00", "idol-02"];
 const NEAR = .015, FAR = .1, FADE = .02, LAY = .03, FINE = .004; // Metres.
-const SAME = 1e-5, APART = .06; // The same place of the pictures; further than this in space is another part.
+const SAME = 1e-5, APART = .06, STRAY = .02; // The same place of the pictures; further than this in space is another part; a move this far from those of most neighbours is a mistake.
+const ARM = /^(Neck|(Left|Right)(Shoulder|Arm|ForeArm|Hand).*)$/, SLEEVE = .01; // Metres. A sleeve that stands off the arm is cut alike for everybody, so only what lies on the skin follows the arm.
 const TRUNK = /^(Spine\d?|(Left|Right)Bust.*)$/, HANG = .1; // Cloth that hangs from the trunk rests on what is above it, so that height counts little.
 
 /** The files to compare, as pairs of the giver and the wearer. When both have the outfit itself, that is the best pair. */
@@ -26,8 +27,8 @@ export function standing(model, mesh = model.meshes[0]) {
   return {points, turns};
 }
 
-/** How much of each point hangs on bones of the body, not on those of a skirt or a ribbon. */
-function onBody(model, mesh) { const body = mesh.bones.map(id => BODY.test(model.bones.get(id)?.name ?? "")), out = new Float32Array(mesh.count); for (let k = 0; k < mesh.count * 4; k++) if (body[mesh.joints[k]]) out[k >> 2] += mesh.weights[k]; return out; }
+/** How much of each point hangs on bones of the body, not on those of a skirt or a ribbon; or on those of one part of the body. */
+function onBody(model, mesh, of = BODY) { const body = mesh.bones.map(id => of.test(model.bones.get(id)?.name ?? "")), out = new Float32Array(mesh.count); for (let k = 0; k < mesh.count * 4; k++) if (body[mesh.joints[k]]) out[k >> 2] += mesh.weights[k]; return out; }
 
 const cellOf = (x, y, z) => (x * 73856093 ^ y * 19349663 ^ z * 83492791) >>> 0;
 class Grid {
@@ -47,6 +48,13 @@ export function partners(a, from, b, to) {
     const off = Math.max(Math.abs(a.uv[i * 2] - b.uv[j * 2]), Math.abs(a.uv[i * 2 + 1] - b.uv[j * 2 + 1])); if (off > .002) continue;
     const d = Math.hypot(from[i * 3] - to[j * 3], from[i * 3 + 1] - to[j * 3 + 1], from[i * 3 + 2] - to[j * 3 + 2]); if (d >= APART) continue;
     if (off < close - SAME) { close = off; least = d; best = j; } else if (off <= close + SAME && d < least) { least = d; best = j; } } return best; });
+}
+
+/** Takes the partner from a point that would go elsewhere than most points it shares an edge with: on a hand, a partner on another finger. */
+function dropStrays(mesh, from, to, partner) {
+  const edges = new Uint16Array(mesh.count), odd = new Uint16Array(mesh.count), move = (i, r) => to[partner[i] * 3 + r] - from[i * 3 + r];
+  for (const part of mesh.parts) for (let t = 0; t < part.length; t += 3) for (let k = 0; k < 3; k++) { const ends = [part[t + k], part[t + (k + 1) % 3]], [i, j] = ends; if (partner[i] < 0 || partner[j] < 0) continue; const far = Math.hypot(move(i, 0) - move(j, 0), move(i, 1) - move(j, 1), move(i, 2) - move(j, 2)) > STRAY; for (const n of ends) { edges[n]++; if (far) odd[n]++; } }
+  odd.forEach((count, i) => { if (count * 2 > edges[i]) partner[i] = -1; });
 }
 
 /** The difference between two bodies as one smooth field: what lies at the same place moves in the same way, whether it is
@@ -86,15 +94,17 @@ export function compareBodies(model, pairs) {
   const [mesh] = model.meshes, at = [], by = [], moves = new Float32Array(mesh.count * 3), hangs = []; let whole = null;
   for (const [giver, wearer] of pairs) { giver.reset(); wearer.reset(); giver.fit(wearer); const [a] = giver.meshes, [b] = wearer.meshes, from = standing(giver).points, to = standing(wearer).points, partner = partners(a, from, b, to), body = onBody(giver, a);
     let found = 0; for (const j of partner) if (j >= 0) found++; if (found < a.count * .6) continue; // Another cut under the same name.
-    if (sameUv(mesh, a)) { whole = {to, partner, wearer}; break; } // The outfit itself: the game has made it for the wearer.
+    if (sameUv(mesh, a) && found > a.count * .95) { dropStrays(a, from, to, partner); whole = {to, partner, wearer}; break; } // The outfit itself: the game has made it for the wearer. One whose cut differs in places is a sample like the others: point by point it folded.
     for (let i = 0; i < a.count; i++) if (partner[i] >= 0 && body[i] > .5) for (let r = 0; r < 3; r++) { at.push(from[i * 3 + r]); by.push(to[partner[i] * 3 + r] - from[i * 3 + r]); } }
   if (!whole && !at.length) return null; let {points, turns} = standing(model), wanted;
   if (whole) { for (const bone of model.bones.values()) { const other = whole.wearer.byName.get(bone.name); if (other && !BODY.test(bone.name) && model.bones.has(bone.parent) && !/^Geo_/.test(bone.name)) { hangs.push([bone.name, {x: other.p.x - bone.p.x, y: other.p.y - bone.p.y, z: other.p.z - bone.p.z}]); bone.p = {...other.p}; } }
-    ({points, turns} = standing(model)); wanted = i => { const j = whole.partner[i]; return j < 0 ? null : [0, 1, 2].map(r => whole.to[j * 3 + r] - points[i * 3 + r]); }; }
-  else { const field = new Field(Float32Array.from(at), by), share = onBody(model, mesh), world = model.world(), high = name => world.get(model.byName.get(name)?.id)?.[13] ?? 1, low = high("Spine"), full = Math.max(low + .01, high("Spine1")), parts = hanging(model, mesh, points, field);
+    ({points, turns} = standing(model)); const {to, partner} = whole, place = i => [...points.subarray(i * 3, i * 3 + 3)], move = i => [0, 1, 2].map(r => to[partner[i] * 3 + r] - points[i * 3 + r]), sure = [...partner.keys()].filter(i => partner[i] >= 0);
+    // A point without a partner goes where its neighbours go. Left behind, it stood up to 6 cm inside a larger chest, where the partner is too far off to be taken.
+    const near = sure.length < mesh.count && new Field(Float32Array.from(sure.flatMap(place)), sure.flatMap(move)); wanted = i => partner[i] >= 0 ? move(i) : near.over(...place(i))[0]; }
+  else { const field = new Field(Float32Array.from(at), by), share = onBody(model, mesh), arm = onBody(model, mesh, ARM), world = model.world(), high = name => world.get(model.byName.get(name)?.id)?.[13] ?? 1, low = high("Spine"), full = Math.max(low + .01, high("Spine1")), parts = hanging(model, mesh, points, field);
     for (const {bone, parent, move} of parts) { const m = world.get(parent.id), into = c => (m[c * 4] * move[0] + m[c * 4 + 1] * move[1] + m[c * 4 + 2] * move[2]) / (m[c * 4] ** 2 + m[c * 4 + 1] ** 2 + m[c * 4 + 2] ** 2); hangs.push([bone.name, {x: into(0), y: into(1), z: into(2)}]); }
-    // Above the waist all layers follow the body in full. Below it, a skirt that stands off keeps its own cut.
-    wanted = i => { const [x, y, z] = points.subarray(i * 3, i * 3 + 3), own = parts.filter(row => row.part[i] > 0); if (share[i] < .01 && !own.length) return null; const [move, away] = field.over(x, y, z), keep = share[i] * Math.max(Math.exp(-((away / FADE) ** 2)), Math.min(1, Math.max(0, (y - low) / (full - low)))), out = move.map(v => v * keep);
+    // On the trunk all layers follow the body in full. Below the waist a skirt that stands off keeps its own cut, and so does a sleeve.
+    wanted = i => { const [x, y, z] = points.subarray(i * 3, i * 3 + 3), own = parts.filter(row => row.part[i] > 0); if (share[i] < .01 && !own.length) return null; const [move, away] = field.over(x, y, z), keep = (share[i] - arm[i]) * Math.max(Math.exp(-((away / FADE) ** 2)), Math.min(1, Math.max(0, (y - low) / (full - low)))) + arm[i] * Math.exp(-((away / SLEEVE) ** 2)), out = move.map(v => v * keep);
       for (const row of own) if (Math.hypot(...move) > Math.hypot(...row.move)) for (let r = 0; r < 3; r++) out[r] += (move[r] - row.move[r]) * row.part[i]; return out; }; } // It lies on the body rather than hanging from it.
   for (let i = 0; i < mesh.count; i++) { const move = wanted(i); if (!move) continue; const [u, v, w] = move; // Back from where the point stands to where it is in the file.
     const [a, b, c, d, e, f, g, h, k] = turns.subarray(i * 9, i * 9 + 9), size = a * (e * k - f * h) - d * (b * k - c * h) + g * (b * f - c * e); if (Math.abs(size) < 1e-6) continue;
