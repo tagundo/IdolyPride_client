@@ -144,6 +144,9 @@ export class View {
     const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {right, up, view, both: multiply(projection, view), position, angle: ANGLE, light: light.map(value => value / size)};
   }
 
+  /** Where a point of the scene is on the canvas, in the pixels of the page from its left and top. */
+  where([x, y, z]) { const {clientWidth: width, clientHeight: height} = this.canvas, m = this.#camera(width, height).both, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [(1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) / w) / 2 * width, (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2 * height]; }
+
   /** Calls ``frame`` with the seconds since the last picture before each new one; ``null`` stops. */
   play(frame) { this.frameOf = frame; this.last = 0; if (frame && !this.running) { this.running = true; const next = now => { if (!this.frameOf || !this.canvas.isConnected) { this.running = false; if (this.canvas.isConnected) this.render(); return; } const by = this.last ? Math.min(.1, (now - this.last) / 1000) : 0; this.last = now; this.frameOf(by); this.render(); requestAnimationFrame(next); }; requestAnimationFrame(next); } }
 
