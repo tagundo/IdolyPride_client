@@ -8,6 +8,7 @@
   const ACTIVE_JOBS = new Set(["preparing", "running", "export_ready", "cancelling"]);
   const LANGUAGES = {ko: "한국어", ja: "日本語", en: "English"};
   const INTERFACE_LANGUAGES = ["system", "ko", "ja", "en"];
+  const ACCOUNT_PARTS = ["stories", "messages", "love", "lives", "tower", "missions", "shops"];
   const SCALE_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
   const BUFFER_PRESETS = [720, 1080, 1440, 1920, 2560, 3840, 4096];
   const UI_TRANSLATIONS = {
@@ -607,6 +608,8 @@
   }
 
   Object.assign(UI_TRANSLATIONS.en, {"일시 정지":"Pause","계속하기":"Resume","MP4 일시 정지":"MP4 paused","MP4 일시 정지 중…":"Pausing MP4…","앱으로 돌아오면 이어서 처리합니다.":"Processing resumes when you return to the app.","게임 화면이 준비되면 계속할 수 있습니다.":"Resume when the game surface is ready.","계속하기를 누르면 이어서 처리합니다.":"Choose Resume to continue."});
+  Object.assign(UI_TRANSLATIONS.en, {"아이템 보내기·일부만 초기화": "Send items · restart parts", "일반 모드 계정에서만 쓸 수 있습니다.": "Only for accounts of the normal mode.", "고른 아이템을 이 계정의 게임 선물함으로 보냅니다. 게임을 끄지 않아도 됩니다.": "Sends the item you choose to the gift box of this account. The game may stay open.", "아이템 목록 불러오기": "Load items", "아이템 찾기": "Find an item", "보낼 아이템": "Item to send", "목록을 먼저 불러오세요": "Load the list first", "맞는 아이템 없음": "No item fits", "개수": "Amount", "선물함으로 보내기": "Send to the gift box", "고른 부분만 새 계정의 상태로 돌아갑니다. 카드와 아이템은 그대로입니다. 실행하기 전의 상태를 복구점으로 남깁니다.": "Only the parts you choose start again as in a new account. Cards and items stay. The state before is kept as a restore point.", "스토리 읽음 표시": "Read marks of stories", "메시지·전화": "Messages and calls", "모시코이 진행": "Moshikoi progress", "라이브 클리어와 점수": "Clears and scores of lives", "VENUS 타워 진행": "VENUS Tower progress", "미션 진행": "Mission progress", "상점 구매 횟수": "Purchase counts of the shops", "고른 부분 초기화": "Restart these parts", "무료 다이아": "Free diamonds", "코인": "Coins", "매니저 EXP": "Manager EXP", "보유 ": "owned ", "받은 뒤 유효한 날: ": "days after claiming: ", "개수는 1부터 99,999,999까지 넣을 수 있습니다.": "The amount can be 1 to 99,999,999.", "아이템 목록을 읽지 못했습니다.": "The items could not be read.", "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다.": "This account cannot hold that many, or the item cannot be sent.", "보낼 아이템을 고르세요.": "Choose the item to send.", "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다.": "Sent to the gift box. It appears when you return to the home screen of the game."});
+  Object.assign(UI_TRANSLATIONS.ja, {"아이템 보내기·일부만 초기화": "アイテムを送る・一部だけ初期化", "일반 모드 계정에서만 쓸 수 있습니다.": "通常モードのアカウントでだけ使えます。", "고른 아이템을 이 계정의 게임 선물함으로 보냅니다. 게임을 끄지 않아도 됩니다.": "選んだアイテムを、このアカウントのゲームのプレゼントボックスに送ります。ゲームを閉じる必要はありません。", "아이템 목록 불러오기": "アイテム一覧を読み込む", "아이템 찾기": "アイテムを探す", "보낼 아이템": "送るアイテム", "목록을 먼저 불러오세요": "先に一覧を読み込んでください", "맞는 아이템 없음": "該当するアイテムがありません", "개수": "個数", "선물함으로 보내기": "プレゼントボックスに送る", "고른 부분만 새 계정의 상태로 돌아갑니다. 카드와 아이템은 그대로입니다. 실행하기 전의 상태를 복구점으로 남깁니다.": "選んだ部分だけが新しいアカウントの状態に戻ります。カードとアイテムはそのままです。実行前の状態は復元ポイントに残します。", "스토리 읽음 표시": "ストーリーの既読", "메시지·전화": "メッセージ・電話", "모시코이 진행": "もし恋の進行", "라이브 클리어와 점수": "ライブのクリアとスコア", "VENUS 타워 진행": "VENUSタワーの進行", "미션 진행": "ミッションの進行", "상점 구매 횟수": "ショップの購入回数", "고른 부분 초기화": "選んだ部分を初期化", "무료 다이아": "無償ダイヤ", "코인": "コイン", "매니저 EXP": "マネージャーEXP", "보유 ": "所持 ", "받은 뒤 유효한 날: ": "受け取り後の有効日数: ", "개수는 1부터 99,999,999까지 넣을 수 있습니다.": "個数は1から99,999,999まで入れられます。", "아이템 목록을 읽지 못했습니다.": "アイテム一覧を読めませんでした。", "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다.": "このアカウントが持てる数を超えるか、送れないアイテムです。", "보낼 아이템을 고르세요.": "送るアイテムを選んでください。", "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다.": "プレゼントボックスに送りました。ゲームのホーム画面に戻ると表示されます。"});
   Object.assign(UI_TRANSLATIONS.ja, {"일시 정지":"一時停止","계속하기":"再開","MP4 일시 정지":"MP4を一時停止中","MP4 일시 정지 중…":"MP4を一時停止しています…","앱으로 돌아오면 이어서 처리합니다.":"アプリに戻ると処理を再開します。","게임 화면이 준비되면 계속할 수 있습니다.":"ゲーム画面の準備ができたら再開できます。","계속하기를 누르면 이어서 처리합니다.":"再開を押すと処理を続けます。"});
 
   Object.assign(UI_TRANSLATIONS.en, {
@@ -807,6 +810,13 @@
     if (action === "accounts_import") return exact(payload, ["token", "mode", "profile", "replace", "expected_revision"])
       && typeof payload.token === "string" && /^[0-9a-f]{32}$/.test(payload.token) && mode(payload.mode) && profile(payload.profile)
       && typeof payload.replace === "boolean" && (payload.replace ? revision(payload.expected_revision) : payload.expected_revision === null);
+    if (action === "accounts_items") return exact(payload, ["mode", "profile"]) && payload.mode === "normal" && profile(payload.profile);
+    if (action === "accounts_give") return exact(payload, ["mode", "profile", "items"]) && payload.mode === "normal" && profile(payload.profile)
+      && Array.isArray(payload.items) && payload.items.length > 0 && payload.items.length <= 20 && payload.items.every(row => exact(row, ["kind", "id", "amount"])
+        && choice(row.kind, [1, 8, 14, 15]) && typeof row.id === "string" && row.id.length <= 120 && integer(row.amount) && row.amount > 0 && row.amount <= 99999999);
+    if (action === "accounts_restart") return exact(payload, ["mode", "profile", "expected_revision", "parts"]) && payload.mode === "normal"
+      && profile(payload.profile) && revision(payload.expected_revision) && Array.isArray(payload.parts) && payload.parts.length > 0
+      && payload.parts.every((part, at) => choice(part, ACCOUNT_PARTS) && payload.parts.indexOf(part) === at);
     if (action === "accounts_restore") return exact(payload, ["restore_id", "mode", "profile", "expected_revision"])
       && typeof payload.restore_id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(payload.restore_id)
       && mode(payload.mode) && profile(payload.profile) && revision(payload.expected_revision);
@@ -1067,7 +1077,7 @@
     let accountSnapshot = null, accountPreview = null, accountPending = false, accountProgress = null, accountRequested = false, historyPending = false, liveEnginePending = false;
     let officialJob = null, officialPending = false, officialFeedbackSource = "", officialWarnings = [];
     const officialBusy = () => Boolean(officialJob && officialJob.busy === true);
-    let accountFeedbackSource = "", accountFeedbackDetail = "";
+    let accountFeedbackSource = "", accountFeedbackDetail = "", accountItems = null;  // {owner, rows}: what can be sent to one account.
     let resourcePending = false;
     let importProgress = null;
     let latestImportRequestID = 0;
@@ -1866,6 +1876,13 @@
       el("accounts-preview").disabled = accountPending || launchFlushing || fileBusy;
       el("accounts-import").disabled = !accountPreview || accountPending || launchFlushing || fileBusy;
       el("accounts-restore").disabled = !current || !point || current.mode !== point.mode || current.profile !== point.profile || accountPending || officialPending || officialBusy() || launchFlushing;
+      const helped = Boolean(current) && current.mode === "normal" && !accountPending && !officialPending && !officialBusy() && !launchFlushing;
+      if (accountItems && (!current || accountItems.owner !== current.profile)) { accountItems = null; renderAccountItems(); }
+      el("accounts-helper-notice").hidden = !current || current.mode === "normal";
+      for (const name of ["items","item-search","item","item-amount"]) el("accounts-"+name).disabled = !helped;
+      el("accounts-give").disabled = !helped || !accountItems || !el("accounts-item").value;
+      for (const box of accountParts()) box.disabled = !helped;
+      el("accounts-restart").disabled = !helped || !accountParts().some(box => box.checked);
       el("accounts-previous").disabled = !accountSnapshot || !accountSnapshot.offset || accountPending;
       el("accounts-next").disabled = !accountSnapshot || !Number.isInteger(accountSnapshot.next_offset) || accountPending;
       el("accounts-restore-previous").disabled = !accountSnapshot || !accountSnapshot.restore_offset || accountPending;
@@ -1876,6 +1893,13 @@
         progress.max = accountProgress.total_bytes;
         progress.value = Math.min(accountProgress.copied_bytes, accountProgress.total_bytes);
       } else progress.removeAttribute("value");
+    }
+    const accountParts = () => ACCOUNT_PARTS.map(part => el("accounts-part-" + part));
+    const itemName = row => row.name ? plain(row.name,80) : t({15:"무료 다이아",8:"코인",14:"매니저 EXP"}[row.kind] || "아이템");
+    function renderAccountItems() {
+      const words = el("accounts-item-search").value.trim().toLocaleLowerCase(), rows = accountItems ? accountItems.rows : [];
+      optionsFor("accounts-item", rows.filter(row => itemName(row).toLocaleLowerCase().includes(words) || row.id.includes(words)).slice(0,300).map(row => ({value:row.kind+":"+row.id,
+        label:itemName(row) + " · " + t("보유 ") + row.owned.toLocaleString(language) + (row.days ? " · " + t("받은 뒤 유효한 날: ") + row.days : "")})), accountItems ? "맞는 아이템 없음" : "목록을 먼저 불러오세요");
     }
     function renderAccounts(value) {
       if (!object(value) || !Array.isArray(value.accounts) || !Array.isArray(value.restore_points)
@@ -1937,6 +1961,15 @@
           payload = {token:accountPreview.token,mode:accountPreview.archive.mode,
             profile:replace ? current.profile : el("accounts-new-profile").value.trim(),replace,
             expected_revision:replace ? current.revision : null};
+        } else if (["items","give","restart"].includes(action)) {
+          if (!current || current.mode !== "normal") return;
+          payload = {mode:current.mode,profile:current.profile};
+          if (action === "restart") { payload.expected_revision = current.revision; payload.parts = ACCOUNT_PARTS.filter((_part,at) => accountParts()[at].checked); }
+          if (action === "give") {
+            const value = el("accounts-item").value, at = value.indexOf(":"), amount = Number(el("accounts-item-amount").value);
+            if (!Number.isInteger(amount) || amount < 1 || amount > 99999999) { message("개수는 1부터 99,999,999까지 넣을 수 있습니다.",true); return; }
+            payload.items = [{kind:Number(value.slice(0,at)),id:value.slice(at+1),amount}];
+          }
         } else if (action === "restore") {
           if (!current || !point || current.mode !== point.mode || current.profile !== point.profile) return;
           payload = {restore_id:point.id,mode:current.mode,profile:current.profile,expected_revision:current.revision};
@@ -1956,6 +1989,13 @@
         if (action === "status" && object(result.status) && result.status.stale !== true) {
           officialWarnings = officialWarnings.filter(code => code !== "account_status_refresh_required");renderOfficial();
         }
+        if (action === "items") {
+          if (!Array.isArray(result.items)) throw new Error("아이템 목록을 읽지 못했습니다.");
+          accountItems = {owner:payload.profile,rows:result.items.filter(row => object(row) && choice(row.kind,[1,8,14,15]) && typeof row.id === "string"
+            && typeof row.name === "string" && Number.isSafeInteger(row.owned))};
+          renderAccountItems();
+        }
+        if (action === "restart") for (const box of accountParts()) box.checked = false;
         if (action === "preview") {
           if (typeof result.token !== "string" || !object(result.archive)) throw new Error("계정 ZIP 검사 결과를 확인하지 못했습니다.");
           accountPreview = {token:result.token,archive:result.archive};
@@ -1971,7 +2011,7 @@
           accountFeedback("계정 ZIP을 검사했습니다. 가져올 이름과 대상을 확인해 주세요.");
         } else {
           accountFeedback( action === "status" ? "계정 목록을 불러왔습니다." : action === "select"
-            ? "다음 서버 시작에 선택한 계정을 적용합니다." : action === "export" ? "계정 ZIP을 준비했습니다. 파일 앱에서 저장해 주세요."
+            ? "다음 서버 시작에 선택한 계정을 적용합니다." : action === "items" ? "보낼 아이템을 고르세요." : action === "give" ? "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다." : action === "export" ? "계정 ZIP을 준비했습니다. 파일 앱에서 저장해 주세요."
               : "계정 작업을 마쳤습니다.");
           if (action === "import") { accountPreview = null; el("accounts-preview-detail").hidden = true; }
         }
@@ -2535,7 +2575,9 @@
     el("live-engine-check").addEventListener("click", checkLiveEngine);
     el("mods-open").addEventListener("click", () => bridge.request("mods_open").catch(() => message("편집기를 열지 못했습니다. 다시 시도해 주세요.", true)));
     el("accounts-refresh").addEventListener("click", () => account("status"));
-    for (const action of ["create","clone","select","export","preview","import","restore"]) el("accounts-"+action).addEventListener("click", () => account(action));
+    for (const action of ["create","clone","select","export","preview","import","restore","items","give","restart"]) el("accounts-"+action).addEventListener("click", () => account(action));
+    el("accounts-item-search").addEventListener("input", () => { renderAccountItems(); renderAccountControls(); });
+    for (const box of accountParts()) box.addEventListener("change", renderAccountControls);
     el("accounts-current").addEventListener("change", () => {renderAccountControls();renderOfficial();});
     for (const action of ["inspect","fetch","cancel","apply"]) el("official-"+action).addEventListener("click", () => official(action));
     el("official-replace").addEventListener("change",renderOfficial);

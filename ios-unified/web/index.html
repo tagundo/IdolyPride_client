@@ -129,6 +129,25 @@
           <button id="accounts-import" type="button" disabled>검사한 계정 가져오기</button>
         </details>
         <details>
+          <summary>아이템 보내기·일부만 초기화</summary>
+          <p id="accounts-helper-notice" class="hint important" hidden>일반 모드 계정에서만 쓸 수 있습니다.</p>
+          <p class="hint">고른 아이템을 이 계정의 게임 선물함으로 보냅니다. 게임을 끄지 않아도 됩니다.</p>
+          <button id="accounts-items" type="button" class="secondary">아이템 목록 불러오기</button>
+          <label class="row"><span>아이템 찾기</span><input id="accounts-item-search" type="search" maxlength="60" autocomplete="off"></label>
+          <label class="row"><span>보낼 아이템</span><select id="accounts-item"><option value="">목록을 먼저 불러오세요</option></select></label>
+          <label class="row"><span>개수</span><input id="accounts-item-amount" type="number" inputmode="numeric" min="1" max="99999999" step="1" value="100"></label>
+          <button id="accounts-give" type="button" disabled>선물함으로 보내기</button>
+          <p class="hint">고른 부분만 새 계정의 상태로 돌아갑니다. 카드와 아이템은 그대로입니다. 실행하기 전의 상태를 복구점으로 남깁니다.</p>
+          <label class="switch"><span>스토리 읽음 표시</span><input id="accounts-part-stories" type="checkbox"></label>
+          <label class="switch"><span>메시지·전화</span><input id="accounts-part-messages" type="checkbox"></label>
+          <label class="switch"><span>모시코이 진행</span><input id="accounts-part-love" type="checkbox"></label>
+          <label class="switch"><span>라이브 클리어와 점수</span><input id="accounts-part-lives" type="checkbox"></label>
+          <label class="switch"><span>VENUS 타워 진행</span><input id="accounts-part-tower" type="checkbox"></label>
+          <label class="switch"><span>미션 진행</span><input id="accounts-part-missions" type="checkbox"></label>
+          <label class="switch"><span>상점 구매 횟수</span><input id="accounts-part-shops" type="checkbox"></label>
+          <button id="accounts-restart" type="button" class="secondary" disabled>고른 부분 초기화</button>
+        </details>
+        <details>
           <summary>이전 상태로 복원</summary>
           <label class="row"><span>자동 복구점</span><select id="accounts-restore-point"><option value="">복구점 없음</option></select></label>
 

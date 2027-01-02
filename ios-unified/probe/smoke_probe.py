@@ -1036,7 +1036,7 @@ STARTUP_FAILURE_STAGES = frozenset(("catalog", "resources", "storage", "runtime"
 STARTUP_FAILURE_CODES = frozenset(("permission_denied", "missing_input", "address_in_use", "insufficient_space", "invalid_input", "internal_error"))
 STARTUP_FAILURE_TYPES = frozenset(("PermissionError", "FileNotFoundError", "OSError", "ValueError", "RuntimeError", "TypeError", "AttributeError", "ImportError", "ModuleNotFoundError", "KeyError", "IndexError", "LookupError", "UnicodeError", "UnicodeDecodeError", "OperationalError", "DatabaseError", "RpcFailure", "OtherError"))
 STARTUP_FAILURE_FILES = frozenset("""
-    __init__.py accessories.py account_manager.py activity_common.py activity_fan_event.py
+    __init__.py accessories.py account_helper.py account_manager.py activity_common.py activity_fan_event.py
     activity_promotion.py activity_refresh.py activity_tables.py added_outfits.py app_runtime.py appearance.py application.py
     assets.py birthday.py bundled_translations.py card_growth.py card_level_missions.py card_progression.py
     card_projection.py card_support.py catalog.py character_projection.py client_errors.py

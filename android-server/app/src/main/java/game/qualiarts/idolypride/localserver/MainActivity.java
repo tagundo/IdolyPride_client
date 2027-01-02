@@ -730,6 +730,12 @@ public final class MainActivity extends Activity implements ServerService.Observ
                     .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
             openAccountDocumentPicker(picker, IMPORT_ACCOUNT);
         });
+        accountButton(body, R.string.accounts_give, "idoly.accounts.give", view -> {
+            JSONObject row = ordinaryAccount(); if (row != null) performAccount("accounts_items", accountPayload("mode", row.optString("mode"), "profile", row.optString("profile")));
+        });
+        accountButton(body, R.string.accounts_restart, "idoly.accounts.restart", view -> {
+            JSONObject row = ordinaryAccount(); if (row != null) showAccountRestart(row);
+        });
         restorePicker = new Spinner(this); restorePicker.setContentDescription("idoly.accounts.restore-list");
         body.addView(restorePicker, new LinearLayout.LayoutParams(-1, dp(52)));
         restorePage = text(R.string.accounts_restore_empty, 16, TEXT_MUTED); body.addView(restorePage);
@@ -1561,6 +1567,12 @@ public final class MainActivity extends Activity implements ServerService.Observ
             showAccountImportChoices();
         } else if ("accounts_import".equals(action) || "accounts_restore".equals(action)) {
             pendingAccountPreview = null; accountOperation.setText(R.string.accounts_restored);
+        } else if ("accounts_items".equals(action)) {
+            accountOperation.setText(R.string.accounts_ready); showAccountGive(result.optJSONArray("items"));
+        } else if ("accounts_give".equals(action)) {
+            accountOperation.setText(R.string.accounts_give_sent);
+        } else if ("accounts_restart".equals(action)) {
+            accountOperation.setText(R.string.accounts_restart_done);
         } else if ("accounts_save_document".equals(action)) {
             pendingAccountExport = null; accountOperation.setText(R.string.accounts_exported);
         } else if ("accounts_status".equals(action)) {
@@ -1673,6 +1685,97 @@ public final class MainActivity extends Activity implements ServerService.Observ
         })); dialog.show();
     }
 
+    /** The chosen account if it is one of the normal mode: a viewing account has everything and no gift box. */
+    private JSONObject ordinaryAccount() {
+        JSONObject row = selectedAccount();
+        if (row == null) { accountChooseNotice(); return null; }
+        if ("normal".equals(row.optString("mode"))) return row;
+        Toast.makeText(this, R.string.accounts_normal_only, Toast.LENGTH_LONG).show(); return null;
+    }
+
+    private String accountItemName(JSONObject item) {
+        String name = item.optString("name");
+        if (!name.isEmpty()) return name;
+        int kind = item.optInt("kind", 0);
+        return getString(kind == 15 ? R.string.accounts_item_diamond : kind == 8 ? R.string.accounts_item_coin : R.string.accounts_item_manager);
+    }
+
+    /** Asks for an item and its amount, and sends it to the gift box of the game. */
+    private void showAccountGive(org.json.JSONArray items) {
+        JSONObject row = selectedAccount();
+        if (items == null || row == null) { accountError("account_response_invalid"); return; }
+        String mode = row.optString("mode"), profile = row.optString("profile");
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(20), dp(8), dp(20), 0);
+        fields.addView(text(R.string.accounts_give_notice, 16, TEXT_MUTED));
+        android.widget.EditText search = new android.widget.EditText(this);
+        search.setSingleLine(true); search.setHint(R.string.accounts_give_search); search.setContentDescription("idoly.accounts.item-search"); fields.addView(search);
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.AbsListView.CHOICE_MODE_SINGLE); list.setContentDescription("idoly.accounts.item-list");
+        fields.addView(list, new LinearLayout.LayoutParams(-1, dp(240)));
+        android.widget.EditText amount = new android.widget.EditText(this);
+        amount.setSingleLine(true); amount.setHint(R.string.accounts_give_amount); amount.setText("100"); amount.setContentDescription("idoly.accounts.item-amount");
+        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); amount.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
+        fields.addView(amount);
+        java.util.ArrayList<JSONObject> shown = new java.util.ArrayList<>(); java.text.NumberFormat numbers = java.text.NumberFormat.getIntegerInstance();
+        Runnable fill = () -> {
+            String words = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT); shown.clear();
+            java.util.ArrayList<String> names = new java.util.ArrayList<>();
+            for (int index = 0; index < items.length(); index++) {
+                JSONObject item = items.optJSONObject(index); if (item == null) continue;
+                String name = accountItemName(item);
+                if (!name.toLowerCase(java.util.Locale.ROOT).contains(words) && !item.optString("id").contains(words)) continue;
+                shown.add(item); int days = item.optInt("days", 0);
+                names.add(getString(R.string.accounts_give_owned, name, numbers.format(item.optLong("owned", 0)))
+                        + (days > 0 ? "\n" + getString(R.string.accounts_give_days, days) : ""));
+            }
+            list.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, names));
+        };
+        fill.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable value) { fill.run(); }
+        });
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.accounts_give).setView(fields)
+                .setNegativeButton(R.string.accounts_cancel, null).setPositiveButton(R.string.accounts_give_send, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int place = list.getCheckedItemPosition(), wanted = 0;
+            try { wanted = Integer.parseInt(amount.getText().toString()); } catch (NumberFormatException empty) { /* Nothing was typed. */ }
+            if (place < 0 || place >= shown.size() || wanted < 1) { Toast.makeText(this, R.string.accounts_give_choose, Toast.LENGTH_LONG).show(); return; }
+            JSONObject item = shown.get(place); dialog.dismiss();
+            performAccount("accounts_give", accountPayload("mode", mode, "profile", profile, "items", new org.json.JSONArray()
+                    .put(accountPayload("kind", item.optInt("kind"), "id", item.optString("id"), "amount", wanted))));
+        })); dialog.show();
+    }
+
+    private static final String[] ACCOUNT_PARTS = {"stories", "messages", "love", "lives", "tower", "missions", "shops"};
+    private static final int[] ACCOUNT_PART_NAMES = {R.string.accounts_part_stories, R.string.accounts_part_messages, R.string.accounts_part_love,
+            R.string.accounts_part_lives, R.string.accounts_part_tower, R.string.accounts_part_missions, R.string.accounts_part_shops};
+
+    /** Asks which parts of the account start again. The server keeps a restore point of the state before. */
+    private void showAccountRestart(JSONObject row) {
+        if (activeAccountTarget(row.optString("mode"), row.optString("profile"))) { accountError("account_active_restart_required"); return; }
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(20), dp(8), dp(20), dp(8));
+        fields.addView(text(R.string.accounts_restart_notice, 16, TEXT_MUTED));
+        android.widget.CheckBox[] boxes = new android.widget.CheckBox[ACCOUNT_PARTS.length];
+        for (int index = 0; index < boxes.length; index++) {
+            boxes[index] = new android.widget.CheckBox(this); boxes[index].setText(ACCOUNT_PART_NAMES[index]); boxes[index].setTextSize(16);
+            boxes[index].setMinHeight(dp(48)); boxes[index].setContentDescription("idoly.accounts.part." + ACCOUNT_PARTS[index] + " " + getString(ACCOUNT_PART_NAMES[index]));
+            fields.addView(boxes[index]);
+        }
+        android.widget.ScrollView page = new android.widget.ScrollView(this); page.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.accounts_restart).setView(page)
+                .setNegativeButton(R.string.accounts_cancel, null).setPositiveButton(R.string.accounts_restart_go, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            org.json.JSONArray parts = new org.json.JSONArray();
+            for (int index = 0; index < boxes.length; index++) if (boxes[index].isChecked()) parts.put(ACCOUNT_PARTS[index]);
+            if (parts.length() == 0) { Toast.makeText(this, R.string.accounts_restart_choose, Toast.LENGTH_LONG).show(); return; }
+            dialog.dismiss();
+            performAccount("accounts_restart", accountPayload("mode", row.optString("mode"), "profile", row.optString("profile"),
+                    "expected_revision", row.optString("revision"), "parts", parts));
+        })); dialog.show();
+    }
+
     private void showAccountImportChoices() {
         if (pendingAccountPreview == null || accountDialogOpen) return;
         JSONObject archive = pendingAccountPreview.optJSONObject("archive");
@@ -1748,6 +1851,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         int message = "account_active_restart_required".equals(code) ? R.string.accounts_stop_to_restore
                 : "account_archive_too_large".equals(code) ? R.string.accounts_too_large
                 : "account_archive_empty".equals(code) ? R.string.accounts_empty_archive
+                : "account_items_refused".equals(code) ? R.string.accounts_give_refused
                 : "account_document_permission".equals(code) ? R.string.accounts_provider_permission : 0;
         accountOperation.setText(message == 0 ? getString(R.string.accounts_failed, code) : getString(message));
         updateAccountControls();

@@ -484,6 +484,7 @@ def cancel_resource_job(identifier):
 _MANAGEMENT_ACTIONS = frozenset({
     "accounts_status", "accounts_create", "accounts_clone", "accounts_select",
     "accounts_export", "accounts_preview", "accounts_import", "accounts_restore",
+    "accounts_items", "accounts_give", "accounts_restart",
     "server_settings_status", "server_history_clear", "events_status", "events_save",
 })
 
@@ -614,13 +615,15 @@ def management_command_json(files_dir, action, payload_json="{}", assets=None):
             else:
                 if action == "accounts_preview":
                     payload = dict(payload, path=_approved_account_input(root, payload.get("path")))
-                replaces = action == "accounts_restore" or (
+                replaces = action in ("accounts_restore", "accounts_restart") or (
                     action == "accounts_import" and payload.get("replace") is True)
                 if (replaces and active_account["running"]
                         and payload.get("mode") == active_account["mode"]
                         and payload.get("profile") == active_account["profile"]):
                     raise ValueError("account_active_restart_required")
                 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
+                if action == "accounts_items":
+                    _configure_official_codec()  # The names of the items are in an encrypted table.
                 from idoly_local.account_manager import account_command
                 result = account_command(root, action, payload)
                 if type(result) is not dict or result.get("ok") is not True:

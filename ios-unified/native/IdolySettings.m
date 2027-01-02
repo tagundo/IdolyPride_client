@@ -782,7 +782,7 @@ static __weak IDSettingsController *launcherController;
         @"resources_preview",@"resources_download",@"resources_cancel",@"resources_import",@"resources_export",
         @"official_inspect",@"official_fetch",@"official_apply",@"official_cancel",@"official_status",
         @"diagnostics_clear",@"live_engine_check",@"accounts_status",@"accounts_create",@"accounts_clone",@"accounts_select",
-        @"accounts_export",@"accounts_preview",@"accounts_import",@"accounts_restore"]];
+        @"accounts_export",@"accounts_preview",@"accounts_import",@"accounts_restore",@"accounts_items",@"accounts_give",@"accounts_restart"]];
     if (![actions containsObject:action] || request[@"path"] || request[@"output_path"] || request[@"user_id"] || request[@"password"]) {
         [self localFailure:identifier message:@"허용되지 않은 서버 요청입니다."]; return;
     }

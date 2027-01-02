@@ -38,7 +38,7 @@ STARTUP_FAILURE_STAGES = frozenset(("catalog", "resources", "storage", "runtime"
 STARTUP_FAILURE_CODES = frozenset(("permission_denied", "missing_input", "address_in_use", "insufficient_space", "invalid_input", "internal_error"))
 STARTUP_FAILURE_TYPES = frozenset(("PermissionError", "FileNotFoundError", "OSError", "ValueError", "RuntimeError", "TypeError", "AttributeError", "ImportError", "ModuleNotFoundError", "KeyError", "IndexError", "LookupError", "UnicodeError", "UnicodeDecodeError", "OperationalError", "DatabaseError", "RpcFailure", "OtherError"))
 STARTUP_FAILURE_FILES = frozenset("""
-    __init__.py accessories.py account_manager.py activity_common.py activity_fan_event.py
+    __init__.py accessories.py account_helper.py account_manager.py activity_common.py activity_fan_event.py
     activity_promotion.py activity_refresh.py activity_tables.py added_outfits.py app_runtime.py appearance.py application.py
     assets.py birthday.py bundled_translations.py card_growth.py card_level_missions.py card_progression.py
     card_projection.py card_support.py catalog.py character_projection.py client_errors.py
@@ -1048,7 +1048,7 @@ class _Host:
             prepared = self._game_prepared
         observed = runtime.status() if runtime is not None else {}
         active_mode = "media" if observed.get("media_mode") else "normal"
-        replacing = (action == "accounts_restore"
+        replacing = (action in ("accounts_restore", "accounts_restart")
             or action == "accounts_import" and payload.get("replace") is True)
         if replacing:
             self._guard_prepared_account(payload.get("mode"), payload.get("profile"))
@@ -1080,6 +1080,8 @@ class _Host:
                 refreshed = self.start(*paths, ports=ports)
                 if not refreshed.get("running"):
                     raise RuntimeError("Account operation completed but server restart failed")
+        if action == "accounts_items" and isinstance(result, dict) and isinstance(result.get("items"), list):
+            return {"items": result["items"]}
         if not isinstance(result, dict) or not isinstance(result.get("status"), dict):
             raise ValueError("account_response_invalid")
         if action == "accounts_export":
@@ -1143,6 +1145,8 @@ class _Host:
             "accounts_preview": {"path"},
             "accounts_import": {"token", "mode", "profile", "replace", "expected_revision"},
             "accounts_restore": {"restore_id", "mode", "profile", "expected_revision"},
+            "accounts_items": {"mode", "profile"}, "accounts_give": {"mode", "profile", "items"},
+            "accounts_restart": {"mode", "profile", "expected_revision", "parts"},
             "diagnostics_clear": set(), "live_engine_check": set(),
             "official_inspect": {"user_id", "password", "platform"},
             "official_fetch": {"job_id"}, "official_apply": {"job_id", "profile", "replace", "expected_revision"},
@@ -1296,7 +1300,8 @@ class _Host:
                     candidate = getattr(error, "code", None)
                     code = candidate if isinstance(candidate, str) and candidate in safe else str(error) if type(error) is ValueError and str(error) in safe else "operation_failed"
                 message = ("게임을 완전히 종료하고 다시 연 뒤 게임 시작 전에 계정을 복원해 주세요."
-                    if code == "account_restart_required" else "공식 계정 작업을 마치지 못했습니다. 상태를 확인해 주세요."
+                    if code == "account_restart_required" else "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다."
+                    if code == "account_items_refused" else "공식 계정 작업을 마치지 못했습니다. 상태를 확인해 주세요."
                     if str(value.get("action", "")).startswith("official_") else "계정 작업을 마치지 못했습니다. 목록을 새로 불러와 확인해 주세요.")
             if isinstance(value, dict) and value.get("action") in ("events_status", "events_save"):
                 from .event_settings import ERROR_CODES

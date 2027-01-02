@@ -59,6 +59,7 @@ class ActiveRuntime:
 @pytest.mark.parametrize("action,payload", [
     ("accounts_import", {"mode": "normal", "profile": "active", "replace": True}),
     ("accounts_restore", {"mode": "normal", "profile": "active", "id": "a"*32}),
+    ("accounts_restart", {"mode": "normal", "profile": "active", "parts": ["tower"]}),
 ])
 def test_active_profile_replacement_stops_before_backend_cached_identity_changes(native, action, payload):
     boundary, files, calls, invoke = native
@@ -74,6 +75,8 @@ def test_active_profile_replacement_stops_before_backend_cached_identity_changes
     ("accounts_clone", {"mode": "normal", "source_profile": "active", "profile": "clone"}),
     ("accounts_export", {"mode": "normal", "profile": "active"}),
     ("accounts_select", {"mode": "normal", "profile": "other"}),
+    ("accounts_give", {"mode": "normal", "profile": "active", "items": [{"kind": 15, "id": "", "amount": 1}]}),
+    ("accounts_restart", {"mode": "normal", "profile": "other", "parts": ["tower"]}),
 ])
 def test_new_target_reads_and_queued_selection_do_not_require_stopping_active_game(native, action, payload):
     boundary, files, calls, invoke = native
