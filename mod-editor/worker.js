@@ -6,6 +6,7 @@ import {compareBodies} from "./body.js";
 import {apply, goneIn} from "./cut.js";
 import {resize} from "./bones.js";
 import {askOf, even} from "./even.js";
+import {blushed} from "./face.js";
 import {graft} from "./graft.js";
 import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
@@ -26,7 +27,7 @@ const FIGURE = {figure: "", figureAtlas: ".atlas", figureBones: ".skl"};
 /** The files that a recipe needs, by the name under which ``build`` expects them. */
 export function neededFiles(recipe) {
   const model = asset => `mdl_chr_${asset}_${recipe.kind}`, picture = asset => `img_${recipe.kind === "body" ? "cos" : "hair"}_thumb_${asset}`, other = recipe.paint ?? recipe.donor;
-  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), thumb: picture(recipe.asset), ...recipe.beside && recipe.kind === "body" && Object.fromEntries(Object.entries(FIGURE).map(([key, end]) => [key, `spi_sd_chr_cos_${recipe.asset}${end}`])), ...other && {otherThumb: picture(other)}};
+  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), ...recipe.kind !== "face" && {thumb: picture(recipe.asset)}, ...recipe.beside && recipe.kind === "body" && Object.fromEntries(Object.entries(FIGURE).map(([key, end]) => [key, `spi_sd_chr_cos_${recipe.asset}${end}`])), ...other && {otherThumb: picture(other)}};
 }
 
 /** Another idol's outfit and colours in the place of the own ones, still without any other edit. */
@@ -49,6 +50,7 @@ export function build({recipe, files, images, platform, body, bodies, icon}, pro
   if (recipe.hidden?.length || recipe.cut) model.meshes.forEach((mesh, i) => { if (apply(mesh, goneIn(recipe, model, i))) mesh.cut(mesh.parts); });
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();
+  for (const [texture, rows] of redden(model, recipe, images)) evened.set(texture, rows);
   if (rules.length || Object.keys(images).length || evened.size) paint(model, {rules, images, evened}, progress);
   writeLine(model, recipe); const out = [], names = neededFiles(recipe), give = (name, file) => { if (recipe.beside) file.rename(fileName(recipe, name), freshCab()); out.push([fileName(recipe, name), file.save(PLATFORM[platform])]); };
   give(names.original, bundle);
@@ -80,6 +82,8 @@ export function importModel({raw, file}) {
   const {parts, pictures} = (file[0] === 0x67 && file[1] === 0x6c ? readGlb : readFbx)(file), bundle = new Bundle(raw), model = new Model(bundle); model.reset(); const unknown = putMeshes(model, parts), textures = new Map(model.materials.map(material => [material.name, material.slots._BaseMap]));
   return {raw: bundle.save(), unknown, points: parts.reduce((sum, part) => sum + part.points.length / 3, 0), triangles: parts.reduce((sum, part) => sum + part.triangles.length / 3, 0), pictures: [...pictures].filter(([name]) => textures.get(name)?.block).map(([name, picture]) => ({texture: textures.get(name).name, ...picture}))};
 }
+/** The pictures of a face with the blush of the recipe: [before, after] by texture. */
+function redden(model, {blush}, images) { return new Map(blush ? blushed(model, blush, texture => images[texture.name] ?? decodeImage(texture.levels[0].raw, texture.width, texture.height, texture.block, texture.block)).map(({texture, before, after}) => [texture, [before, after]]) : []); }
 /** Takes the painted shade out of the pictures that ``askOf`` names; ``images`` holds those that were replaced. Gives [before, after] by texture. */
 function evenOut({nets, by, how, pictures}, images) {
   const read = texture => texture && {width: texture.width, height: texture.height, pixels: images[texture.name] ?? decodeImage(texture.levels[0].raw, texture.width, texture.height, texture.block, texture.block)}, used = new Set(nets.flatMap(net => net.parts.map(part => part.picture))), sets = pictures.map((row, i) => used.has(i) ? {base: read(row.base), shade: read(row.shade), form: read(row.form)} : null), out = new Map();

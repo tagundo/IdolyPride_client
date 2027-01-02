@@ -198,7 +198,7 @@ class ModService:
         costumes, words = self._tables("Costume"), {table: self._names_of(table) for table in ("Character", "Costume", "Hair")}
         name = lambda table, row: words[table].get(row["id"]) or row["name"]
         faces = {match[1] for file in files if (match := re.match(r"mdl_chr_(.+)_face\Z", file))}
-        characters, bodies, heads = {}, {}, {}
+        characters, bodies, heads, skins = {}, {}, {}, {}
         for row in sorted(costumes, key=lambda row: (row["order"], row["id"])):
             person, hair, asset = people.get(row["characterId"]), hairs.get(row["defaultHairId"]), row["bodyAssetId"]
             if person is None or asset in bodies or f"mdl_chr_{asset}_body" not in files or original_name(f"mdl_chr_{asset}_body"):
@@ -215,7 +215,11 @@ class ModService:
             person, asset = people.get(row["characterId"]), row["hairAssetId"]
             if person is not None and asset not in heads and person["assetId"] in characters and f"mdl_chr_{asset}_hair" in files and not original_name(f"mdl_chr_{asset}_hair"):
                 heads[asset] = {"asset": asset, "character": person["assetId"], "name": name("Hair", row), "thumb": f"img_hair_thumb_{asset}" in files}
-        return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values()),
+        for row in sorted(hairs.values(), key=lambda row: (row["hairAssetId"] != row["faceAssetId"], row["order"], row["id"])):  # A face has no name or picture: those of a hair with it.
+            person, hair, asset = people.get(row["characterId"]), heads.get(row["hairAssetId"]), row["faceAssetId"]
+            if person is not None and hair and hair["character"] == person["assetId"] and asset in faces and asset not in skins and not original_name(f"mdl_chr_{asset}_face"):
+                skins[asset] = {"asset": asset, "character": person["assetId"], "name": hair["name"], "hair": hair["asset"], "thumb": hair["thumb"]}
+        return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values()), "faces": list(skins.values()),
                 "dances": self._dances(files)}
 
     def _dances(self, files):

@@ -55,7 +55,7 @@ def test_the_oldest_make_room_but_never_the_present_one(tmp_path, monkeypatch):
     assert [row["id"] for row in store.rows()] == [names[2]] and [path.name for path in (tmp_path / "mod-drafts").iterdir()] == [names[2]]
 
 
-@pytest.mark.parametrize("change", [{"id": "../x"}, {"kind": "face"}, {"asset": "A/b"}, {"mod": "x"}, {"step": 1}, {"step": True and -1}, {"steps": []}, {"more": 1}, {"changed": 1},
+@pytest.mark.parametrize("change", [{"id": "../x"}, {"kind": "shoe"}, {"asset": "A/b"}, {"mod": "x"}, {"step": 1}, {"step": True and -1}, {"steps": []}, {"more": 1}, {"changed": 1},
                                     {"steps": [{"recipe": "[]", "images": {}, "base": None}]}, {"steps": [{"recipe": {}, "images": {}, "base": None}]},
                                     {"steps": [{"recipe": "{}", "images": {"a": "../../x"}, "base": None}]}, {"steps": [{"recipe": "{}", "images": {}}]}])
 def test_strange_drafts_are_refused(tmp_path, change):

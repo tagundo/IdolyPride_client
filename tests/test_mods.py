@@ -186,7 +186,7 @@ class Gateway:
 @pytest.fixture
 def server(tmp_path):
     service = ModService(tmp_path, "android", tables=TABLES.__getitem__, names=lambda table: {"Costume": {"c": "의상"}, "Music": {"m-sun": "노래"}}.get(table, {}))
-    service.attach(Gateway(catalog(BODY, HAIR, REST, *DANCES)), "ko")
+    service.attach(Gateway(catalog(BODY, HAIR, "mdl_chr_ktn-base-00_face", REST, *DANCES)), "ko")
     http_server = create_asset_server("127.0.0.1", 0, tmp_path)
     http_server.mods = service
     threading.Thread(target=http_server.serve_forever, daemon=True).start()
@@ -213,6 +213,7 @@ def test_page_adds_turns_off_exports_and_removes(server):
         "characters": [{"id": "ktn", "name": "琴乃", "color": "5C88DA", "face": "ktn-base-00", "order": 1, "motion": "d", "rest": True}],
         "bodies": [{"asset": "ktn-idol-02", "character": "ktn", "name": "의상", "hair": "ktn-base-00", "thumb": False}],
         "hairs": [{"asset": "ktn-base-00", "character": "ktn", "name": "髪", "thumb": False}],
+        "faces": [{"asset": "ktn-base-00", "character": "ktn", "name": "髪", "hair": "ktn-base-00", "thumb": False}],
         "dances": [{"id": "sun-001", "name": "노래", "round": False, "places": ["00", "01"]}, {"id": "sun-001-360", "name": "노래", "round": True, "places": ["00"]},
                    {"id": "hsm-002", "name": "曲", "round": False, "places": ["00"]}]}
     assert server("/original/" + BODY)[1] == RAW == server("/original/" + DANCES[0])[1]
