@@ -399,6 +399,7 @@ void *install(void *) {
     guest_tiles_installed.store(!(extra_failures&extra_guests),std::memory_order_release);
     mp4_bootstrap_note("guest_tiles",extra_failures&extra_guests?"not_installed":"installed");
     prepare_list_refresh();
+    prepare_sway_step();
     mp4_bootstrap_note("panorama_pick",extra_failures&extra_panorama?"not_installed":"installed");
     mp4_bootstrap_note("panorama_mp4",extra_failures&extra_panorama_mp4?"not_installed":"installed");
     mp4_bootstrap_note("inlined_calls",extra_failures&extra_inlined?"not_installed":"installed");

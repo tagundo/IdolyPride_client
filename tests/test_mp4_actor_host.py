@@ -36,7 +36,7 @@ def host_binary(tmp_path_factory):
         'bool mp4_actor_owner(', 'void* mp4_actor_transforms(',
         'bool mp4_actor_graph_mode(mp4actor::Handle* handle',
         'void mp4_actor_withdraw_interception() noexcept',
-        'void mp4_actor_scene_will_change(', 'void mp4_actor_process_hook(', 'void mp4_actor_burst_hook(',
+        'void mp4_actor_scene_will_change(', 'void sway_process(', 'void sway_burst(', 'void mp4_actor_process_hook(', 'void mp4_actor_burst_hook(',
         '[[maybe_unused]] mp4actor::Result mp4_actor_grant(']
     actual = '\n'.join(function(bridge, signature) for signature in selected)
     prefix = r'''
@@ -44,6 +44,7 @@ def host_binary(tmp_path_factory):
 #include "mp4_actor_state_profile.hpp"
 #include "mp4_game_adapter.hpp"
 #include "mp4_game_bindings.hpp"
+#include "actor_swing_step.hpp"
 #include <atomic>
 #include <array>
 #include <cassert>
@@ -73,6 +74,7 @@ bool mp4_actor_selected_source(void*){return source_current;}
 struct FakeScope{uint64_t last=0;mp4actor::Result commit_grant(uint64_t n){last=n;return mp4actor::Result::ok;}};
 struct Host{void* player=nullptr;void* presenter=nullptr;uint64_t epoch=0;bool invalidated=false;FakeScope scope;}mp4_actor_host;
 mp4actor::MonoGate mp4_actor_mono_gate;mp4actor::WorkerGate mp4_actor_gate;mp4actor::ManagedProcess mp4_actor_process_original=nullptr;mp4actor::BurstExecute mp4_actor_burst_original=nullptr;
+idoly_actor_swing::Pace sway_pace;idoly_actor_swing::Wind sway_wind; // Their own test covers them.
 void* actor_object=nullptr;void* game_object=nullptr;void* result_array=nullptr;unsigned components_calls=0;
 void* get_game_object(void* actor,Method*){assert(actor==actor_object);return game_object;}
 void* components(void* object,void* type,bool search,bool recursive,bool inactive,bool reverse,void* list,Method*){

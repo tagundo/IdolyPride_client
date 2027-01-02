@@ -82,6 +82,7 @@ struct ExtraReady{const char*failure;bool ready(){return mode!=failure;}}phone_o
 int same_idol_installs=0;bool same_idol_install(){++same_idol_installs;return mode!="same_idol_hook"&&mode!="no_extra_hook";}
 int guest_tiles_installs=0;bool guest_tiles_install(){++guest_tiles_installs;return mode!="guest_hook";}
 int list_refreshes=0;void prepare_list_refresh(){++list_refreshes;} // Hooks nothing; its own test covers it.
+int sway_steps=0;void prepare_sway_step(){++sway_steps;} // Hooks nothing; its own test covers it.
 int panorama_installs=0;bool panorama_install(){++panorama_installs;return mode!="panorama_hook";}
 namespace rotation{bool ready_for_publish(){return mode!="base_ready";}}
 struct Ready{bool ready(){return true;}}preview_ui,korean_fallback,korean_list_factory,wardrobe_lifecycle,wardrobe_exit_tracker,sound_tracker;
@@ -116,7 +117,7 @@ int main(int argc,char**argv){assert(argc==2);mode=argv[1];
   return 0;}
  assert(mp4_source_verified==(mode!="subset_source"));assert(std::strcmp(mp4_binding_error,mode=="subset_source"?"original_mv_type_shape_test":"none")==0);
  assert(state.fps&&state.quality&&state.resolution&&state.aa&&state.shadow&&state.expanded);
- assert(list_refreshes==1);
+ assert(list_refreshes==1&&sway_steps==1);
  assert(mp4_managed_hook_receipts_ready.load());assert(!mp4_shader_bootstrap_receipts_open.load());
  // Subtitles, photo saving and the label fix work completely or not at all, and never touch the rest.
  const bool phone=mode!="phone_hook"&&mode!="phone_unready"&&mode!="no_extra_hook";
