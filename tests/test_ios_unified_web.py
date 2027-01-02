@@ -1436,3 +1436,22 @@ env.scope.idolyServerReply(refused.id,{id:refused.id,ok:false,error:'x'});await 
 assert.equal(select.value,'150');assert.equal(sizes.at(-1),'1.5');
 select.value='500';select.fire('change');assert.equal(sent().length,2);assert.equal(select.value,'150');app.dispose();
 """)
+
+
+def test_the_server_of_another_device_is_saved_shown_and_typed_text_is_kept():
+    run_js(r"""
+const env=environment(),app=api.createSettingsApp(env.scope,env.document,env.timers),field=id=>env.elements.get(id);
+const sent=action=>env.posted.filter(row=>row.action===action),first=status();first.remote_address='';env.respond(env.posted[0],first);await flush();
+assert.match(field('remote-state').textContent,/이 기기의 서버/);
+field('remote-address').value=' nas.local:9000 ';field('remote-key').value='secret';field('remote-save').fire('click');
+assert.equal(sent('save_remote')[0].address,'nas.local:9000');assert.equal(sent('save_remote')[0].key,'secret');
+const saved=status();saved.remote_address='nas.local:9000';saved.restart_required=true;field('remote-address').value='nas.local:9000';
+env.respond(sent('save_remote')[0],saved);await flush();
+assert.equal(field('remote-key').value,'');assert.match(field('remote-state').textContent,/다음에/);assert.equal(field('restart-notice').hidden,false);
+// What the host says while the game plays there: it has no settings, no library and no account.
+const there=saved=>({...saved,restart_required:false,runtime:{running:true,profile:'',last_error:null,logs:[],grpc_address:'127.0.0.1:1',asset_url:'http://127.0.0.1:2',use:{requests:0,polls:0},remote:{address:'nas.local:9000',state:'connected'}}});
+field('refresh').fire('click');env.respond(sent('status').at(-1),there(saved));await flush();
+assert.match(field('server-summary').textContent,/다른 기기의 서버에 연결/);assert.match(field('remote-state').textContent,/^nas\.local:9000 · /);
+field('remote-address').value='other';field('refresh').fire('click');env.respond(sent('status').at(-1),there(saved));await flush();
+assert.equal(field('remote-address').value,'other');app.dispose();
+""")

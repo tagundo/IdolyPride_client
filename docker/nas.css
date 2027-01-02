@@ -1,0 +1,5 @@
+/* What belongs to the game on the same device. */
+#restart-notice, #help-server-guide, #help-options, section:has(> #panel-mp4), section:has(> #panel-official), #remote-section { display: none !important; }
+.nas[hidden] { display: none; }
+.nas { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.nas p { margin: 0; flex: 1 1 14rem; }

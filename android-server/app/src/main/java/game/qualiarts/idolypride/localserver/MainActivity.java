@@ -47,6 +47,10 @@ import org.json.JSONObject;
 
 /** Native controls for a server contained entirely in this installed app. */
 public final class MainActivity extends Activity implements ServerService.Observer {
+    static final String REMOTE_ADDRESS = "remote_address", REMOTE_PASSWORD = "remote_password";
+    /** What ``relay.parse`` accepts. */
+    private static final java.util.regex.Pattern REMOTE_FORM = java.util.regex.Pattern.compile(
+            "(?:http://)?(?:\\[[0-9A-Fa-f:.]{2,45}\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::[0-9]{1,5})?/?");
     static final String SERVER_PREFS = "local_server";
     static final String EXPERIMENTAL_MAIN_LIVE = "experimental_main_live";
     static final String DOWNLOAD_MISSING_RESOURCES = "download_missing_resources";
@@ -711,7 +715,44 @@ public final class MainActivity extends Activity implements ServerService.Observ
         letters.setContentDescription("idoly.options.text-size"); keepChoice(letters, TextSize.PERCENT, TextSize.CHOICES, 100, this::recreate);
         Spinner minutes = presentationSpinner(body, R.string.auto_stop, R.array.auto_stop_options);
         minutes.setContentDescription("idoly.options.auto-stop"); keepChoice(minutes, AutoStop.MINUTES, AutoStop.CHOICES, 0, () -> {});
-        addHelp(body, R.string.comfort_title, R.string.text_size_notice, R.string.auto_stop_notice);
+        remoteState = text(R.string.remote_here, 16, TEXT_MUTED); remoteState.setPadding(0, dp(8), 0, 0); body.addView(remoteState);
+        Button remote = button(R.string.remote_title); remote.setContentDescription("idoly.options.remote");
+        remote.setOnClickListener(view -> showRemote()); body.addView(remote, new LinearLayout.LayoutParams(-1, -2));
+        addHelp(body, R.string.comfort_title, R.string.text_size_notice, R.string.auto_stop_notice, R.string.remote_notice); renderRemote(null);
+    }
+
+    private TextView remoteState;
+
+    /** Which server the game plays on. ``remote`` is what a running server says of its connection. */
+    private void renderRemote(JSONObject remote) {
+        if (remoteState == null) return;
+        String saved = getSharedPreferences(SERVER_PREFS, MODE_PRIVATE).getString(REMOTE_ADDRESS, "");
+        if (remote == null) { remoteState.setText(saved.isEmpty() ? getString(R.string.remote_here) : getString(R.string.remote_later, saved)); return; }
+        String state = remote.optString("state");
+        remoteState.setText(remote.optString("address") + " · " + getString("connected".equals(state) ? R.string.remote_connected
+                : "refused".equals(state) ? R.string.remote_refused : "unreachable".equals(state) ? R.string.remote_unreachable : R.string.remote_checking));
+    }
+
+    private void showRemote() {
+        android.content.SharedPreferences preferences = getSharedPreferences(SERVER_PREFS, MODE_PRIVATE);
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(20), dp(8), dp(20), 0);
+        fields.addView(text(R.string.remote_notice, 16, TEXT_MUTED));
+        android.widget.EditText address = new android.widget.EditText(this), password = new android.widget.EditText(this);
+        address.setSingleLine(true); address.setHint(R.string.remote_address); address.setText(preferences.getString(REMOTE_ADDRESS, ""));
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI); address.setContentDescription("idoly.remote.address");
+        password.setSingleLine(true); password.setHint(R.string.remote_password); password.setContentDescription("idoly.remote.password");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        fields.addView(address); fields.addView(password);
+        ScrollView scroll = new ScrollView(this); scroll.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.remote_title).setView(scroll)
+                .setNegativeButton(R.string.accounts_cancel, null).setPositiveButton(R.string.remote_save, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String wanted = address.getText().toString().trim();
+            if (!wanted.isEmpty() && !REMOTE_FORM.matcher(wanted).matches()) { Toast.makeText(this, R.string.remote_invalid, Toast.LENGTH_LONG).show(); return; }
+            preferences.edit().putString(REMOTE_ADDRESS, wanted).putString(REMOTE_PASSWORD, wanted.isEmpty() ? "" : password.getText().toString()).apply();
+            dialog.dismiss(); renderRemote(null);
+            if (stop.isEnabled()) Toast.makeText(this, R.string.remote_restart, Toast.LENGTH_LONG).show();
+        })); dialog.show();
     }
 
     @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(TextSize.apply(base)); }
@@ -3223,6 +3264,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         try {
             JSONObject observed = new JSONObject(detailsJson);
             if (observed.has("startup_checks") || observed.has("durable_history")) renderServerChecks(observed);
+            renderRemote(running ? observed.optJSONObject("remote") : null);
             if (running) activeAccount = accountPayload("running", true, "mode", observed.optBoolean("media_mode", false) ? "media" : "normal", "profile", observed.optString("profile"));
             else activeAccount = accountPayload("running", false);
             renderAccountOverview();

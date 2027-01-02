@@ -292,6 +292,7 @@
     "idoly_local.public_payload_transaction",
     "idoly_local.pvp",
     "idoly_local.quest",
+    "idoly_local.relay",
     "idoly_local.render_probe",
     "idoly_local.resource_archive",
     "idoly_local.resource_library",

@@ -328,8 +328,11 @@ def _fetch_resource(url, *, timeout):
 
 def start(files_dir, assets, callback, native_library_dir=None, experimental_main_live=False,
           download_missing_resources=True, media_mode=False, resource_cache_dir=None,
-          shared_resource_dir=None):
-    """Start the embedded loopback runtime; called on the service worker."""
+          shared_resource_dir=None, remote_address="", remote_password=""):
+    """Start the embedded loopback runtime; called on the service worker.
+
+    With ``remote_address`` the game plays on the server of that machine instead.
+    """
     global _RUNTIME, _LAST_STATUS, _TRANSLATION_STATUS
     if type(download_missing_resources) is not bool:
         raise ValueError("Resource downloads must be an explicit boolean")
@@ -384,6 +387,11 @@ def start(files_dir, assets, callback, native_library_dir=None, experimental_mai
                 live_options = {"experimental_main_live": True,
                                 "live_engine_library": Path(str(native_library_dir)) / "libidoly_live.so"}
             runtime_entered = True
+            if remote_address:
+                from idoly_local.relay import Remote
+                _RUNTIME = Remote(data, str(remote_address), str(remote_password), log)
+                _LAST_STATUS = _RUNTIME.status()
+                return json.dumps(_LAST_STATUS, ensure_ascii=False)
             _RUNTIME = start_runtime(data, profile="sandbox", log_callback=log, aes_cbc=aes_cbc,
                                      download_missing_resources=download_missing_resources,
                                      media_mode=media_mode,

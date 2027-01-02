@@ -531,4 +531,17 @@
         <item>6時間後</item>
         <item>12時間後</item>
     </string-array>
+    <string name="remote_title">別の機器（NAS）のサーバーを使う</string>
+    <string name="remote_here">この端末のサーバーを使います。</string>
+    <string name="remote_later">%1$s · 次にサーバーを起動するときに接続します。</string>
+    <string name="remote_notice">別の機器で動いている同じバージョンのサーバーでゲームをします。アカウントとMOD、受信したリソースはその機器にあり、設定もその機器の管理画面で変えます。使っている間はMP4の書き出しはできません。アドレスを空にして保存すると、この端末のサーバーに戻ります。</string>
+    <string name="remote_address">サーバーのアドレス（例: 192.168.0.10:8090）</string>
+    <string name="remote_password">サーバーのパスワード</string>
+    <string name="remote_save">保存</string>
+    <string name="remote_invalid">アドレスを確認してください。例: 192.168.0.10:8090</string>
+    <string name="remote_restart">サーバーを停止してもう一度起動すると適用されます。</string>
+    <string name="remote_connected">接続しました。</string>
+    <string name="remote_refused">パスワードが違うか、このアプリでは使えないサーバーです。</string>
+    <string name="remote_unreachable">サーバーに接続できません。アドレスと、その機器のサーバーが起動しているかを確認してください。</string>
+    <string name="remote_checking">接続しています。</string>
 </resources>

@@ -416,6 +416,8 @@ public final class ServerService extends Service {
                 .getBoolean(MainActivity.DOWNLOAD_MISSING_RESOURCES, true);
         final boolean mediaMode = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE)
                 .getBoolean(MainActivity.MEDIA_MODE, false);
+        final String remoteAddress = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE).getString(MainActivity.REMOTE_ADDRESS, "");
+        final String remotePassword = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE).getString(MainActivity.REMOTE_PASSWORD, "");
         final boolean publicDownloads = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE)
                 .getBoolean(MainActivity.RESOURCE_PUBLIC_DOWNLOADS, true);
         foreground();
@@ -443,7 +445,7 @@ public final class ServerService extends Service {
                 runtime = Python.getInstance().getModule("android_server_runtime");
                 runtime.callAttr("start", getFilesDir().getAbsolutePath(), getAssets(), new LogCallback(),
                         getApplicationInfo().nativeLibraryDir, experimentalMainLive, downloadMissingResources, mediaMode, resourceCacheDirectory,
-                        UnifiedRuntime.isEnabled(this) ? getFilesDir().getAbsolutePath() : null);
+                        UnifiedRuntime.isEnabled(this) ? getFilesDir().getAbsolutePath() : null, remoteAddress, remotePassword);
                 if (UnifiedRuntime.isEnabled(this)) {
                     boolean shared = UnifiedSharedResources.prepare(getApplicationContext(),
                             runtime.callAttr("shared_resources_json").toString());

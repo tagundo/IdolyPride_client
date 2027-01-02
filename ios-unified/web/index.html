@@ -66,8 +66,16 @@
       <p id="effective-options" class="hint">현재 적용 값 확인 중</p>
       <p id="live-engine-state" class="hint" role="status" aria-live="polite">라이브 계산 엔진 상태 확인 중</p>
       <button id="live-engine-check" type="button" class="secondary" disabled>계산 엔진 확인</button>
+      <details id="remote-section">
+        <summary>다른 기기(NAS)의 서버 쓰기</summary>
+        <p id="remote-state" class="hint" role="status" aria-live="polite">이 기기의 서버를 씁니다.</p>
+        <label class="row"><span>서버 주소</span><input id="remote-address" type="text" maxlength="270" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.0.10:8090"></label>
+        <label class="row"><span>서버 비밀번호</span><input id="remote-key" type="text" autocapitalize="none" spellcheck="false" maxlength="128" autocomplete="off"></label>
+        <button id="remote-save" type="button" class="secondary">저장</button>
+      </details>
       <label class="row"><span>글자 크기</span><select id="text-size"><option value="85">작게 (85%)</option><option value="100" selected>보통 (100%)</option><option value="115">조금 크게 (115%)</option><option value="130">크게 (130%)</option><option value="150">아주 크게 (150%)</option></select></label>
             <details id="help-options" class="help-details"><summary>도움말</summary>
+          <p class="hint">다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.</p>
           <p class="hint">글자 크기는 이 화면과 의상 모드 편집기에 적용됩니다. 게임 화면은 바뀌지 않습니다.</p>
           <p class="hint">설정은 자동으로 저장됩니다. 게임 시작 전에 선택한 언어로 시작합니다. 게임을 시작한 뒤 변경한 언어는 앱을 다시 실행하면 적용됩니다. 번역이 없는 문구·이미지는 원본으로 표시합니다.</p>
           <p class="hint">화면 언어만 바뀝니다. 게임 언어는 별도로 선택해 주세요. 서버 화면 언어는 선택하면 바로 적용되고 저장됩니다.</p>

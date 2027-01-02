@@ -505,4 +505,17 @@
         <item>6시간 뒤</item>
         <item>12시간 뒤</item>
     </string-array>
+    <string name="remote_title">다른 기기(NAS)의 서버 쓰기</string>
+    <string name="remote_here">이 기기의 서버를 씁니다.</string>
+    <string name="remote_later">%1$s · 다음에 서버를 시작할 때 연결합니다.</string>
+    <string name="remote_notice">다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.</string>
+    <string name="remote_address">서버 주소 (예: 192.168.0.10:8090)</string>
+    <string name="remote_password">서버 비밀번호</string>
+    <string name="remote_save">저장</string>
+    <string name="remote_invalid">주소를 확인해 주세요. 예: 192.168.0.10:8090</string>
+    <string name="remote_restart">서버를 중지하고 다시 시작하면 적용됩니다.</string>
+    <string name="remote_connected">연결되었습니다.</string>
+    <string name="remote_refused">비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.</string>
+    <string name="remote_unreachable">서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.</string>
+    <string name="remote_checking">연결하고 있습니다.</string>
 </resources>

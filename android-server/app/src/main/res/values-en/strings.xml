@@ -532,4 +532,17 @@
         <item>After 6 hours</item>
         <item>After 12 hours</item>
     </string-array>
+    <string name="remote_title">Use the server of another device (NAS)</string>
+    <string name="remote_here">The server of this device is used.</string>
+    <string name="remote_later">%1$s · It connects when the server starts the next time.</string>
+    <string name="remote_notice">The game plays on a server of the same version that runs on another device. Accounts, mods and loaded resources are there, and its own page changes the settings. MP4 export is not available meanwhile. Save an empty address to return to the server of this device.</string>
+    <string name="remote_address">Server address (for example 192.168.0.10:8090)</string>
+    <string name="remote_password">Server password</string>
+    <string name="remote_save">Save</string>
+    <string name="remote_invalid">Please check the address. For example 192.168.0.10:8090</string>
+    <string name="remote_restart">It applies after the server was stopped and started again.</string>
+    <string name="remote_connected">Connected.</string>
+    <string name="remote_refused">The password is wrong, or this server cannot be used with this app.</string>
+    <string name="remote_unreachable">The server cannot be reached. Please check the address and that the server of that device is on.</string>
+    <string name="remote_checking">Connecting.</string>
 </resources>

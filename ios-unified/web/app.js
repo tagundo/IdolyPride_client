@@ -9,6 +9,8 @@
   const LANGUAGES = {ko: "한국어", ja: "日本語", en: "English"};
   const INTERFACE_LANGUAGES = ["system", "ko", "ja", "en"];
   const TEXT_SIZES = [85, 100, 115, 130, 150];
+  const REMOTE_STATES = {connected: "다른 기기의 서버에 연결되었습니다.", refused: "비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.",
+    unreachable: "서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.", checking: "다른 기기의 서버에 연결하고 있습니다."};
   const ACCOUNT_PARTS = ["stories", "messages", "love", "lives", "tower", "missions", "shops"];
   const SCALE_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
   const BUFFER_PRESETS = [720, 1080, 1440, 1920, 2560, 3840, 4096];
@@ -609,6 +611,8 @@
   }
 
   Object.assign(UI_TRANSLATIONS.en, {"일시 정지":"Pause","계속하기":"Resume","MP4 일시 정지":"MP4 paused","MP4 일시 정지 중…":"Pausing MP4…","앱으로 돌아오면 이어서 처리합니다.":"Processing resumes when you return to the app.","게임 화면이 준비되면 계속할 수 있습니다.":"Resume when the game surface is ready.","계속하기를 누르면 이어서 처리합니다.":"Choose Resume to continue."});
+  Object.assign(UI_TRANSLATIONS.en, {"다른 기기(NAS)의 서버 쓰기": "Use the server of another device (NAS)", "이 기기의 서버를 씁니다.": "The server of this device is used.", "서버 주소": "Server address", "서버 비밀번호": "Server password", "저장했습니다. 다음에 서버를 시작할 때 연결합니다.": "Saved. It connects when the server starts the next time.", "다른 기기의 서버에 연결되었습니다.": "Connected to the server of the other device.", "비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.": "The password is wrong, or this server cannot be used with this app.", "서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.": "The server cannot be reached. Please check the address and that the server of that device is on.", "다른 기기의 서버에 연결하고 있습니다.": "Connecting to the server of the other device.", "주소를 확인해 주세요. 예: 192.168.0.10:8090": "Please check the address. For example 192.168.0.10:8090", "다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.": "The game plays on a server of the same version that runs on another device. Accounts, mods and loaded resources are there, and its own page changes the settings. MP4 export is not available meanwhile. Save an empty address to return to the server of this device."});
+  Object.assign(UI_TRANSLATIONS.ja, {"다른 기기(NAS)의 서버 쓰기": "別の機器（NAS）のサーバーを使う", "이 기기의 서버를 씁니다.": "この端末のサーバーを使います。", "서버 주소": "サーバーのアドレス", "서버 비밀번호": "サーバーのパスワード", "저장했습니다. 다음에 서버를 시작할 때 연결합니다.": "保存しました。次にサーバーを起動するときに接続します。", "다른 기기의 서버에 연결되었습니다.": "別の機器のサーバーに接続しました。", "비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.": "パスワードが違うか、このアプリでは使えないサーバーです。", "서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.": "サーバーに接続できません。アドレスと、その機器のサーバーが起動しているかを確認してください。", "다른 기기의 서버에 연결하고 있습니다.": "別の機器のサーバーに接続しています。", "주소를 확인해 주세요. 예: 192.168.0.10:8090": "アドレスを確認してください。例: 192.168.0.10:8090", "다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.": "別の機器で動いている同じバージョンのサーバーでゲームをします。アカウントとMOD、受信したリソースはその機器にあり、設定もその機器の管理画面で変えます。使っている間はMP4の書き出しはできません。アドレスを空にして保存すると、この端末のサーバーに戻ります。"});
   Object.assign(UI_TRANSLATIONS.en, {"글자 크기": "Size of the letters", "작게 (85%)": "Small (85%)", "보통 (100%)": "Normal (100%)", "조금 크게 (115%)": "A little larger (115%)", "크게 (130%)": "Large (130%)", "아주 크게 (150%)": "Very large (150%)", "글자 크기는 이 화면과 의상 모드 편집기에 적용됩니다. 게임 화면은 바뀌지 않습니다.": "The letter size applies to this screen and the outfit editor. The game does not change.", "글자 크기를 저장하지 못했습니다.": "The letter size could not be saved."});
   Object.assign(UI_TRANSLATIONS.ja, {"글자 크기": "文字の大きさ", "작게 (85%)": "小さめ (85%)", "보통 (100%)": "標準 (100%)", "조금 크게 (115%)": "少し大きめ (115%)", "크게 (130%)": "大きめ (130%)", "아주 크게 (150%)": "特大 (150%)", "글자 크기는 이 화면과 의상 모드 편집기에 적용됩니다. 게임 화면은 바뀌지 않습니다.": "文字の大きさはこの画面と衣装MODエディターに適用されます。ゲーム画面は変わりません。", "글자 크기를 저장하지 못했습니다.": "文字の大きさを保存できませんでした。"});
   Object.assign(UI_TRANSLATIONS.en, {"고른 아이템을 게임의 선물함으로 보냅니다.": "The chosen item goes to the gift box of the game.", "고른 부분만 새 계정의 상태로 돌아갑니다.": "Only the chosen parts go back to what a new account has.", "아이템 보내기는 게임을 끄지 않아도 됩니다. 일부만 초기화하면 카드와 아이템은 그대로 두고, 실행하기 전의 상태를 복구점으로 남깁니다.": "Items can be sent while the game is open. Restarting parts leaves cards and items as they are and keeps the state before it as a restore point.", "아이템 보내기·일부만 초기화": "Send items · restart parts", "일반 모드 계정에서만 쓸 수 있습니다.": "Only for accounts of the normal mode.", "아이템 목록 불러오기": "Load items", "아이템 찾기": "Find an item", "보낼 아이템": "Item to send", "목록을 먼저 불러오세요": "Load the list first", "맞는 아이템 없음": "No item fits", "개수": "Amount", "선물함으로 보내기": "Send to the gift box", "스토리 읽음 표시": "Read marks of stories", "메시지·전화": "Messages and calls", "모시코이 진행": "Moshikoi progress", "라이브 클리어와 점수": "Clears and scores of lives", "VENUS 타워 진행": "VENUS Tower progress", "미션 진행": "Mission progress", "상점 구매 횟수": "Purchase counts of the shops", "고른 부분 초기화": "Restart these parts", "무료 다이아": "Free diamonds", "코인": "Coins", "매니저 EXP": "Manager EXP", "보유 ": "owned ", "받은 뒤 유효한 날: ": "days after claiming: ", "개수는 1부터 99,999,999까지 넣을 수 있습니다.": "The amount can be 1 to 99,999,999.", "아이템 목록을 읽지 못했습니다.": "The items could not be read.", "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다.": "This account cannot hold that many, or the item cannot be sent.", "보낼 아이템을 고르세요.": "Choose the item to send.", "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다.": "Sent to the gift box. It appears when you return to the home screen of the game."});
@@ -827,6 +831,7 @@
     if (action === "launch_settings_barrier") return exact(payload, ["nonce", "ready"])
       && typeof payload.nonce === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.nonce)
       && typeof payload.ready === "boolean";
+    if (action === "save_remote") return exact(payload, ["address", "key"]) && typeof payload.address === "string" && payload.address.length <= 270 && typeof payload.key === "string" && payload.key.length <= 128;
     if (action === "text_size") return exact(payload, ["percent"]) && choice(payload.percent, TEXT_SIZES);
     if (action === "save_interface_language") return exact(payload, ["interface_language"])
       && choice(payload.interface_language, INTERFACE_LANGUAGES);
@@ -2139,6 +2144,20 @@
         if (!disposed) renderLiveEngine(result);
       }
     }
+    let remoteSaved = "";
+    function renderRemote(value) {
+      const saved = typeof value.remote_address === "string" ? value.remote_address : "", remote = object(value.runtime) && object(value.runtime.remote) ? value.runtime.remote : null;
+      if (el("remote-address").value === remoteSaved) el("remote-address").value = saved; // What is being typed stays.
+      remoteSaved = saved;
+      text("remote-state", remote ? plain(remote.address, 270) + " · " + t(REMOTE_STATES[remote.state] || REMOTE_STATES.checking) : t(saved ? "저장했습니다. 다음에 서버를 시작할 때 연결합니다." : "이 기기의 서버를 씁니다."));
+    }
+    async function saveRemote() {
+      const address = el("remote-address").value.trim(), key = el("remote-key").value;
+      el("remote-save").disabled = true;
+      try { const result = await bridge.request("save_remote", {address, key}); el("remote-key").value = ""; if (visible && !disposed) renderStatus(result); }
+      catch (error) { if (visible && !disposed) message(error.message, true); }
+      finally { if (!disposed) el("remote-save").disabled = false; }
+    }
     async function clearDiagnostics() {
       if (!visible || disposed || historyPending) return;
       historyPending = true; el("diagnostics-clear").disabled = true; mutationVersion++;
@@ -2208,7 +2227,8 @@
       }
       const titles = {idle: "대기", starting: "준비 중", ready: "실행 중", failed: "시작 실패", closed: "종료됨"};
       text("server-state", titles[value.state] || "확인 중");
-      text("server-summary", value.state === "ready" && value.running ? "로컬 서버가 게임 연결을 기다리고 있습니다." : value.last_error ? plain(object(value.last_error) ? value.last_error.message || value.last_error.code : value.last_error, 300) : value.state === "starting" ? "서버와 데이터를 준비하고 있습니다." : "로컬 서버가 실행 중이 아닙니다.");
+      renderRemote(value);
+      text("server-summary", value.state === "ready" && value.running ? (object(runtime.remote) ? REMOTE_STATES[runtime.remote.state] || REMOTE_STATES.checking : "로컬 서버가 게임 연결을 기다리고 있습니다.") : value.last_error ? plain(object(value.last_error) ? value.last_error.message || value.last_error.code : value.last_error, 300) : value.state === "starting" ? "서버와 데이터를 준비하고 있습니다." : "로컬 서버가 실행 중이 아닙니다.");
       el("restart-notice").hidden = value.restart_required !== true;
       updateForm("options", value.options);
       updateForm("presentation", object(runtime.presentation) ? runtime.presentation.settings : null);
@@ -2586,6 +2606,7 @@
       textSize = percent; showTextSize();
       bridge.request("text_size", {percent}).catch(error => { textSize = before; showTextSize(); message(error.message, true); });
     });
+    el("remote-save").addEventListener("click", saveRemote);
     el("accounts-refresh").addEventListener("click", () => account("status"));
     for (const action of ["create","clone","select","export","preview","import","restore","items","give","restart"]) el("accounts-"+action).addEventListener("click", () => account(action));
     el("accounts-item-search").addEventListener("input", () => { renderAccountItems(); renderAccountControls(); });

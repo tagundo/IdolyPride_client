@@ -1058,7 +1058,7 @@ STARTUP_FAILURE_FILES = frozenset("""
     playback.py practice_pvp.py preference_master_data.py presentation.py profile_directory.py
     profile_emblems.py profile_favorites.py profile_layout.py profile_messages.py profile_names.py
     profile_preferences.py profile_top.py public_cohort_support.py public_payload.py
-    public_payload_transaction.py pvp.py quest.py render_probe.py resource_archive.py resource_library.py
+    public_payload_transaction.py pvp.py quest.py relay.py render_probe.py resource_archive.py resource_library.py
     resource_routes.py resource_translation.py resource_translation_cache.py resource_translation_runtime.py
     restored_master_data.py restored_masters.py rpc.py runtime_facts.py runtime_history.py salary.py schema.py
     shared_resource_broker.py shared_resource_store.py shared_resource_views.py shop_catalog.py shops.py
