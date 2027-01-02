@@ -40,6 +40,7 @@ std::atomic<const char*> mp4_native_clock_error{"none"};
 bool unity_thread=true,mp4_api_installed=true,observer_result=true,native_manager_verified=true,brain_permitted=true;
 unsigned original_calls=0,brain_calls=0;
 std::vector<int> order;
+unsigned sway_frames=0;void sway_frame(){assert(original_calls==1);++sway_frames;} // Once in every frame, after the clock.
 bool game_call(bool=false){return unity_thread;}
 struct Manager {alignas(8) uint8_t bytes[0x200]{};};
 Manager one,two;void* current_manager=&one;void* expected_manager=&one;double expected_wall=1000.1250000000001;
@@ -129,7 +130,7 @@ int main(int argc,char** argv){
         native_manager_verified=false;failure="engine_clock_owner_replaced";
     }
     mp4_native_time_hook(expected_manager,expected_wall);
-    assert(original_calls==1&&brain_calls==0&&order==std::vector<int>{1});
+    assert(original_calls==1&&brain_calls==0&&order==std::vector<int>{1}&&sway_frames==1);
     assert(get<uint64_t>(expected_manager,0xc8)==100&&get<uint32_t>(expected_manager,0xd0)==18);
     const bool direct=mode=="not_installed"||mode=="invalid_install"||mode=="not_armed"||mode=="wrong_thread"||mode=="source_unready";
     assert(scope.latest_manager()==(direct?nullptr:expected_manager));

@@ -127,6 +127,16 @@ library is required. Dynamic dependencies are ShadowHook, dl, m and libc. The pa
 addon builder owns signing and APK packaging. No runtime/device verification
 or installer is included in these native tests.
 
+## Sway above 60 frames per second
+
+The solver of everything that swings steps 1/60 s in every evaluation.
+`actor_swing_step.hpp` gives its rows the numbers of a shorter step right before
+the two hooked bodies run and puts their own numbers back after them. `Pace`
+measures the frames at the engine's clock; an export tells the rate of its own
+clock instead. Up to 60 frames per second the step is 1 and nothing is touched.
+`tools/audit_actor_swing_step.py` proves the offsets and the four called
+functions in both original clients.
+
 ## Phone call subtitles
 
 `phone_subtitles.hpp` shows timed lines on the original phone call screen,

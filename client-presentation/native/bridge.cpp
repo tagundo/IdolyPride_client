@@ -68,6 +68,7 @@
 #include "local_resource_policy.hpp"
 #include "photo_pictures.hpp"
 #include "octo_refresh.hpp"
+#include "actor_swing_step.hpp"
 #include "same_idol_pick.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
@@ -2061,8 +2062,22 @@ bool mp4_animation_routes_ready(){
 }
 // END_MP4_ANIMATION_PHASE_HOST
 
+// BEGIN_ACTOR_SWING_PACE
+idoly_actor_swing::Pace sway_pace;
+idoly_actor_swing::Wind sway_wind;
+void prepare_sway_step(){
+    const bool known=sway_wind.configure(image_base);
+    mp4_bootstrap_note("actor_swing_wind",known?"ready":"other_code",!known);
+}
+// The engine's clock starts every frame, and the actors are evaluated later in it.
+void sway_frame(){
+    const auto& clock=idoly_mp4_runtime::native_clock_scope();
+    sway_pace.frame(monotonic_seconds(),clock.active()?clock.simulation_hz():0);
+}
+// END_ACTOR_SWING_PACE
 // BEGIN_MP4_NATIVE_CLOCK_HOOKS
 void mp4_native_time_hook(void* manager,double wall){
+    struct Frame{~Frame(){sway_frame();}} frame; // After the clock: an export may take or leave it in this call.
     if(!mp4_native_clock_source_ready.load(std::memory_order_acquire)||!game_call(true)
         ||!idoly_mp4_runtime::native_clock_available()){
         mp4_native_time_original(manager,wall);return;
@@ -5603,11 +5618,22 @@ void mp4_equipment_late_hook(void* self,Method* method){
     }else{mp4_equipment_late_original(self,method);exit.completed=true;}
     if(exit.completed&&on_thread&&mp4_equipment_observe_late)mp4_equipment_observe_late(self);
 }
+// BEGIN_ACTOR_SWING_STEP
+// Both bodies of the sway solver step 1/60 s in every evaluation. Above 60 frames per second each one stands for less.
+void sway_process(void* job,const void* stream,const void* method){
+    idoly_actor_swing::evaluate(job,sway_pace.step(),idoly_actor_swing::Wind::Breeze(sway_wind,job,stream),[&]{mp4_actor_process_original(job,stream,method);});
+}
+void sway_burst(void* job,const void* stream,intptr_t tag,void* ranges,int32_t index){
+    // Only tag 1 is an evaluation; the other one is an empty body.
+    idoly_actor_swing::evaluate(job,static_cast<uint32_t>(tag)==1?sway_pace.step():1.f,idoly_actor_swing::Wind::Breeze(sway_wind,job,stream),
+        [&]{mp4_actor_burst_original(job,stream,tag,ranges,index);});
+}
+// END_ACTOR_SWING_STEP
 void mp4_actor_process_hook(void* job,const void* stream,const void* method){
-    mp4_actor_gate.invoke_managed(mp4_actor_process_original,job,stream,method);
+    mp4_actor_gate.invoke_managed(mp4_actor_process_original?sway_process:nullptr,job,stream,method);
 }
 void mp4_actor_burst_hook(void* job,const void* stream,intptr_t tag,void* ranges,int32_t index){
-    mp4_actor_gate.invoke_burst(mp4_actor_burst_original,job,stream,tag,ranges,index);
+    mp4_actor_gate.invoke_burst(mp4_actor_burst_original?sway_burst:nullptr,job,stream,tag,ranges,index);
 }
 bool mp4_actor_graph_mode(mp4actor::Handle* handle,int32_t* result){
     if(!handle||!result||!game_call()||!mp4_actor_source_verified)return false;
@@ -56198,6 +56224,7 @@ void *install(void *) {
     const bool guests_ready=same_idol_ready && guest_tiles_install();
     mp4_bootstrap_note("guest_tiles",guests_ready?"installed":"not_installed");
     prepare_list_refresh();
+    prepare_sway_step();
 #endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");
