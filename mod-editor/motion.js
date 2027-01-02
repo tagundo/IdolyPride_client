@@ -116,6 +116,9 @@ export class Actor {
   /** After ``pose`` or ``still``: the helper bones and, for ``steps`` sixtieths of a second, the swinging parts. */
   finish(steps) { for (const helper of this.helpers) helper(); this.#places(); if (steps) { for (let i = 0; i < steps; i++) this.sway.step(); } this.sway.apply(); this.#places(); }
 
+  /** After a jump to another place or time: the swinging parts begin anew instead of flying there. */
+  jump() { this.sway.fresh = true; }
+
   /** Where a bone points to and where its top is. */
   facing(name) { const node = this.named.get(name); return node && [turned(node.turn, Z), turned(node.turn, Y)]; }
 

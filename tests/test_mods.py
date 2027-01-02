@@ -161,7 +161,10 @@ TABLES = {
     "Hair": [{"id": "h", "hairAssetId": "ktn-base-00", "faceAssetId": "ktn-base-00", "characterId": "char-ktn", "name": "髪", "order": 1}],
     "Costume": [{"id": "c", "bodyAssetId": "ktn-idol-02", "characterId": "char-ktn", "defaultHairId": "h", "name": "衣装", "order": 1},
                 {"id": "gone", "bodyAssetId": "ktn-none-00", "characterId": "char-ktn", "defaultHairId": "h", "name": "x", "order": 2}],
+    "Music": [{"id": "m-hsm-2", "assetId": "hsm-002", "name": "曲", "order": 3}, {"id": "m-sun", "assetId": "sun-001", "name": "歌", "order": 1},
+              {"id": "m-sun-solo", "assetId": "sun-001", "name": "歌(ソロ)", "order": 2}, {"id": "m-none", "assetId": "tri-009", "name": "動画だけ", "order": 4}, {"id": "m-x", "assetId": "", "name": "x", "order": 5}],
 }
+DANCES = [f"mot_live_chr_cmn_{key}_in" for key in ("sun-001_01", "sun-001_00", "sun-001-360_00", "hsm-002_00", "hsm-998_00", "result-success-a")] + ["mot_live_chr_koh_start-003_01_in"]
 
 
 class Gateway:
@@ -182,8 +185,8 @@ class Gateway:
 
 @pytest.fixture
 def server(tmp_path):
-    service = ModService(tmp_path, "android", tables=TABLES.__getitem__, names=lambda table: {"c": "의상"} if table == "Costume" else {})
-    service.attach(Gateway(catalog(BODY, HAIR, REST)), "ko")
+    service = ModService(tmp_path, "android", tables=TABLES.__getitem__, names=lambda table: {"Costume": {"c": "의상"}, "Music": {"m-sun": "노래"}}.get(table, {}))
+    service.attach(Gateway(catalog(BODY, HAIR, REST, *DANCES)), "ko")
     http_server = create_asset_server("127.0.0.1", 0, tmp_path)
     http_server.mods = service
     threading.Thread(target=http_server.serve_forever, daemon=True).start()
@@ -209,8 +212,11 @@ def test_page_adds_turns_off_exports_and_removes(server):
     assert server("/catalog")[1] == {
         "characters": [{"id": "ktn", "name": "琴乃", "color": "5C88DA", "face": "ktn-base-00", "order": 1, "motion": "d", "rest": True}],
         "bodies": [{"asset": "ktn-idol-02", "character": "ktn", "name": "의상", "hair": "ktn-base-00", "thumb": False}],
-        "hairs": [{"asset": "ktn-base-00", "character": "ktn", "name": "髪", "thumb": False}]}
-    assert server("/original/" + BODY)[1] == RAW
+        "hairs": [{"asset": "ktn-base-00", "character": "ktn", "name": "髪", "thumb": False}],
+        "dances": [{"id": "sun-001", "name": "노래", "round": False, "places": ["00", "01"]}, {"id": "sun-001-360", "name": "노래", "round": True, "places": ["00"]},
+                   {"id": "hsm-002", "name": "曲", "round": False, "places": ["00"]}]}
+    assert server("/original/" + BODY)[1] == RAW == server("/original/" + DANCES[0])[1]
+    assert server("/original/" + DANCES[-1])[1]["error"] == server("/original/" + DANCES[-2])[1]["error"] == "mod_object_unsupported"
     raw = write_zip({"name": "분홍/옷", "platform": "android", "objects": [{"name": BODY}], "note": {}}, lambda name: RAW + b"!")
     status, state, _ = server("/add", raw, OWN)
     identity = state["id"]
