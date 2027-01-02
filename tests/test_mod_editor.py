@@ -27,7 +27,7 @@ def test_moving_parts_other_bodies_3d_files_and_pieces(name):
     assert done.returncode == 0, done.stderr[-4000:]
 
 
-@pytest.mark.parametrize("name", ["body.js", "cut.js", "editor.js", "even.js", "exchange.js", "fbx.js", "figure.js", "glb.js", "graft.js", "icon.js", "look.js", "motion.js", "old.js", "pieces.js", "png.js", "view.js", "worker.js"])
+@pytest.mark.parametrize("name", ["body.js", "cut.js", "draft.js", "editor.js", "even.js", "exchange.js", "fbx.js", "figure.js", "glb.js", "graft.js", "icon.js", "look.js", "motion.js", "old.js", "pieces.js", "png.js", "view.js", "worker.js"])
 def test_page_scripts_parse(name):
     assert shutil.which("node"), "node is part of the test setup"
     assert subprocess.run(["node", "--check", ROOT / "mod-editor" / name]).returncode == 0

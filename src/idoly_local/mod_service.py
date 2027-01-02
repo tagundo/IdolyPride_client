@@ -24,6 +24,7 @@ from google.protobuf import message_factory
 
 from .master_pack_copy import _decrypt, _aes_cbc
 from .client_master_patch import _read, _replace
+from .mod_drafts import MAX_TEXT, DraftStore
 from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, _signature, need, original_name, plain_bundle
 from .octo_cache import OctoCacheError
 from .octo_manifest import OctoObject
@@ -102,6 +103,7 @@ class ModService:
     def __init__(self, root, platform, *, tables, names=None, log=None, beside=False):
         self.beside = beside  # Whether the tables of this run can have outfits beside the originals: only the viewing account has them.
         self.store, self.platform, self.language = ModStore(root), platform, "ja"
+        self.drafts = DraftStore(root)
         self.layer = ModLayer(self.store, platform)
         self.gateway, self._tables, self._names, self._log = None, tables, names, log or (lambda text: None)
         self._catalog, self._shared, self._lock = None, None, threading.Lock()
@@ -169,7 +171,7 @@ class ModService:
         return {"platform": self.platform, "language": self.language, "available": self.gateway is not None,
                 "active": self.layer.active, "skipped": self.layer.skipped,
                 "restart": _signature(wanted) != _signature(self.layer.rows) or self.beside and self.layer.outdated,
-                "live": self._live(), "beside": self.beside,
+                "live": self._live(), "beside": self.beside, "drafts": self.drafts.rows(),
                 "mods": [{**row, "objects": [{"name": item["name"], "bytes": item["bytes"]} for item in row["objects"]]} for row in reversed(rows)]}
 
     def _names_of(self, table):
@@ -275,6 +277,10 @@ class ModService:
                 self._reply(handler, 200, self.original(parts[1]), "application/octet-stream")
             elif parts[0] == "item" and len(parts) == 3:
                 self._reply(handler, 200, self.store.read(parts[1], parts[2]), "application/octet-stream")
+            elif parts[0] == "draft" and len(parts) == 2:
+                self._json(handler, self.drafts.read(parts[1]))
+            elif parts[0] == "draft" and len(parts) == 3:
+                self._reply(handler, 200, self.drafts.file(parts[1], parts[2]), "application/octet-stream")
             elif parts[0] == "export" and len(parts) == 2:
                 row = next((row for row in self.store.rows() if row["id"] == parts[1]), None)
                 need(row is not None, "mod_unknown")
@@ -311,7 +317,8 @@ class ModService:
             self._json(handler, {"error": "content_length_required"}, 411)
             return
         whole, picture = handler.path == ROUTE + "/add", handler.path == ROUTE + "/share"
-        if int(size) > (MAX_ZIP if whole else MAX_OBJECT if picture else 4096):
+        draft, part = handler.path == ROUTE + "/draft", re.fullmatch(re.escape(ROUTE) + r"/draft/([0-9a-f]{16})/file", handler.path)
+        if int(size) > (MAX_ZIP if whole else MAX_OBJECT if picture or part else MAX_TEXT if draft else 4096):
             handler.close_connection = True  # The body stays unread.
             self._json(handler, {"error": "mod_size_limit"}, 413)
             return
@@ -335,8 +342,15 @@ class ModService:
                 self.apply()
                 self._json(handler, {"id": saved["id"], **self.status()})
                 return
+            if part:
+                self._json(handler, {"file": self.drafts.keep(part[1], raw)})
+                return
             row = json.loads(raw.decode("utf-8"))
             need(type(row) is dict, "mod_invalid")
+            if draft or handler.path == ROUTE + "/draft/remove" and set(row) == {"id"}:
+                self.drafts.save(row) if draft else self.drafts.remove(row["id"])
+                self._json(handler, {"drafts": self.drafts.rows()})
+                return
             if handler.path == ROUTE + "/enable" and set(row) == {"id", "enabled"}:
                 self.store.enable(row["id"], row["enabled"])
             elif handler.path == ROUTE + "/remove" and set(row) == {"id"}:
