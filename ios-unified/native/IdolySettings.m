@@ -582,7 +582,7 @@ static __weak IDSettingsController *launcherController;
 }
 - (void)dispatchRequest:(NSDictionary *)request {
     if ([@[@"mp4_options",@"mp4_options_save",@"mp4_files",@"mp4_start",@"mp4_status",@"mp4_completed_status",@"mp4_pause",@"mp4_resume",@"mp4_cancel",@"mp4_save",@"mp4_enqueue",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume",@"mp4_queue_cancel",@"mp4_queue_remove",@"mp4_queue_retry",@"mp4_queue_move"] containsObject:request[@"action"]]) {
-        if (([@[@"mp4_start",@"mp4_enqueue",@"mp4_queue_run",@"mp4_queue_resume",@"mp4_save"] containsObject:request[@"action"]])
+        if (([@[@"mp4_start",@"mp4_enqueue",@"mp4_queue_run",@"mp4_queue_resume",@"mp4_save"] containsObject:request[@"action"]] || [request[@"folder"] isEqual:@"choose"])
                 && (_pendingImport || _pendingExportRequestID || _officialPrompt || self.presentedViewController)) {
             [self localFailure:request[@"id"] message:@"진행 중인 파일 작업을 마친 후 다시 시도해 주세요."]; return;
         }

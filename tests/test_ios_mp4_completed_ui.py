@@ -61,6 +61,32 @@ app.dispose();
 ''')
 
 
+def test_the_place_of_finished_videos_can_be_chosen():
+    run_js(OPEN+r'''
+const own={enabled:true,folder:null,photos:false,photos_available:true},at=id=>e.elements.get(id);
+e.respond(latest('mp4_files'),own);await flush();
+assert.equal(at('mp4-folder').disabled,false);assert.equal(at('mp4-folder-reset').hidden,true);assert.equal(at('mp4-photos-row').hidden,false);assert.match(at('mp4-place').textContent,/MP4/);
+at('mp4-folder').fire('click');await flush();
+let asked=latest('mp4_files');assert.deepEqual(asked,{id:asked.id,action:'mp4_files',folder:'choose'});assert.equal(at('mp4-folder').disabled,true);
+e.respond(asked,{...own,folder:'USB $& 메모리'});await flush();
+assert.match(at('mp4-place').textContent,/USB \$& 메모리/);assert.equal(at('mp4-folder-reset').hidden,false);assert.equal(at('mp4-folder').disabled,false);
+at('mp4-folder').fire('click');await flush();asked=latest('mp4_files');
+e.respond(asked,{...own,folder:'USB $& 메모리',problem:'folder_refused'});await flush();assert.match(at('mp4-place').textContent,/다른 폴더/);
+at('mp4-folder-reset').fire('click');await flush();asked=latest('mp4_files');assert.equal(asked.folder,'default');
+e.respond(asked,own);await flush();assert.equal(at('mp4-folder-reset').hidden,true);assert.match(at('mp4-place').textContent,/MP4/);
+at('mp4-photos').checked=true;at('mp4-photos').fire('change');await flush();asked=latest('mp4_files');assert.deepEqual(asked,{id:asked.id,action:'mp4_files',photos:true});
+e.respond(asked,{...own,problem:'photos_refused'});await flush();assert.equal(at('mp4-photos').checked,false);assert.match(at('mp4-place').textContent,/권한/);
+at('mp4-photos').checked=true;at('mp4-photos').fire('change');await flush();asked=latest('mp4_files');
+e.scope.idolyServerReply(asked.id,{id:asked.id,ok:false,error:'mp4_save_busy'});await flush();
+const again=latest('mp4_files');assert.notEqual(again.id,asked.id);assert.deepEqual(again,{id:again.id,action:'mp4_files'});
+e.respond(again,{...own,photos:true});await flush();assert.equal(at('mp4-photos').checked,true);
+// A copy that failed while the page was away is told at the next look.
+e.elements.get('panel-mp4').fire('toggle');await flush();const look=latest('mp4_files');assert.notEqual(look.id,again.id);
+e.respond(look,{...own,folder:'USB',problem:'folder_unavailable'});await flush();assert.match(at('mp4-place').textContent,/USB|외장/);assert.equal(at('mp4-folder').disabled,false);
+app.dispose();
+''')
+
+
 def test_canceled_save_and_new_render_do_not_remove_completed_output():
     run_js(OPEN+r'''
 e.respond(latest('mp4_completed_status'),catalog());await flush();

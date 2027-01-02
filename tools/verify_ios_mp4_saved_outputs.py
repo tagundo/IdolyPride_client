@@ -26,7 +26,7 @@ TESTS = (
     "tests/test_ios_mp4_completed_ui.py",
     "tests/test_ios_mp4_files.py",
 )
-EXPECTED_TESTS = 52
+EXPECTED_TESTS = 53
 SOURCES = TESTS + (
     ".github/workflows/verify-ios-mp4-save.yml",
     "tools/verify_ios_mp4_saved_outputs.py",

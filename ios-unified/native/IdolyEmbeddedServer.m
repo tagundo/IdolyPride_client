@@ -1234,28 +1234,61 @@ static NSDictionary *mp4SavedOptions(void) {
 }
 static NSURL *mp4ResolveCompleted(NSString *jobID,NSString *exportID,NSString **error,NSString **selectedJob);
 static NSMutableDictionary<NSString *,NSNumber *> *mp4CopyAttempts;
+static BOOL mp4FolderBusy,mp4PhotosBusy; // One video at a time each, outside the worker.
+// The next finished video of a list, or nil. An export that never finished, or a full device, is given up until the next start.
+static NSURL *mp4NextOutput(NSArray<NSString *> *awaited,NSString *kind,NSString *current,NSString *phase,NSString **selected) {
+    if(!mp4CopyAttempts)mp4CopyAttempts=[NSMutableDictionary new];
+    for(NSString *identifier in awaited) {
+        NSString *key=[kind stringByAppendingString:identifier];NSUInteger attempts=mp4CopyAttempts[key].unsignedIntegerValue;
+        if(attempts>=60||([identifier isEqual:current]&&![phase isEqual:@"completed"]))continue;
+        NSString *error=nil;NSURL *file=mp4ResolveCompleted(nil,identifier,&error,NULL);
+        if(file){*selected=identifier;return file;}
+        mp4CopyAttempts[key]=@(attempts+1);
+    }
+    return nil;
+}
+static void mp4CopyEnded(NSString *kind,NSString *identifier,BOOL good) {
+    NSString *key=[kind stringByAppendingString:identifier];
+    if(!good)mp4CopyAttempts[key]=@(mp4CopyAttempts[key].unsignedIntegerValue+20);
+    mp4DiagnosticHostEvent(kind,good?@"copied":@"copy_failed");
+}
 // Names the videos being made and copies finished ones for the Files app.
 // Runs on the worker. Returns whether an export or the list is still at work.
 static BOOL mp4NoteOutputs(void) {
     NSDictionary *queue=mp4QueueStatus(),*session=queue[@"session"];NSString *phase=session[@"phase"],*current=session[@"export_id"];
     BOOL active=[@[@"preparing_audio",@"rendering",@"finishing",@"cancelling",@"pausing",@"paused"]containsObject:phase]
         ||[queue[@"running"]isEqual:@YES]||[queue[@"paused"]isEqual:@YES]||[queue[@"command_pending"]isEqual:@YES];
-    if(mp4Identifier(current)&&[@[@"rendering",@"finishing"]containsObject:phase])IDMP4FilesNote(current,session,IDMP4FilesWanted());
-    for(NSDictionary *job in queue[@"jobs"])if([job[@"state"]isEqual:@"completed"])IDMP4FilesNote(job[@"output_id"],job,NO);
-    if(!IDMP4FilesWanted())return active;
-    if(!mp4CopyAttempts)mp4CopyAttempts=[NSMutableDictionary new];
-    for(NSString *identifier in IDMP4FilesAwaited()) {
-        NSUInteger attempts=mp4CopyAttempts[identifier].unsignedIntegerValue;
-        // An export that never finished, or a full device: given up until the next start.
-        if(attempts>=60||([identifier isEqual:current]&&![phase isEqual:@"completed"]))continue;
-        NSString *error=nil;NSURL *file=mp4ResolveCompleted(nil,identifier,&error,NULL);
-        if(!file){mp4CopyAttempts[identifier]=@(attempts+1);continue;}
-        NSString *copy=IDMP4FilesCopy(identifier,file,mp4FilesFolder(YES),IDMP4InterfaceLanguage());
-        if(!copy)mp4CopyAttempts[identifier]=@(attempts+20);
-        mp4DiagnosticHostEvent(@"mp4_files_copy",copy?@"copied":@"copy_failed");
-        break;
+    if(mp4Identifier(current)&&[@[@"rendering",@"finishing"]containsObject:phase]) {
+        IDMP4FilesNote(current,session,IDMP4FilesWanted());if(IDMP4PhotosWanted())IDMP4PhotosNote(current);
     }
-    return active;
+    for(NSDictionary *job in queue[@"jobs"])if([job[@"state"]isEqual:@"completed"])IDMP4FilesNote(job[@"output_id"],job,NO);
+    NSString *identifier=nil,*language=IDMP4InterfaceLanguage();
+    NSURL *file=IDMP4FilesWanted()&&!mp4FolderBusy?mp4NextOutput(IDMP4FilesAwaited(),@"mp4_files_copy",current,phase,&identifier):nil;
+    if(file&&!IDMP4FolderChosen())mp4CopyEnded(@"mp4_files_copy",identifier,IDMP4FilesCopy(identifier,file,mp4FilesFolder(YES),language)!=nil);
+    else if(file) { // Another disk or a cloud folder may take minutes, and the worker also serves the page.
+        NSString *taken=identifier;NSURL *own=mp4FilesFolder(YES);mp4FolderBusy=YES;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+            __block NSString *copy=nil;
+            IDMP4InFolder(own,^(NSURL *folder){if(folder)copy=IDMP4FilesCopy(taken,file,folder,language);});
+            [worker enqueue:^{
+                mp4FolderBusy=NO;mp4CopyEnded(@"mp4_files_copy",taken,copy!=nil);IDMP4PlaceProblem(@"folder",copy?nil:@"folder_unavailable");
+            }];
+        });
+    }
+    NSURL *picture=IDMP4PhotosSave&&IDMP4PhotosWanted()&&!mp4PhotosBusy?mp4NextOutput(IDMP4PhotosAwaited(),@"mp4_photos_copy",current,phase,&identifier):nil;
+    if(picture) {
+        NSString *taken=identifier;mp4PhotosBusy=YES;
+        IDMP4PhotosSave(picture,IDMP4FilesName(taken,language),^(BOOL saved){
+            [worker enqueue:^{
+                mp4PhotosBusy=NO;if(saved)IDMP4PhotosDone(taken);
+                mp4CopyEnded(@"mp4_photos_copy",taken,saved);IDMP4PlaceProblem(@"photos",saved?nil:@"photos_failed");
+            }];
+        });
+    }
+    return active||mp4FolderBusy||mp4PhotosBusy;
+}
+void IdolyEmbeddedServerMP4PlaceChanged(void) {
+    [worker enqueue:^{[mp4CopyAttempts removeAllObjects];mp4WatchOutputs();}];
 }
 static uint64_t mp4SaveLeaseGeneration,mp4SaveLease;
 static NSString *mp4SaveLeaseJob;
@@ -1314,7 +1347,7 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
     }
     if (filesOption) {
         if (keepFiles) IDMP4FilesSetWanted([keepFiles boolValue]);
-        reply(YES,@{@"enabled":@((BOOL)IDMP4FilesWanted())},nil); return;
+        reply(YES,IDMP4FilesState(),nil); return;
     }
     if (!worker) { reply(NO,nil,@"mp4_unavailable"); return; }
     [worker enqueue:^{

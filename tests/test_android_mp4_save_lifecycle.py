@@ -61,9 +61,13 @@ public class ContentResolver {
  public Uri insert(Uri table,ContentValues values){String at=table+"/"+(media.size()+1);media.put(at,new ContentValues(values));return Uri.parse(at);}
  public int update(Uri at,ContentValues values,String where,String[] args){ContentValues row=media.get(at.toString());if(row==null)return 0;row.data.putAll(values.data);return 1;}
  public int delete(Uri at,String where,String[] args){return media.remove(at.toString())==null?0:1;}
- public android.database.Cursor query(Uri at,String[] columns,String where,String[] args,String order){return new android.database.Cursor(String.valueOf(media.get(at.toString()).data.get(columns[0])));}
+ public static final Set<String> held=new HashSet<>();public static boolean refuseRights;
+ public void takePersistableUriPermission(Uri tree,int rights){if(refuseRights||rights!=5)throw new SecurityException("fixture");held.add(tree.toString());}
+ public void releasePersistableUriPermission(Uri tree,int rights){if(!held.remove(tree.toString()))throw new SecurityException("fixture");}
+ public android.database.Cursor query(Uri at,String[] columns,String where,String[] args,String order){if(at.toString().startsWith("content://tree/"))return android.provider.DocumentsContract.row(at);return new android.database.Cursor(String.valueOf(media.get(at.toString()).data.get(columns[0])));}
  public OutputStream openOutputStream(Uri uri,String mode)throws IOException {
   if(failWrites)throw new IOException("fixture provider failure");
+  if(uri.toString().startsWith("content://tree/")&&!android.provider.DocumentsContract.files.containsKey(uri.toString()))throw new FileNotFoundException("no such document");
   return new ByteArrayOutputStream(){public void close()throws IOException{super.close();outputs.put(uri.toString(),toByteArray());}};
  }
 }''',
@@ -77,11 +81,23 @@ public class ContentValues {public final Map<String,Object> data=new HashMap<>()
         "android/provider/MediaStore.java": r'''package android.provider;import android.net.Uri;
 public class MediaStore {public static class MediaColumns {public static final String DISPLAY_NAME="_display_name",MIME_TYPE="mime_type",RELATIVE_PATH="relative_path",IS_PENDING="is_pending";}
  public static class Video {public static class Media {public static final Uri EXTERNAL_CONTENT_URI=Uri.parse("content://media/video");}}}''',
+        "android/provider/DocumentsContract.java": r'''package android.provider;import android.content.ContentResolver;import android.net.Uri;import java.io.*;import java.util.*;
+/** A folder of a document provider: names by address. */
+public class DocumentsContract {public static class Document {public static final String COLUMN_DISPLAY_NAME="_display_name";}
+ public static final Map<String,String> files=new LinkedHashMap<>();public static boolean renames=true,gone;private static int next;
+ public static String getTreeDocumentId(Uri tree){return tree.toString().substring("content://tree/".length());}
+ public static Uri buildDocumentUriUsingTree(Uri tree,String id){return Uri.parse(tree+"/document/"+id);}
+ public static android.database.Cursor row(Uri at){if(gone)throw new SecurityException("no right");String name=files.get(at.toString());return new android.database.Cursor(name!=null?name:"영상 모음");}
+ private static String unique(String name){String free=name;for(int n=1;files.containsValue(free);n++)free=name.replace(".mp4"," ("+n+").mp4");return free;}
+ public static Uri createDocument(ContentResolver r,Uri parent,String type,String name)throws FileNotFoundException{if(gone)throw new SecurityException("no right");
+  if(!type.equals(name.endsWith(".mp4")?"video/mp4":"application/octet-stream"))throw new AssertionError("type and name differ");String at=parent+"/"+(++next);files.put(at,unique(name));return Uri.parse(at);}
+ public static Uri renameDocument(ContentResolver r,Uri at,String name)throws FileNotFoundException{if(!renames)throw new UnsupportedOperationException("fixture");files.put(at.toString(),unique(name));return at;}
+ public static boolean deleteDocument(ContentResolver r,Uri at)throws FileNotFoundException{return files.remove(at.toString())!=null;}}''',
         "android/content/Intent.java": r'''package android.content;
 import android.net.Uri;import java.util.*;
 public class Intent {
  public static final String ACTION_CREATE_DOCUMENT="android.intent.action.CREATE_DOCUMENT",ACTION_OPEN_DOCUMENT="android.intent.action.OPEN_DOCUMENT",CATEGORY_OPENABLE="android.intent.category.OPENABLE",EXTRA_TITLE="android.intent.extra.TITLE";
- public static final int FLAG_ACTIVITY_REORDER_TO_FRONT=1,FLAG_ACTIVITY_SINGLE_TOP=2,FLAG_GRANT_WRITE_URI_PERMISSION=4;
+ public static final int FLAG_ACTIVITY_REORDER_TO_FRONT=1,FLAG_ACTIVITY_SINGLE_TOP=2,FLAG_GRANT_WRITE_URI_PERMISSION=4,FLAG_GRANT_READ_URI_PERMISSION=1;
  public String action,type;public int flags;public final Map<String,Object> extras=new HashMap<>();private Uri data;
  public Intent(String a){action=a;}public Intent(Context owner,Class<?> target){action=target.getName();}
  public Intent addCategory(String c){return this;}public Intent setType(String t){type=t;return this;}
@@ -231,6 +247,28 @@ public final class SaveLifecycleHarness {
   public Set<String> read(){return new LinkedHashSet<>(saved);}
   public boolean write(Set<String> rows){writes++;if(fail)return false;saved=new LinkedHashSet<>(rows);return true;}
  }
+ /** A folder that the owner chose takes the place of the gallery until they go back. */
+ static void folders(Activity owner,File source)throws Exception{
+  Map<String,String> files=android.provider.DocumentsContract.files;Uri card=Uri.parse("content://tree/1234-5678:Movies/MV"),other=Uri.parse("content://tree/primary:Other");
+  need(UnifiedMP4Gallery.folder(owner)==null&&UnifiedMP4Gallery.place(owner).equals("Movies/IdolyPride"),"the gallery is the place at first");
+  ContentResolver.refuseRights=true;need(!UnifiedMP4Export.setSaveFolder(owner,card)&&UnifiedMP4Gallery.folder(owner)==null,"a folder without the right to write is not taken");ContentResolver.refuseRights=false;
+  @SuppressWarnings("unchecked")Set<String> refused=(Set<String>)field("galleryRefused");refused.add("x");
+  need(UnifiedMP4Export.setSaveFolder(owner,card)&&ContentResolver.held.contains(card.toString())&&refused.isEmpty(),"the right is kept for later starts, and refused videos get another try");
+  need(UnifiedMP4Gallery.place(owner).equals("영상 모음"),"the menu shows the name of the folder");int media=ContentResolver.media.size();
+  need(UnifiedMP4Gallery.copy(owner,source,"노래 1920x1080 60fps.mp4").equals("영상 모음/노래 1920x1080 60fps.mp4"),"the copy has the name of the song");
+  need(UnifiedMP4Gallery.copy(owner,source,"노래 1920x1080 60fps.mp4").equals("영상 모음/노래 1920x1080 60fps (1).mp4")&&files.size()==2&&ContentResolver.media.size()==media,"a second one replaces nothing, and the gallery gets none");
+  for(String at:files.keySet())need(Arrays.equals(ContentResolver.outputs.get(at),VIDEO),"each is complete");files.clear();
+  android.provider.DocumentsContract.renames=false;need(UnifiedMP4Gallery.copy(owner,source,"a.mp4").equals("영상 모음/a.mp4")&&files.size()==1,"a folder that cannot rename gets the finished name at once");files.clear();
+  ContentResolver.failWrites=true;try{UnifiedMP4Gallery.copy(owner,source,"a.mp4");throw new AssertionError("a full card was not noticed");}catch(IOException full){}ContentResolver.failWrites=false;need(files.isEmpty(),"an unfinished copy does not stay");
+  android.provider.DocumentsContract.renames=true;android.provider.DocumentsContract.gone=true;need(UnifiedMP4Gallery.place(owner).equals("영상 모음"),"a card that is out still has its name");
+  try{UnifiedMP4Gallery.copy(owner,source,"a.mp4");throw new AssertionError("a missing card was not noticed");}catch(RuntimeException|IOException out){}android.provider.DocumentsContract.gone=false;
+  android.provider.DocumentsContract.gone=true;need(UnifiedMP4Export.setSaveFolder(owner,card)&&UnifiedMP4Gallery.place(owner).equals("MV"),"without a name the address tells it");android.provider.DocumentsContract.gone=false;
+  android.os.Build.VERSION.SDK_INT=28;need(UnifiedMP4Export.gallerySaveEnabled(owner)&&UnifiedMP4Gallery.copy(owner,source,"b.mp4").endsWith("/b.mp4"),"a chosen folder also works before Android 10");files.clear();
+  UnifiedMP4Export.setSaveFolder(owner,null);need(!UnifiedMP4Export.gallerySaveEnabled(owner)&&UnifiedMP4Gallery.place(owner).isEmpty(),"which has no other place");android.os.Build.VERSION.SDK_INT=34;
+  need(UnifiedMP4Export.setSaveFolder(owner,other)&&ContentResolver.held.equals(Collections.singleton(other.toString())),"only the right that is used stays");
+  ContentResolver.held.clear();need(UnifiedMP4Export.setSaveFolder(owner,null)&&UnifiedMP4Gallery.folder(owner)==null,"back to the gallery, also when the right is gone");
+  need(UnifiedMP4Gallery.copy(owner,source,"a.mp4").equals("a.mp4")&&ContentResolver.media.size()==media+1&&source.isFile(),"the gallery gets the next one");
+ }
  public static void main(String[]args)throws Exception{
   // The controller's crash recorder passes a failure on to this handler.
   Thread.setDefaultUncaughtExceptionHandler((thread,error)->error.printStackTrace());
@@ -319,6 +357,7 @@ public final class SaveLifecycleHarness {
   need(ContentResolver.media.size()==1,"nothing is copied while the setting is off");
   UnifiedMP4Export.setGallerySaveEnabled(reopened,true);poll();gallerySettled();
   need(ContentResolver.media.size()==2&&Arrays.equals(ContentResolver.outputs.get("content://media/video/2"),oneBytes),"the next start copies the video that was left");
+  folders(reopened,source);
   need(UnifiedMP4Export.completedOutputs().size()==2&&UnifiedMP4Export.canSave(),"null Bundle restores completed inventory from durable preferences without a current native completed session");
   UnifiedMP4Export.requestSave(reopened);
   need(reopened.pickerLaunches==1,"restored newest one-shot remains explicitly saveable");

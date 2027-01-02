@@ -49,7 +49,7 @@ export class View {
   constructor(canvas) {
     this.canvas = canvas; const gl = this.gl = canvas.getContext("webgl2", {antialias: false, alpha: false, depth: false}); if (!gl) throw new Error("webgl_unavailable");
     this.paint = this.#build(SCREEN, PAINT); this.finish = this.#build(SCREEN, FINISH); this.simple = this.#build(SIMPLE_VERTEX, SIMPLE); this.marking = this.#build(MARK_VERTEX, MARK); this.nothing = gl.createVertexArray(); this.bones = this.#build(BONES, EMPTY, ["place", "way", "along"]); this.feedback = gl.createTransformFeedback();
-    this.parts = []; this.textures = new Map(); this.painted = new Map(); this.rules = []; this.head = {}; this.yaw = 0; this.pitch = 0; this.size = 1.75; this.target = [0, .82, 0]; this.back = [.9, .91, .95]; this.look = null; this.order = null; this.marks = null; this.tool = null;
+    this.parts = []; this.textures = new Map(); this.painted = new Map(); this.rules = []; this.head = {}; this.yaw = 0; this.pitch = 0; this.size = 1.75; this.target = [0, .82, 0]; this.follow = [0, 0, 0]; this.back = [.9, .91, .95]; this.look = null; this.order = null; this.marks = null; this.tool = null;
     this.blank = this.#texture(new Uint8Array([255, 255, 255, 255]), 1, 1, true); this.#touch(); new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
@@ -109,7 +109,7 @@ export class View {
   /** The points of every mesh as they stand now, with the matrix of the picture: what cut.js needs to find triangles. ``index``: other corners for a layer. */
   standing(index = {}) {
     const gl = this.gl, box = this.canvas.getBoundingClientRect(), order = new Map(); gl.bindVertexArray(null); const rows = this.parts.map(part => { const mesh = order.get(part.layer) ?? 0; order.set(part.layer, mesh + 1); const points = new Float32Array(part.count * 3); gl.bindBuffer(gl.ARRAY_BUFFER, part.buffers[0]); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, points); return {layer: part.layer, mesh, points, index: index[part.layer]?.(mesh) ?? part.index}; });
-    gl.bindBuffer(gl.ARRAY_BUFFER, null); const width = Math.max(1, Math.round(box.width)), height = Math.max(1, Math.round(box.height)); return {rows, matrix: this.#camera(width, height).both, width, height, left: box.left, top: box.top, key: [this.yaw, this.pitch, this.size, ...this.target, width, height].join()};
+    gl.bindBuffer(gl.ARRAY_BUFFER, null); const width = Math.max(1, Math.round(box.width)), height = Math.max(1, Math.round(box.height)); return {rows, matrix: this.#camera(width, height).both, width, height, left: box.left, top: box.top, key: [this.yaw, this.pitch, this.size, ...this.target, ...this.follow, width, height].join()};
   }
 
   /** Puts a layer on its bones: 16 numbers for each bone of each mesh. */
@@ -138,11 +138,14 @@ export class View {
   #camera(width, height) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), u = Math.cos(this.pitch), v = Math.sin(this.pitch), far = this.size / 2 / Math.tan(ANGLE / 2 * Math.PI / 180), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     // The axes of the picture. Unity counts x to the other side than WebGL, which these axes already contain.
-    const right = [-c, 0, -s], up = [-s * v, u, c * v], near = [-s * u, v * -1, c * u], position = this.target.map((value, i) => value + near[i] * far), view = new Array(16).fill(0); view[15] = 1;
+    const right = [-c, 0, -s], up = [-s * v, u, c * v], near = [-s * u, v * -1, c * u], position = this.target.map((value, i) => value + this.follow[i] + near[i] * far), view = new Array(16).fill(0); view[15] = 1;
     [right, up, near].forEach((axis, row) => { axis.forEach((value, column) => { view[column * 4 + row] = value; }); view[12 + row] = -dot(axis, position); });
     const k = 1 / Math.tan(ANGLE / 2 * Math.PI / 180), first = Math.max(.02, far - 3), last = far + 3, projection = [k * height / width, 0, 0, 0, 0, k, 0, 0, 0, 0, (last + first) / (first - last), -1, 0, 0, 2 * last * first / (first - last), 0];
     const light = [0, 1, 2].map(i => .35 * -right[i] + .5 * up[i] + .8 * near[i]), size = Math.hypot(...light); return {right, up, view, both: multiply(projection, view), position, angle: ANGLE, light: light.map(value => value / size)};
   }
+
+  /** Where a point of the scene is on the canvas, in the pixels of the page from its left and top. */
+  where([x, y, z]) { const {clientWidth: width, clientHeight: height} = this.canvas, m = this.#camera(width, height).both, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [(1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) / w) / 2 * width, (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2 * height]; }
 
   /** Calls ``frame`` with the seconds since the last picture before each new one; ``null`` stops. */
   play(frame) { this.frameOf = frame; this.last = 0; if (frame && !this.running) { this.running = true; const next = now => { if (!this.frameOf || !this.canvas.isConnected) { this.running = false; if (this.canvas.isConnected) this.render(); return; } const by = this.last ? Math.min(.1, (now - this.last) / 1000) : 0; this.last = now; this.frameOf(by); this.render(); requestAnimationFrame(next); }; requestAnimationFrame(next); } }
@@ -198,13 +201,13 @@ export class View {
 
   /** Some layers alone, from the front, filling a square of ``edge`` pixels up to ``margin`` (a share of it). ``box`` tells where something is on a picture. RGBA from the top, clear beside the layers. */
   shot(layers, edge, margin, box) {
-    const gl = this.gl, {parts, order, yaw, pitch, size, target, back, marks} = this, shoot = width => { const mask = new Uint8Array(width * width * 4), top = new Uint8Array(width * width * 4); this.#flat(width, width, () => gl.readPixels(0, 0, width, width, gl.RGBA, gl.UNSIGNED_BYTE, mask)); return {mask, top}; };
+    const gl = this.gl, {parts, order, yaw, pitch, size, target, follow, back, marks} = this, shoot = width => { const mask = new Uint8Array(width * width * 4), top = new Uint8Array(width * width * 4); this.#flat(width, width, () => gl.readPixels(0, 0, width, width, gl.RGBA, gl.UNSIGNED_BYTE, mask)); return {mask, top}; };
     const turn = pixels => { const line = Math.sqrt(pixels.length / 4) * 4, out = new Uint8Array(pixels.length); for (let y = 0; y < pixels.length / line; y++) out.set(pixels.subarray(y * line, (y + 1) * line), pixels.length - (y + 1) * line); return out; };
-    try { Object.assign(this, {parts: parts.filter(part => layers.includes(part.layer)), order: null, marks: null, yaw: 0, pitch: 0, size: 2, target: [0, .8, 0], back: [.15, .13, .17]}); const small = 256;
+    try { Object.assign(this, {parts: parts.filter(part => layers.includes(part.layer)), order: null, marks: null, yaw: 0, pitch: 0, size: 2, target: [0, .8, 0], follow: [0, 0, 0], back: [.15, .13, .17]}); const small = 256;
       for (let i = 0; i < 3; i++) { const found = box(turn(shoot(small).mask), small); if (!found) return null; const [left, high, end, low] = found, unit = this.size / small; this.target = [this.target[0] - ((left + end) / 2 - small / 2) * unit, this.target[1] - ((high + low) / 2 - small / 2) * unit, 0]; this.size *= Math.max(end - left, low - high) / small / (1 - 2 * margin); }
       const {mask, top} = shoot(edge); this.#scene(edge, edge); const frame = gl.createFramebuffer(), color = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.bindRenderbuffer(gl.RENDERBUFFER, color); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, edge, edge); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color); gl.viewport(0, 0, edge, edge); this.#finish(); gl.readPixels(0, 0, edge, edge, gl.RGBA, gl.UNSIGNED_BYTE, top); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(frame); gl.deleteRenderbuffer(color);
       for (let i = 3; i < top.length; i += 4) top[i] = mask[i]; return turn(top); }
-    finally { Object.assign(this, {parts, order, yaw, pitch, size, target, back, marks}); this.draw(); }
+    finally { Object.assign(this, {parts, order, yaw, pitch, size, target, follow, back, marks}); this.draw(); }
   }
 
   /** One finger turns the model, two move and enlarge it. ``tool`` may take over a finger: {start(x, y) → whether it does, move, end, cancel}. A tap is a finger that hardly moved: it never stands quite still. */

@@ -24,6 +24,7 @@ from google.protobuf import message_factory
 
 from .master_pack_copy import _decrypt, _aes_cbc
 from .client_master_patch import _read, _replace
+from .mod_drafts import MAX_TEXT, DraftStore
 from .mods import MAX_NOTE, MAX_OBJECT, MAX_OBJECTS, NAME, ModError, ModLayer, ModStore, _signature, need, original_name, plain_bundle
 from .octo_cache import OctoCacheError
 from .octo_manifest import OctoObject
@@ -36,6 +37,8 @@ _POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src '
 # What the 3D view of the page needs besides the character: the shaders and two reflections of the dressing room.
 # The iOS game has its shaders in Apple's form only, so both apps read the file of the Android game.
 # Motions of the dressing room: one resting pose for each character, and those shared by a kind of personality.
+# The dances of a song, one for each place on the stage, belong to no character.
+DANCE = re.compile(r"mot_live_chr_cmn_([a-z0-9]+(?:-[a-z0-9]+)*)_([0-9]{2})_in\Z")
 MOTION = re.compile(r"mot_(?:all_chr_[a-z0-9]+_idle-001_pose|dress_chr_cmn_(?:action-00[12]|change-001|changefinish-001)-[a-e]_in)\Z")
 # What the page may hand to the app to be saved: a picture, or the model for a 3D program.
 SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
@@ -102,6 +105,7 @@ class ModService:
     def __init__(self, root, platform, *, tables, names=None, log=None, beside=False):
         self.beside = beside  # Whether the tables of this run can have outfits beside the originals: only the viewing account has them.
         self.store, self.platform, self.language = ModStore(root), platform, "ja"
+        self.drafts = DraftStore(root)
         self.layer = ModLayer(self.store, platform)
         self.gateway, self._tables, self._names, self._log = None, tables, names, log or (lambda text: None)
         self._catalog, self._shared, self._lock = None, None, threading.Lock()
@@ -169,7 +173,7 @@ class ModService:
         return {"platform": self.platform, "language": self.language, "available": self.gateway is not None,
                 "active": self.layer.active, "skipped": self.layer.skipped,
                 "restart": _signature(wanted) != _signature(self.layer.rows) or self.beside and self.layer.outdated,
-                "live": self._live(), "beside": self.beside,
+                "live": self._live(), "beside": self.beside, "drafts": self.drafts.rows(),
                 "mods": [{**row, "objects": [{"name": item["name"], "bytes": item["bytes"]} for item in row["objects"]]} for row in reversed(rows)]}
 
     def _names_of(self, table):
@@ -211,11 +215,24 @@ class ModService:
             person, asset = people.get(row["characterId"]), row["hairAssetId"]
             if person is not None and asset not in heads and person["assetId"] in characters and f"mdl_chr_{asset}_hair" in files and not original_name(f"mdl_chr_{asset}_hair"):
                 heads[asset] = {"asset": asset, "character": person["assetId"], "name": name("Hair", row), "thumb": f"img_hair_thumb_{asset}" in files}
-        return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values())}
+        return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values()),
+                "dances": self._dances(files)}
+
+    def _dances(self, files):
+        """The songs of the game with a dance. A 360° LIVE has one of its own beside that of the song."""
+        places = {}
+        for song, place in sorted(match.groups() for file in files if (match := DANCE.match(file))):
+            places.setdefault(song, []).append(place)
+        if not places:
+            return []
+        words, rows = self._names_of("Music"), sorted(self._tables("Music"), key=lambda row: (row["order"], row["id"]))
+        # Versions for other singers have rows of their own and the same dance.
+        return [{"id": song, "name": words.get(row["id"]) or row["name"], "round": song != row["assetId"], "places": places.pop(song)}
+                for row in rows if row["assetId"] for song in (row["assetId"], row["assetId"] + "-360") if song in places]
 
     def original(self, name):
         """The untouched file of the game, also while a mod replaces it. It is fetched once when it is missing."""
-        need(type(name) is str and (NAME.match(name) or MOTION.match(name) or name in LOOK), "mod_object_unsupported")
+        need(type(name) is str and (NAME.match(name) or MOTION.match(name) or DANCE.match(name) or name in LOOK), "mod_object_unsupported")
         need(self.gateway is not None, "mod_resources_missing")
         record = _SHADERS if name == _SHADERS.name else self.layer.originals.get(name) or next(
             (record for record in self.gateway.manifest.objects.values() if record.kind == "assetbundle" and record.name == name), None)
@@ -275,6 +292,10 @@ class ModService:
                 self._reply(handler, 200, self.original(parts[1]), "application/octet-stream")
             elif parts[0] == "item" and len(parts) == 3:
                 self._reply(handler, 200, self.store.read(parts[1], parts[2]), "application/octet-stream")
+            elif parts[0] == "draft" and len(parts) == 2:
+                self._json(handler, self.drafts.read(parts[1]))
+            elif parts[0] == "draft" and len(parts) == 3:
+                self._reply(handler, 200, self.drafts.file(parts[1], parts[2]), "application/octet-stream")
             elif parts[0] == "export" and len(parts) == 2:
                 row = next((row for row in self.store.rows() if row["id"] == parts[1]), None)
                 need(row is not None, "mod_unknown")
@@ -311,7 +332,8 @@ class ModService:
             self._json(handler, {"error": "content_length_required"}, 411)
             return
         whole, picture = handler.path == ROUTE + "/add", handler.path == ROUTE + "/share"
-        if int(size) > (MAX_ZIP if whole else MAX_OBJECT if picture else 4096):
+        draft, part = handler.path == ROUTE + "/draft", re.fullmatch(re.escape(ROUTE) + r"/draft/([0-9a-f]{16})/file", handler.path)
+        if int(size) > (MAX_ZIP if whole else MAX_OBJECT if picture or part else MAX_TEXT if draft else 4096):
             handler.close_connection = True  # The body stays unread.
             self._json(handler, {"error": "mod_size_limit"}, 413)
             return
@@ -335,8 +357,15 @@ class ModService:
                 self.apply()
                 self._json(handler, {"id": saved["id"], **self.status()})
                 return
+            if part:
+                self._json(handler, {"file": self.drafts.keep(part[1], raw)})
+                return
             row = json.loads(raw.decode("utf-8"))
             need(type(row) is dict, "mod_invalid")
+            if draft or handler.path == ROUTE + "/draft/remove" and set(row) == {"id"}:
+                self.drafts.save(row) if draft else self.drafts.remove(row["id"])
+                self._json(handler, {"drafts": self.drafts.rows()})
+                return
             if handler.path == ROUTE + "/enable" and set(row) == {"id", "enabled"}:
                 self.store.enable(row["id"], row["enabled"])
             elif handler.path == ROUTE + "/remove" and set(row) == {"id"}:

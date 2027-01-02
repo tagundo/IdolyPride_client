@@ -130,7 +130,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private TextView resourceServed;
     private ProgressBar transferProgress;
     private Button export;
-    private static final int EXPORT_DIAGNOSTICS = 50052;
+    private static final int EXPORT_DIAGNOSTICS = 50052, CHOOSE_MP4_FOLDER = 50061;
     private static final int EXPORT_RESOURCES = 50053, IMPORT_RESOURCES = 50054;
     private Button start;
     private Button stop;
@@ -155,7 +155,8 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private LinearLayout mp4CompletedRows;
     private String mp4CompletedRendered = "";
     private Button mp4Enqueue, mp4QueueRun, mp4QueuePause, mp4QueueResume;
-    private TextView mp4QueueStatus, mp4BackgroundStatus;
+    private TextView mp4QueueStatus, mp4BackgroundStatus, mp4Place;
+    private Button mp4PlaceReset;
     private LinearLayout mp4QueueRows;
     private CheckBox mp4NoAudience, mp4Background;
     private boolean mp4BackgroundLoading;
@@ -2357,13 +2358,24 @@ public final class MainActivity extends Activity implements ServerService.Observ
         mp4CompletedRendered = "";
         body.addView(mp4CompletedRows, new LinearLayout.LayoutParams(-1, -2));
 
-        if (UnifiedMP4Gallery.available()) {
-            CheckBox gallery = new CheckBox(this); gallery.setText(R.string.mp4_gallery_save);
-            gallery.setTextColor(TEXT_PRIMARY); gallery.setMinHeight(dp(48));
-            gallery.setChecked(UnifiedMP4Export.gallerySaveEnabled(this)); body.addView(gallery);
-            gallery.setOnCheckedChangeListener((control, enabled) -> UnifiedMP4Export.setGallerySaveEnabled(this, enabled));
-            TextView hint = text(R.string.mp4_gallery_hint, 13, TEXT_MUTED); hint.setPadding(0, 0, 0, dp(8)); body.addView(hint);
-        }
+        CheckBox gallery = new CheckBox(this); gallery.setText(R.string.mp4_gallery_save);
+        gallery.setTextColor(TEXT_PRIMARY); gallery.setMinHeight(dp(48));
+        gallery.setChecked(UnifiedMP4Export.gallerySaveWanted(this)); body.addView(gallery);
+        gallery.setOnCheckedChangeListener((control, enabled) -> UnifiedMP4Export.setGallerySaveEnabled(this, enabled));
+        TextView hint = text(R.string.mp4_gallery_hint, 13, TEXT_MUTED); hint.setPadding(0, 0, 0, dp(8)); body.addView(hint);
+        mp4Place = mp4Text("", 13, TEXT_PRIMARY); body.addView(mp4Place);
+        LinearLayout places = new LinearLayout(this); places.setOrientation(LinearLayout.HORIZONTAL);
+        Button choose = button(R.string.mp4_folder_choose); places.addView(choose, new LinearLayout.LayoutParams(0, -2, 1));
+        mp4PlaceReset = button(R.string.mp4_folder_reset); places.addView(mp4PlaceReset, new LinearLayout.LayoutParams(0, -2, 1));
+        body.addView(places, new LinearLayout.LayoutParams(-1, -2));
+        choose.setOnClickListener(view -> {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try { startActivityForResult(picker, CHOOSE_MP4_FOLDER); }
+            catch (RuntimeException unavailable) { Toast.makeText(this, R.string.library_picker_failed, Toast.LENGTH_LONG).show(); }
+        });
+        mp4PlaceReset.setOnClickListener(view -> { UnifiedMP4Export.setSaveFolder(this, null); refreshMp4Place(); });
+        refreshMp4Place();
         mp4Background = new CheckBox(this); mp4Background.setText(R.string.mp4_queue_background_experimental);
         mp4Background.setTextColor(TEXT_PRIMARY); mp4Background.setMinHeight(dp(48));
         mp4Background.setChecked(UnifiedMP4Export.experimentalBackgroundEnabled(this)); body.addView(mp4Background);
@@ -2922,7 +2934,19 @@ public final class MainActivity extends Activity implements ServerService.Observ
             if (!started) resourceUnavailable();
             return;
         }
+        if (requestCode == CHOOSE_MP4_FOLDER) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            if (!UnifiedMP4Export.setSaveFolder(this, data.getData())) Toast.makeText(this, R.string.mp4_folder_failed, Toast.LENGTH_LONG).show();
+            refreshMp4Place(); return;
+        }
         if (requestCode == EXPORT_DIAGNOSTICS) finishDiagnosticsExport(resultCode, data);
+    }
+
+    private void refreshMp4Place() {
+        if (mp4Place == null) return;
+        String place = UnifiedMP4Gallery.place(this);
+        mp4Place.setText(place.isEmpty() ? getString(R.string.mp4_folder_needed) : getString(R.string.mp4_folder_now, place));
+        mp4PlaceReset.setVisibility(UnifiedMP4Gallery.folder(this) == null ? View.GONE : View.VISIBLE);
     }
 
     @Override protected void onStart() {

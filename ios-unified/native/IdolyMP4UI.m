@@ -3,6 +3,7 @@
 #import "IdolyEmbeddedServer.h"
 #import "IdolyMP4Files.h"
 #import "MP4FinalizationPolicy.h"
+#import <Photos/Photos.h>
 #import <objc/runtime.h>
 
 static NSString *IDMP4Language = @"system";
@@ -64,6 +65,7 @@ static NSString *IDMP4Encode(id object) {
     NSData *bytes = [NSJSONSerialization dataWithJSONObject:object options:0 error:NULL];
     return bytes ? [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] : @"{}";
 }
+static NSString *IDMP4PlaceName(void) { id name=IDMP4FilesState()[@"folder"];return [name isKindOfClass:NSString.class]?name:@"MP4"; }
 static UIViewController *IDMP4TopPresenter(UIViewController *root) {
     while (root.presentedViewController && !root.presentedViewController.isBeingDismissed) root = root.presentedViewController;
     return root;
@@ -317,11 +319,11 @@ static IDMP4Progress *IDMP4ActiveProgress;
             if (song) owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@",song];
         }
         if (completed && !owner.queueMode && status[@"file_copy"])
-            owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@: MP4/%@",IDMP4Text(@"파일 앱에 저장됨",@"「ファイル」アプリに保存しました",@"Saved in the Files app"),status[@"file_copy"]];
+            owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@: %@/%@",IDMP4Text(@"파일 앱에 저장됨",@"「ファイル」アプリに保存しました",@"Saved in the Files app"),IDMP4PlaceName(),status[@"file_copy"]];
         if (owner.queueMode) {
             owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@ · %lu / %lu MV",IDMP4Text(@"작업 목록",@"処理リスト",@"Queue"),(unsigned long)done,(unsigned long)[result[@"jobs"] count]];
             if (completed && IDMP4FilesWanted())
-                owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@",IDMP4Text(@"완성된 영상은 파일 앱의 MP4 폴더에 있습니다.",@"完成した動画は「ファイル」アプリのMP4フォルダーにあります。",@"The finished videos are in the MP4 folder of the Files app.")];
+                owner.label.text = [owner.label.text stringByAppendingFormat:@"\n%@",[NSString stringWithFormat:IDMP4Text(@"완성된 영상은 파일 앱의 %@ 폴더에 있습니다.",@"完成した動画は「ファイル」アプリの%@フォルダーにあります。",@"The finished videos are in the folder %@ of the Files app."),IDMP4PlaceName()]];
             NSString *preparationError=[result[@"error_code"]isKindOfClass:NSString.class]?result[@"error_code"]:nil;
             NSString *queuePhase=[result[@"phase"]isKindOfClass:NSString.class]?result[@"phase"]:@"";
             BOOL queueCleanup=preparationError.length&&![preparationError isEqual:@"none"]&&([queuePhase isEqual:@"draining_navigation"]||[queuePhase isEqual:@"restoring_selection"]);
@@ -408,8 +410,79 @@ void IDMP4InstallLifecycle(void) {
             }];
     });
 }
+// ---- Where finished videos go besides the app ----
+static BOOL IDMP4PhotosAvailable(void) {
+    // Without this text iOS ends an app that saves to Photos.
+    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSPhotoLibraryAddUsageDescription"]!=nil;
+}
+// Before iOS 14 a program can ask only for the whole library. Adding asks by itself there.
+static void IDMP4AskPhotos(void (^answer)(BOOL granted)) {
+    if(@available(iOS 14.0,*))
+        [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) {
+            BOOL granted=status==PHAuthorizationStatusAuthorized||status==PHAuthorizationStatusLimited;
+            dispatch_async(dispatch_get_main_queue(),^{answer(granted);});
+        }];
+    else answer(YES);
+}
+__attribute__((constructor)) static void IDMP4UsePhotos(void) {
+    dispatch_async(dispatch_get_main_queue(),^{
+        if(!IDMP4PhotosAvailable())return;
+        IDMP4PhotosSave=^(NSURL *file,NSString *name,void (^done)(BOOL)) {
+            IDMP4AskPhotos(^(BOOL granted) {
+                if(!granted){done(NO);return;}
+                [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
+                    PHAssetResourceCreationOptions *options=[PHAssetResourceCreationOptions new];options.originalFilename=name;
+                    [[PHAssetCreationRequest creationRequestForAsset] addResourceWithType:PHAssetResourceTypeVideo fileURL:file options:options];
+                } completionHandler:^(BOOL saved,NSError *error){(void)error;done(saved);}];
+            });
+        };
+    });
+}
+@interface IDMP4FolderDelegate : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
+@property(nonatomic,copy) void (^chosen)(NSURL *);
+@property(nonatomic,weak) UIViewController *picker;
+@end
+static IDMP4FolderDelegate *IDMP4FolderOwner;
+@implementation IDMP4FolderDelegate
+- (void)end:(NSURL *)folder { void (^chosen)(NSURL *)=_chosen;_chosen=nil;if(IDMP4FolderOwner==self)IDMP4FolderOwner=nil;if(chosen)chosen(folder); }
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller { (void)controller;[self end:nil]; }
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { (void)controller;[self end:urls.firstObject]; }
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController { (void)presentationController;[self end:nil]; }
+@end
+// {"folder":"choose"|"default"} or {"photos":true|false}. The answer is the whole state.
+static void IDMP4HandlePlace(NSDictionary *request,UIViewController *presenter,void (^reply)(NSString *)) {
+    NSNumber *identifier=request[@"id"];id folder=request[@"folder"],photos=request[@"photos"];
+    void (^refuse)(NSString *)=^(NSString *code){reply(IDMP4Encode(@{@"id":identifier,@"ok":@NO,@"error":@{@"code":code,@"message":code}}));};
+    void (^state)(NSString *)=^(NSString *problem) {
+        NSMutableDictionary *now=[IDMP4FilesState()mutableCopy];if(problem)now[@"problem"]=problem;
+        reply(IDMP4Encode(@{@"id":identifier,@"ok":@YES,@"result":now}));
+    };
+    if([photos isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)photos)==CFBooleanGetTypeID()) {
+        if(![photos boolValue]){IDMP4PhotosSetWanted(NO);IDMP4PlaceProblem(@"photos",nil);state(nil);return;}
+        if(!IDMP4PhotosSave){refuse(@"mp4_photos_unavailable");return;}
+        IDMP4AskPhotos(^(BOOL granted) {
+            if(granted){IDMP4PhotosSetWanted(YES);IDMP4PlaceProblem(@"photos",nil);IdolyEmbeddedServerMP4PlaceChanged();}
+            state(granted?nil:@"photos_refused");
+        }); return;
+    }
+    if([folder isEqual:@"default"]){(void)IDMP4FolderChoose(nil);IdolyEmbeddedServerMP4PlaceChanged();state(nil);return;}
+    if(![folder isEqual:@"choose"]){refuse(@"invalid_request");return;}
+    if(IDMP4FolderOwner&&!IDMP4FolderOwner.picker.presentingViewController)[IDMP4FolderOwner end:nil]; // It went away with the page under it.
+    if(IDMP4FolderOwner||IDMP4FileSheetVisible){refuse(@"mp4_save_busy");return;}
+    if(!IDMP4PresenterAvailable(presenter)||presenter.presentedViewController){refuse(@"mp4_presenter_unavailable");return;}
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initWithDocumentTypes:@[@"public.folder"] inMode:UIDocumentPickerModeOpen];
+    IDMP4FolderDelegate *owner=[IDMP4FolderDelegate new];IDMP4FolderOwner=owner;owner.picker=picker;picker.delegate=owner;
+    owner.chosen=^(NSURL *place) {
+        BOOL taken=place&&IDMP4FolderChoose(place);if(taken)IdolyEmbeddedServerMP4PlaceChanged();
+        state(place&&!taken?@"folder_refused":nil);
+    };
+    picker.presentationController.delegate=owner;
+    [presenter presentViewController:picker animated:YES completion:nil];
+    if(!picker.presentingViewController)[owner end:nil];
+}
 void IDMP4HandleRequest(NSDictionary *request, UIViewController *presenter, UIWindow *window, void (^reply)(NSString *)) {
     NSNumber *identifier = request[@"id"];
+    if ([request[@"action"] isEqual:@"mp4_files"] && request.count == 3 && !request[@"enabled"]) { IDMP4HandlePlace(request,presenter,reply); return; }
     if ([request[@"action"] isEqual:@"mp4_save"]) {
         NSString *jobID = [request[@"job_id"] isKindOfClass:NSString.class] ? request[@"job_id"] : nil;
         NSString *exportID=[request[@"export_id"]isKindOfClass:NSString.class]?request[@"export_id"]:nil;

@@ -379,7 +379,7 @@ def package(base_ipa,patched_unity,runtime_root,native_framework,server_data,tra
             actual_data = {i.filename[len(app):] for i in infos if i.filename.startswith(app + 'Data/') and not i.is_dir()}
             require(actual_data == set(all_data_rows), 'Base Data inventory differs from client-language manifest')
         require(source.getinfo(app + 'Info.plist').file_size <= 128 * 1024, 'Original Info.plist exceeds bound')
-        info_raw = source.read(app + 'Info.plist'); info = plistlib.loads(info_raw); info.update(UIFileSharingEnabled=True,LSSupportsOpeningDocumentsInPlace=True,CADisableMinimumFrameDurationOnPhone=True,CFBundleVersion=candidate_bundle_version(),CFBundleDisplayName='아이프라 로컬',IdolyUnifiedLoopbackOrigin='http://127.0.0.1:8080')
+        info_raw = source.read(app + 'Info.plist'); info = plistlib.loads(info_raw); info.update(UIFileSharingEnabled=True,LSSupportsOpeningDocumentsInPlace=True,CADisableMinimumFrameDurationOnPhone=True,CFBundleVersion=candidate_bundle_version(),CFBundleDisplayName='아이프라 로컬',IdolyUnifiedLoopbackOrigin='http://127.0.0.1:8080',NSPhotoLibraryAddUsageDescription='완성된 MV 영상을 사진 앱에 저장합니다.')
         generated['Info.plist'] = plistlib.dumps(info,fmt=plistlib.FMT_BINARY)
         if fresh:
             require(source.getinfo(app + UNITY).file_size == unity['bytes'], 'Restocked Unity file layout differs')

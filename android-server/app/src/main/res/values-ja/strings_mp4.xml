@@ -59,9 +59,14 @@
     <string name="mp4_remaining_hours">残り約%1$d時間%2$d分</string>
     <string name="mp4_remaining_minutes">残り約%1$d分%2$d秒</string>
     <string name="mp4_remaining_seconds">残り約%1$d秒</string>
-    <string name="mp4_gallery_save">完成した動画をギャラリーに自動保存</string>
-    <string name="mp4_gallery_hint">動画（Movies）フォルダーのIdolyPrideに曲名で保存します。アプリ内の元の動画は削除するまで残ります。</string>
-    <string name="mp4_gallery_copying">ギャラリーに保存しています…</string>
-    <string name="mp4_gallery_saved">ギャラリーに保存しました：%1$s</string>
+    <string name="mp4_gallery_save">完成した動画を自動で保存</string>
+    <string name="mp4_gallery_hint">曲名で保存します。アプリ内の元の動画は削除するまで残ります。</string>
+    <string name="mp4_gallery_copying">自動保存しています…</string>
+    <string name="mp4_gallery_saved">自動保存しました：%1$s</string>
     <string name="mp4_gallery_failed">ギャラリーに保存できませんでした。空き容量を確認するか、「動画を保存」で保存してください。</string>
+    <string name="mp4_folder_now">保存先：%1$s</string>
+    <string name="mp4_folder_needed">保存先フォルダーを選ぶと、完成した動画をそこに保存します。</string>
+    <string name="mp4_folder_choose">保存先フォルダーを選ぶ</string>
+    <string name="mp4_folder_reset">ギャラリーに戻す</string>
+    <string name="mp4_folder_failed">選んだフォルダーに保存できませんでした。カードや空き容量を確認して、フォルダーを選び直してください。動画はアプリに残っています。</string>
 </resources>

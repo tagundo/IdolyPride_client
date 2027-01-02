@@ -239,6 +239,7 @@
     "idoly_local.messages",
     "idoly_local.mission_progress",
     "idoly_local.missions",
+    "idoly_local.mod_drafts",
     "idoly_local.mod_editor_page",
     "idoly_local.mod_service",
     "idoly_local.mods",
