@@ -25,26 +25,32 @@ export const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const turn = (a, b) => ({x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z});
 
 const half = (view, at) => { const v = view.getUint16(at, true), e = v >> 10 & 31, m = v & 1023; return (v >> 15 ? -1 : 1) * (e ? e === 31 ? 0 : 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * m / 1024); };
+/** The way back: a number as two bytes. */
+export const halfOf = value => { const sign = value < 0 || Object.is(value, -0) ? 0x8000 : 0, v = Math.abs(value); if (v >= 65520) return sign | 0x7c00; if (v < 2 ** -14) return sign | Math.round(v * 2 ** 24); let e = Math.floor(Math.log2(v)), m = Math.round((v / 2 ** e - 1) * 1024); if (m === 1024) { m = 0; e++; } return sign | e + 15 << 10 | m; };
 const SIZES = {0: 4, 1: 2, 2: 1, 3: 1, 4: 2, 5: 2, 6: 1, 7: 1, 8: 2, 9: 2, 10: 4, 11: 4};
 const number = (view, at, format) => format === 0 ? view.getFloat32(at, true) : format === 1 ? half(view, at) : format === 2 ? view.getUint8(at) / 255 : format === 3 ? view.getInt8(at) / 127
   : format === 4 ? view.getUint16(at, true) / 65535 : format === 5 ? view.getInt16(at, true) / 32767 : format === 6 ? view.getUint8(at) : format === 7 ? view.getInt8(at)
   : format === 8 ? view.getUint16(at, true) : format === 9 ? view.getInt16(at, true) : format === 10 ? view.getUint32(at, true) : view.getInt32(at, true);
 
+/** Where each stream of the points begins, and how long one point is in it. */
+export function layoutOf(channels, count) {
+  const strides = [0, 0, 0, 0], starts = [0, 0, 0, 0]; for (const c of channels) if (c.dimension) strides[c.stream] += SIZES[c.format] * (c.dimension & 15); let size = 0;
+  for (let s = 0; s < 4; s++) { if (s) { const end = starts[s - 1] + strides[s - 1] * count; starts[s] = end + (-end & 15); } if (strides[s]) size = starts[s] + strides[s] * count; } return {strides, starts, size};
+}
 function readMesh(assets, object) {
   const mesh = assets.read(object), data = mesh.m_VertexData, count = data.m_VertexCount, raw = data.m_DataSize;
   if (!count || !raw.length || raw.length < count * 12) fail("model_mesh_unsupported");
-  const view = new DataView(raw.buffer, raw.byteOffset, raw.length), channels = data.m_Channels, strides = [0, 0, 0, 0], starts = [0, 0, 0, 0];
-  for (const c of channels) if (c.dimension) strides[c.stream] += SIZES[c.format] * (c.dimension & 15);
-  for (let s = 1; s < 4; s++) { const end = starts[s - 1] + strides[s - 1] * count; starts[s] = end + (-end & 15); }
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.length), channels = data.m_Channels, {strides, starts} = layoutOf(channels, count), thick = channels[3]?.dimension > 0 && channels[3].format === 1;
+  const colour = (colors, first, last) => { const c = channels[3]; if (!c?.dimension || c.format > 2) return; for (let i = 0; i < count; i++) for (let k = first; k < last; k++) { const at = starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format], v = colors[i * 4 + k]; if (c.format === 2) view.setUint8(at, Math.round(Math.min(1, v) * 255)); else if (c.format === 1) view.setUint16(at, halfOf(v), true); else view.setFloat32(at, v, true); } };
   const channel = (index, width) => { const c = channels[index]; if (!c || !c.dimension) return null; const size = c.dimension & 15, out = new Float32Array(count * width);
     for (let i = 0; i < count; i++) for (let k = 0; k < Math.min(size, width); k++) out[i * width + k] = number(view, starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format], c.format); return out; };
   if (channels[0].format !== 0) fail("model_mesh_unsupported");
   const wide = mesh.m_IndexFormat === 1, index = mesh.m_IndexBuffer, indexView = new DataView(index.buffer, index.byteOffset, index.length);
   const joints = channel(13, 4); let weights = channel(12, 4); if (joints && !weights) { weights = new Float32Array(count * 4); for (let i = 0; i < count; i++) weights[i * 4] = 1; }
-  return {name: mesh.m_Name, count, mixed: strides[0] === 40 && strides[1] === 8 && strides[2] === 32, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length, shapes: mesh.m_Shapes,
+  return {name: mesh.m_Name, count, mixed: strides[0] === 40 && strides[1] === (thick ? 12 : 8) && strides[2] === 32, thick, positions: channel(0, 3), normals: channel(1, 3), tangents: channel(2, 4), colors: channel(3, 4), uv: channel(4, 2), uv1: channel(5, 2), weights, joints, blends: mesh.m_Shapes.channels.length, shapes: mesh.m_Shapes,
     bindRows: mesh.m_BindPose, bind: mesh.m_BindPose.map(m => [m.e00, m.e10, m.e20, m.e30, m.e01, m.e11, m.e21, m.e31, m.e02, m.e12, m.e22, m.e32, m.e03, m.e13, m.e23, m.e33]),
     parts: mesh.m_SubMeshes.map(part => { const step = wide ? 4 : 2, out = new Uint32Array(part.indexCount); for (let i = 0; i < part.indexCount; i++) out[i] = part.baseVertex + (wide ? indexView.getUint32(part.firstByte + i * 4, true) : indexView.getUint16(part.firstByte + i * 2, true)); return out; }),
-    paint: colors => { const c = channels[3]; if (!c?.dimension || c.format !== 2 && c.format !== 0) return; for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { const at = starts[c.stream] + i * strides[c.stream] + c.offset + k * SIZES[c.format]; if (c.format) view.setUint8(at, Math.round(colors[i * 4 + k] * 255)); else view.setFloat32(at, colors[i * 4 + k], true); } },
+    paint: colors => colour(colors, 0, 3), width: colors => colour(colors, 3, 4),
     cut: parts => mesh.m_SubMeshes.forEach((part, s) => parts[s].forEach((v, i) => { if (wide) indexView.setUint32(part.firstByte + i * 4, v - part.baseVertex, true); else indexView.setUint16(part.firstByte + i * 2, v - part.baseVertex, true); })),
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); },
     light: (normals, tangents) => { for (const [at, data, width] of [[1, normals, 3], [2, tangents, 4]]) { const c = channels[at]; if (data && c?.dimension && c.format === 0) for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[c.stream] + i * strides[c.stream] + c.offset + k * 4, data[i * width + k], true); } }};

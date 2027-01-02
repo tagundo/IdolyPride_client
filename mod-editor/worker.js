@@ -11,6 +11,7 @@ import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
 import {readFbx, writeFbx} from "./fbx.js";
 import {readGlb, writeGlb} from "./glb.js";
+import {writeLine} from "./line.js";
 import {Model, colorRule, outlines, paint, pictures, recolor, reshade, sameCut, shape, swaysOf, takePictures} from "./model.js";
 
 const PLATFORM = {android: 13, ios: 9};
@@ -49,7 +50,7 @@ export function build({recipe, files, images, platform, body, bodies, icon}, pro
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();
   if (rules.length || Object.keys(images).length || evened.size) paint(model, {rules, images, evened}, progress);
-  const out = [], names = neededFiles(recipe), give = (name, file) => { if (recipe.beside) file.rename(fileName(recipe, name), freshCab()); out.push([fileName(recipe, name), file.save(PLATFORM[platform])]); };
+  writeLine(model, recipe); const out = [], names = neededFiles(recipe), give = (name, file) => { if (recipe.beside) file.rename(fileName(recipe, name), freshCab()); out.push([fileName(recipe, name), file.save(PLATFORM[platform])]); };
   give(names.original, bundle);
   if (files.thumb && icon) { const picture = new Bundle(files.thumb), to = thumbOf(picture); if (to.block) { const {width, height, block} = to, pixels = new Uint8ClampedArray(width * height * 4); // A new picture, from the bottom as Unity keeps it.
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const from = (Math.floor((height - 1 - y) * icon.size / height) * icon.size + Math.floor(x * icon.size / width)) * 4; for (let k = 0; k < 4; k++) pixels[(y * width + x) * 4 + k] = icon.pixels[from + k]; }

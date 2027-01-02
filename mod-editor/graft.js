@@ -3,8 +3,8 @@
 // hang on, and the components that let those bones swing. Everything else of the file stays as it is, and the new triangles follow the old ones.
 import {fromText, sizeOf} from "./cut.js";
 import {standing} from "./body.js";
-import {MOST, crc32, fail, halfOf, turnBack} from "./exchange.js";
-import {BODY, Model, SCRIPTS, compose, multiply, relight} from "./model.js";
+import {MOST, crc32, fail, turnBack} from "./exchange.js";
+import {BODY, Model, SCRIPTS, compose, halfOf, multiply, relight} from "./model.js";
 import {Bundle} from "./bundle.js";
 
 const UNIT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], STRIDES = [40, 8, 32], CLASS = {GameObject: 1, Transform: 4, Material: 21, Texture2D: 28, MonoScript: 115};
@@ -140,10 +140,10 @@ export function graft(bundle, {raw, faces, place, number, body}) {
 
   // ---- The mesh with more points, bones and parts.
   const lastBones = [...mesh.bones, ...bones.map(bone => ids.get(bone.id).transform)], binds = [...mesh.bind, ...laid.bind], boxes = [], jointOf = j => j < bones.length ? mesh.bones.length + j : j - bones.length;
-  const object = assets.byId.get(mesh.renderer.m_Mesh.m_PathID), value = assets.read(object), old = value.m_VertexData.m_DataSize, startsOf = size => { const out = [0, 0, 0]; for (let s = 1; s < 3; s++) { const end = out[s - 1] + STRIDES[s - 1] * size; out[s] = end + (-end & 15); } return out; }, before = startsOf(mesh.count), after = startsOf(count);
-  if (old.length !== before[2] + STRIDES[2] * mesh.count) fail("model_mesh_unsupported"); const data = new Uint8Array(after[2] + STRIDES[2] * count), view = new DataView(data.buffer); for (let s = 0; s < 3; s++) data.set(old.subarray(before[s], before[s] + STRIDES[s] * mesh.count), after[s]);
+  const strides = mesh.thick ? [40, 12, 32] : STRIDES, object = assets.byId.get(mesh.renderer.m_Mesh.m_PathID), value = assets.read(object), old = value.m_VertexData.m_DataSize, startsOf = size => { const out = [0, 0, 0]; for (let s = 1; s < 3; s++) { const end = out[s - 1] + strides[s - 1] * size; out[s] = end + (-end & 15); } return out; }, before = startsOf(mesh.count), after = startsOf(count);
+  if (old.length !== before[2] + strides[2] * mesh.count) fail("model_mesh_unsupported"); const data = new Uint8Array(after[2] + strides[2] * count), view = new DataView(data.buffer); for (let s = 0; s < 3; s++) data.set(old.subarray(before[s], before[s] + strides[s] * mesh.count), after[s]);
   used.forEach((v, n) => { const at = mesh.count + n, q = laid.points.subarray(n * 3, n * 3 + 3); [...q, ...laid.normals.subarray(n * 3, n * 3 + 3), ...laid.tangents.subarray(n * 4, n * 4 + 4)].forEach((x, k) => view.setFloat32(at * 40 + k * 4, x, true));
-    for (let k = 0; k < 4; k++) view.setUint8(after[1] + at * 8 + k, other.colors ? Math.round(other.colors[v * 4 + k] * 255) : 255); view.setUint16(after[1] + at * 8 + 4, halfOf(other.uv[v * 2]), true); view.setUint16(after[1] + at * 8 + 6, halfOf(other.uv[v * 2 + 1]), true);
+    for (let k = 0; k < 4; k++) { const value = other.colors ? other.colors[v * 4 + k] : 1; if (mesh.thick) view.setUint16(after[1] + at * 12 + k * 2, halfOf(value), true); else view.setUint8(after[1] + at * 8 + k, Math.round(Math.min(1, value) * 255)); } for (let k = 0; k < 2; k++) view.setUint16(after[1] + (at + 1) * strides[1] - 4 + k * 2, halfOf(other.uv[v * 2 + k]), true);
     joints[n].list.forEach(([own, w], k) => { const j = jointOf(own), b = binds[j], box = boxes[j] ??= [[1e9, 1e9, 1e9], [-1e9, -1e9, -1e9]]; view.setFloat32(after[2] + at * 32 + k * 4, w, true); view.setUint32(after[2] + at * 32 + 16 + k * 4, j, true); for (let r = 0; r < 3; r++) { const x = b[r] * q[0] + b[4 + r] * q[1] + b[8 + r] * q[2] + b[12 + r]; box[0][r] = Math.min(box[0][r], x); box[1][r] = Math.max(box[1][r], x); } }); });
   const wide = value.m_IndexFormat === 1, step = wide ? 4 : 2, first = value.m_IndexBuffer.length, index = new Uint8Array(first + all.length * step), indexes = new DataView(index.buffer), corner = ([x, y, z]) => ({x, y, z}); index.set(value.m_IndexBuffer); let place2 = first;
   value.m_SubMeshes = [...value.m_SubMeshes, ...slots.map(list => { const row = {...value.m_SubMeshes[0], firstByte: place2, indexCount: list.length, topology: 0, baseVertex: 0, firstVertex: mesh.count, vertexCount: used.length}; for (const v of list) { const i = mesh.count + order.get(v); if (wide) indexes.setUint32(place2, i, true); else indexes.setUint16(place2, i, true); place2 += step; } return row; })];
