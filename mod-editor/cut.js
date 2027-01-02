@@ -49,7 +49,7 @@ export function screenOf(rows, matrix, width, height) {
       const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - .5)), x1 = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx) - .5)), y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - .5)), y1 = Math.min(height - 1, Math.floor(Math.max(ay, by, cy) - .5));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const px = x + .5 - ax, py = y + .5 - ay, u = (px * (cy - ay) - (cx - ax) * py) / d, v = ((bx - ax) * py - px * (by - ay)) / d; if (u < 0 || v < 0 || u + v > 1) continue; const far = at[a + 2] * (1 - u - v) + at[b + 2] * u + at[c + 2] * v, to = y * width + x; if (far < depth[to]) { depth[to] = far; ids[to] = first + t; } } }
     first += index.length / 3; }
-  return {width, height, ids, depth, rows, places, starts};
+  return {width, height, matrix, ids, depth, rows, places, starts};
 }
 const NONE = -1;
 /** The triangle at a place, or the nearest one within ``reach`` pixels: a finger is wide. {row, t} or null. */

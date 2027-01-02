@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Points moved by hand and the bones they follow: the text in a recipe, the tools, and the file; tests/test_mod_editor.py runs it.
+import assert from "node:assert/strict";
+import {Bundle} from "../mod-editor/bundle.js";
+import {screenOf, under} from "../mod-editor/cut.js";
+import {Model, shape} from "../mod-editor/model.js";
+import {Touch, bonesAt, followOf, holdOf, holdText, movesOf, movesText, netOf, sculpted, withoutPoints} from "../mod-editor/sculpt.js";
+import {build} from "../mod-editor/worker.js";
+import {outfit} from "./made_up_outfit.mjs";
+
+const near = (a, b, by = 1e-4) => { assert.equal(a.length, b.length); a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= by, `${i}: ${v} is not ${b[i]}`)); };
+// As text: only what differs, within a twentieth of a millimetre, also far apart and below zero.
+{ const moves = new Float32Array(900 * 3); moves.set([.1, -.25, .00004], 5 * 3); moves.set([-1.2, 0, .5], 899 * 3); const text = movesText(moves); near(movesOf(text, 900), moves, 5e-5); assert.ok(text.length < 30); assert.equal(movesText(new Float32Array(30)), null); assert.deepEqual([...movesOf("?", 2)], [0, 0, 0, 0, 0, 0]);
+  const plain = {weights: Float32Array.of(1, 0, 0, 0, .5, .5, 0, 0), joints: Float32Array.of(3, 0, 0, 0, 1, 200, 0, 0)}, now = {weights: Float32Array.of(1, 0, 0, 0, .25, .5, .25, 0), joints: Float32Array.of(3, 0, 0, 0, 1, 200, 7, 0)}, back = holdOf(holdText(now, plain), plain); near(back.weights, now.weights); assert.deepEqual(back.joints, now.joints); assert.equal(holdText(plain, plain), null); }
+
+// A cloth of 21 by 21 points, two metres from the eye, whose left and right thirds hang on a bone of their own. Each point is there twice, as at a seam.
+const N = 21, points = [], weights = [], joints = [], faces = []; for (let copy = 0; copy < 2; copy++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { points.push((x - 10) / 10, (y - 10) / 10, 0); const side = x < 7 ? 1 : x > 13 ? 2 : 0; weights.push(1, 0, 0, 0); joints.push(side, 0, 0, 0); }
+for (let y = 0; y < N - 1; y++) for (let x = 0; x < N - 1; x++) { const a = (x % 2 ? N * N : 0) + y * N + x; faces.push(a, a + N + 1, a + 1, a, a + N, a + N + 1); }
+const bones = new Map([[1, {id: 1, name: "Hips"}], [2, {id: 2, name: "LeftArm", parent: 1}], [3, {id: 3, name: "RightArm", parent: 1}]]), cloth = () => ({count: points.length / 3, positions: Float32Array.from(points), normals: Float32Array.from(points, (_, i) => i % 3 === 2 ? -1 : 0), weights: Float32Array.from(weights), joints: Float32Array.from(joints), bones: [1, 2, 3], parts: [Uint32Array.from(faces)]}), EYE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2];
+const still = Float32Array.from({length: 48}, (_, i) => i % 16 % 5 === 0 ? 1 : 0), quarter = Float32Array.from([...Array(3)].flatMap(() => [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])); // The bones as they are, or a quarter turn about the line of sight.
+function scene(style, {recipe = {}, turn = still, mesh = cloth()} = {}) {
+  const model = {meshes: [mesh], bones}, world = mesh.positions.slice(); for (let i = 0; i < world.length; i += 3) { const [x, y] = [world[i], world[i + 1]]; world[i] = turn[0] * x + turn[4] * y; world[i + 1] = turn[1] * x + turn[5] * y; }
+  const screen = screenOf([{layer: "body", mesh: 0, points: world, index: mesh.parts[0]}], EYE, 200, 200), touch = new Touch(model, recipe, {size: 20, by: 1, both: false, all: false, ...style}, screen, "body", () => turn), at = (x, y) => touch.place(x, y, under(screen, x, y, 2)); return {model, mesh, touch, at, screen};
+}
+// On 200 pixels one metre at two metres is 50 pixels, so the cloth fills 50 to 150 and a brush of 20 pixels reaches 40 centimetres.
+const point = (x, y, copy = 0) => copy * N * N + (y + 10) * N + x + 10, offset = (kept, i) => [...movesOf(kept?.[0]?.move, points.length / 3).subarray(i * 3, i * 3 + 3)];
+{ const {touch, at, mesh} = scene({tool: "drag"}), place = at(100, 100); near(place.at, [0, 0, 0]); assert.ok(Math.abs(place.metres - .02) < 1e-6); touch.hold(place); touch.drag(7, 0); touch.drag(10, -5); const kept = touch.kept(); // Only where the pointer is now counts.
+  near(offset(kept, point(0, 0)), [.2, .1, 0]); near(offset(kept, point(0, 0, 1)), [.2, .1, 0]); const half = offset(kept, point(2, 0)); near(half, [.2 * .5625, .1 * .5625, 0]); near(offset(kept, point(5, 0)), [0, 0, 0]); assert.equal(kept[0].n, mesh.count); assert.equal(mesh.positions[point(0, 0) * 3], 0);
+  // It adds to what was there, and restoring ends at the file's own form.
+  const again = scene({tool: "drag"}, {recipe: {mesh: kept}}); again.touch.hold(again.at(100, 100)); again.touch.drag(-5, 0); near(offset(again.touch.kept(), point(0, 0)), [.1, .1, 0]); const rest = scene({tool: "reset", size: 200}, {recipe: {mesh: kept}}); for (let i = 0; i < 40; i++) rest.touch.dab(rest.at(100, 100)); assert.equal(rest.touch.kept(), undefined); }
+// What the bones turned is moved the way the pointer went, not the way the file lies.
+{ const {touch, at} = scene({tool: "drag"}, {turn: quarter}); touch.hold(at(100, 100)); touch.drag(10, 0); near(offset(touch.kept(), point(0, 0)), [0, -.2, 0]); }
+// Both sides: the mirror goes the other way, and the middle stays in the middle.
+{ const {touch, at} = scene({tool: "drag", both: true}); touch.hold(at(125, 100)); touch.drag(5, -5); const kept = touch.kept(); near(offset(kept, point(5, 0)), [.1, .1, 0]); near(offset(kept, point(-5, 0)), [-.1, .1, 0]); const middle = scene({tool: "drag", both: true}); middle.touch.hold(middle.at(100, 100)); middle.touch.drag(5, -5); near(offset(middle.touch.kept(), point(0, 0)), [0, .1, 0]); }
+// Out towards the viewer, in away from them; a bump is evened where it is, and the smooth side opposite stays smooth.
+{ for (const [tool, way] of [["grow", -1], ["shrink", 1]]) { const {touch, at} = scene({tool}); touch.dab(at(100, 100)); const [x, y, z] = offset(touch.kept(), point(0, 0)); near([x, y], [0, 0]); assert.ok(z * way > .03 && z * way < .06, `${z}`); }
+  const bump = cloth(); for (const copy of [0, 1]) bump.positions[point(5, 0, copy) * 3 + 2] = -.2; const {touch, at} = scene({tool: "even", both: true}, {mesh: bump}); for (let i = 0; i < 6; i++) touch.dab(at(125, 100)); const kept = touch.kept(); assert.ok(offset(kept, point(5, 0))[2] > .1); near(offset(kept, point(-5, 0)), [0, 0, 0], 2e-3); near(offset(kept, point(5, 0, 1)), offset(kept, point(5, 0))); }
+// A brush finer than the net takes one point. What is loose comes along only when asked for.
+{ const {touch, at} = scene({tool: "drag", size: 1}); touch.hold(at(101, 100)); touch.drag(0, 5); const moves = movesOf(touch.kept()[0].move, points.length / 3); assert.equal(new Set(Array.from({length: moves.length / 3}, (_, i) => i).filter(i => moves[i * 3 + 1]).map(i => i % (N * N))).size, 1);
+  for (const all of [false, true]) { const loose = cloth(); loose.positions = Float32Array.from([...loose.positions, 0, 0, .05, .1, 0, .05, 0, .1, .05]); loose.count += 3; for (const [key, width] of [["normals", 3], ["weights", 4], ["joints", 4]]) loose[key] = Float32Array.from([...loose[key], ...Array(3 * width).fill(0).map((_, i) => key === "weights" && i % 4 === 0 ? 1 : 0)]); loose.parts.push(Uint32Array.of(loose.count - 3, loose.count - 2, loose.count - 1)); const {touch, at} = scene({tool: "drag", all}, {mesh: loose}); touch.hold(at(100, 100)); touch.drag(5, 0); assert.equal(movesOf(touch.kept()[0].move, loose.count)[(loose.count - 3) * 3] > .05, all); } }
+
+// Bones: more, less, and like the neighbours. The shares of a point always make one whole.
+const shareOf = (kept, mesh, i) => { const own = holdOf(kept?.[0]?.hold, {weights: mesh.weights, joints: mesh.joints}), out = [0, 0, 0]; for (let k = i * 4; k < i * 4 + 4; k++) out[own.joints[k]] += own.weights[k]; return out; };
+{ const {touch, at, mesh} = scene({tool: "follow", bone: "LeftArm", by: .5, both: true}); touch.dab(at(100, 100)); near(shareOf(touch.kept(), mesh, point(0, 0)), [.5, .25, .25]); // In the middle both arms pull alike.
+  const one = scene({tool: "follow", bone: "LeftArm", by: .5}); one.touch.dab(one.at(100, 100)); one.touch.dab(one.at(100, 100)); near(shareOf(one.touch.kept(), one.mesh, point(0, 0)), [.25, .75, 0]); near(shareOf(one.touch.kept(), one.mesh, point(0, 0, 1)), [.25, .75, 0]);
+  const other = scene({tool: "follow", bone: "LeftArm", by: 1, both: true, size: 8}); other.touch.dab(other.at(110, 100)); near(shareOf(other.touch.kept(), other.mesh, point(2, 0)), [0, 1, 0]); near(shareOf(other.touch.kept(), other.mesh, point(-2, 0)), [0, 0, 1]);
+  const less = scene({tool: "leave", bone: "LeftArm", by: .5}); less.touch.dab(less.at(60, 100)); near(shareOf(less.touch.kept(), less.mesh, point(-8, 0)), [.5, .5, 0]); // Its only bone: what it lets go of goes to the one above.
+  const blend = scene({tool: "blend", by: 1, size: 12}); blend.touch.dab(blend.at(82.5, 100)); const [hips, left] = shareOf(blend.touch.kept(), blend.mesh, point(-4, 0)); assert.ok(left > .1 && left < .9 && Math.abs(hips + left - 1) < 1e-3);
+  assert.deepEqual(bonesAt(one.model, one.mesh, [point(0, 0), point(1, 0), point(-8, 0)]).map(([name, w]) => [name, Math.round(w * 3)]), [["Hips", 2], ["LeftArm", 1]]); const follow = followOf(one.model, one.mesh, "LeftArm"); assert.equal(follow[0], 1); assert.equal(follow.at(-1), 0); assert.equal(netOf(one.mesh).spots.length, N * N); }
+
+// In the file: the points and bones that were changed, and nothing else. Every other edit works on the new form.
+{ const raw = outfit({strands: ["LeftFrontSkirt"]}), open = bytes => { const model = new Model(new Bundle(bytes.slice())); model.reset(); return model; }, made = (recipe, more = {}) => open(build({recipe: {v: 1, kind: "body", asset: "aa-idol-00", colors: [], ...recipe}, files: {original: raw.slice(), ...more}, images: {}, platform: "android", bodies: {}})[0][1]), plain = open(raw), [mesh] = plain.meshes;
+  const moves = new Float32Array(mesh.count * 3); moves.set([.02, .03, -.01], 3); const hold = {weights: mesh.weights.slice(), joints: mesh.joints.slice()}; hold.weights.set([.5, .5, 0, 0], 8); hold.joints.set([0, 1, 0, 0], 8); const row = {n: mesh.count, move: movesText(moves), hold: holdText(hold, mesh)}, [now] = made({mesh: {0: row}}).meshes;
+  near(now.positions, mesh.positions.map((v, i) => v + moves[i])); near(now.weights, hold.weights); for (let k = 0; k < hold.weights.length; k++) if (hold.weights[k]) assert.equal(now.joints[k], hold.joints[k]); for (const key of ["uv", "colors"]) assert.deepEqual(now[key], mesh[key], key); assert.deepEqual(now.parts.map(list => [...list]), mesh.parts.map(list => [...list]));
+  // A row for another number of points says nothing about these, unless a part of another outfit came behind them.
+  const odd = made({mesh: {0: {...row, n: mesh.count - 1}}}).meshes[0]; assert.deepEqual(odd.positions, mesh.positions); assert.deepEqual(odd.weights, mesh.weights); const model = open(raw); sculpted(model, {grafts: [{}], mesh: {0: {...row, n: mesh.count - 1}}}); assert.notDeepEqual(model.meshes[0].positions, mesh.positions);
+  // Taken back in the open model, the bones are those of the file again.
+  const recipe = {kind: "body", asset: "aa-idol-00", mesh: {0: row}}; shape(model, recipe); near(model.meshes[0].weights, hold.weights); delete recipe.mesh; shape(model, recipe); assert.deepEqual(model.meshes[0].weights, mesh.weights); assert.deepEqual(model.meshes[0].positions, mesh.positions);
+  // The points of a part that is taken off go, and those behind it move up.
+  const two = {meshes: [{count: 9, parts: [Uint32Array.of(0, 1, 2), Uint32Array.of(3, 4, 5), Uint32Array.of(6, 7, 8)], weights: null}]}, some = new Float32Array(27); some[1] = .1; some[4 * 3] = .2; some[7 * 3 + 2] = .3; const left = withoutPoints({0: {n: 9, move: movesText(some)}}, two, (_, n) => n === 1); assert.equal(left[0].n, 6); const after = movesOf(left[0].move, 6); near([after[1], after[4 * 3 + 2]], [.1, .3]); assert.equal(after.filter(v => Math.abs(v) > 1e-6).length, 2); assert.equal(withoutPoints({0: {n: 9, move: movesText(some)}}, two, () => true), undefined); }

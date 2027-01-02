@@ -6,6 +6,7 @@
 import {grow, held} from "./figure.js";
 import {AT} from "./bundle.js";
 import {decodeBlock, decodeImage, encodeChanges} from "./astc.js";
+import {sculpted} from "./sculpt.js";
 import {widen} from "./room.js";
 import {reseat, seats} from "./seat.js";
 
@@ -54,6 +55,7 @@ function readMesh(assets, object) {
     paint: colors => colour(colors, 0, 3), width: colors => colour(colors, 3, 4),
     cut: parts => mesh.m_SubMeshes.forEach((part, s) => parts[s].forEach((v, i) => { if (wide) indexView.setUint32(part.firstByte + i * 4, v - part.baseVertex, true); else indexView.setUint16(part.firstByte + i * 2, v - part.baseVertex, true); })),
     write: positions => { for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[0] + i * strides[0] + channels[0].offset + k * 4, positions[i * 3 + k], true); },
+    hold: (weights, joints) => { const [w, j] = [channels[12], channels[13]]; if (w?.format !== 0 || (w.dimension & 15) !== 4 || (j.dimension & 15) !== 4 || j.format !== 10 && j.format !== 11) fail("model_mesh_unsupported"); for (let i = 0; i < count; i++) for (let k = 0; k < 4; k++) { view.setFloat32(starts[w.stream] + i * strides[w.stream] + w.offset + k * 4, weights[i * 4 + k], true); view.setUint32(starts[j.stream] + i * strides[j.stream] + j.offset + k * 4, joints[i * 4 + k], true); } },
     light: (normals, tangents) => { for (const [at, data, width] of [[1, normals, 3], [2, tangents, 4]]) { const c = channels[at]; if (data && c?.dimension && c.format === 0) for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) view.setFloat32(starts[c.stream] + i * strides[c.stream] + c.offset + k * 4, data[i * width + k], true); } }};
 }
 
@@ -200,7 +202,7 @@ export class Model {
   // The simple bodies that keep the cloth off (ActorSwingStaticBone) stay those of the outfit: they follow its cut, not the character.
   commit() {
     let changed = false; for (const bone of this.bones.values()) for (const [key, now] of [["m_LocalPosition", bone.p], ["m_LocalRotation", bone.q], ["m_LocalScale", bone.s]]) for (const axis of Object.keys(now)) if (bone.node[key][axis] !== now[axis]) { this.assets.set(bone.node[key], axis, now[axis]); changed = true; }
-    for (const mesh of this.meshes) { if (mesh.original && mesh.positions.some((v, i) => v !== mesh.original[i])) { mesh.write(mesh.positions); if (mesh.facing && mesh.normals !== mesh.facing[0]) mesh.light(mesh.normals, mesh.tangents); changed = true; }
+    for (const mesh of this.meshes) { if (mesh.original && mesh.positions.some((v, i) => v !== mesh.original[i])) { mesh.write(mesh.positions); if (mesh.facing && mesh.normals !== mesh.facing[0]) mesh.light(mesh.normals, mesh.tangents); changed = true; } if (mesh.held) { mesh.hold(mesh.weights, mesh.joints); changed = true; }
       if (this.wearer) mesh.bind.forEach((matrix, i) => ["e03", "e13", "e23"].forEach((key, r) => this.assets.set(mesh.bindRows[i], key, matrix[12 + r])));
       const box = mesh.renderer.m_AABB; if (changed) for (const axis of ["x", "y", "z"]) this.assets.set(box.m_Extent, axis, box.m_Extent[axis] * 1.2); } // A larger box: the game hides what is outside the picture.
   }
@@ -413,7 +415,7 @@ export function relight(mesh) {
 /** Whose body an outfit has before its measures change: the wearer's, or that of its owner when the two could not be compared. */
 export const ownerOf = ({asset, donor}, body) => donor && !body ? donor : asset;
 export function shape(model, recipe, wearer, body) {
-  model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
+  model.reset(); sculpted(model, recipe); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
   const seated = recipe.seat && recipe.kind === "body" && [...Object.values(recipe.measure ?? {}), ...Object.keys(swaysOf(recipe))].some(Boolean) ? model.seated ??= seats(model) : null; // Where the ornaments lie before anything changes its size.
   const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, {...Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), chestLeft: measure.chestLeft, chestRight: measure.chestRight, chestRibs: measure.chestRibs, chestFit: measure.chestFit}, asset, recipe.donor ?? recipe.asset);
   const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways; if (seated) reseat(model, seated); widen(model, recipe.room); model.meshes.forEach(relight);
