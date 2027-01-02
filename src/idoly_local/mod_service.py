@@ -40,8 +40,8 @@ _POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src '
 # The dances of a song, one for each place on the stage, belong to no character.
 DANCE = re.compile(r"mot_live_chr_cmn_([a-z0-9]+(?:-[a-z0-9]+)*)_([0-9]{2})_in\Z")
 MOTION = re.compile(r"mot_(?:all_chr_[a-z0-9]+_idle-001_pose|dress_chr_cmn_(?:action-00[12]|change-001|changefinish-001)-[a-e]_in)\Z")
-# What the page may hand to the app to be saved: a picture, or the model for a 3D program.
-SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
+# What the page may hand to the app to be saved: a picture, several of them, or the model for a 3D program.
+SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"PK\x03\x04", "application/zip"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
 LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
 _SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
 PRESENT, STARTING = 10, 60  # Seconds: a game that has asked within the first is running, and after the second it has started.
@@ -198,7 +198,7 @@ class ModService:
         costumes, words = self._tables("Costume"), {table: self._names_of(table) for table in ("Character", "Costume", "Hair")}
         name = lambda table, row: words[table].get(row["id"]) or row["name"]
         faces = {match[1] for file in files if (match := re.match(r"mdl_chr_(.+)_face\Z", file))}
-        characters, bodies, heads = {}, {}, {}
+        characters, bodies, heads, skins = {}, {}, {}, {}
         for row in sorted(costumes, key=lambda row: (row["order"], row["id"])):
             person, hair, asset = people.get(row["characterId"]), hairs.get(row["defaultHairId"]), row["bodyAssetId"]
             if person is None or asset in bodies or f"mdl_chr_{asset}_body" not in files or original_name(f"mdl_chr_{asset}_body"):
@@ -215,7 +215,11 @@ class ModService:
             person, asset = people.get(row["characterId"]), row["hairAssetId"]
             if person is not None and asset not in heads and person["assetId"] in characters and f"mdl_chr_{asset}_hair" in files and not original_name(f"mdl_chr_{asset}_hair"):
                 heads[asset] = {"asset": asset, "character": person["assetId"], "name": name("Hair", row), "thumb": f"img_hair_thumb_{asset}" in files}
-        return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values()),
+        for row in sorted(hairs.values(), key=lambda row: (row["hairAssetId"] != row["faceAssetId"], row["order"], row["id"])):  # A face has no name or picture: those of a hair with it.
+            person, hair, asset = people.get(row["characterId"]), heads.get(row["hairAssetId"]), row["faceAssetId"]
+            if person is not None and hair and hair["character"] == person["assetId"] and asset in faces and asset not in skins and not original_name(f"mdl_chr_{asset}_face"):
+                skins[asset] = {"asset": asset, "character": person["assetId"], "name": hair["name"], "hair": hair["asset"], "thumb": hair["thumb"]}
+        return {"characters": sorted(characters.values(), key=lambda row: (row["order"], row["id"])), "bodies": list(bodies.values()), "hairs": list(heads.values()), "faces": list(skins.values()),
                 "dances": self._dances(files)}
 
     def _dances(self, files):

@@ -146,6 +146,25 @@ def test_active_account_restore_is_rejected_after_game_preparation_without_stopp
     assert h.subject.status()["running"] is True
 
 
+def test_items_are_listed_without_a_status_and_a_restart_replaces_the_account(harness,monkeypatch):
+    h=harness;start(h)
+    runtime,seen=h.runtimes[0],[]
+    prior=runtime.status
+    monkeypatch.setattr(runtime,"status",lambda:{**prior(),"profile":"source","media_mode":False})
+    items=[{"kind":15,"id":"","name":"","owned":3}]
+    def core(root,action,payload):
+        seen.append((action,payload))
+        return {"schema":1,"ok":True,"action":action,"items":items} if action=="accounts_items" else {"ok":True,"action":action,"status":{}}
+    monkeypatch.setattr(account_manager,"account_command",core)
+    assert command(h,"accounts_items",mode="normal",profile="source")["result"]=={"items":items}
+    gift={"mode":"normal","profile":"source","items":[{"kind":15,"id":"","amount":1}]}
+    assert command(h,"accounts_give",**gift)["ok"] and runtime.stops==0
+    assert seen==[("accounts_items",{"mode":"normal","profile":"source"}),("accounts_give",gift)]
+    h.subject._game_prepared=True  # The game holds the account in its memory, so a part of it cannot change under it.
+    refused=command(h,"accounts_restart",mode="normal",profile="source",expected_revision="d"*64,parts=["tower"])
+    assert refused["error"]["code"]=="account_restart_required" and len(seen)==2 and runtime.stops==0
+
+
 def test_restore_point_identifier_is_separate_from_native_request_id(harness,monkeypatch):
     h=harness;start(h)
     seen=[]
@@ -189,7 +208,13 @@ for(const [action,payload] of [
  ['accounts_import',{token:'b'.repeat(32),mode:'normal',profile:'source',replace:true,expected_revision:null}],
  ['accounts_restore',{id:'b'.repeat(32),mode:'normal',profile:'source',expected_revision:'a'.repeat(64)}],
  ['accounts_create',{mode:'normal',profile:'../other',manager_name:'Manager'}],
- ['accounts_select',{mode:'normal',profile:'source',expected_revision:'a'.repeat(64),selection_revision:'old'}]
+ ['accounts_select',{mode:'normal',profile:'source',expected_revision:'a'.repeat(64),selection_revision:'old'}],
+ ['accounts_items',{mode:'media',profile:'source'}],
+ ['accounts_give',{mode:'normal',profile:'source',items:[]}],
+ ['accounts_give',{mode:'normal',profile:'source',items:[{kind:2,id:'card',amount:1}]}],
+ ['accounts_give',{mode:'normal',profile:'source',items:[{kind:15,id:'',amount:0}]}],
+ ['accounts_restart',{mode:'normal',profile:'source',expected_revision:'a'.repeat(64),parts:['cards']}],
+ ['accounts_restart',{mode:'normal',profile:'source',expected_revision:null,parts:['tower']}]
 ]) await assert.rejects(bridge.request(action,payload),/허용되지/);
 assert.equal(env.posted.length,0);
 bridge.dispose();
@@ -221,6 +246,31 @@ const apply=env.posted.find(x=>x.action==='accounts_import');
 assert.deepEqual(apply,{id:apply.id,action:'accounts_import',token:'c'.repeat(32),mode:'normal',profile:'source-import',replace:false,expected_revision:null});
 env.respond(apply,{status:accounts});await flush();
 assert.equal(env.elements.get('accounts-import').disabled,true);
+app.dispose();
+""")
+
+
+def test_items_are_sent_and_parts_restarted_for_the_chosen_ordinary_account():
+    run_js(r"""
+const env=environment();const app=api.createSettingsApp(env.scope,env.document,env.timers);
+const initial=status();initial.account_management_available=true;initial.runtime.profile='source';initial.runtime.media_mode=false;
+env.respond(env.posted[0],initial);await flush();
+const el=name=>env.elements.get('accounts-'+name),last=action=>env.posted.filter(x=>x.action==='accounts_'+action).pop();
+const accounts={schema:1,accounts:[{mode:'normal',profile:'source',revision:'a'.repeat(64),has_snapshot:true,counts:{snapshots:1}}],
+ selected:{normal:'source',media:'sandbox'},selection_revision:'b'.repeat(64),restore_points:[],offset:0,restore_offset:0,next_offset:null,next_restore_offset:null};
+env.respond(last('status'),{status:accounts});await flush();
+assert.equal(el('helper-notice').hidden,true);assert.equal(el('give').disabled,true);assert.equal(el('restart').disabled,true);
+el('items').fire('click');await flush();assert.deepEqual(last('items'),{id:last('items').id,action:'accounts_items',mode:'normal',profile:'source'});
+env.respond(last('items'),{items:[{kind:15,id:'',name:'',owned:3},{kind:1,id:'item-week',name:'티켓',owned:0,days:7},{kind:2,id:'card',name:'no',owned:0}]});await flush();
+el('item').value='1:item-week';el('item-amount').value='12';el('item').fire('change');assert.equal(el('give').disabled,false);
+el('give').fire('click');await flush();
+assert.deepEqual(last('give'),{id:last('give').id,action:'accounts_give',mode:'normal',profile:'source',items:[{kind:1,id:'item-week',amount:12}]});
+env.respond(last('give'),{status:accounts});await flush();assert.ok(el('feedback').textContent.includes('선물함'));
+el('item-amount').value='0';const count=env.posted.length;el('give').fire('click');await flush();assert.equal(env.posted.filter(x=>x.action==='accounts_give').length,1);
+el('part-tower').checked=true;el('part-love').checked=true;el('part-tower').fire('change');assert.equal(el('restart').disabled,false);
+el('restart').fire('click');await flush();
+assert.deepEqual(last('restart'),{id:last('restart').id,action:'accounts_restart',mode:'normal',profile:'source',expected_revision:'a'.repeat(64),parts:['love','tower']});
+env.respond(last('restart'),{status:accounts});await flush();assert.equal(el('part-tower').checked,false);assert.equal(el('restart').disabled,true);
 app.dispose();
 """)
 

@@ -1252,6 +1252,34 @@ static void mp4CopyEnded(NSString *kind,NSString *identifier,BOOL good) {
     if(!good)mp4CopyAttempts[key]=@(mp4CopyAttempts[key].unsignedIntegerValue+20);
     mp4DiagnosticHostEvent(kind,good?@"copied":@"copy_failed");
 }
+// Several finished videos become one: idoly_local.mp4_join does the work on a thread of its own, here are its files and its name.
+static NSDictionary *mp4Joining,*mp4Joined; // {"id", "video"} while it is made; what it said last.
+static NSDictionary *mp4JoinAsk(NSDictionary *request) {
+    NSString *error=nil,*raw=callHost("mp4_join",JSON(request),&error);NSData *bytes=[raw dataUsingEncoding:NSUTF8StringEncoding];
+    id value=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]:nil;
+    return [value isKindOfClass:NSDictionary.class]?value:@{@"phase":@"failed",@"ok":@NO,@"error":@"mp4_join_failed"};
+}
+static NSDictionary *mp4JoinStatus(void) {
+    if(!mp4Joining)return mp4Joined?:@{@"phase":@"idle"};
+    NSDictionary *now=mp4JoinAsk(@{@"do":@"status"});NSMutableDictionary *shown=[NSMutableDictionary new];
+    for(NSString *key in @[@"phase",@"share",@"error"])if(now[key]&&now[key]!=NSNull.null)shown[key]=now[key];
+    if([now[@"phase"]isEqual:@"joining"])return shown;
+    if([now[@"phase"]isEqual:@"done"]){IDMP4FilesNote(mp4Joining[@"id"],mp4Joining[@"video"],IDMP4FilesWanted());if(IDMP4PhotosWanted())IDMP4PhotosNote(mp4Joining[@"id"]);}
+    mp4DiagnosticHostEvent(@"mp4_join",mp4DiagnosticCode(shown[@"error"])?:@"ended");mp4Joining=nil;mp4Joined=shown;return shown;
+}
+static NSDictionary *mp4JoinStart(NSArray<NSString *> *identifiers,BOOL mixed,NSString **error) {
+    if(mp4Joining&&[mp4JoinStatus()[@"phase"]isEqual:@"joining"]){*error=@"mp4_join_busy";return nil;}
+    NSMutableArray *paths=[NSMutableArray new];
+    for(NSString *identifier in identifiers){NSURL *file=mp4ResolveCompleted(nil,identifier,error,NULL);if(!file){*error=*error?:@"mp4_export_not_ready";return nil;}[paths addObject:file.path];}
+    NSDictionary *seen=mp4JoinAsk(@{@"do":@"look",@"paths":paths});
+    if(![seen[@"ok"]isEqual:@YES]){*error=mp4DiagnosticCode(seen[@"error"])?:@"mp4_join_failed";return nil;}
+    if(![seen[@"same"]isEqual:@YES]&&!mixed)return @{@"phase":@"idle",@"mixed":@YES}; // The page asks first.
+    NSString *made=[NSUUID.UUID.UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""].lowercaseString;
+    NSString *target=IDMP4LibraryJoinTarget(IDNativeDataDirectory().stringByResolvingSymlinksInPath,made,error);if(!target)return nil;
+    NSDictionary *now=mp4JoinAsk(@{@"do":@"start",@"id":made,@"paths":paths,@"target":target});
+    if(![now[@"id"]isEqual:made]){*error=mp4DiagnosticCode(now[@"error"])?:@"mp4_join_failed";return nil;}
+    mp4Joining=@{@"id":made,@"video":IDMP4FilesJoined(identifiers)};mp4Joined=nil;mp4WatchOutputs();return mp4JoinStatus();
+}
 // Names the videos being made and copies finished ones for the Files app.
 // Runs on the worker. Returns whether an export or the list is still at work.
 static BOOL mp4NoteOutputs(void) {
@@ -1285,7 +1313,8 @@ static BOOL mp4NoteOutputs(void) {
             }];
         });
     }
-    return active||mp4FolderBusy||mp4PhotosBusy;
+    if(mp4Joining)(void)mp4JoinStatus();
+    return active||mp4FolderBusy||mp4PhotosBusy||mp4Joining!=nil;
 }
 void IdolyEmbeddedServerMP4PlaceChanged(void) {
     [worker enqueue:^{[mp4CopyAttempts removeAllObjects];mp4WatchOutputs();}];
@@ -1318,6 +1347,11 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
         && [keepFiles isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)keepFiles) == CFBooleanGetTypeID()));
     BOOL completedStatus = [action isEqual:@"mp4_completed_status"] && (object.count==2
         || (object.count==3 && mp4Integer(object[@"offset"],65536) && [object[@"offset"]unsignedIntValue]%32==0));
+    NSArray *joinIDs = [object[@"export_ids"] isKindOfClass:NSArray.class] ? object[@"export_ids"] : nil;
+    BOOL join = [action isEqual:@"mp4_join"] && object.count == 4 && joinIDs.count >= 2 && joinIDs.count <= 100 && mp4Boolean(object[@"mixed"]);
+    for (id one in joinIDs) join = join && mp4Identifier(one);
+    BOOL deleteRecord = [action isEqual:@"mp4_completed_delete"] && object.count == 3 && mp4Identifier(object[@"export_id"]);
+    BOOL joinControl = object.count == 2 && [@[@"mp4_join_status",@"mp4_join_cancel"] containsObject:action];
     BOOL noFields = object.count == 2 && [@[@"mp4_status",@"mp4_cancel",@"mp4_pause",@"mp4_resume",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume"] containsObject:action];
     BOOL jobAction = object.count == 3 && mp4Identifier(object[@"job_id"])
         && [@[@"mp4_queue_cancel",@"mp4_queue_remove",@"mp4_queue_retry"] containsObject:action];
@@ -1328,7 +1362,7 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
     BOOL move = [action isEqual:@"mp4_queue_move"] && object.count == 4 && mp4Identifier(object[@"job_id"]) && mp4Integer(object[@"position"],23);
     BOOL valid = identifier && CFGetTypeID((__bridge CFTypeRef)identifier) != CFBooleanGetTypeID()
         && identifier.longLongValue >= 1 && identifier.longLongValue <= INT32_MAX && identifier.doubleValue == identifier.longLongValue
-        && (preset || optionsRead || optionsSave || filesOption || completedStatus || noFields || jobAction || deleteCompleted || move);
+        && (preset || optionsRead || optionsSave || filesOption || completedStatus || join || deleteRecord || joinControl || noFields || jobAction || deleteCompleted || move);
     NSArray *diagnosticActions=@[@"mp4_start",@"mp4_enqueue",@"mp4_queue_run",@"mp4_queue_resume",@"mp4_queue_retry",@"mp4_cancel",@"mp4_queue_cancel",@"mp4_queue_remove"];
     NSString *diagnosticAction=[diagnosticActions containsObject:action] ? action : @"request";
     void (^reply)(BOOL,NSDictionary *,NSString *) = ^(BOOL ok,NSDictionary *status,NSString *error) {
@@ -1361,6 +1395,16 @@ void IdolyEmbeddedServerMP4Command(NSString *request, void (^completion)(NSStrin
             }
             named[@"records"]=records;
             reply(status!=nil,named,status?nil:error);return;
+        }
+        if(join||joinControl) {
+            NSString *error=nil;if([action isEqual:@"mp4_join_cancel"]&&mp4Joining)(void)mp4JoinAsk(@{@"do":@"cancel"});
+            NSDictionary *now=join?mp4JoinStart(joinIDs,[object[@"mixed"]boolValue],&error):mp4JoinStatus();
+            reply(now!=nil,now,now?nil:error);return;
+        }
+        if(deleteRecord) {
+            NSString *error=nil;if(mp4SaveLease||mp4Joining){reply(NO,nil,@"mp4_save_busy");return;}
+            BOOL gone=IDMP4LibraryDelete(IDNativeDataDirectory().stringByResolvingSymlinksInPath,mp4LibraryQueueJobs(),mp4PersistentExportDirectory,object[@"export_id"],&error);
+            reply(gone,gone?@{}:nil,gone?nil:error);return;
         }
         if ([action isEqual:@"mp4_cancel"]) {
             typedef void (*Cancel)(void); Cancel cancel = (Cancel)dlsym(RTLD_DEFAULT,"IDMP4SessionCancel");

@@ -86,7 +86,7 @@ def fixture(language):
                     "max_buffer_pixel": 4096, "anti_aliasing": -1, "shadow_resolution": 0,
                     "expand_photography": False}, "client": {"status": "waiting"}},
                 "playback": {"settings": {"schema": 1, "revision": 1700000000002,
-                    "wait_for_orientation": True, "mute_audience": False},
+                    "wait_for_orientation": True, "mute_audience": False, "live_view": 100},
                     "client": {"supported": True, "applied": False}},
                 "media_options": {"settings": {"schema": 1, "revision": 1700000000003,
                     "hide_video_mv": False, "mv_sort": "recent", "outfit_sort": "original"}},

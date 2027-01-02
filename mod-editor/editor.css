@@ -3,7 +3,7 @@
 @media (prefers-color-scheme: dark) { :root { --back: #12141a; --card: #1d2029; --line: #333846; --text: #eceef5; --soft: #a3abbd; --key: #7c93ff; --on-key: #0c1020; --stage: #272b37; --warn: #40371c; --bad: #ff8787; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; background: var(--back); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Noto Sans KR", sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--back); color: var(--text); font: calc(16px * var(--size, 1))/1.5 system-ui, -apple-system, "Noto Sans KR", sans-serif; }
 /* A drag belongs to the control under the pointer: with a mouse, as on a Mac, the words of a button, a tab or a slider
    would otherwise be picked out and dragged away while turning the figure. Words worth copying stay selectable. */
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } * { -webkit-user-drag: none; }

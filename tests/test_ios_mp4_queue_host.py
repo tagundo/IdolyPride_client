@@ -193,7 +193,11 @@ static void* fakeDlsym(void*scope,const char*name){(void)scope;
 static TestWorker *worker;
 static NSString *IDNativeDataDirectory(void){return rootDirectory;}
 static NSURL *mp4FilesFolder(BOOL shared){return [NSURL fileURLWithPath:[rootDirectory stringByAppendingPathComponent:shared?@"Documents/MP4":@"tmp/share"]isDirectory:YES];}
-static NSString *callHost(const char*name,NSString*argument,NSString**error){assert(!strcmp(name,"mp4_configuration"));assert(argument==nil);*error=nil;return JSON(descriptor);}
+static NSMutableArray *joinAsked;static NSDictionary *joinLook,*joinNow; // What idoly_local.mp4_join is asked, and what it says.
+static NSString *callHost(const char*name,NSString*argument,NSString**error){*error=nil;
+ if(!strcmp(name,"mp4_join")){NSDictionary *ask=[NSJSONSerialization JSONObjectWithData:[argument dataUsingEncoding:NSUTF8StringEncoding]options:0 error:NULL];[joinAsked addObject:ask];
+  if([ask[@"do"]isEqual:@"look"])return JSON(joinLook);if([ask[@"do"]isEqual:@"start"]){NSMutableDictionary *now=[joinNow mutableCopy];now[@"id"]=ask[@"id"];joinNow=now;}return JSON(joinNow);}
+ assert(!strcmp(name,"mp4_configuration"));assert(argument==nil);return JSON(descriptor);}
 ''' + section + watcher + r'''
 static NSDictionary *request(NSDictionary *value){__block NSDictionary *reply=nil;IdolyEmbeddedServerMP4Command(JSON(value),^(NSString*r){reply=[NSJSONSerialization JSONObjectWithData:[r dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];});assert(reply);return reply;}
 static void mkdirs(NSString*p){BOOL good=[NSFileManager.defaultManager createDirectoryAtPath:p withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:NULL];assert(good);assert(chmod(p.fileSystemRepresentation,0700)==0);}
@@ -348,6 +352,27 @@ int main(int argc,char**argv){@autoreleasepool{
  assert(pictures==4&&!request(@{@"id":@51,@"action":@"mp4_files"})[@"result"][@"problem"]); // or a change of place, and once is enough.
  assert(IDMP4FolderChoose(nil));IDMP4PhotosSetWanted(NO);IDMP4PhotosSave=nil;nativeExport=nil;nativeSessionPhase=@"rendering";
  assert([NSFileManager.defaultManager removeItemAtPath:made error:NULL]);
+ // Two videos become one: asked first when their settings differ, listed and copied only when it is whole, and deleted alone.
+ joinAsked=[NSMutableArray new];NSString *first=@"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",*second=@"c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2";NSArray *pair=@[second,first];NSUInteger sharedBefore=shared().count;
+ for(NSString *one in pair){NSString *at=[exports stringByAppendingPathComponent:[one stringByAppendingString:@".mp4"]];assert([one writeToFile:at atomically:NO encoding:NSUTF8StringEncoding error:NULL]&&chmod(at.fileSystemRepresentation,0600)==0);}
+ IDMP4FilesNote(first,@{@"title_localizations":@{@"ko":@"하나",@"ja":@"一"},@"width":@1280,@"height":@720,@"fps_num":@30},NO);IDMP4FilesNote(second,@{@"title_localizations":@{@"ko":@"둘",@"ja":@"二"},@"width":@1280,@"height":@720,@"fps_num":@60},NO);
+ for(NSDictionary *bad in @[@{@"export_ids":@[first],@"mixed":@NO},@{@"export_ids":pair},@{@"export_ids":pair,@"mixed":@1},@{@"export_ids":@[first,@"../x"],@"mixed":@NO},@{@"export_ids":first,@"mixed":@NO}]){NSMutableDictionary *ask=[bad mutableCopy];ask[@"id"]=@51;ask[@"action"]=@"mp4_join";assert([request(ask)[@"ok"]isEqual:@NO]);}
+ assert(joinAsked.count==0&&[request(@{@"id":@51,@"action":@"mp4_join_status"})[@"result"][@"phase"]isEqual:@"idle"]);
+ joinLook=@{@"ok":@NO,@"same":@NO,@"error":@"mp4_join_size_differs"};r=request(@{@"id":@51,@"action":@"mp4_join",@"export_ids":pair,@"mixed":@NO});assert([r[@"error"][@"code"]isEqual:@"mp4_join_size_differs"]);
+ NSArray *paths=joinAsked.lastObject[@"paths"];assert(paths.count==2&&[[paths[0]lastPathComponent]isEqual:[second stringByAppendingString:@".mp4"]]&&[NSFileManager.defaultManager fileExistsAtPath:paths[1]]);
+ joinLook=@{@"ok":@YES,@"same":@NO,@"error":NSNull.null};r=request(@{@"id":@51,@"action":@"mp4_join",@"export_ids":pair,@"mixed":@NO});assert([r[@"result"][@"mixed"]isEqual:@YES]&&[joinAsked.lastObject[@"do"]isEqual:@"look"]);
+ joinNow=@{@"phase":@"joining",@"share":@0.5,@"error":NSNull.null};r=request(@{@"id":@51,@"action":@"mp4_join",@"export_ids":pair,@"mixed":@YES});assert([r[@"result"][@"phase"]isEqual:@"joining"]&&[r[@"result"][@"share"]isEqual:@0.5]&&!r[@"result"][@"error"]);
+ NSDictionary *begun=nil;for(NSDictionary *ask in joinAsked)if([ask[@"do"]isEqual:@"start"])begun=ask;NSString *joinedID=begun[@"id"],*joinedPath=begun[@"target"];assert(mp4Identifier(joinedID)&&[joinedPath.lastPathComponent isEqual:[joinedID stringByAppendingString:@".mp4"]]&&mp4NoteOutputs()==YES);
+ assert([request(@{@"id":@51,@"action":@"mp4_join",@"export_ids":pair,@"mixed":@NO})[@"error"][@"code"]isEqual:@"mp4_join_busy"]&&[request(@{@"id":@51,@"action":@"mp4_completed_delete",@"export_id":first})[@"error"][@"code"]isEqual:@"mp4_save_busy"]);
+ assert([request(@{@"id":@51,@"action":@"mp4_join_cancel"})[@"ok"]isEqual:@YES]&&[joinAsked[joinAsked.count-2][@"do"]isEqual:@"cancel"]);
+ assert([@"joined"writeToFile:joinedPath atomically:NO encoding:NSUTF8StringEncoding error:NULL]&&chmod(joinedPath.fileSystemRepresentation,0600)==0);joinNow=@{@"phase":@"done",@"share":@1,@"id":joinedID,@"error":NSNull.null};
+ assert([request(@{@"id":@51,@"action":@"mp4_join_status"})[@"result"][@"phase"]isEqual:@"done"]&&mp4NoteOutputs()==YES);assert(shared().count==sharedBefore+1&&[shared()containsObject:@"둘 + 하나 1280x720.mp4"]);
+ NSDictionary *(^kept)(NSString *)=^NSDictionary *(NSString *one){for(NSDictionary *record in request(@{@"id":@51,@"action":@"mp4_completed_status"})[@"result"][@"records"])if([record[@"export_id"]isEqual:one])return record;return nil;};
+ assert([kept(joinedID)[@"title_localizations"][@"ja"]isEqual:@"二 + 一"]&&!kept(joinedID)[@"fps_num"]&&kept(joinedID)[@"job_id"]==nil);
+ for(NSString *one in @[joinedID,first,second])assert([request(@{@"id":@51,@"action":@"mp4_completed_delete",@"export_id":one})[@"ok"]isEqual:@YES]&&!kept(one));
+ assert([request(@{@"id":@51,@"action":@"mp4_completed_delete",@"export_id":first})[@"ok"]isEqual:@NO]&&[request(@{@"id":@51,@"action":@"mp4_completed_delete",@"export_id":row[@"output_id"]})[@"ok"]isEqual:@NO]&&kept(row[@"output_id"]));
+ assert(shared().count==sharedBefore+1&&[NSFileManager.defaultManager removeItemAtURL:[folder URLByAppendingPathComponent:@"둘 + 하나 1280x720.mp4"]error:NULL]); // The copy in Files is the owner's.
+ assert([IDMP4FilesJoined(@[first,second,first])[@"title_localizations"][@"en"]isEqual:@"一 and 2 more"]);
  // History and explicit Save remain available while Python/server is stopped.
  atomic_store(&pythonReady,false);
  assert([request(@{@"id":@52,@"action":@"mp4_completed_status"})[@"result"][@"total"]isEqual:@1]);

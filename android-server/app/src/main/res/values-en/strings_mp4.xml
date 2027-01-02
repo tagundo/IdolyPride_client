@@ -69,4 +69,17 @@
     <string name="mp4_folder_choose">Choose a folder</string>
     <string name="mp4_folder_reset">Back to the gallery</string>
     <string name="mp4_folder_failed">Could not save in the chosen folder. Check the card or the free space, then choose the folder again. The app still has the video.</string>
+    <string name="mp4_join">Join videos</string>
+    <string name="mp4_join_start">Join</string>
+    <string name="mp4_join_progress">Joining… %1$d%%</string>
+    <string name="mp4_join_cancel">Stop joining</string>
+    <string name="mp4_join_hint">They become one video in the order in which you choose them. The quality stays the same, and so do the originals.</string>
+    <string name="mp4_join_done">The joined video is in the list.</string>
+    <string name="mp4_join_title">%1$s and %2$d more</string>
+    <string name="mp4_join_size_differs">Videos of another size or codec cannot be joined. Choose videos that were exported with the same settings.</string>
+    <string name="mp4_join_sound_differs">Videos with another kind of sound cannot be joined.</string>
+    <string name="mp4_join_no_space">Not enough free space. The joined video is as large as all of them together.</string>
+    <string name="mp4_join_unsupported">This video cannot be joined. Choose the originals that the app exported.</string>
+    <string name="mp4_join_failed">Could not join them (%1$s). The originals are unchanged.</string>
+    <string name="mp4_join_mixed">Some of these were encoded with slightly other settings. They can be joined, but some players may show a broken picture from where the settings change.</string>
 </resources>

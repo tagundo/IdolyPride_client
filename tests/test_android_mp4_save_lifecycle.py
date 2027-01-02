@@ -269,6 +269,19 @@ public final class SaveLifecycleHarness {
   ContentResolver.held.clear();need(UnifiedMP4Export.setSaveFolder(owner,null)&&UnifiedMP4Gallery.folder(owner)==null,"back to the gallery, also when the right is gone");
   need(UnifiedMP4Gallery.copy(owner,source,"a.mp4").equals("a.mp4")&&ContentResolver.media.size()==media+1&&source.isFile(),"the gallery gets the next one");
  }
+ /** A joined video has a place of its own, a name and a gallery copy, and is found and deleted like a single export. */
+ static void joined(Activity owner)throws Exception{
+  List<UnifiedMP4Export.SaveTarget> parts=UnifiedMP4Export.completedOutputs();int before=parts.size(),media=ContentResolver.media.size();need(before==2,"two videos to join");
+  UnifiedMP4Export.JoinedOutput output=UnifiedMP4Export.newJoinedOutput(owner,parts);need(output!=null&&output.target.outputId.matches("[a-f0-9]{32}")&&output.target.jobId==null,"a place for the joined video");
+  need(output.target.root.getParentFile().getName().matches("\\.idoly-mp4-audio-[a-f0-9]{32}")&&Files.getPosixFilePermissions(output.target.root.toPath()).size()==3,"a private one that every version of the app looks into");
+  need(UnifiedMP4Export.completedOutputs().size()==before,"nothing is listed before it is whole");File left=new File(output.target.root,".old.mp4.partial"),made=new File(output.target.root,output.target.outputId+".mp4");
+  Files.write(left.toPath(),VIDEO);need(UnifiedMP4Export.newJoinedOutput(owner,parts)!=null&&!left.exists(),"what an ended app left goes away");
+  Files.write(made.toPath(),VIDEO);Files.setPosixFilePermissions(made.toPath(),java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));UnifiedMP4Export.joinedOutputReady(output);poll();gallerySettled();
+  UnifiedMP4Export.SaveTarget found=null;for(UnifiedMP4Export.SaveTarget row:UnifiedMP4Export.completedOutputs())if(row.outputId.equals(output.target.outputId))found=row;
+  need(found!=null&&UnifiedMP4Export.completedOutputs().size()==before+1&&UnifiedMP4Export.outputTitle(found).contains(" + "),"it is in the list with both songs: "+UnifiedMP4Export.outputTitle(output.target));
+  need(ContentResolver.media.size()==media+1&&!UnifiedMP4Export.galleryName(found).isEmpty(),"and in the gallery");
+  need(UnifiedMP4Export.deleteCompleted(found)&&!made.exists()&&UnifiedMP4Export.completedOutputs().size()==before,"and can be deleted");
+ }
  public static void main(String[]args)throws Exception{
   // The controller's crash recorder passes a failure on to this handler.
   Thread.setDefaultUncaughtExceptionHandler((thread,error)->error.printStackTrace());
@@ -358,6 +371,7 @@ public final class SaveLifecycleHarness {
   UnifiedMP4Export.setGallerySaveEnabled(reopened,true);poll();gallerySettled();
   need(ContentResolver.media.size()==2&&Arrays.equals(ContentResolver.outputs.get("content://media/video/2"),oneBytes),"the next start copies the video that was left");
   folders(reopened,source);
+  joined(reopened);
   need(UnifiedMP4Export.completedOutputs().size()==2&&UnifiedMP4Export.canSave(),"null Bundle restores completed inventory from durable preferences without a current native completed session");
   UnifiedMP4Export.requestSave(reopened);
   need(reopened.pickerLaunches==1,"restored newest one-shot remains explicitly saveable");

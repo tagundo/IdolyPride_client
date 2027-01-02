@@ -185,3 +185,26 @@ NSURL *IDMP4LibraryFile(NSString *root,NSArray *jobs,NSString *queueExports,NSSt
     }
     return nil;
 }
+// Shaped like the folders of single exports, which every version of the app looks for.
+static NSString *const IDMP4LibraryJoined=@".idoly-mp4-audio-6a6f696e65642d766964656f732d2d2d";
+NSString *IDMP4LibraryJoinTarget(NSString *root,NSString *exportID,NSString **error) {
+    *error=@"mp4_catalog_unavailable";if(!IDMP4LibraryIdentifier(exportID.UTF8String))return nil;
+    NSString *broker=[root stringByAppendingPathComponent:IDMP4LibraryJoined],*exports=[broker stringByAppendingPathComponent:@"exports"];
+    for(NSString *folder in @[broker,exports])if(mkdir(folder.fileSystemRepresentation,0700)!=0&&errno!=EEXIST)return nil;
+    if(!IDMP4LibraryBookmark(root,exports,error))return nil;
+    int directory=IDMP4LibraryOpenDirectory(exports.fileSystemRepresentation);BOOL valid=NO;NSArray *names=directory>=0?IDMP4LibraryNames(directory,&valid):@[];
+    for(NSString *name in names)if([name hasPrefix:@"."]&&[name hasSuffix:@".partial"])unlinkat(directory,name.fileSystemRepresentation,0); // The app closed while it was joining.
+    if(directory>=0)close(directory);if(!valid)return nil;
+    *error=nil;return [exports stringByAppendingPathComponent:[exportID stringByAppendingString:@".mp4"]];
+}
+BOOL IDMP4LibraryDelete(NSString *root,NSArray *jobs,NSString *queueExports,NSString *exportID,NSString **error) {
+    *error=@"mp4_export_not_ready";IDMP4LibraryIndex *index=IDMP4LibraryLoad(root);if(!index)return NO;
+    NSArray *records=IDMP4LibraryCollect(root,index,jobs,queueExports,nil,NO,error);if(!records)return NO;
+    for(NSDictionary *record in records)if([record[@"export_id"]isEqual:exportID]) {
+        if(record[@"job_id"])return NO;
+        int folder=IDMP4LibraryOpenDirectory([record[@"_root"]fileSystemRepresentation]);
+        BOOL gone=folder>=0&&unlinkat(folder,[exportID stringByAppendingString:@".mp4"].fileSystemRepresentation,0)==0;
+        if(folder>=0)close(folder);if(gone)*error=nil;return gone;
+    }
+    return NO;
+}

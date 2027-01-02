@@ -37,6 +37,8 @@ public final class ModEditorActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private String pendingSave;
 
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(TextSize.apply(base)); }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (saved != null) pendingSave = saved.getString("save");
@@ -44,6 +46,7 @@ public final class ModEditorActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setTextZoom(TextSize.percent(this)); // The page follows the letters of the server menu, not those of the device.
         web.addJavascriptInterface(new Bridge(), "IdolyMods");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {

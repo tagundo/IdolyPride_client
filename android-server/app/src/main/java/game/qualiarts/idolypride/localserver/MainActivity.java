@@ -47,6 +47,10 @@ import org.json.JSONObject;
 
 /** Native controls for a server contained entirely in this installed app. */
 public final class MainActivity extends Activity implements ServerService.Observer {
+    static final String REMOTE_ADDRESS = "remote_address", REMOTE_PASSWORD = "remote_password";
+    /** What ``relay.parse`` accepts. */
+    private static final java.util.regex.Pattern REMOTE_FORM = java.util.regex.Pattern.compile(
+            "(?:http://)?(?:\\[[0-9A-Fa-f:.]{2,45}\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::[0-9]{1,5})?/?");
     static final String SERVER_PREFS = "local_server";
     static final String EXPERIMENTAL_MAIN_LIVE = "experimental_main_live";
     static final String DOWNLOAD_MISSING_RESOURCES = "download_missing_resources";
@@ -171,6 +175,10 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private boolean presentationObserved;
     private PlaybackSettings playbackSettings;
     private CheckBox waitForOrientation, muteAudience;
+    /** In the order of playback_live_view_options. */
+    private static final int[] LIVE_VIEWS = {30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 175, 200, 250, 300};
+    private Spinner liveView;
+    private int liveViewShown;
     private TextView playbackStatus;
     private boolean playbackLoading, playbackInvalid, playbackSaveFailed, playbackRuntimeRunning;
     private JSONObject playbackRuntime;
@@ -535,6 +543,8 @@ public final class MainActivity extends Activity implements ServerService.Observ
         LinearLayout libraryCard = panel(categoryParent("content"), R.string.library_settings_title, "library", true);
         addLibraryControls(libraryCard);
 
+        addComfortControls(panel(categoryParent("server"), R.string.comfort_title, "comfort", false));
+
         LinearLayout experimentCard = panel(categoryParent("server"), R.string.experiment_section_title, "experimental", false);
         experimentalMainLive = new CheckBox(this);
         experimentalMainLive.setText(R.string.experimental_main_live);
@@ -687,6 +697,66 @@ public final class MainActivity extends Activity implements ServerService.Observ
         body.addView(control, new LinearLayout.LayoutParams(-1, -2)); return control;
     }
 
+    /** Keeps what a spinner was set to. Setting it up does not count as a choice. */
+    private void keepChoice(Spinner spinner, String name, int[] values, int fallback, Runnable then) {
+        android.content.SharedPreferences preferences = getSharedPreferences(SERVER_PREFS, MODE_PRIVATE);
+        spinner.setSelection(TextSize.place(values, preferences.getInt(name, fallback)), false);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position < 0 || position == TextSize.place(values, preferences.getInt(name, fallback))) return;
+                preferences.edit().putInt(name, values[position]).apply(); then.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+    }
+
+    private void addComfortControls(LinearLayout body) {
+        Spinner letters = presentationSpinner(body, R.string.text_size, R.array.text_size_options);
+        letters.setContentDescription("idoly.options.text-size"); keepChoice(letters, TextSize.PERCENT, TextSize.CHOICES, 100, this::recreate);
+        Spinner minutes = presentationSpinner(body, R.string.auto_stop, R.array.auto_stop_options);
+        minutes.setContentDescription("idoly.options.auto-stop"); keepChoice(minutes, AutoStop.MINUTES, AutoStop.CHOICES, 0, () -> {});
+        remoteState = text(R.string.remote_here, 16, TEXT_MUTED); remoteState.setPadding(0, dp(8), 0, 0); body.addView(remoteState);
+        Button remote = button(R.string.remote_title); remote.setContentDescription("idoly.options.remote");
+        remote.setOnClickListener(view -> showRemote()); body.addView(remote, new LinearLayout.LayoutParams(-1, -2));
+        addHelp(body, R.string.comfort_title, R.string.text_size_notice, R.string.auto_stop_notice, R.string.remote_notice); renderRemote(null);
+    }
+
+    private TextView remoteState;
+
+    /** Which server the game plays on. ``remote`` is what a running server says of its connection. */
+    private void renderRemote(JSONObject remote) {
+        if (remoteState == null) return;
+        String saved = getSharedPreferences(SERVER_PREFS, MODE_PRIVATE).getString(REMOTE_ADDRESS, "");
+        if (remote == null) { remoteState.setText(saved.isEmpty() ? getString(R.string.remote_here) : getString(R.string.remote_later, saved)); return; }
+        String state = remote.optString("state");
+        remoteState.setText(remote.optString("address") + " · " + getString("connected".equals(state) ? R.string.remote_connected
+                : "refused".equals(state) ? R.string.remote_refused : "unreachable".equals(state) ? R.string.remote_unreachable : R.string.remote_checking));
+    }
+
+    private void showRemote() {
+        android.content.SharedPreferences preferences = getSharedPreferences(SERVER_PREFS, MODE_PRIVATE);
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(20), dp(8), dp(20), 0);
+        fields.addView(text(R.string.remote_notice, 16, TEXT_MUTED));
+        android.widget.EditText address = new android.widget.EditText(this), password = new android.widget.EditText(this);
+        address.setSingleLine(true); address.setHint(R.string.remote_address); address.setText(preferences.getString(REMOTE_ADDRESS, ""));
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI); address.setContentDescription("idoly.remote.address");
+        password.setSingleLine(true); password.setHint(R.string.remote_password); password.setContentDescription("idoly.remote.password");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        fields.addView(address); fields.addView(password);
+        ScrollView scroll = new ScrollView(this); scroll.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.remote_title).setView(scroll)
+                .setNegativeButton(R.string.accounts_cancel, null).setPositiveButton(R.string.remote_save, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String wanted = address.getText().toString().trim();
+            if (!wanted.isEmpty() && !REMOTE_FORM.matcher(wanted).matches()) { Toast.makeText(this, R.string.remote_invalid, Toast.LENGTH_LONG).show(); return; }
+            preferences.edit().putString(REMOTE_ADDRESS, wanted).putString(REMOTE_PASSWORD, wanted.isEmpty() ? "" : password.getText().toString()).apply();
+            dialog.dismiss(); renderRemote(null);
+            if (stop.isEnabled()) Toast.makeText(this, R.string.remote_restart, Toast.LENGTH_LONG).show();
+        })); dialog.show();
+    }
+
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(TextSize.apply(base)); }
+
     private void addAccountControls(LinearLayout body) {
         accountOverview = text(R.string.accounts_waiting, 16, TEXT_PRIMARY); accountOverview.setTextIsSelectable(true); body.addView(accountOverview);
         accountPicker = new Spinner(this); accountPicker.setContentDescription("idoly.accounts.list");
@@ -725,6 +795,12 @@ public final class MainActivity extends Activity implements ServerService.Observ
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).setType("application/zip")
                     .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
             openAccountDocumentPicker(picker, IMPORT_ACCOUNT);
+        });
+        accountButton(body, R.string.accounts_give, "idoly.accounts.give", view -> {
+            JSONObject row = ordinaryAccount(); if (row != null) performAccount("accounts_items", accountPayload("mode", row.optString("mode"), "profile", row.optString("profile")));
+        });
+        accountButton(body, R.string.accounts_restart, "idoly.accounts.restart", view -> {
+            JSONObject row = ordinaryAccount(); if (row != null) showAccountRestart(row);
         });
         restorePicker = new Spinner(this); restorePicker.setContentDescription("idoly.accounts.restore-list");
         body.addView(restorePicker, new LinearLayout.LayoutParams(-1, dp(52)));
@@ -1557,6 +1633,12 @@ public final class MainActivity extends Activity implements ServerService.Observ
             showAccountImportChoices();
         } else if ("accounts_import".equals(action) || "accounts_restore".equals(action)) {
             pendingAccountPreview = null; accountOperation.setText(R.string.accounts_restored);
+        } else if ("accounts_items".equals(action)) {
+            accountOperation.setText(R.string.accounts_ready); showAccountGive(result.optJSONArray("items"));
+        } else if ("accounts_give".equals(action)) {
+            accountOperation.setText(R.string.accounts_give_sent);
+        } else if ("accounts_restart".equals(action)) {
+            accountOperation.setText(R.string.accounts_restart_done);
         } else if ("accounts_save_document".equals(action)) {
             pendingAccountExport = null; accountOperation.setText(R.string.accounts_exported);
         } else if ("accounts_status".equals(action)) {
@@ -1669,6 +1751,97 @@ public final class MainActivity extends Activity implements ServerService.Observ
         })); dialog.show();
     }
 
+    /** The chosen account if it is one of the normal mode: a viewing account has everything and no gift box. */
+    private JSONObject ordinaryAccount() {
+        JSONObject row = selectedAccount();
+        if (row == null) { accountChooseNotice(); return null; }
+        if ("normal".equals(row.optString("mode"))) return row;
+        Toast.makeText(this, R.string.accounts_normal_only, Toast.LENGTH_LONG).show(); return null;
+    }
+
+    private String accountItemName(JSONObject item) {
+        String name = item.optString("name");
+        if (!name.isEmpty()) return name;
+        int kind = item.optInt("kind", 0);
+        return getString(kind == 15 ? R.string.accounts_item_diamond : kind == 8 ? R.string.accounts_item_coin : R.string.accounts_item_manager);
+    }
+
+    /** Asks for an item and its amount, and sends it to the gift box of the game. */
+    private void showAccountGive(org.json.JSONArray items) {
+        JSONObject row = selectedAccount();
+        if (items == null || row == null) { accountError("account_response_invalid"); return; }
+        String mode = row.optString("mode"), profile = row.optString("profile");
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(20), dp(8), dp(20), 0);
+        fields.addView(text(R.string.accounts_give_notice, 16, TEXT_MUTED));
+        android.widget.EditText search = new android.widget.EditText(this);
+        search.setSingleLine(true); search.setHint(R.string.accounts_give_search); search.setContentDescription("idoly.accounts.item-search"); fields.addView(search);
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.AbsListView.CHOICE_MODE_SINGLE); list.setContentDescription("idoly.accounts.item-list");
+        fields.addView(list, new LinearLayout.LayoutParams(-1, dp(240)));
+        android.widget.EditText amount = new android.widget.EditText(this);
+        amount.setSingleLine(true); amount.setHint(R.string.accounts_give_amount); amount.setText("100"); amount.setContentDescription("idoly.accounts.item-amount");
+        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); amount.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
+        fields.addView(amount);
+        java.util.ArrayList<JSONObject> shown = new java.util.ArrayList<>(); java.text.NumberFormat numbers = java.text.NumberFormat.getIntegerInstance();
+        Runnable fill = () -> {
+            String words = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT); shown.clear();
+            java.util.ArrayList<String> names = new java.util.ArrayList<>();
+            for (int index = 0; index < items.length(); index++) {
+                JSONObject item = items.optJSONObject(index); if (item == null) continue;
+                String name = accountItemName(item);
+                if (!name.toLowerCase(java.util.Locale.ROOT).contains(words) && !item.optString("id").contains(words)) continue;
+                shown.add(item); int days = item.optInt("days", 0);
+                names.add(getString(R.string.accounts_give_owned, name, numbers.format(item.optLong("owned", 0)))
+                        + (days > 0 ? "\n" + getString(R.string.accounts_give_days, days) : ""));
+            }
+            list.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, names));
+        };
+        fill.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable value) { fill.run(); }
+        });
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.accounts_give).setView(fields)
+                .setNegativeButton(R.string.accounts_cancel, null).setPositiveButton(R.string.accounts_give_send, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int place = list.getCheckedItemPosition(), wanted = 0;
+            try { wanted = Integer.parseInt(amount.getText().toString()); } catch (NumberFormatException empty) { /* Nothing was typed. */ }
+            if (place < 0 || place >= shown.size() || wanted < 1) { Toast.makeText(this, R.string.accounts_give_choose, Toast.LENGTH_LONG).show(); return; }
+            JSONObject item = shown.get(place); dialog.dismiss();
+            performAccount("accounts_give", accountPayload("mode", mode, "profile", profile, "items", new org.json.JSONArray()
+                    .put(accountPayload("kind", item.optInt("kind"), "id", item.optString("id"), "amount", wanted))));
+        })); dialog.show();
+    }
+
+    private static final String[] ACCOUNT_PARTS = {"stories", "messages", "love", "lives", "tower", "missions", "shops"};
+    private static final int[] ACCOUNT_PART_NAMES = {R.string.accounts_part_stories, R.string.accounts_part_messages, R.string.accounts_part_love,
+            R.string.accounts_part_lives, R.string.accounts_part_tower, R.string.accounts_part_missions, R.string.accounts_part_shops};
+
+    /** Asks which parts of the account start again. The server keeps a restore point of the state before. */
+    private void showAccountRestart(JSONObject row) {
+        if (activeAccountTarget(row.optString("mode"), row.optString("profile"))) { accountError("account_active_restart_required"); return; }
+        LinearLayout fields = new LinearLayout(this); fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(20), dp(8), dp(20), dp(8));
+        fields.addView(text(R.string.accounts_restart_notice, 16, TEXT_MUTED));
+        android.widget.CheckBox[] boxes = new android.widget.CheckBox[ACCOUNT_PARTS.length];
+        for (int index = 0; index < boxes.length; index++) {
+            boxes[index] = new android.widget.CheckBox(this); boxes[index].setText(ACCOUNT_PART_NAMES[index]); boxes[index].setTextSize(16);
+            boxes[index].setMinHeight(dp(48)); boxes[index].setContentDescription("idoly.accounts.part." + ACCOUNT_PARTS[index] + " " + getString(ACCOUNT_PART_NAMES[index]));
+            fields.addView(boxes[index]);
+        }
+        android.widget.ScrollView page = new android.widget.ScrollView(this); page.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.accounts_restart).setView(page)
+                .setNegativeButton(R.string.accounts_cancel, null).setPositiveButton(R.string.accounts_restart_go, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            org.json.JSONArray parts = new org.json.JSONArray();
+            for (int index = 0; index < boxes.length; index++) if (boxes[index].isChecked()) parts.put(ACCOUNT_PARTS[index]);
+            if (parts.length() == 0) { Toast.makeText(this, R.string.accounts_restart_choose, Toast.LENGTH_LONG).show(); return; }
+            dialog.dismiss();
+            performAccount("accounts_restart", accountPayload("mode", row.optString("mode"), "profile", row.optString("profile"),
+                    "expected_revision", row.optString("revision"), "parts", parts));
+        })); dialog.show();
+    }
+
     private void showAccountImportChoices() {
         if (pendingAccountPreview == null || accountDialogOpen) return;
         JSONObject archive = pendingAccountPreview.optJSONObject("archive");
@@ -1744,6 +1917,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         int message = "account_active_restart_required".equals(code) ? R.string.accounts_stop_to_restore
                 : "account_archive_too_large".equals(code) ? R.string.accounts_too_large
                 : "account_archive_empty".equals(code) ? R.string.accounts_empty_archive
+                : "account_items_refused".equals(code) ? R.string.accounts_give_refused
                 : "account_document_permission".equals(code) ? R.string.accounts_provider_permission : 0;
         accountOperation.setText(message == 0 ? getString(R.string.accounts_failed, code) : getString(message));
         updateAccountControls();
@@ -2113,15 +2287,30 @@ public final class MainActivity extends Activity implements ServerService.Observ
         muteAudience.setTextSize(14);
         muteAudience.setChecked(playbackSettings.muteAudience);
         body.addView(muteAudience);
+        liveView = presentationSpinner(body, R.string.playback_live_view, R.array.playback_live_view_options);
+        showLiveView();
         playbackStatus = text(R.string.playback_waiting, 12, TEXT_MUTED);
         playbackStatus.setTextIsSelectable(true);
         playbackStatus.setPadding(0, 0, 0, dp(8));
         body.addView(playbackStatus);
         addHelp(body, R.string.playback_section_title, R.string.playback_wait_notice,
-                R.string.playback_mute_audience_notice);
+                R.string.playback_mute_audience_notice, R.string.playback_live_view_notice);
         waitForOrientation.setOnCheckedChangeListener((button, checked) -> savePlaybackControls());
         muteAudience.setOnCheckedChangeListener((button, checked) -> savePlaybackControls());
+        liveView.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { savePlaybackControls(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
         updatePlaybackStatus();
+    }
+
+    /** The choice that comes closest to what is saved; only another choice changes it. */
+    private void showLiveView() {
+        liveViewShown = 0;
+        for (int i = 1; i < LIVE_VIEWS.length; i++) {
+            if (Math.abs(LIVE_VIEWS[i] - playbackSettings.liveView) < Math.abs(LIVE_VIEWS[liveViewShown] - playbackSettings.liveView)) liveViewShown = i;
+        }
+        liveView.setSelection(liveViewShown);
     }
 
     private void addRenderingExperiment(LinearLayout body) {
@@ -2207,16 +2396,20 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private void savePlaybackControls() {
         if (playbackLoading) return;
         try {
-            PlaybackSettings requested = playbackSettings.changed(waitForOrientation.isChecked(), muteAudience.isChecked());
+            int view = liveView.getSelectedItemPosition();
+            PlaybackSettings requested = playbackSettings.changed(waitForOrientation.isChecked(), muteAudience.isChecked(),
+                    view == liveViewShown || view < 0 ? playbackSettings.liveView : LIVE_VIEWS[view]);
             if (requested == playbackSettings) return;
             PlaybackStorage.save(getFilesDir(), requested);
             playbackSettings = requested;
+            if (view >= 0) liveViewShown = view;
             playbackSaveFailed = playbackInvalid = false;
         } catch (IOException | IllegalStateException error) {
             playbackSaveFailed = true;
             playbackLoading = true;
             waitForOrientation.setChecked(playbackSettings.waitForOrientation);
             muteAudience.setChecked(playbackSettings.muteAudience);
+            showLiveView();
             playbackLoading = false;
             Toast.makeText(this, R.string.playback_save_failed, Toast.LENGTH_LONG).show();
         }
@@ -2571,6 +2764,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         for (UnifiedMP4Export.SaveTarget output : outputs) identity.append('\n').append(output.identity())
                 .append(':').append(UnifiedMP4Export.outputTitle(output)).append(':').append(UnifiedMP4Export.galleryName(output));
         for (UnifiedMP4Export.SaveTarget output : outputs) identity.append(':').append(UnifiedMP4Export.canDeleteCompleted(output));
+        identity.append('\n').append(VideoJoin.state().optString("phase")).append(Math.round(VideoJoin.state().optDouble("share", 0) * 100)).append(VideoJoin.state().optString("error"));
         String rendered = identity.toString();
         if (rendered.equals(mp4CompletedRendered)) return;
         mp4CompletedRendered = rendered; mp4CompletedRows.removeAllViews();
@@ -2599,6 +2793,62 @@ public final class MainActivity extends Activity implements ServerService.Observ
                     }).setNegativeButton(android.R.string.cancel, null).show());
             actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
         }
+        if (outputs.size() > 1 || VideoJoin.busy()) addMp4Join(outputs);
+    }
+
+    private void addMp4Join(ArrayList<UnifiedMP4Export.SaveTarget> outputs) {
+        JSONObject state = VideoJoin.state(); boolean busy = VideoJoin.busy();
+        Button join = button(busy ? R.string.mp4_join_cancel : R.string.mp4_join);
+        join.setOnClickListener(view -> { if (VideoJoin.busy()) VideoJoin.cancel(this); else chooseMp4Join(outputs); });
+        mp4CompletedRows.addView(join, new LinearLayout.LayoutParams(-1, -2));
+        String told = busy ? getString(R.string.mp4_join_progress, Math.round(state.optDouble("share", 0) * 100))
+                : state.optString("phase").equals("done") ? getString(R.string.mp4_join_done) : state.optString("phase").equals("failed") ? mp4JoinProblem(state.optString("error")) : "";
+        if (!told.isEmpty()) mp4CompletedRows.addView(mp4Text(told, 13, TEXT_PRIMARY));
+    }
+
+    private String mp4JoinProblem(String code) {
+        switch (code) {
+            case "mp4_join_size_differs": return getString(R.string.mp4_join_size_differs);
+            case "mp4_join_sound_differs": return getString(R.string.mp4_join_sound_differs);
+            case "mp4_join_no_space": return getString(R.string.mp4_join_no_space);
+            case "mp4_join_unsupported": return getString(R.string.mp4_join_unsupported);
+            default: return getString(R.string.mp4_join_failed, mp4SafeCode(code));
+        }
+    }
+
+    /** The videos play in the order in which they are ticked. */
+    private void chooseMp4Join(ArrayList<UnifiedMP4Export.SaveTarget> outputs) {
+        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setPadding(dp(16), dp(8), dp(16), 0);
+        list.addView(mp4Text(getString(R.string.mp4_join_hint), 13, TEXT_MUTED));
+        ArrayList<UnifiedMP4Export.SaveTarget> chosen = new ArrayList<>(); ArrayList<CheckBox> boxes = new ArrayList<>();
+        ScrollView scroll = new ScrollView(this); scroll.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.mp4_join).setView(scroll)
+                .setPositiveButton(R.string.mp4_join_start, null).setNegativeButton(android.R.string.cancel, null).create();
+        Runnable number = () -> {
+            for (int i = 0; i < boxes.size(); i++) {
+                UnifiedMP4Export.SaveTarget output = outputs.get(i); int at = chosen.indexOf(output); String song = UnifiedMP4Export.outputTitle(output);
+                boxes.get(i).setText((at < 0 ? "" : (at + 1) + ". ") + (song.isEmpty() ? getString(R.string.mp4_completed_video, i + 1) : song)
+                        + " · " + formatBytes(new File(output.root, output.outputId + ".mp4").length()));
+            }
+            Button start = dialog.getButton(AlertDialog.BUTTON_POSITIVE); if (start != null) start.setEnabled(chosen.size() > 1);
+        };
+        for (UnifiedMP4Export.SaveTarget output : outputs) {
+            CheckBox box = new CheckBox(this); box.setMinHeight(dp(48)); boxes.add(box); list.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            box.setOnCheckedChangeListener((control, on) -> { chosen.remove(output); if (on) chosen.add(output); number.run(); });
+        }
+        dialog.show(); number.run();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            view.setEnabled(false);
+            VideoJoin.look(this, chosen, answer -> {
+                if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                if (!answer.optBoolean("ok")) { view.setEnabled(true); Toast.makeText(this, mp4JoinProblem(answer.optString("error")), Toast.LENGTH_LONG).show(); return; }
+                Runnable begin = () -> { dialog.dismiss(); VideoJoin.start(this, new ArrayList<>(chosen)); mp4CompletedRendered = ""; refreshMp4Completed(); };
+                if (answer.optBoolean("same")) { begin.run(); return; }
+                new AlertDialog.Builder(this).setTitle(R.string.mp4_join).setMessage(R.string.mp4_join_mixed)
+                        .setPositiveButton(R.string.mp4_join_start, (inner, which) -> begin.run())
+                        .setNegativeButton(android.R.string.cancel, (inner, which) -> view.setEnabled(true)).setOnCancelListener(inner -> view.setEnabled(true)).show();
+            });
+        });
     }
 
     private static String mp4SafeCode(String value) {
@@ -3014,6 +3264,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         try {
             JSONObject observed = new JSONObject(detailsJson);
             if (observed.has("startup_checks") || observed.has("durable_history")) renderServerChecks(observed);
+            renderRemote(running ? observed.optJSONObject("remote") : null);
             if (running) activeAccount = accountPayload("running", true, "mode", observed.optBoolean("media_mode", false) ? "media" : "normal", "profile", observed.optString("profile"));
             else activeAccount = accountPayload("running", false);
             renderAccountOverview();

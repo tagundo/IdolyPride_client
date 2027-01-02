@@ -69,6 +69,7 @@
 #include "photo_pictures.hpp"
 #include "octo_refresh.hpp"
 #include "actor_swing_step.hpp"
+#include "live_view.hpp"
 #include "same_idol_pick.hpp"
 #ifndef IDOLY_DARWIN_BRIDGE
 #include "wardrobe_lifecycle.hpp"
@@ -127,6 +128,7 @@ bool accept_playback_configuration(int schema,int64_t revision,bool wait) {
 // Read by poll_audience() below: the viewer wants no crowd in the MV on screen.
 std::atomic<bool> audience_unwanted{false};
 bool playback_mute_audience() { return audience_unwanted.load(std::memory_order_acquire); }
+std::atomic<int> live_view_percent{idoly_live_view::plain}; // Comes with the same answer.
 bool playback_wait_for_orientation() {
     pthread_mutex_lock(&playback_mutex);
     const bool wait=playback_settings.wait();
@@ -863,8 +865,13 @@ void poll_photo_pictures() {
 void poll_audience() {
     char reply[65],response[4161];*reply=0;*response=0;
     if (!exchange_http("GET","/client/mv-audience",nullptr,reply,sizeof reply,response,sizeof response,sizeof reply-1)) return;
-    if (!std::strcmp(reply,"{\"muted\":true}")) audience_unwanted.store(true,std::memory_order_release);
-    else if (!std::strcmp(reply,"{\"muted\":false}")) audience_unwanted.store(false,std::memory_order_release);
+    constexpr char on[]="{\"muted\":true",off[]="{\"muted\":false";
+    const bool muted=!std::strncmp(reply,on,sizeof on-1);
+    if (!muted && std::strncmp(reply,off,sizeof off-1)) return;
+    const int view=idoly_live_view::parse(reply+(muted?sizeof on:sizeof off)-1);
+    if (!view) return;
+    audience_unwanted.store(muted,std::memory_order_release);
+    live_view_percent.store(view,std::memory_order_release);
 }
 
 // BEGIN_OCTO_REFRESH
@@ -2062,6 +2069,76 @@ bool mp4_animation_routes_ready(){
 }
 // END_MP4_ANIMATION_PHASE_HOST
 
+// BEGIN_LIVE_VIEW
+// How much of the stage a 3D live shows, see live_view.hpp. From prepare_live_view()
+// on, fov_*_original and focal_*_original speak of the lens that was asked for, and
+// these reach the real one.
+bool mp4_type_is(void *object,const char *qualified);
+float (*lens_fov_get)(void *, Method *), (*lens_focal_get)(void *, Method *);
+void (*lens_fov_set)(void *, float, Method *), (*lens_focal_set)(void *, float, Method *);
+struct LiveViewHost {
+    static float fov(void *camera) { return lens_fov_get(camera, nullptr); }
+    static void set_fov(void *camera, float value) { lens_fov_set(camera, value, nullptr); }
+    static float focal(void *camera) { return lens_focal_get(camera, nullptr); }
+    static void set_focal(void *camera, float value) { lens_focal_set(camera, value, nullptr); }
+    static bool physical(void *camera) { return physical_get(camera, nullptr); }
+    // The edges that were measured before now belong to another lens.
+    static void rescaled(void *camera, float ratio) {
+        const auto resize = [ratio](Frustum &edges) {
+            edges = {edges.left * ratio, edges.right * ratio, edges.bottom * ratio, edges.top * ratio};
+        };
+        if (photo.base_known && photo.camera.get() == camera) resize(photo.original_frustum);
+        if (mp4_projection.required_known && mp4_geometry_camera.get() == camera) resize(mp4_projection.required);
+    }
+};
+idoly_live_view::Lenses<Weak, LiveViewHost> live_lenses;
+idoly_live_view::Choice live_view;
+Weak live_timeline;
+float live_view_by = 1;
+bool lens_of_camera_work = false; // While Cinemachine hands its picture to the camera.
+float live_fov_get(void *camera, Method *method) { return game_call() ? live_lenses.fov(camera) : lens_fov_get(camera, method); }
+void live_fov_set(void *camera, float value, Method *method) {
+    if (game_call()) live_lenses.set_fov(camera, value, lens_of_camera_work, live_view_by); else lens_fov_set(camera, value, method);
+}
+float live_focal_get(void *camera, Method *method) { return game_call() ? live_lenses.focal(camera) : lens_focal_get(camera, method); }
+void live_focal_set(void *camera, float value, Method *method) {
+    if (game_call()) live_lenses.set_focal(camera, value, lens_of_camera_work, live_view_by); else lens_focal_set(camera, value, method);
+}
+void prepare_live_view() {
+    const bool known = idoly_live_view::present(idoly_live_view::live_play, image_base)
+        && idoly_live_view::present(idoly_live_view::outline, image_base)
+        && fov_get_original && fov_set_original && focal_get_original && focal_set_original && physical_get;
+    if (known) {
+        lens_fov_get = fov_get_original; lens_fov_set = fov_set_original;
+        lens_focal_get = focal_get_original; lens_focal_set = focal_set_original;
+        fov_get_original = live_fov_get; fov_set_original = live_fov_set;
+        focal_get_original = live_focal_get; focal_set_original = live_focal_set;
+    }
+    mp4_bootstrap_note("live_view", known ? "ready" : "other_code", !known);
+}
+// A live and an MV start their director themselves, photography and 360 LIVE ask the timeline to.
+// Both are destroyed with the live.
+void live_director_played(void *director, uintptr_t back) {
+    if (lens_fov_set && game_call() && idoly_live_view::called_from(idoly_live_view::live_play, image_base, back)) live_timeline.set(director);
+}
+void live_timeline_played(void *timeline) {
+    if (lens_fov_set && game_call() && mp4_type_is(timeline, "Solis.Common.Live.SolisLiveTimelineController")) live_timeline.set(timeline);
+}
+// Every frame, before the camera work.
+void live_view_frame() {
+    if (!lens_fov_set) return;
+    const float by = live_view.frame(live_timeline.get(true) != nullptr, idoly_mp4_runtime::export_owns_scene(),
+        live_view_percent.load(std::memory_order_acquire));
+    if (by != live_view_by) idoly_mp4_runtime::diagnostic_event("viewer", "live_view", static_cast<uint64_t>(std::lround(by * idoly_live_view::plain)), 0, false, false);
+    live_view_by = by;
+    live_lenses.settle(by);
+}
+// The width of an outline follows the angle of the picture, or it would change with the choice.
+float live_outline_fov(void *camera, float value, uintptr_t back) {
+    return lens_fov_set && game_call() && idoly_live_view::called_from(idoly_live_view::outline, image_base, back)
+        ? live_lenses.seen(camera, value) : value;
+}
+// END_LIVE_VIEW
 // BEGIN_ACTOR_SWING_PACE
 idoly_actor_swing::Pace sway_pace;
 idoly_actor_swing::Wind sway_wind;
@@ -2204,7 +2281,10 @@ bool mp4_fresh_permit_brain(void*);
 void mp4_brain_update_hook(void* brain,Method* method){
  Mp4SourceCallbackFrame source_callback(Mp4SourceCallbackKind::brain);
     if(!mp4_camera_permit_brain(brain))return;
-    mp4_brain_update_original(brain,method);
+    {
+        ScopedValue<bool> camera_work(lens_of_camera_work,true);
+        mp4_brain_update_original(brain,method);
+    }
     if(ready.load(std::memory_order_acquire)&&game_call()&&mp4_api_installed)
         (void)idoly_mp4_runtime::game.original_camera_updated(brain);
 }
@@ -42410,10 +42490,12 @@ VoidMethod mp4_timeline_play_original=nullptr,mp4_reset_actor_model_original=nul
 void mp4_timeline_play_hook(void*self,Method*method){
  const uintptr_t caller=reinterpret_cast<uintptr_t>(__builtin_return_address(0));
  ScopedValue<void*> scheduler(mp4_fresh_reset_scheduler_timeline,mp4_fresh_photo_scheduler(self,caller)?self:nullptr);
+ live_timeline_played(self);
  mp4_timeline_play_original(self,method);
 }
 void mp4_director_play_hook(void*self,Method*method){
  const uintptr_t caller=reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+ live_director_played(self,caller);
  if(mp4_fresh_defer_master_play(self,method,caller))return;
  mp4_director_play_original(self,method);
 }
@@ -55127,12 +55209,15 @@ bool remember_original_lens(void *camera) {
     photo.original_frustum = updated;
     return true;
 }
-float fov_get_hook(void *camera, Method *method) {
+float fov_told(void *camera, Method *method) {
     if (ready.load(std::memory_order_acquire) && game_call() && !internal_camera
             && mp4_output_projection_owned(camera)) return mp4_projection.base_fov;
     if (ready.load(std::memory_order_acquire) && game_call() && photo.expanded
             && photo.camera.get(true) == camera && !internal_camera) return photo.original.vertical_fov;
     return fov_get_original(camera, method);
+}
+float fov_get_hook(void *camera, Method *method) {
+    return live_outline_fov(camera, fov_told(camera, method), reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
 }
 void fov_set_hook(void *camera, float value, Method *method) {
     if (ready.load(std::memory_order_acquire) && game_call() && !internal_camera
@@ -55330,6 +55415,7 @@ void quality_init_hook(void *self, Method *method) {
 void quality_update_hook(void *self, Method *method) {
     if (!ready.load(std::memory_order_acquire) || !game_call(true)) { quality_update_original(self, method); return; }
     list_refresh.frame(monotonic_seconds(),idoly_mp4_runtime::busy_stage());
+    live_view_frame();
     bool has = false; Config config = configuration(&has);
     if (!has) {
         quality_update_original(self, method);
@@ -56225,6 +56311,7 @@ void *install(void *) {
     mp4_bootstrap_note("guest_tiles",guests_ready?"installed":"not_installed");
     prepare_list_refresh();
     prepare_sway_step();
+    prepare_live_view();
 #endif
     mp4_export_observer_install_complete.store(offline_complete,std::memory_order_release);
     mp4_bootstrap_note("primary_presentation","published");

@@ -1901,6 +1901,26 @@ def test_song_is_found_by_scrolling_the_observed_list(monkeypatch):
     assert run.report["photography_song_labels_seen"] == ["Song A", "Song B", "Song C"]
 
 
+def test_a_swipe_that_a_dialog_took_does_not_count_as_the_end_of_the_list(monkeypatch):
+    pages = [["Song A", "Song B", "Song C"], ["Song C", "Song D", "Bittersweet Echo"]]
+    state = {"page": 0, "dialog": False}
+    run = route_run(lambda: song_list(pages[state["page"]]), monkeypatch)
+    swipes, look = [], run.route_snapshot
+
+    def swipe(_snap, _cells, direction):
+        swipes.append(direction)
+        state.update({"page": 1} if len(swipes) > 1 else {"dialog": True})
+
+    def snapshot():
+        if state.pop("dialog", False):
+            return None  # The dialog is answered instead.
+        return look()
+
+    run.unity_list_swipe, run.route_snapshot = swipe, snapshot
+    run.select_song()
+    assert swipes == [1, 1] and run.taps == [("qa_mv_song", "Bittersweet Echo")]
+
+
 def test_missing_song_reverses_once_at_the_list_end_then_fails(monkeypatch):
     run = route_run(lambda: song_list(["Song A", "Song B"]), monkeypatch)
     swipes = []
@@ -2082,6 +2102,13 @@ def test_orientation_wait_is_unchecked_through_the_graphics_tab_before_start(tmp
     touches.clear()
     run.disable_orientation_wait()
     assert touches == ["idoly.nav.graphics"] and state["checked"] == "false"
+    # The wide-view case: one of the app's own choices, before the MV is opened.
+    chosen = []
+    run.device.spinner, run.args.live_view = lambda name, value: chosen.append((name, value)), 150
+    run.disable_orientation_wait()
+    assert chosen == [("playback_live_view", "150%")] and [row["phase"] for row in run.journal[-2:]] == ["live_view_chosen", "orientation_wait_disabled"]
+    options = ET.parse(ROOT / "android-server/app/src/main/res/values/strings.xml").getroot().find("string-array[@name='playback_live_view_options']")
+    assert {"50%", "70%", "150%", "200%"} <= {item.text for item in options} and qa.labels("playback_live_view")
 
 
 def test_android_control_pages_the_scroll_view_not_a_spinner(tmp_path):

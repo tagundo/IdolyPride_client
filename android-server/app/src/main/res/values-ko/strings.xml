@@ -87,6 +87,8 @@
     <string name="playback_wait_notice">켜면 MV를 시작하거나 나갈 때 화면이 돌아갈 때까지 기다립니다. 기본값은 켜짐이며, 다음 MV 진입·종료부터 적용됩니다.</string>
     <string name="playback_mute_audience">MV를 볼 때 관객 소리 끄기</string>
     <string name="playback_mute_audience_notice">관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 MV 내보내기의 설정을 따릅니다.</string>
+    <string name="playback_live_view">3D 라이브·MV에서 보이는 범위</string>
+    <string name="playback_live_view_notice">100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.</string>
     <string name="playback_waiting">재생 설정 · 서버와 게임 응답 대기</string>
     <string name="playback_saved_waiting">재생 설정 저장됨 · 클라이언트 수신 확인 대기</string>
     <string name="playback_client_waiting">재생 설정 지원 클라이언트 응답 대기 · 지원 클라이언트 업데이트가 필요합니다.</string>
@@ -131,6 +133,25 @@
         <item>60 fps</item>
         <item>90 fps</item>
         <item>120 fps</item>
+    </string-array>
+    <string-array name="playback_live_view_options">
+        <item>30%</item>
+        <item>40%</item>
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>100% (기본)</item>
+        <item>110%</item>
+        <item>120%</item>
+        <item>130%</item>
+        <item>140%</item>
+        <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
+        <item>250%</item>
+        <item>300%</item>
     </string-array>
     <string-array name="presentation_render_scale_options">
         <item>0.25배</item>
@@ -254,6 +275,32 @@
     <string name="accounts_export">선택한 계정 ZIP 백업</string>
     <string name="accounts_import">계정 ZIP 가져오기</string>
     <string name="accounts_restore_notice">계정을 교체하기 전 자동 복원 지점을 만듭니다. 복원할 계정과 같은 계정의 복원 지점을 선택하세요.</string>
+    <string name="accounts_give">아이템 보내기</string>
+    <string name="accounts_give_notice">고른 아이템을 이 계정의 게임 선물함으로 보냅니다. 게임을 끄지 않아도 됩니다.</string>
+    <string name="accounts_give_search">아이템 찾기</string>
+    <string name="accounts_give_amount">개수</string>
+    <string name="accounts_give_send">선물함으로 보내기</string>
+    <string name="accounts_give_sent">선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다.</string>
+    <string name="accounts_give_refused">이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다.</string>
+    <string name="accounts_give_choose">보낼 아이템을 고르고 개수를 적어 주세요.</string>
+    <string name="accounts_give_owned">%1$s · 보유 %2$s</string>
+    <string name="accounts_give_days">받은 뒤 %1$d일 동안 쓸 수 있습니다.</string>
+    <string name="accounts_item_diamond">무료 다이아</string>
+    <string name="accounts_item_coin">코인</string>
+    <string name="accounts_item_manager">매니저 EXP</string>
+    <string name="accounts_normal_only">일반 모드 계정에서만 쓸 수 있습니다.</string>
+    <string name="accounts_restart">일부만 초기화</string>
+    <string name="accounts_restart_go">고른 부분 초기화</string>
+    <string name="accounts_restart_notice">고른 부분만 새 계정의 상태로 돌아갑니다. 카드와 아이템은 그대로입니다. 실행하기 전의 상태를 복원 지점으로 남깁니다.</string>
+    <string name="accounts_restart_choose">초기화할 부분을 고르세요.</string>
+    <string name="accounts_restart_done">고른 부분을 초기화했습니다. 이전 상태는 복원 지점에 있습니다.</string>
+    <string name="accounts_part_stories">스토리 읽음 표시</string>
+    <string name="accounts_part_messages">메시지·전화</string>
+    <string name="accounts_part_love">모시코이 진행</string>
+    <string name="accounts_part_lives">라이브 클리어와 점수</string>
+    <string name="accounts_part_tower">VENUS 타워 진행</string>
+    <string name="accounts_part_missions">미션 진행</string>
+    <string name="accounts_part_shops">상점 구매 횟수</string>
     <string name="accounts_restore_next">다음 복원 지점 목록 · 마지막에서 처음으로</string>
     <string name="accounts_restore">선택한 복원 지점으로 복원</string>
     <string name="accounts_restore_empty">보관된 복원 지점 없음</string>
@@ -281,7 +328,7 @@
     <string name="accounts_archive_summary">백업 %1$d바이트\n라이브 처리 기록 %2$d개 · 설정 처리 기록 %3$d개\n리소스 파일은 포함되지 않습니다.</string>
     <string name="accounts_replace_confirm">%1$s 계정 ‘%2$s’의 저장을 교체합니다. 현재 저장은 자동 복원 지점에 보관합니다. 다른 계정은 변경하지 않습니다.</string>
     <string name="accounts_restore_choose_target">복원 지점과 같은 계정을 위 목록에서 먼저 선택해 주세요.</string>
-    <string name="accounts_stop_to_restore">현재 실행 중인 계정입니다. 게임을 완전히 종료하고 서버를 중지한 뒤 복원해 주세요.</string>
+    <string name="accounts_stop_to_restore">현재 실행 중인 계정입니다. 게임을 완전히 종료하고 서버를 중지한 뒤 다시 시도해 주세요.</string>
     <string name="accounts_failed">계정 작업을 완료하지 못했습니다. 기존 저장을 확인하고 다시 시도해 주세요. (%1$s)</string>
     <string name="accounts_transfer">%1$s · %2$s</string>
     <string name="accounts_transfer_total">%1$s · %2$s / %3$s</string>
@@ -435,4 +482,40 @@
     <string name="resource_storage_public_short">리소스: 다운로드 폴더</string>
     <string name="resource_storage_private_short">리소스: 앱 전용 저장소</string>
     <string name="library_settings_short">언어 변경 후 같은 언어의 APK로 교체하고 재시작하세요.</string>
+    <string name="comfort_title">편의</string>
+    <string name="text_size">글자 크기</string>
+    <string name="text_size_notice">서버 메뉴와 의상 모드 편집기의 글자 크기입니다. 기기의 글자 크기 설정에 곱해집니다. 게임 화면은 바뀌지 않습니다.</string>
+    <string name="auto_stop">쓰지 않을 때 서버 자동 종료</string>
+    <string name="auto_stop_notice">게임과 서버 메뉴가 화면에 없고 게임의 요청도 없는 채로 이 시간이 지나면 서버를 멈춰 배터리를 아낍니다. MP4를 만들거나 리소스를 받는 동안에는 멈추지 않습니다. 게임으로 돌아가면 서버가 다시 시작되며, 몇 초 동안 통신 오류가 나오면 다시 시도를 누르면 됩니다.</string>
+    <string-array name="text_size_options">
+        <item>작게 (85%)</item>
+        <item>보통</item>
+        <item>조금 크게 (115%)</item>
+        <item>크게 (130%)</item>
+        <item>아주 크게 (150%)</item>
+    </string-array>
+    <string-array name="auto_stop_options">
+        <item>끄기</item>
+        <item>5분 뒤</item>
+        <item>10분 뒤</item>
+        <item>15분 뒤</item>
+        <item>30분 뒤</item>
+        <item>1시간 뒤</item>
+        <item>2시간 뒤</item>
+        <item>6시간 뒤</item>
+        <item>12시간 뒤</item>
+    </string-array>
+    <string name="remote_title">다른 기기(NAS)의 서버 쓰기</string>
+    <string name="remote_here">이 기기의 서버를 씁니다.</string>
+    <string name="remote_later">%1$s · 다음에 서버를 시작할 때 연결합니다.</string>
+    <string name="remote_notice">다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.</string>
+    <string name="remote_address">서버 주소 (예: 192.168.0.10:8090)</string>
+    <string name="remote_password">서버 비밀번호</string>
+    <string name="remote_save">저장</string>
+    <string name="remote_invalid">주소를 확인해 주세요. 예: 192.168.0.10:8090</string>
+    <string name="remote_restart">서버를 중지하고 다시 시작하면 적용됩니다.</string>
+    <string name="remote_connected">연결되었습니다.</string>
+    <string name="remote_refused">비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.</string>
+    <string name="remote_unreachable">서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.</string>
+    <string name="remote_checking">연결하고 있습니다.</string>
 </resources>

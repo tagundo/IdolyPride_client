@@ -69,4 +69,17 @@
     <string name="mp4_folder_choose">保存先フォルダーを選ぶ</string>
     <string name="mp4_folder_reset">ギャラリーに戻す</string>
     <string name="mp4_folder_failed">選んだフォルダーに保存できませんでした。カードや空き容量を確認して、フォルダーを選び直してください。動画はアプリに残っています。</string>
+    <string name="mp4_join">動画をつなげる</string>
+    <string name="mp4_join_start">つなげる</string>
+    <string name="mp4_join_progress">つなげています… %1$d%%</string>
+    <string name="mp4_join_cancel">中止</string>
+    <string name="mp4_join_hint">選んだ順に1本の動画になります。画質はそのままで、元の動画も残ります。</string>
+    <string name="mp4_join_done">つなげた動画が一覧に追加されました。</string>
+    <string name="mp4_join_title">%1$s ほか%2$d曲</string>
+    <string name="mp4_join_size_differs">画面サイズやコーデックが違う動画はつなげられません。同じ設定で書き出した動画を選んでください。</string>
+    <string name="mp4_join_sound_differs">音声の形式が違う動画はつなげられません。</string>
+    <string name="mp4_join_no_space">空き容量が足りません。選んだ動画をすべて合わせた分の空きが必要です。</string>
+    <string name="mp4_join_unsupported">この動画はつなげられません。アプリが書き出した元の動画を選んでください。</string>
+    <string name="mp4_join_failed">つなげられませんでした（%1$s）。元の動画はそのままです。</string>
+    <string name="mp4_join_mixed">エンコード設定が少し違う動画が混ざっています。つなげられますが、再生アプリによっては設定が変わる所から画面が乱れることがあります。</string>
 </resources>

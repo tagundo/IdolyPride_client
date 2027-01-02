@@ -8,6 +8,10 @@
   const ACTIVE_JOBS = new Set(["preparing", "running", "export_ready", "cancelling"]);
   const LANGUAGES = {ko: "한국어", ja: "日本語", en: "English"};
   const INTERFACE_LANGUAGES = ["system", "ko", "ja", "en"];
+  const TEXT_SIZES = [85, 100, 115, 130, 150];
+  const REMOTE_STATES = {connected: "다른 기기의 서버에 연결되었습니다.", refused: "비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.",
+    unreachable: "서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.", checking: "다른 기기의 서버에 연결하고 있습니다."};
+  const ACCOUNT_PARTS = ["stories", "messages", "love", "lives", "tower", "missions", "shops"];
   const SCALE_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
   const BUFFER_PRESETS = [720, 1080, 1440, 1920, 2560, 3840, 4096];
   const UI_TRANSLATIONS = {
@@ -66,6 +70,9 @@
     "MV 재생": "MV playback",
     "화면 회전 후 재생 시작": "Wait for rotation before playback",
     "MV를 볼 때 관객 소리 끄기": "Mute the audience while watching an MV",
+    "3D 라이브·MV에서 보이는 범위": "What a 3D live or MV shows",
+    "100% · 기본": "100% · default",
+    "100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.": "A larger number shows more of the stage, a smaller one brings it closer. The camera moves as before. It applies at once to lives, MVs, live photography and 360 LIVE. An MP4 keeps the value it was started with. MVs that are videos do not change.",
     "관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.": "Mutes only the cheers and claps, not the song, also in the MV that is playing. An MP4 follows the export setting above.",
     "기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.": "Enabled by default. Waits until the screen turns to landscape.",
     "재생 설정 저장": "Save playback settings",
@@ -287,6 +294,9 @@
     "MV 재생": "MV再生",
     "화면 회전 후 재생 시작": "画面の回転後に再生開始",
     "MV를 볼 때 관객 소리 끄기": "MVを見るときに観客の音を消す",
+    "3D 라이브·MV에서 보이는 범위": "3Dライブ・MVで見える範囲",
+    "100% · 기본": "100% · 標準",
+    "100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.": "100%より大きいとステージが広く、小さいと近くに見えます。カメラの動きはそのままです。ライブ・MV・ライブ撮影・360 LIVEにすぐ反映され、MP4は書き出しを始めたときの値で最後まで作ります。動画のMVには適用されません。",
     "관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.": "観客の歓声と拍手だけを消し、曲はそのままです。再生中のMVにもすぐ反映されます。MP4は上の書き出し設定に従います。",
     "기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.": "初期設定はオンです。画面が横向きになるまで待機します。",
     "재생 설정 저장": "再生設定を保存",
@@ -551,7 +561,8 @@
   const identity = value => object(value) && value.schema === 1 && integer(value.revision);
   const validOptions = value => object(value) && typeof value.media_mode === "boolean" && typeof value.download_missing_resources === "boolean" && (value.experimental_main_live === undefined || typeof value.experimental_main_live === "boolean") && choice(value.language, ["ko", "ja", "en"]) && (value.interface_language === undefined || choice(value.interface_language, INTERFACE_LANGUAGES));
   const validPresentation = value => exact(value, ["schema", "revision", "custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"]) && identity(value) && typeof value.custom_graphics === "boolean" && typeof value.expand_photography === "boolean" && choice(value.quality, [0, 10, 20, 30, 40, 100]) && choice(value.target_fps, [0, 30, 60, 90, 120]) && typeof value.render_scale === "number" && Number.isFinite(value.render_scale) && value.render_scale >= 0.25 && value.render_scale <= 2 && integer(value.max_buffer_pixel) && value.max_buffer_pixel >= 256 && value.max_buffer_pixel <= 4096 && value.max_buffer_pixel % 2 === 0 && choice(value.anti_aliasing, [-1, 0, 1, 2]) && choice(value.shadow_resolution, [0, 512, 1024, 2048, 4096]);
-  const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation", "mute_audience"]) && identity(value) && typeof value.wait_for_orientation === "boolean" && typeof value.mute_audience === "boolean";
+  const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation", "mute_audience", "live_view"]) && identity(value) && typeof value.wait_for_orientation === "boolean" && typeof value.mute_audience === "boolean"
+    && Number.isInteger(value.live_view) && value.live_view >= 10 && value.live_view <= 1000;
   const validMedia = value => exact(value, ["schema", "revision", "hide_video_mv", "mv_sort", "outfit_sort"]) && identity(value) && typeof value.hide_video_mv === "boolean" && choice(value.mv_sort, ["recent", "old", "title", "id"]) && choice(value.outfit_sort, ["original", "recent", "old", "title", "id"]);
   const EVENT_WINDOW_LIMIT = 366 * 86400000;
   const validEvents = (value, media = false) => exact(value, ["schema", "revision", "love_events"]) && identity(value)
@@ -600,6 +611,12 @@
   }
 
   Object.assign(UI_TRANSLATIONS.en, {"일시 정지":"Pause","계속하기":"Resume","MP4 일시 정지":"MP4 paused","MP4 일시 정지 중…":"Pausing MP4…","앱으로 돌아오면 이어서 처리합니다.":"Processing resumes when you return to the app.","게임 화면이 준비되면 계속할 수 있습니다.":"Resume when the game surface is ready.","계속하기를 누르면 이어서 처리합니다.":"Choose Resume to continue."});
+  Object.assign(UI_TRANSLATIONS.en, {"다른 기기(NAS)의 서버 쓰기": "Use the server of another device (NAS)", "이 기기의 서버를 씁니다.": "The server of this device is used.", "서버 주소": "Server address", "서버 비밀번호": "Server password", "저장했습니다. 다음에 서버를 시작할 때 연결합니다.": "Saved. It connects when the server starts the next time.", "다른 기기의 서버에 연결되었습니다.": "Connected to the server of the other device.", "비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.": "The password is wrong, or this server cannot be used with this app.", "서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.": "The server cannot be reached. Please check the address and that the server of that device is on.", "다른 기기의 서버에 연결하고 있습니다.": "Connecting to the server of the other device.", "주소를 확인해 주세요. 예: 192.168.0.10:8090": "Please check the address. For example 192.168.0.10:8090", "다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.": "The game plays on a server of the same version that runs on another device. Accounts, mods and loaded resources are there, and its own page changes the settings. MP4 export is not available meanwhile. Save an empty address to return to the server of this device."});
+  Object.assign(UI_TRANSLATIONS.ja, {"다른 기기(NAS)의 서버 쓰기": "別の機器（NAS）のサーバーを使う", "이 기기의 서버를 씁니다.": "この端末のサーバーを使います。", "서버 주소": "サーバーのアドレス", "서버 비밀번호": "サーバーのパスワード", "저장했습니다. 다음에 서버를 시작할 때 연결합니다.": "保存しました。次にサーバーを起動するときに接続します。", "다른 기기의 서버에 연결되었습니다.": "別の機器のサーバーに接続しました。", "비밀번호가 맞지 않거나 이 앱과 함께 쓸 수 없는 서버입니다.": "パスワードが違うか、このアプリでは使えないサーバーです。", "서버에 닿지 않습니다. 주소와 그 기기의 서버가 켜져 있는지 확인해 주세요.": "サーバーに接続できません。アドレスと、その機器のサーバーが起動しているかを確認してください。", "다른 기기의 서버에 연결하고 있습니다.": "別の機器のサーバーに接続しています。", "주소를 확인해 주세요. 예: 192.168.0.10:8090": "アドレスを確認してください。例: 192.168.0.10:8090", "다른 기기에서 켜 둔 같은 버전의 서버로 게임을 합니다. 계정과 모드, 받은 리소스는 그 기기에 있고 설정도 그 기기의 관리 화면에서 바꿉니다. 쓰는 동안 MP4 내보내기는 할 수 없습니다. 주소를 비우고 저장하면 이 기기의 서버로 돌아옵니다.": "別の機器で動いている同じバージョンのサーバーでゲームをします。アカウントとMOD、受信したリソースはその機器にあり、設定もその機器の管理画面で変えます。使っている間はMP4の書き出しはできません。アドレスを空にして保存すると、この端末のサーバーに戻ります。"});
+  Object.assign(UI_TRANSLATIONS.en, {"글자 크기": "Size of the letters", "작게 (85%)": "Small (85%)", "보통 (100%)": "Normal (100%)", "조금 크게 (115%)": "A little larger (115%)", "크게 (130%)": "Large (130%)", "아주 크게 (150%)": "Very large (150%)", "글자 크기는 이 화면과 의상 모드 편집기에 적용됩니다. 게임 화면은 바뀌지 않습니다.": "The letter size applies to this screen and the outfit editor. The game does not change.", "글자 크기를 저장하지 못했습니다.": "The letter size could not be saved."});
+  Object.assign(UI_TRANSLATIONS.ja, {"글자 크기": "文字の大きさ", "작게 (85%)": "小さめ (85%)", "보통 (100%)": "標準 (100%)", "조금 크게 (115%)": "少し大きめ (115%)", "크게 (130%)": "大きめ (130%)", "아주 크게 (150%)": "特大 (150%)", "글자 크기는 이 화면과 의상 모드 편집기에 적용됩니다. 게임 화면은 바뀌지 않습니다.": "文字の大きさはこの画面と衣装MODエディターに適用されます。ゲーム画面は変わりません。", "글자 크기를 저장하지 못했습니다.": "文字の大きさを保存できませんでした。"});
+  Object.assign(UI_TRANSLATIONS.en, {"고른 아이템을 게임의 선물함으로 보냅니다.": "The chosen item goes to the gift box of the game.", "고른 부분만 새 계정의 상태로 돌아갑니다.": "Only the chosen parts go back to what a new account has.", "아이템 보내기는 게임을 끄지 않아도 됩니다. 일부만 초기화하면 카드와 아이템은 그대로 두고, 실행하기 전의 상태를 복구점으로 남깁니다.": "Items can be sent while the game is open. Restarting parts leaves cards and items as they are and keeps the state before it as a restore point.", "아이템 보내기·일부만 초기화": "Send items · restart parts", "일반 모드 계정에서만 쓸 수 있습니다.": "Only for accounts of the normal mode.", "아이템 목록 불러오기": "Load items", "아이템 찾기": "Find an item", "보낼 아이템": "Item to send", "목록을 먼저 불러오세요": "Load the list first", "맞는 아이템 없음": "No item fits", "개수": "Amount", "선물함으로 보내기": "Send to the gift box", "스토리 읽음 표시": "Read marks of stories", "메시지·전화": "Messages and calls", "모시코이 진행": "Moshikoi progress", "라이브 클리어와 점수": "Clears and scores of lives", "VENUS 타워 진행": "VENUS Tower progress", "미션 진행": "Mission progress", "상점 구매 횟수": "Purchase counts of the shops", "고른 부분 초기화": "Restart these parts", "무료 다이아": "Free diamonds", "코인": "Coins", "매니저 EXP": "Manager EXP", "보유 ": "owned ", "받은 뒤 유효한 날: ": "days after claiming: ", "개수는 1부터 99,999,999까지 넣을 수 있습니다.": "The amount can be 1 to 99,999,999.", "아이템 목록을 읽지 못했습니다.": "The items could not be read.", "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다.": "This account cannot hold that many, or the item cannot be sent.", "보낼 아이템을 고르세요.": "Choose the item to send.", "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다.": "Sent to the gift box. It appears when you return to the home screen of the game."});
+  Object.assign(UI_TRANSLATIONS.ja, {"고른 아이템을 게임의 선물함으로 보냅니다.": "選んだアイテムをゲームのプレゼントボックスに送ります。", "고른 부분만 새 계정의 상태로 돌아갑니다.": "選んだ部分だけが新しいアカウントの状態に戻ります。", "아이템 보내기는 게임을 끄지 않아도 됩니다. 일부만 초기화하면 카드와 아이템은 그대로 두고, 실행하기 전의 상태를 복구점으로 남깁니다.": "アイテムはゲームを終了しなくても送れます。一部だけを初期化してもカードとアイテムはそのままで、実行前の状態を復元ポイントとして残します。", "아이템 보내기·일부만 초기화": "アイテムを送る・一部だけ初期化", "일반 모드 계정에서만 쓸 수 있습니다.": "通常モードのアカウントでだけ使えます。", "아이템 목록 불러오기": "アイテム一覧を読み込む", "아이템 찾기": "アイテムを探す", "보낼 아이템": "送るアイテム", "목록을 먼저 불러오세요": "先に一覧を読み込んでください", "맞는 아이템 없음": "該当するアイテムがありません", "개수": "個数", "선물함으로 보내기": "プレゼントボックスに送る", "스토리 읽음 표시": "ストーリーの既読", "메시지·전화": "メッセージ・電話", "모시코이 진행": "もし恋の進行", "라이브 클리어와 점수": "ライブのクリアとスコア", "VENUS 타워 진행": "VENUSタワーの進行", "미션 진행": "ミッションの進行", "상점 구매 횟수": "ショップの購入回数", "고른 부분 초기화": "選んだ部分を初期化", "무료 다이아": "無償ダイヤ", "코인": "コイン", "매니저 EXP": "マネージャーEXP", "보유 ": "所持 ", "받은 뒤 유효한 날: ": "受け取り後の有効日数: ", "개수는 1부터 99,999,999까지 넣을 수 있습니다.": "個数は1から99,999,999まで入れられます。", "아이템 목록을 읽지 못했습니다.": "アイテム一覧を読めませんでした。", "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다.": "このアカウントが持てる数を超えるか、送れないアイテムです。", "보낼 아이템을 고르세요.": "送るアイテムを選んでください。", "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다.": "プレゼントボックスに送りました。ゲームのホーム画面に戻ると表示されます。"});
   Object.assign(UI_TRANSLATIONS.ja, {"일시 정지":"一時停止","계속하기":"再開","MP4 일시 정지":"MP4を一時停止中","MP4 일시 정지 중…":"MP4を一時停止しています…","앱으로 돌아오면 이어서 처리합니다.":"アプリに戻ると処理を再開します。","게임 화면이 준비되면 계속할 수 있습니다.":"ゲーム画面の準備ができたら再開できます。","계속하기를 누르면 이어서 처리합니다.":"再開を押すと処理を続けます。"});
 
   Object.assign(UI_TRANSLATIONS.en, {
@@ -667,6 +684,22 @@
   Object.assign(UI_TRANSLATIONS.en, {
     "완성된 영상을 파일 앱에 자동 저장":"Save finished videos in the Files app",
     "저장 폴더 고르기":"Choose a folder",
+    "영상 이어 붙이기":"Join videos",
+    "잇기":"Join",
+    "선택":"Choose",
+    "이어 붙이기 그만두기":"Stop joining",
+    "영상 삭제":"Delete video",
+    "앱에 보관한 영상을 지웁니다. 파일 앱이나 사진 앱에 저장한 영상은 남습니다.":"Deletes the video that the app keeps. Copies in Files or Photos stay.",
+    "영상을 지우지 못했습니다. 저장 창을 닫고 다시 시도해 주세요.":"Could not delete the video. Close the save window and try again.",
+    "영상을 두 개 이상 순서대로 선택하세요. 화질은 그대로이고 원본도 남습니다.":"Choose two or more videos in the order in which they should play. The quality stays the same, and so do the originals.",
+    "이어 붙이는 중… {0}%":"Joining… {0}%",
+    "이어 붙인 영상이 목록에 생겼습니다.":"The joined video is in the list.",
+    "인코더 설정이 조금 다른 영상이 섞여 있습니다. 일부 재생 앱에서는 설정이 바뀌는 영상부터 화면이 깨질 수 있습니다. 그래도 이으려면 한 번 더 누르세요.":"Some of these were encoded with slightly other settings, and some players may show a broken picture from where they change. Press again to join them anyway.",
+    "화면 크기나 코덱이 다른 영상은 이을 수 없습니다. 같은 설정으로 내보낸 영상을 골라 주세요.":"Videos of another size or codec cannot be joined. Choose videos that were exported with the same settings.",
+    "소리의 형식이 다른 영상은 이을 수 없습니다.":"Videos with another kind of sound cannot be joined.",
+    "저장 공간이 모자랍니다. 고른 영상을 모두 합친 만큼 비어 있어야 합니다.":"Not enough free space. The joined video is as large as all of them together.",
+    "이 영상은 이을 수 없습니다. 앱이 내보낸 원본을 골라 주세요.":"This video cannot be joined. Choose the originals that the app exported.",
+    "이어 붙이지 못했습니다. 원본은 그대로 있습니다.":"Could not join them. The originals are unchanged.",
     "고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.":"Could not save in the chosen folder. Check the free space and the drive, then choose the folder again. The app still has the video.",
     "사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.":"Could not save in Photos. Check the free space and the permission to add photos. The app still has the video.",
     "기본 폴더로 되돌리기":"Back to the default folder",
@@ -686,6 +719,22 @@
   Object.assign(UI_TRANSLATIONS.ja, {
     "완성된 영상을 파일 앱에 자동 저장":"完成した動画を「ファイル」アプリに自動保存",
     "저장 폴더 고르기":"保存先フォルダーを選ぶ",
+    "영상 이어 붙이기":"動画をつなげる",
+    "잇기":"つなげる",
+    "선택":"選ぶ",
+    "이어 붙이기 그만두기":"つなげるのをやめる",
+    "영상 삭제":"動画を削除",
+    "앱에 보관한 영상을 지웁니다. 파일 앱이나 사진 앱에 저장한 영상은 남습니다.":"アプリ内の動画を削除します。「ファイル」や「写真」に保存した動画は残ります。",
+    "영상을 지우지 못했습니다. 저장 창을 닫고 다시 시도해 주세요.":"動画を削除できませんでした。保存画面を閉じてもう一度お試しください。",
+    "영상을 두 개 이상 순서대로 선택하세요. 화질은 그대로이고 원본도 남습니다.":"つなげる順に2本以上選んでください。画質はそのままで、元の動画も残ります。",
+    "이어 붙이는 중… {0}%":"つなげています… {0}%",
+    "이어 붙인 영상이 목록에 생겼습니다.":"つなげた動画が一覧に追加されました。",
+    "인코더 설정이 조금 다른 영상이 섞여 있습니다. 일부 재생 앱에서는 설정이 바뀌는 영상부터 화면이 깨질 수 있습니다. 그래도 이으려면 한 번 더 누르세요.":"エンコード設定が少し違う動画が混ざっています。再生アプリによっては設定が変わる所から画面が乱れることがあります。それでもつなげる場合は、もう一度押してください。",
+    "화면 크기나 코덱이 다른 영상은 이을 수 없습니다. 같은 설정으로 내보낸 영상을 골라 주세요.":"画面サイズやコーデックが違う動画はつなげられません。同じ設定で書き出した動画を選んでください。",
+    "소리의 형식이 다른 영상은 이을 수 없습니다.":"音声の形式が違う動画はつなげられません。",
+    "저장 공간이 모자랍니다. 고른 영상을 모두 합친 만큼 비어 있어야 합니다.":"空き容量が足りません。選んだ動画をすべて合わせた分の空きが必要です。",
+    "이 영상은 이을 수 없습니다. 앱이 내보낸 원본을 골라 주세요.":"この動画はつなげられません。アプリが書き出した元の動画を選んでください。",
+    "이어 붙이지 못했습니다. 원본은 그대로 있습니다.":"つなげられませんでした。元の動画はそのままです。",
     "고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.":"選んだフォルダーに保存できませんでした。空き容量と外部ストレージを確認して、フォルダーを選び直してください。動画はアプリに残っています。",
     "사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.":"「写真」アプリに保存できませんでした。空き容量と写真の追加の許可を確認してください。動画はアプリに残っています。",
     "기본 폴더로 되돌리기":"標準のフォルダーに戻す",
@@ -719,6 +768,10 @@
     const mp4ID = value => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
     if (["mp4_queue_status","mp4_queue_run","mp4_queue_pause","mp4_queue_resume"].includes(action)) return exact(payload, []);
     if (action === "mp4_completed_status") return exact(payload,[]) || (exact(payload,["offset"]) && integer(payload.offset) && payload.offset <= 65536 && payload.offset % 32 === 0);
+    if (action === "mp4_completed_delete") return exact(payload,["export_id"]) && mp4ID(payload.export_id);
+    if (["mp4_join_status","mp4_join_cancel"].includes(action)) return exact(payload,[]);
+    if (action === "mp4_join") return exact(payload,["export_ids","mixed"]) && typeof payload.mixed === "boolean" && Array.isArray(payload.export_ids)
+      && payload.export_ids.length >= 2 && payload.export_ids.length <= 100 && payload.export_ids.every(mp4ID) && new Set(payload.export_ids).size === payload.export_ids.length;
     if (["mp4_queue_cancel","mp4_queue_retry"].includes(action)) return exact(payload,["job_id"]) && mp4ID(payload.job_id);
     if (action === "mp4_queue_remove") return mp4ID(payload.job_id) && (exact(payload,["job_id"]) || (exact(payload,["job_id","delete_output"]) && payload.delete_output === true));
     if (action === "mp4_queue_move") return exact(payload,["job_id","position"]) && mp4ID(payload.job_id) && integer(payload.position) && payload.position < MP4_QUEUE_CAPACITY;
@@ -764,6 +817,13 @@
     if (action === "accounts_import") return exact(payload, ["token", "mode", "profile", "replace", "expected_revision"])
       && typeof payload.token === "string" && /^[0-9a-f]{32}$/.test(payload.token) && mode(payload.mode) && profile(payload.profile)
       && typeof payload.replace === "boolean" && (payload.replace ? revision(payload.expected_revision) : payload.expected_revision === null);
+    if (action === "accounts_items") return exact(payload, ["mode", "profile"]) && payload.mode === "normal" && profile(payload.profile);
+    if (action === "accounts_give") return exact(payload, ["mode", "profile", "items"]) && payload.mode === "normal" && profile(payload.profile)
+      && Array.isArray(payload.items) && payload.items.length > 0 && payload.items.length <= 20 && payload.items.every(row => exact(row, ["kind", "id", "amount"])
+        && choice(row.kind, [1, 8, 14, 15]) && typeof row.id === "string" && row.id.length <= 120 && integer(row.amount) && row.amount > 0 && row.amount <= 99999999);
+    if (action === "accounts_restart") return exact(payload, ["mode", "profile", "expected_revision", "parts"]) && payload.mode === "normal"
+      && profile(payload.profile) && revision(payload.expected_revision) && Array.isArray(payload.parts) && payload.parts.length > 0
+      && payload.parts.every((part, at) => choice(part, ACCOUNT_PARTS) && payload.parts.indexOf(part) === at);
     if (action === "accounts_restore") return exact(payload, ["restore_id", "mode", "profile", "expected_revision"])
       && typeof payload.restore_id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(payload.restore_id)
       && mode(payload.mode) && profile(payload.profile) && revision(payload.expected_revision);
@@ -771,6 +831,8 @@
     if (action === "launch_settings_barrier") return exact(payload, ["nonce", "ready"])
       && typeof payload.nonce === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.nonce)
       && typeof payload.ready === "boolean";
+    if (action === "save_remote") return exact(payload, ["address", "key"]) && typeof payload.address === "string" && payload.address.length <= 270 && typeof payload.key === "string" && payload.key.length <= 128;
+    if (action === "text_size") return exact(payload, ["percent"]) && choice(payload.percent, TEXT_SIZES);
     if (action === "save_interface_language") return exact(payload, ["interface_language"])
       && choice(payload.interface_language, INTERFACE_LANGUAGES);
     if (action === "diagnostics_copy") return exact(payload, ["text"]) && typeof payload.text === "string"
@@ -998,7 +1060,7 @@
     const forms = {
       options: {fields: ["media_mode", "download_missing_resources", "experimental_main_live", "language"], valid: validOptions},
       presentation: {fields: ["custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"], valid: validPresentation},
-      playback: {fields: ["wait_for_orientation", "mute_audience"], valid: validPlayback},
+      playback: {fields: ["wait_for_orientation", "mute_audience", "live_view"], valid: validPlayback},
       media: {fields: ["hide_video_mv", "mv_sort", "outfit_sort"], valid: validMedia},
       events: {fields: [], valid: value => validEvents(value, eventMode === "media"), available: false, draft: null, intents: new Map(), intentVersions: new Map(), intentSequence: 0, rebaseAttempts: 0, rebaseNeeded: false}
     };
@@ -1009,6 +1071,7 @@
     let mp4CompletedLoading = false, mp4CompletedSaving = false, mp4CompletedFeedback = "", mp4CompletedRowsKey = "";
     let mp4OptionBase = {...MP4_OPTION_DEFAULTS}, mp4OptionsLoaded = false, mp4OptionsLoading = false, mp4OptionsVersion = 0, mp4OptionsError = "";
     let mp4Files = null, mp4FilesRead = false, mp4FilesPending = false, mp4PlaceProblem = "";
+    let mp4Join = {phase:"idle",share:0}, mp4JoinIDs = null, mp4JoinMixed = false, mp4JoinTold = "", mp4JoinAsking = false, mp4JoinTimer = null;
     const mp4EditedOptions = new Set(), mp4SavingOptions = new Set();
     const mp4OptionFields = {"mp4-fps":"fps","mp4-codec":"video_codec","mp4-bitrate-mode":"bitrate_mode","mp4-bitrate":"video_bitrate","mp4-resolution-mode":"resolution_mode","mp4-width":"width","mp4-height":"height","mp4-no-audience":"exclude_audience"};
     let visible = document.visibilityState !== "hidden";
@@ -1023,7 +1086,7 @@
     let accountSnapshot = null, accountPreview = null, accountPending = false, accountProgress = null, accountRequested = false, historyPending = false, liveEnginePending = false;
     let officialJob = null, officialPending = false, officialFeedbackSource = "", officialWarnings = [];
     const officialBusy = () => Boolean(officialJob && officialJob.busy === true);
-    let accountFeedbackSource = "", accountFeedbackDetail = "";
+    let accountFeedbackSource = "", accountFeedbackDetail = "", accountItems = null;  // {owner, rows}: what can be sent to one account.
     let resourcePending = false;
     let importProgress = null;
     let latestImportRequestID = 0;
@@ -1085,7 +1148,7 @@
       }).finally(() => {mp4SavingOptions.delete(version);if (!disposed) renderMP4();});
     }
     async function loadMP4Options() {
-      mp4KeepFiles();
+      mp4KeepFiles();if (!mp4FilesRead) followMP4Join();
       if (mp4OptionsLoaded || mp4OptionsLoading || disposed || !visible) return;
       mp4OptionsLoading = true;
       try {
@@ -1214,7 +1277,8 @@
       text("mp4-completed-feedback",t(mp4CompletedFeedback || (!mp4CompletedLoaded ? "보관된 영상을 불러오는 중…" : !mp4Completed.records.length ? "보관된 영상이 없습니다." : "")),false);
       el("mp4-completed-previous").disabled = mp4CompletedLoading || mp4CompletedSaving || mp4Completed.offset === 0;
       el("mp4-completed-next").disabled = mp4CompletedLoading || mp4CompletedSaving || !mp4Completed.has_more;
-      const key = JSON.stringify([mp4Completed.records,interfaceChoice,mp4CompletedSaving]);
+      renderMP4Join();
+      const key = JSON.stringify([mp4Completed.records,interfaceChoice,mp4CompletedSaving,mp4JoinIDs]);
       if (key === mp4CompletedRowsKey) return;
       mp4CompletedRowsKey = key;
       const rows = mp4Completed.records.map(row => {
@@ -1224,9 +1288,61 @@
         save.type = "button";save.className = "secondary";save.textContent = t("영상 저장");save.disabled = mp4CompletedSaving;
         const line = (tag,name,value) => {if (!value) return null;const node = document.createElement(tag);node.className = name;node.textContent = value;return node;};
         const title = line("h3","mp4-job-title",mp4Song(row)), copy = line("p","hint",row.file_copy ? t("파일 앱에 저장됨")+" · "+plain(row.file_copy,300) : "");
-        const id = row.export_id;save.addEventListener("click",() => saveMP4Completed(id));item.replaceChildren(...[title,label,copy,save].filter(Boolean));return item;
+        const id = row.export_id;save.addEventListener("click",() => saveMP4Completed(id));
+        let more = null;const extra = (name,act) => {const node = document.createElement("button");node.type = "button";node.className = name;node.disabled = mp4CompletedSaving;node.addEventListener("click",() => act(node));return node;};
+        if (mp4JoinIDs) { // The videos play in the order in which they are chosen.
+          const at = mp4JoinIDs.indexOf(id), choose = extra(at < 0 ? "secondary" : "",() => {mp4JoinIDs = at < 0 ? [...mp4JoinIDs,id] : mp4JoinIDs.filter(other => other !== id);mp4JoinMixed = false;mp4JoinTold = "";renderMP4Completed();});
+          choose.textContent = at < 0 ? t("선택") : t("선택")+" "+(at+1);setAttribute(choose,"aria-pressed",at >= 0);more = choose;
+        } else if (!row.job_id) { // One of the list goes with its job.
+          let confirmUntil = 0;const remove = extra("secondary danger",node => {
+            if (Date.now() < confirmUntil) return deleteMP4Completed(id);
+            confirmUntil = Date.now()+5000;node.textContent = t("삭제 확인");mp4CompletedFeedback = "앱에 보관한 영상을 지웁니다. 파일 앱이나 사진 앱에 저장한 영상은 남습니다.";text("mp4-completed-feedback",t(mp4CompletedFeedback),false);
+          });remove.textContent = t("영상 삭제");more = remove;
+        }
+        item.replaceChildren(...[title,label,copy,save,more].filter(Boolean));return item;
       });
       el("mp4-completed-rows").replaceChildren(...rows);
+    }
+    const MP4_JOIN_PROBLEMS = {mp4_join_size_differs:"화면 크기나 코덱이 다른 영상은 이을 수 없습니다. 같은 설정으로 내보낸 영상을 골라 주세요.",mp4_join_sound_differs:"소리의 형식이 다른 영상은 이을 수 없습니다.",
+      mp4_join_no_space:"저장 공간이 모자랍니다. 고른 영상을 모두 합친 만큼 비어 있어야 합니다.",mp4_join_unsupported:"이 영상은 이을 수 없습니다. 앱이 내보낸 원본을 골라 주세요."};
+    const mp4JoinProblem = code => MP4_JOIN_PROBLEMS[code] || "이어 붙이지 못했습니다. 원본은 그대로 있습니다.";
+    function renderMP4Join() {
+      const running = mp4Join.phase === "joining";
+      el("mp4-join").hidden = !running && !mp4JoinIDs && mp4Completed.total < 2;el("mp4-join").textContent = t(running || mp4JoinIDs ? "이어 붙이기 그만두기" : "영상 이어 붙이기");
+      el("mp4-join-start").hidden = running || !mp4JoinIDs;el("mp4-join-start").disabled = mp4JoinAsking || !mp4JoinIDs || mp4JoinIDs.length < 2;
+      el("mp4-join-told").textContent = running ? t("이어 붙이는 중… {0}%").replace("{0}",String(Math.round((mp4Join.share || 0)*100)))
+        : mp4JoinTold ? t(mp4JoinTold) : mp4JoinIDs ? t("영상을 두 개 이상 순서대로 선택하세요. 화질은 그대로이고 원본도 남습니다.") : "";
+    }
+    function takeMP4Join(result) {
+      if (!object(result) || !choice(result.phase,["idle","joining","done","failed","cancelled"])) throw new Error("mp4_join_failed");
+      const before = mp4Join.phase;mp4Join = {phase:result.phase,share:Number.isFinite(result.share) ? result.share : 0};
+      if (result.phase === "joining") { timers.clearTimeout(mp4JoinTimer);mp4JoinTimer = timers.setTimeout(followMP4Join,700); }
+      else if (before === "joining") { mp4JoinTold = result.phase === "done" ? "이어 붙인 영상이 목록에 생겼습니다." : result.phase === "failed" ? mp4JoinProblem(result.error) : "";loadMP4Completed(0); }
+    }
+    async function followMP4Join() {
+      if (!visible || disposed) return;
+      try { takeMP4Join(await bridge.request("mp4_join_status",{})); } catch (_) { /* The next look at the page asks again. */ }
+      if (!disposed) renderMP4Join();
+    }
+    async function joinMP4() {
+      const payload = {export_ids:[...mp4JoinIDs || []],mixed:mp4JoinMixed};if (mp4JoinAsking || !validRequest("mp4_join",payload)) return;
+      mp4JoinAsking = true;mp4JoinTold = "";renderMP4Join();
+      try {
+        const result = await bridge.request("mp4_join",payload);if (disposed) return;
+        if (object(result) && result.mixed === true) { mp4JoinMixed = true;mp4JoinTold = "인코더 설정이 조금 다른 영상이 섞여 있습니다. 일부 재생 앱에서는 설정이 바뀌는 영상부터 화면이 깨질 수 있습니다. 그래도 이으려면 한 번 더 누르세요."; }
+        else { mp4Join.phase = "joining";mp4JoinIDs = null;mp4JoinMixed = false;takeMP4Join(result); }
+      } catch (error) { mp4JoinTold = mp4JoinProblem(error && error.code); }
+      finally { mp4JoinAsking = false;if (!disposed) renderMP4Completed(); }
+    }
+    async function toggleMP4Join() {
+      if (mp4Join.phase === "joining") { try { await bridge.request("mp4_join_cancel",{}); } catch (_) { /* It goes on and says so. */ } return followMP4Join(); }
+      mp4JoinIDs = mp4JoinIDs ? null : [];mp4JoinMixed = false;mp4JoinTold = "";renderMP4Completed();
+    }
+    async function deleteMP4Completed(id) {
+      const payload = {export_id:id};if (!visible || disposed || mp4CompletedSaving || !validRequest("mp4_completed_delete",payload)) return;
+      mp4CompletedSaving = true;let gone = false;renderMP4Completed();
+      try { await bridge.request("mp4_completed_delete",payload);gone = true;mp4CompletedFeedback = ""; } catch (_) { mp4CompletedFeedback = "영상을 지우지 못했습니다. 저장 창을 닫고 다시 시도해 주세요."; }
+      finally { mp4CompletedSaving = false;if (!disposed) { renderMP4Completed();if (gone) loadMP4Completed(); } }
     }
     async function loadMP4Completed(offset = mp4Completed.offset) {
       if (!visible || disposed || mp4CompletedLoading || mp4CompletedSaving || selectedCategory !== "graphics" || !el("panel-mp4").open) return;
@@ -1585,7 +1701,7 @@
       const value = name === "options" ? {interface_language: interfaceChoice} : {...form.value};
       for (const key of form.fields) {
         const input = el(key);
-        value[key] = input.type === "checkbox" ? input.checked : typeof form.value[key] === "number" ? (input.value.trim() === "" ? NaN : Number(input.value)) : input.value;
+        value[key] = input.type === "checkbox" ? input.checked : typeof form.value[key] === "number" ? (input.value.trim() === "" ? (input.tagName === "SELECT" ? form.value[key] : NaN) : Number(input.value)) : input.value;
       }
       if (!form.valid(value)) throw new Error("설정 값의 범위를 확인해 주세요.");
       return value;
@@ -1769,6 +1885,13 @@
       el("accounts-preview").disabled = accountPending || launchFlushing || fileBusy;
       el("accounts-import").disabled = !accountPreview || accountPending || launchFlushing || fileBusy;
       el("accounts-restore").disabled = !current || !point || current.mode !== point.mode || current.profile !== point.profile || accountPending || officialPending || officialBusy() || launchFlushing;
+      const helped = Boolean(current) && current.mode === "normal" && !accountPending && !officialPending && !officialBusy() && !launchFlushing;
+      if (accountItems && (!current || accountItems.owner !== current.profile)) { accountItems = null; renderAccountItems(); }
+      el("accounts-helper-notice").hidden = !current || current.mode === "normal";
+      for (const name of ["items","item-search","item","item-amount"]) el("accounts-"+name).disabled = !helped;
+      el("accounts-give").disabled = !helped || !accountItems || !el("accounts-item").value;
+      for (const box of accountParts()) box.disabled = !helped;
+      el("accounts-restart").disabled = !helped || !accountParts().some(box => box.checked);
       el("accounts-previous").disabled = !accountSnapshot || !accountSnapshot.offset || accountPending;
       el("accounts-next").disabled = !accountSnapshot || !Number.isInteger(accountSnapshot.next_offset) || accountPending;
       el("accounts-restore-previous").disabled = !accountSnapshot || !accountSnapshot.restore_offset || accountPending;
@@ -1779,6 +1902,13 @@
         progress.max = accountProgress.total_bytes;
         progress.value = Math.min(accountProgress.copied_bytes, accountProgress.total_bytes);
       } else progress.removeAttribute("value");
+    }
+    const accountParts = () => ACCOUNT_PARTS.map(part => el("accounts-part-" + part));
+    const itemName = row => row.name ? plain(row.name,80) : t({15:"무료 다이아",8:"코인",14:"매니저 EXP"}[row.kind] || "아이템");
+    function renderAccountItems() {
+      const words = el("accounts-item-search").value.trim().toLocaleLowerCase(), rows = accountItems ? accountItems.rows : [];
+      optionsFor("accounts-item", rows.filter(row => itemName(row).toLocaleLowerCase().includes(words) || row.id.includes(words)).slice(0,300).map(row => ({value:row.kind+":"+row.id,
+        label:itemName(row) + " · " + t("보유 ") + row.owned.toLocaleString(language) + (row.days ? " · " + t("받은 뒤 유효한 날: ") + row.days : "")})), accountItems ? "맞는 아이템 없음" : "목록을 먼저 불러오세요");
     }
     function renderAccounts(value) {
       if (!object(value) || !Array.isArray(value.accounts) || !Array.isArray(value.restore_points)
@@ -1840,6 +1970,15 @@
           payload = {token:accountPreview.token,mode:accountPreview.archive.mode,
             profile:replace ? current.profile : el("accounts-new-profile").value.trim(),replace,
             expected_revision:replace ? current.revision : null};
+        } else if (["items","give","restart"].includes(action)) {
+          if (!current || current.mode !== "normal") return;
+          payload = {mode:current.mode,profile:current.profile};
+          if (action === "restart") { payload.expected_revision = current.revision; payload.parts = ACCOUNT_PARTS.filter((_part,at) => accountParts()[at].checked); }
+          if (action === "give") {
+            const value = el("accounts-item").value, at = value.indexOf(":"), amount = Number(el("accounts-item-amount").value);
+            if (!Number.isInteger(amount) || amount < 1 || amount > 99999999) { message("개수는 1부터 99,999,999까지 넣을 수 있습니다.",true); return; }
+            payload.items = [{kind:Number(value.slice(0,at)),id:value.slice(at+1),amount}];
+          }
         } else if (action === "restore") {
           if (!current || !point || current.mode !== point.mode || current.profile !== point.profile) return;
           payload = {restore_id:point.id,mode:current.mode,profile:current.profile,expected_revision:current.revision};
@@ -1859,6 +1998,13 @@
         if (action === "status" && object(result.status) && result.status.stale !== true) {
           officialWarnings = officialWarnings.filter(code => code !== "account_status_refresh_required");renderOfficial();
         }
+        if (action === "items") {
+          if (!Array.isArray(result.items)) throw new Error("아이템 목록을 읽지 못했습니다.");
+          accountItems = {owner:payload.profile,rows:result.items.filter(row => object(row) && choice(row.kind,[1,8,14,15]) && typeof row.id === "string"
+            && typeof row.name === "string" && Number.isSafeInteger(row.owned))};
+          renderAccountItems();
+        }
+        if (action === "restart") for (const box of accountParts()) box.checked = false;
         if (action === "preview") {
           if (typeof result.token !== "string" || !object(result.archive)) throw new Error("계정 ZIP 검사 결과를 확인하지 못했습니다.");
           accountPreview = {token:result.token,archive:result.archive};
@@ -1874,7 +2020,7 @@
           accountFeedback("계정 ZIP을 검사했습니다. 가져올 이름과 대상을 확인해 주세요.");
         } else {
           accountFeedback( action === "status" ? "계정 목록을 불러왔습니다." : action === "select"
-            ? "다음 서버 시작에 선택한 계정을 적용합니다." : action === "export" ? "계정 ZIP을 준비했습니다. 파일 앱에서 저장해 주세요."
+            ? "다음 서버 시작에 선택한 계정을 적용합니다." : action === "items" ? "보낼 아이템을 고르세요." : action === "give" ? "선물함으로 보냈습니다. 게임의 홈 화면으로 돌아가면 나타납니다." : action === "export" ? "계정 ZIP을 준비했습니다. 파일 앱에서 저장해 주세요."
               : "계정 작업을 마쳤습니다.");
           if (action === "import") { accountPreview = null; el("accounts-preview-detail").hidden = true; }
         }
@@ -1998,6 +2144,20 @@
         if (!disposed) renderLiveEngine(result);
       }
     }
+    let remoteSaved = "";
+    function renderRemote(value) {
+      const saved = typeof value.remote_address === "string" ? value.remote_address : "", remote = object(value.runtime) && object(value.runtime.remote) ? value.runtime.remote : null;
+      if (el("remote-address").value === remoteSaved) el("remote-address").value = saved; // What is being typed stays.
+      remoteSaved = saved;
+      text("remote-state", remote ? plain(remote.address, 270) + " · " + t(REMOTE_STATES[remote.state] || REMOTE_STATES.checking) : t(saved ? "저장했습니다. 다음에 서버를 시작할 때 연결합니다." : "이 기기의 서버를 씁니다."));
+    }
+    async function saveRemote() {
+      const address = el("remote-address").value.trim(), key = el("remote-key").value;
+      el("remote-save").disabled = true;
+      try { const result = await bridge.request("save_remote", {address, key}); el("remote-key").value = ""; if (visible && !disposed) renderStatus(result); }
+      catch (error) { if (visible && !disposed) message(error.message, true); }
+      finally { if (!disposed) el("remote-save").disabled = false; }
+    }
     async function clearDiagnostics() {
       if (!visible || disposed || historyPending) return;
       historyPending = true; el("diagnostics-clear").disabled = true; mutationVersion++;
@@ -2067,7 +2227,8 @@
       }
       const titles = {idle: "대기", starting: "준비 중", ready: "실행 중", failed: "시작 실패", closed: "종료됨"};
       text("server-state", titles[value.state] || "확인 중");
-      text("server-summary", value.state === "ready" && value.running ? "로컬 서버가 게임 연결을 기다리고 있습니다." : value.last_error ? plain(object(value.last_error) ? value.last_error.message || value.last_error.code : value.last_error, 300) : value.state === "starting" ? "서버와 데이터를 준비하고 있습니다." : "로컬 서버가 실행 중이 아닙니다.");
+      renderRemote(value);
+      text("server-summary", value.state === "ready" && value.running ? (object(runtime.remote) ? REMOTE_STATES[runtime.remote.state] || REMOTE_STATES.checking : "로컬 서버가 게임 연결을 기다리고 있습니다.") : value.last_error ? plain(object(value.last_error) ? value.last_error.message || value.last_error.code : value.last_error, 300) : value.state === "starting" ? "서버와 데이터를 준비하고 있습니다." : "로컬 서버가 실행 중이 아닙니다.");
       el("restart-notice").hidden = value.restart_required !== true;
       updateForm("options", value.options);
       updateForm("presentation", object(runtime.presentation) ? runtime.presentation.settings : null);
@@ -2429,6 +2590,7 @@
     el("mp4-photos").addEventListener("change",() => mp4KeepFiles({photos:el("mp4-photos").checked}));
     el("mp4-folder").addEventListener("click",() => mp4KeepFiles({folder:"choose"}));
     el("mp4-folder-reset").addEventListener("click",() => mp4KeepFiles({folder:"default"}));
+    el("mp4-join").addEventListener("click",toggleMP4Join);el("mp4-join-start").addEventListener("click",joinMP4);
     el("mp4-completed-next").addEventListener("click",() => loadMP4Completed(mp4Completed.offset+32));
     el("panel-mp4").addEventListener("toggle",() => { if (selectedCategory === "graphics" && el("panel-mp4").open) { mp4FilesRead = false;loadMP4Options(); } mp4("status");mp4Queue("status");loadMP4Completed(); });
     updateCopyButton();
@@ -2436,8 +2598,19 @@
     el("diagnostics-clear").addEventListener("click", clearDiagnostics);
     el("live-engine-check").addEventListener("click", checkLiveEngine);
     el("mods-open").addEventListener("click", () => bridge.request("mods_open").catch(() => message("편집기를 열지 못했습니다. 다시 시도해 주세요.", true)));
+    let textSize = choice(scope.idolyTextSize, TEXT_SIZES) ? scope.idolyTextSize : 100;
+    const showTextSize = () => { el("text-size").value = String(textSize); if (document.documentElement && document.documentElement.style && document.documentElement.style.setProperty) document.documentElement.style.setProperty("--text-size", String(textSize / 100)); };
+    showTextSize();
+    el("text-size").addEventListener("change", () => {
+      const before = textSize, percent = Number(el("text-size").value); if (!choice(percent, TEXT_SIZES)) { showTextSize(); return; }
+      textSize = percent; showTextSize();
+      bridge.request("text_size", {percent}).catch(error => { textSize = before; showTextSize(); message(error.message, true); });
+    });
+    el("remote-save").addEventListener("click", saveRemote);
     el("accounts-refresh").addEventListener("click", () => account("status"));
-    for (const action of ["create","clone","select","export","preview","import","restore"]) el("accounts-"+action).addEventListener("click", () => account(action));
+    for (const action of ["create","clone","select","export","preview","import","restore","items","give","restart"]) el("accounts-"+action).addEventListener("click", () => account(action));
+    el("accounts-item-search").addEventListener("input", () => { renderAccountItems(); renderAccountControls(); });
+    for (const box of accountParts()) box.addEventListener("change", renderAccountControls);
     el("accounts-current").addEventListener("change", () => {renderAccountControls();renderOfficial();});
     for (const action of ["inspect","fetch","cancel","apply"]) el("official-"+action).addEventListener("click", () => official(action));
     el("official-replace").addEventListener("change",renderOfficial);

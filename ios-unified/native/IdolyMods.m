@@ -44,7 +44,7 @@ static NSString *const root = @"http://127.0.0.1:8080/client/mods/";
 }
 - (void)dealloc { [self forgetFile]; }
 - (void)open {
-    NSURL *url = [NSURL URLWithString:[root stringByAppendingFormat:@"app/?lang=%@", _language]];
+    NSURL *url = [NSURL URLWithString:[root stringByAppendingFormat:@"app/?lang=%@&size=%ld", _language, (long)IDTextSize()]];
     [_web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10]];
 }
 - (void)close { [self.navigationController dismissViewControllerAnimated:YES completion:nil]; }
@@ -80,6 +80,18 @@ static NSString *const root = @"http://127.0.0.1:8080/client/mods/";
 - (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { (void)picker; (void)urls; [self forgetFile]; }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker { (void)picker; [self forgetFile]; }
 @end
+
+static NSString *const textSizeKey = @"IdolyTextSize.v1";
+static BOOL textSizeValid(id value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID() && [@[@85, @100, @115, @130, @150] containsObject:value];
+}
+NSInteger IDTextSize(void) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:textSizeKey]; return textSizeValid(value) ? [value integerValue] : 100;
+}
+BOOL IDTextSizeSave(id value) {
+    if (!textSizeValid(value)) return NO;
+    [NSUserDefaults.standardUserDefaults setObject:value forKey:textSizeKey]; return YES;
+}
 
 void IDModsPresent(UIViewController *from, NSString *language, NSString *closeTitle, NSString *title) {
     if (from.presentedViewController) return;

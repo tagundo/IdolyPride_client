@@ -170,6 +170,9 @@ idoly_mp4_replay::UniTask16 task_awaiter(idoly_mp4_replay::UniTask16*t,Method*){
 void task_result(idoly_mp4_replay::UniTask16*t,Method*){assert(t->source==&end_task_source&&end_status==1);++end_consumes;}
 Mp4FreshResult mp4_fresh_fail(Mp4FreshResult result,const char*error){last_error=error;return result;}
 void mp4_director_play_hook(void*,Method*);
+// Who is playing is noticed before anything is held back; client-presentation/native/tests/test_live_view.py covers the rest.
+void live_timeline_played(void*self){assert(self);}
+void live_director_played(void*self,uintptr_t back){assert(self&&back);}
 void play_original(void*self,Method*given){assert(self==&master||self==&child||self==&foreign);++original_plays;if(throw_play)throw std::runtime_error("original Play");if(self==&master&&held)assert(master.mode==1&&child.mode==3);(void)given;}
 void timeline_original(void*self,Method*given){
  assert(self==&timeline);++original_timeline_plays;player.playing=true;

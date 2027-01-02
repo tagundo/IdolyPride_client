@@ -823,6 +823,43 @@ class AccountManager:
             with guests.installed_tables() if guests is not None else nullcontext():
                 prepare_media_profile(state, schema, profile, self.root/"master-json")
 
+    def _names(self, table):
+        """The names of a table in the language of the game."""
+        from . import codec
+        from .language_settings import LanguageSettingsState, select_language_tag
+        from .mod_service import pack_names
+        archive = self.root/"original-master"
+        language = LanguageSettingsState(self.root/"client-language.json").settings()["language"]
+        return pack_names(self._schema(), select_language_tag(archive/"master-tag.json", language), archive/"assets"/"master", table,
+                          self._directory("create-work")/(uuid.uuid4().hex + ".plain"), codec._cipher_backend)
+
+    def _helper(self, mode, profile):
+        from .account_helper import Helper
+        _need(mode == "normal", "account_helper_normal_only")  # A viewing account has everything, and no gift box.
+        state, _bundle, _revision_now = self._account(mode, profile)
+        return Helper(self._schema(), state, profile, self.root/"master-json")
+
+    def _restart(self, mode, profile, expected, parts):
+        """Put parts of an ordinary account back to the start, behind a restore point."""
+        from .account_helper import restarted
+        from .restored_masters import MasterCatalog
+        _need(mode == "normal", "account_helper_normal_only")
+        state, bundle, revision = self._account(mode, profile, _revision(expected))
+        work = self._directory("create-work")/uuid.uuid4().hex
+        work.mkdir(mode=0o700)
+        try:
+            temporary = State(work/"account.db")
+            self._seed(temporary, self._schema(), profile, mode, "Local Manager")
+            fresh, _fresh_revision = temporary.account_snapshot(profile)
+        finally:
+            shutil.rmtree(work)
+        changed = restarted(bundle, parts, fresh, self._schema(), MasterCatalog(self.root/"master-json"))
+        self._validate(changed)
+        backup = []
+        revision = state.replace_account(profile, changed, expected_revision=revision,
+            before_replace=lambda old, old_revision: backup.append(self._backup(mode, old, old_revision)))
+        return {"account": self._summary(mode, changed, revision), "restore_point": backup[0], "restart_required": True}
+
     def _preview_result(self, token, path, mode, bundle, revision):
         receipt = {"schema": 1, "token": token, "mode": mode, "profile": bundle["profile"],
                    "revision": revision, "bytes": path.stat().st_size,
@@ -881,6 +918,8 @@ class AccountManager:
             "accounts_export": {"mode", "profile", "expected_revision"}, "accounts_preview": {"path"},
             "accounts_import": {"token", "mode", "profile", "replace", "expected_revision"},
             "accounts_restore": {"id", "mode", "profile", "expected_revision"},
+            "accounts_items": {"mode", "profile"}, "accounts_give": {"mode", "profile", "items"},
+            "accounts_restart": {"mode", "profile", "expected_revision", "parts"},
         }
         _need(action in allowed and set(payload) <= allowed[action], "account_command_fields_invalid")
         with self._locked() as lock_outcome:
@@ -968,6 +1007,15 @@ class AccountManager:
                     _need(self._picture_bytes(mode, bundle) <= MAX_PICTURES, "account_pictures_too_large")
                     path = self._temporary_directory("exports")/("IdolyPride-Account-" + uuid.uuid4().hex + ".zip")
                     result = self._write_archive(path, mode, bundle, revision, self._saved_pictures(mode, bundle))
+                elif action in ("accounts_items", "accounts_give"):
+                    helper = self._helper(mode, profile)
+                    if action == "accounts_items":
+                        return {"schema": 1, "ok": True, "action": action, "items": helper.items(self._names)}
+                    helper.give(payload.get("items"))
+                    state, bundle, revision = self._account(mode, profile)
+                    result = {"account": self._summary(mode, bundle, revision)}
+                elif action == "accounts_restart":
+                    result = self._restart(mode, profile, payload.get("expected_revision"), payload.get("parts"))
                 elif action in ("accounts_import", "accounts_restore"):
                     token = payload.get("token" if action == "accounts_import" else "id")
                     _need(type(token) is str and _TOKEN.fullmatch(token) is not None, "account_import_token_invalid")

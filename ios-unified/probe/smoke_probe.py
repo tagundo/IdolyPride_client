@@ -1036,7 +1036,7 @@ STARTUP_FAILURE_STAGES = frozenset(("catalog", "resources", "storage", "runtime"
 STARTUP_FAILURE_CODES = frozenset(("permission_denied", "missing_input", "address_in_use", "insufficient_space", "invalid_input", "internal_error"))
 STARTUP_FAILURE_TYPES = frozenset(("PermissionError", "FileNotFoundError", "OSError", "ValueError", "RuntimeError", "TypeError", "AttributeError", "ImportError", "ModuleNotFoundError", "KeyError", "IndexError", "LookupError", "UnicodeError", "UnicodeDecodeError", "OperationalError", "DatabaseError", "RpcFailure", "OtherError"))
 STARTUP_FAILURE_FILES = frozenset("""
-    __init__.py accessories.py account_manager.py activity_common.py activity_fan_event.py
+    __init__.py accessories.py account_helper.py account_manager.py activity_common.py activity_fan_event.py
     activity_promotion.py activity_refresh.py activity_tables.py added_outfits.py app_runtime.py appearance.py application.py
     assets.py birthday.py bundled_translations.py card_growth.py card_level_missions.py card_progression.py
     card_projection.py card_support.py catalog.py character_projection.py client_errors.py
@@ -1050,7 +1050,7 @@ STARTUP_FAILURE_FILES = frozenset("""
     main_live_rules.py master_pack_copy.py master_sort.py media_access.py media_collection.py media_outfit_policy.py
     media_panorama.py media_profile.py media_runtime.py media_scenes.py media_settings.py media_stories.py
     message_arrivals.py messages.py mission_progress.py missions.py mod_drafts.py mod_editor_page.py mod_service.py mods.py mp4_audio_broker.py mp4_audio_bundle.py
-    mp4_export_library.py mp4_titles.py new_song_catalog.py new_song_data.py new_songs.py octo_cache.py
+    mp4_export_library.py mp4_join.py mp4_titles.py new_song_catalog.py new_song_data.py new_songs.py octo_cache.py
     octo_http.py octo_live.py octo_manifest.py octo_runtime.py
     official_account.py official_account_config.py official_import.py official_roots.py official_transport.py
     outings.py panorama_rules.py periods.py phone_subtitles.py photo_create.py photo_manage.py photo_names.py
@@ -1058,7 +1058,7 @@ STARTUP_FAILURE_FILES = frozenset("""
     playback.py practice_pvp.py preference_master_data.py presentation.py profile_directory.py
     profile_emblems.py profile_favorites.py profile_layout.py profile_messages.py profile_names.py
     profile_preferences.py profile_top.py public_cohort_support.py public_payload.py
-    public_payload_transaction.py pvp.py quest.py render_probe.py resource_archive.py resource_library.py
+    public_payload_transaction.py pvp.py quest.py relay.py render_probe.py resource_archive.py resource_library.py
     resource_routes.py resource_translation.py resource_translation_cache.py resource_translation_runtime.py
     restored_master_data.py restored_masters.py rpc.py runtime_facts.py runtime_history.py salary.py schema.py
     shared_resource_broker.py shared_resource_store.py shared_resource_views.py shop_catalog.py shops.py

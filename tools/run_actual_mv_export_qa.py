@@ -620,7 +620,7 @@ FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
 SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}, "film": {},
-               # The three original singers of the default song, in the outfits that tools/qa_mods.json changes.
+               # The three original singers of the default song, in the outfits that tools/qa_mods.json changes; one of them blushes.
                "mods": {"char-" + idol: (f"cos-{idol}-idol-02", f"hair-{idol}-idol-02") for idol in ("kor", "kan", "mhk")},
                # One singer in the outfit that tools/qa_mods_beside.json adds beside the original.
                "beside": {"char-kor": ("cos-kor-guest-kor-idol-02-m1a2b3c4d", "hair-kor-idol-02")}}
@@ -1545,6 +1545,7 @@ class ActualRun:
         def attempt():
             snap = self.route_snapshot()
             if snap is None:
+                state["last"] = None  # A dialog may have taken the last swipe, so an unmoved list says nothing yet.
                 return None
             candidates = [b for b in self.ui.buttons(snap) if "PhotographyTopScreen" not in b["path"]]
             found = [b for b in candidates if re.search(pattern, b["label"], re.I)]
@@ -1962,6 +1963,10 @@ class ActualRun:
             return self.record("orientation_wait_enabled_before_export")
         if getattr(self.args, "no_audience", False):
             self.tick("playback_mute_audience")
+        if getattr(self.args, "live_view", None):
+            # For the MV on screen and for the export that is started from it.
+            self.device.spinner("playback_live_view", f"{self.args.live_view}%")
+            self.record("live_view_chosen", {"control": "playback_live_view", "percent": self.args.live_view, "qa_only": True})
         self.device.screenshot("orientation-wait-disabled")
         self.record("orientation_wait_disabled", {"control": "playback_wait_for_orientation", "qa_only": True})
 
@@ -2154,7 +2159,7 @@ class ActualRun:
         need(state["beside"] is True and state["restart"] is False and len(state["active"]) == 5 and not state["skipped"],
              "mods_not_beside_the_originals")
 
-    def install_mods(self, recipes="qa_mods.json", count=3, restart=False):
+    def install_mods(self, recipes="qa_mods.json", count=4, restart=False):
         """QA ONLY: make the mods of tools/``recipes`` with the editor's own code, from the originals of this app."""
         for row in self.mods_request("")["mods"]:  # A guest that stayed on still has those of the last pass.
             self.mods_request("/remove", {"id": row["id"]})
@@ -2982,6 +2987,8 @@ def main():
     parser.add_argument("--queue-first", action="store_true", help="add the MV to the list and run that, instead of the immediate export")
     parser.add_argument("--no-audience", action="store_true",
                         help="check the app's own options that mute the crowd while watching and leave it out of the MP4")
+    parser.add_argument("--live-view", type=int, choices=(50, 70, 150, 200),
+                        help="choose the app's own option for how much of the stage a 3D live shows, in percent")
     parser.add_argument("--cancel-started", action="store_true", help="with --start-only: then cancel, and wait for the MV that was open before")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")

@@ -193,7 +193,7 @@ def test_save_options_defers_language_and_profile_changes_until_next_launch(harn
 @pytest.mark.parametrize("action,settings,filename", [
     ("save_presentation", {**presentation.DEFAULTS, "expand_photography": True}, "client-presentation.json"),
     ("save_playback", {"schema": 1, "revision": 0, "wait_for_orientation": False}, "client-playback.json"),
-    ("save_playback", {"schema": 1, "revision": 0, "wait_for_orientation": True, "mute_audience": True}, "client-playback.json"),
+    ("save_playback", {"schema": 1, "revision": 0, "wait_for_orientation": True, "mute_audience": True, "live_view": 130}, "client-playback.json"),
     ("save_media", {**media_settings.DEFAULTS, "mv_sort": "old"}, "client-media.json"),
 ])
 def test_settings_save_uses_shared_validation_atomic_file_and_revision(harness, action, settings, filename):

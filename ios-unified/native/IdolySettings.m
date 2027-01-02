@@ -256,6 +256,8 @@ static __weak IDSettingsController *launcherController;
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
     configuration.websiteDataStore = IDSettingsWebsiteDataStore();
     [configuration.userContentController addScriptMessageHandler:self name:@"idolyServer"];
+    [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithFormat:@"window.idolyTextSize=%ld;", (long)IDTextSize()]
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     _web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:configuration];
     _web.translatesAutoresizingMaskIntoConstraints = NO;
     _web.navigationDelegate = self; [self.view addSubview:_web];
@@ -581,7 +583,7 @@ static __weak IDSettingsController *launcherController;
     [self presentViewController:prompt animated:YES completion:nil];
 }
 - (void)dispatchRequest:(NSDictionary *)request {
-    if ([@[@"mp4_options",@"mp4_options_save",@"mp4_files",@"mp4_start",@"mp4_status",@"mp4_completed_status",@"mp4_pause",@"mp4_resume",@"mp4_cancel",@"mp4_save",@"mp4_enqueue",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume",@"mp4_queue_cancel",@"mp4_queue_remove",@"mp4_queue_retry",@"mp4_queue_move"] containsObject:request[@"action"]]) {
+    if ([@[@"mp4_options",@"mp4_options_save",@"mp4_files",@"mp4_start",@"mp4_status",@"mp4_completed_status",@"mp4_completed_delete",@"mp4_join",@"mp4_join_status",@"mp4_join_cancel",@"mp4_pause",@"mp4_resume",@"mp4_cancel",@"mp4_save",@"mp4_enqueue",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume",@"mp4_queue_cancel",@"mp4_queue_remove",@"mp4_queue_retry",@"mp4_queue_move"] containsObject:request[@"action"]]) {
         if (([@[@"mp4_start",@"mp4_enqueue",@"mp4_queue_run",@"mp4_queue_resume",@"mp4_save"] containsObject:request[@"action"]] || [request[@"folder"] isEqual:@"choose"])
                 && (_pendingImport || _pendingExportRequestID || _officialPrompt || self.presentedViewController)) {
             [self localFailure:request[@"id"] message:@"진행 중인 파일 작업을 마친 후 다시 시도해 주세요."]; return;
@@ -770,6 +772,10 @@ static __weak IDSettingsController *launcherController;
     // gating; escaped text can exceed the ordinary host-envelope byte budget.
     if ([action isEqual:@"diagnostics_copy"]) { [self dispatchRequest:request]; return; }
     if (!encode(request)) { [self localFailure:identifier message:@"요청이 너무 큽니다."]; return; }
+    if ([action isEqual:@"text_size"]) { // Kept by the app: the page has no storage that outlives it.
+        if (request.count != 3 || !IDTextSizeSave(request[@"percent"])) { [self localFailure:identifier message:@"글자 크기를 저장하지 못했습니다."]; return; }
+        [self sendReply:identifier json:encode(@{@"id":identifier, @"ok":@YES, @"result":@{@"percent":@(IDTextSize())}})]; return;
+    }
     if ([action isEqual:@"mods_open"]) {
         if (request.count != 2 || self.presentedViewController) { [self localFailure:identifier message:@"진행 중인 파일 작업을 마친 후 다시 시도해 주세요."]; return; }
         if (!serverReady && !serverBusy) [self startServer]; // The editor is a page of the server and waits for it.
@@ -777,12 +783,12 @@ static __weak IDSettingsController *launcherController;
         [self sendReply:identifier json:encode(@{@"id":identifier, @"ok":@YES, @"result":@{}})]; return;
     }
     NSSet *actions = [NSSet setWithArray:@[@"status",@"save_interface_language",@"save_options",@"save_presentation",@"save_playback",@"save_media", @"events_status", @"events_save",
-        @"mp4_options",@"mp4_options_save",@"mp4_files",@"mp4_start",@"mp4_status",@"mp4_completed_status",@"mp4_pause",@"mp4_resume",@"mp4_cancel",@"mp4_save",
+        @"mp4_options",@"mp4_options_save",@"mp4_files",@"mp4_start",@"mp4_status",@"mp4_completed_status",@"mp4_completed_delete",@"mp4_join",@"mp4_join_status",@"mp4_join_cancel",@"mp4_pause",@"mp4_resume",@"mp4_cancel",@"mp4_save",
         @"mp4_enqueue",@"mp4_queue_status",@"mp4_queue_run",@"mp4_queue_pause",@"mp4_queue_resume",@"mp4_queue_cancel",@"mp4_queue_remove",@"mp4_queue_retry",@"mp4_queue_move",
         @"resources_preview",@"resources_download",@"resources_cancel",@"resources_import",@"resources_export",
         @"official_inspect",@"official_fetch",@"official_apply",@"official_cancel",@"official_status",
         @"diagnostics_clear",@"live_engine_check",@"accounts_status",@"accounts_create",@"accounts_clone",@"accounts_select",
-        @"accounts_export",@"accounts_preview",@"accounts_import",@"accounts_restore"]];
+        @"accounts_export",@"accounts_preview",@"accounts_import",@"accounts_restore",@"accounts_items",@"accounts_give",@"accounts_restart",@"save_remote"]];
     if (![actions containsObject:action] || request[@"path"] || request[@"output_path"] || request[@"user_id"] || request[@"password"]) {
         [self localFailure:identifier message:@"허용되지 않은 서버 요청입니다."]; return;
     }

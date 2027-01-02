@@ -156,6 +156,7 @@
   "project_modules": [
     "idoly_local",
     "idoly_local.accessories",
+    "idoly_local.account_helper",
     "idoly_local.account_manager",
     "idoly_local.activity_common",
     "idoly_local.activity_fan_event",
@@ -246,6 +247,7 @@
     "idoly_local.mp4_audio_broker",
     "idoly_local.mp4_audio_bundle",
     "idoly_local.mp4_export_library",
+    "idoly_local.mp4_join",
     "idoly_local.mp4_titles",
     "idoly_local.new_song_catalog",
     "idoly_local.new_song_data",
@@ -290,6 +292,7 @@
     "idoly_local.public_payload_transaction",
     "idoly_local.pvp",
     "idoly_local.quest",
+    "idoly_local.relay",
     "idoly_local.render_probe",
     "idoly_local.resource_archive",
     "idoly_local.resource_library",

@@ -137,6 +137,16 @@ clock instead. Up to 60 frames per second the step is 1 and nothing is touched.
 `tools/audit_actor_swing_step.py` proves the offsets and the four called
 functions in both original clients.
 
+## How much of the stage a live shows
+
+`live_view.hpp` turns the angle that Cinemachine writes to the camera of a 3D
+live into the one the viewer chose, and tells everybody who asks the angle that
+was written. `prepare_live_view()` puts it between the original lens functions
+and everything else in `bridge.cpp`, so photography and exports work on the
+written angle and need not know about it. An export keeps the choice it started
+with. `tools/audit_live_view.py` proves in both original clients where a live
+starts, who writes an angle and where the outline asks for it.
+
 ## Phone call subtitles
 
 `phone_subtitles.hpp` shows timed lines on the original phone call screen,

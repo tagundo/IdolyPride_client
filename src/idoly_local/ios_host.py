@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 
+from . import relay
 from .public_payload import install_payload, install_bundled_translations
 
 MAX_JSON_BYTES = 64 * 1024
@@ -38,7 +39,7 @@ STARTUP_FAILURE_STAGES = frozenset(("catalog", "resources", "storage", "runtime"
 STARTUP_FAILURE_CODES = frozenset(("permission_denied", "missing_input", "address_in_use", "insufficient_space", "invalid_input", "internal_error"))
 STARTUP_FAILURE_TYPES = frozenset(("PermissionError", "FileNotFoundError", "OSError", "ValueError", "RuntimeError", "TypeError", "AttributeError", "ImportError", "ModuleNotFoundError", "KeyError", "IndexError", "LookupError", "UnicodeError", "UnicodeDecodeError", "OperationalError", "DatabaseError", "RpcFailure", "OtherError"))
 STARTUP_FAILURE_FILES = frozenset("""
-    __init__.py accessories.py account_manager.py activity_common.py activity_fan_event.py
+    __init__.py accessories.py account_helper.py account_manager.py activity_common.py activity_fan_event.py
     activity_promotion.py activity_refresh.py activity_tables.py added_outfits.py app_runtime.py appearance.py application.py
     assets.py birthday.py bundled_translations.py card_growth.py card_level_missions.py card_progression.py
     card_projection.py card_support.py catalog.py character_projection.py client_errors.py
@@ -52,7 +53,7 @@ STARTUP_FAILURE_FILES = frozenset("""
     main_live_rules.py master_pack_copy.py master_sort.py media_access.py media_collection.py media_outfit_policy.py
     media_panorama.py media_profile.py media_runtime.py media_scenes.py media_settings.py media_stories.py
     message_arrivals.py messages.py mission_progress.py missions.py mod_drafts.py mod_editor_page.py mod_service.py mods.py mp4_audio_broker.py mp4_audio_bundle.py
-    mp4_export_library.py mp4_titles.py new_song_catalog.py new_song_data.py new_songs.py octo_cache.py
+    mp4_export_library.py mp4_join.py mp4_titles.py new_song_catalog.py new_song_data.py new_songs.py octo_cache.py
     octo_http.py octo_live.py octo_manifest.py octo_runtime.py
     official_account.py official_account_config.py official_import.py official_roots.py official_transport.py
     outings.py panorama_rules.py periods.py phone_subtitles.py photo_create.py photo_manage.py photo_names.py
@@ -60,7 +61,7 @@ STARTUP_FAILURE_FILES = frozenset("""
     playback.py practice_pvp.py preference_master_data.py presentation.py profile_directory.py
     profile_emblems.py profile_favorites.py profile_layout.py profile_messages.py profile_names.py
     profile_preferences.py profile_top.py public_cohort_support.py public_payload.py
-    public_payload_transaction.py pvp.py quest.py render_probe.py resource_archive.py resource_library.py
+    public_payload_transaction.py pvp.py quest.py relay.py render_probe.py resource_archive.py resource_library.py
     resource_routes.py resource_translation.py resource_translation_cache.py resource_translation_runtime.py
     restored_master_data.py restored_masters.py rpc.py runtime_facts.py runtime_history.py salary.py schema.py
     shared_resource_broker.py shared_resource_store.py shared_resource_views.py shop_catalog.py shops.py
@@ -229,7 +230,7 @@ def _bundled_payload_pin(bundle):
     return {"expected_sha256": pin["sha256"], "expected_bytes": pin["bytes"]}
 
 
-def _register_app_startup_receipt(bundle):
+def _register_app_startup_receipt(bundle, platform="ios"):
     """An optional public optimization read only from fixed signed-app files."""
     from .startup_receipt import register_startup_receipt
     unavailable = {"schema": 1, "available": False}
@@ -246,13 +247,13 @@ def _register_app_startup_receipt(bundle):
                 raise ValueError("Changed optional receipt pin")
         metadata = _decode(raw.decode("utf-8"),maximum=4096)
         if (type(metadata) is not dict or set(metadata) != {"schema","platform","sha256","bytes"}
-                or type(metadata["schema"]) is not int or metadata["schema"] != 1 or metadata["platform"] != "ios"):
+                or type(metadata["schema"]) is not int or metadata["schema"] != 1 or metadata["platform"] != platform):
             raise ValueError("Invalid optional receipt pin")
         return register_startup_receipt(Path(bundle)/"startupTranslations.zip",
-            expected_sha256=metadata["sha256"],expected_bytes=metadata["bytes"],platform="ios")
+            expected_sha256=metadata["sha256"],expected_bytes=metadata["bytes"],platform=platform)
     except (OSError,ValueError,TypeError,UnicodeError,RecursionError):
         # Clear an earlier registration before the ordinary full-validation path.
-        register_startup_receipt(b"",expected_sha256="",expected_bytes=0,platform="ios")
+        register_startup_receipt(b"",expected_sha256="",expected_bytes=0,platform=platform)
         return unavailable
 
 
@@ -404,7 +405,8 @@ class _LimitedOutput:
 
 
 class _Host:
-    def __init__(self, *, bridge=None, runtime_factory=None, installer=None, translation_installer=None):
+    def __init__(self, *, bridge=None, runtime_factory=None, installer=None, translation_installer=None, platform="ios"):
+        self._platform = platform  # docker/server.py also serves the Android game.
         self._condition = threading.Condition(threading.RLock())
         self._commands = threading.RLock()
         self._bridge = bridge
@@ -430,6 +432,7 @@ class _Host:
         self._startup_failure = None
         self._official_import = None
         self._official_errors = ()
+        self._remote = None
 
     def _native(self):
         if self._bridge is None:
@@ -514,6 +517,9 @@ class _Host:
         events = observed.get("event_settings", {})
         if isinstance(events, dict) and events.get("restart_required") is True:
             restart = True
+        remote = relay.read(paths[1]) if paths is not None else None
+        if effective is not None and remote != self._remote:
+            restart = True
         media = observed.get("media_options", {})
         if media.get("effective_settings") is not None and media.get("settings") != media["effective_settings"]:
             restart = True
@@ -524,6 +530,7 @@ class _Host:
                 restart = True
         result = {"state": state, "running": state == "ready" and observed.get("running") is True,
             "options": options, "effective_options": effective, "restart_required": restart,
+            "remote_address": remote["address"] if remote is not None else "",
             "invalid_options_file": invalid, "runtime": observed, "last_error": error,
             "resource_operation": operation, "paths": None,
             "account_management_available": paths is not None, "accounts": self._account_status,
@@ -627,7 +634,7 @@ class _Host:
             payload_pin = _bundled_payload_pin(bundle)
             self._installer(bundle / "ServerData.zip", data, self._log, **payload_pin)
             wrapper_stage = "resources"
-            _register_app_startup_receipt(bundle)
+            _register_app_startup_receipt(bundle, self._platform)
             self._translations(bundle / "ServerData.zip", resources, self._log, data_dir=data)
             wrapper_stage = "storage"
             _write_options(data, DEFAULT_OPTIONS, only_missing=True)
@@ -650,8 +657,12 @@ class _Host:
                 from .app_runtime import start as factory
             else:
                 factory = self._factory
+            remote = relay.read(data)
             live_options = {}
-            if options["experimental_main_live"]:
+            if remote is not None and self._factory is None:
+                def factory(data, *, log_callback, grpc_port, asset_port, **_own):
+                    return relay.Remote(data, remote["address"], remote["password"], log_callback, grpc_port=grpc_port, asset_port=asset_port)
+            elif options["experimental_main_live"]:
                 live_options = {"experimental_main_live": True, "live_engine": self._live_engine}
                 if not self._live_engine.status()["included"]:
                     self._log("라이브 계산 엔진이 이 앱에 포함되지 않아 라이브 시작 요청만 거절합니다.")
@@ -659,7 +670,7 @@ class _Host:
             candidate = factory(data, profile="sandbox", log_callback=self._log,
                 grpc_host="127.0.0.1", grpc_port=selected_ports.grpc_port,
                 asset_host="127.0.0.1", asset_port=selected_ports.asset_port,
-                resource_platform="ios", resource_cache_dir=resources,
+                resource_platform=self._platform, resource_cache_dir=resources,
                 shared_resource_dir=data,
                 aes_cbc=native.aes_cbc, resource_fetcher=native.open_url,
                 media_mode=options["media_mode"], download_missing_resources=options["download_missing_resources"],
@@ -670,7 +681,7 @@ class _Host:
                 cancelled = self._closed or generation != self._generation
                 if not cancelled:
                     self._runtime = candidate; candidate = None
-                    self._effective = dict(options); self._state = "ready"
+                    self._effective = dict(options); self._state = "ready"; self._remote = remote
             if cancelled:
                 candidate.stop(); candidate = None
                 return self.status()
@@ -886,8 +897,8 @@ class _Host:
             if action == "resources_export":
                 if sum(1 for _, _p in zip(range(MAX_EXPORT_FILES), exports.iterdir())) >= MAX_EXPORT_FILES:
                     raise ValueError("Native export cleanup is required before another export")
-                job = library.prepare_export("ios")
-                output = exports / ("IdolyPride-Resources-ios-" + uuid.uuid4().hex + ".zip")
+                job = library.prepare_export(self._platform)
+                output = exports / (f"IdolyPride-Resources-{self._platform}-" + uuid.uuid4().hex + ".zip")
             else:
                 job, output = None, None
             initial = {"accepted": True, "ready": False, "output_path": str(output) if output else None, "job": job}
@@ -906,7 +917,7 @@ class _Host:
                         os.replace(temporary, output); temporary = None
                     else:
                         with source as incoming:
-                            result = library.import_from(incoming, "ios")
+                            result = library.import_from(incoming, self._platform)
                         if result.get("state") not in ("completed", "partial") or result.get("failed_files", 0) or result.get("error_code") is not None:
                             raise ValueError("Import did not complete")
                     response = {"accepted": True, "ready": True, "output_path": str(output) if output else None, "job": result}
@@ -1048,7 +1059,7 @@ class _Host:
             prepared = self._game_prepared
         observed = runtime.status() if runtime is not None else {}
         active_mode = "media" if observed.get("media_mode") else "normal"
-        replacing = (action == "accounts_restore"
+        replacing = (action in ("accounts_restore", "accounts_restart")
             or action == "accounts_import" and payload.get("replace") is True)
         if replacing:
             self._guard_prepared_account(payload.get("mode"), payload.get("profile"))
@@ -1080,6 +1091,8 @@ class _Host:
                 refreshed = self.start(*paths, ports=ports)
                 if not refreshed.get("running"):
                     raise RuntimeError("Account operation completed but server restart failed")
+        if action == "accounts_items" and isinstance(result, dict) and isinstance(result.get("items"), list):
+            return {"items": result["items"]}
         if not isinstance(result, dict) or not isinstance(result.get("status"), dict):
             raise ValueError("account_response_invalid")
         if action == "accounts_export":
@@ -1143,11 +1156,14 @@ class _Host:
             "accounts_preview": {"path"},
             "accounts_import": {"token", "mode", "profile", "replace", "expected_revision"},
             "accounts_restore": {"restore_id", "mode", "profile", "expected_revision"},
+            "accounts_items": {"mode", "profile"}, "accounts_give": {"mode", "profile", "items"},
+            "accounts_restart": {"mode", "profile", "expected_revision", "parts"},
             "diagnostics_clear": set(), "live_engine_check": set(),
             "official_inspect": {"user_id", "password", "platform"},
             "official_fetch": {"job_id"}, "official_apply": {"job_id", "profile", "replace", "expected_revision"},
             "official_cancel": {"job_id"}, "official_status": set(),
-            "events_status": {"mode"}, "events_save": {"mode", "settings", "expected_revision"}}
+            "events_status": {"mode"}, "events_save": {"mode", "settings", "expected_revision"},
+            "save_remote": {"address", "key"}}
         if action not in fields or value.keys() - {"id", "action"} - fields[action]:
             raise ValueError("Unknown command or fields")
         if action == "status":
@@ -1164,6 +1180,11 @@ class _Host:
             options["interface_language"] = value["interface_language"]
             _write_options(self._paths[1], options)
             return {"interface_language": options["interface_language"]}
+        if action == "save_remote":
+            if self._paths is None:
+                raise ValueError("Server preference storage is unavailable")
+            relay.write(self._paths[1], value.get("address"), value.get("key"))
+            return self.status()
         if action == "diagnostics_clear":
             if self._paths is None:
                 raise ValueError("Server history storage is unavailable")
@@ -1224,12 +1245,12 @@ class _Host:
         else:
             library = runtime._library
             if action == "resources_preview":
-                return library.catalog_summary("ios")
+                return library.catalog_summary(self._platform)
             if action == "resources_download":
                 parallelism = value.get("parallelism", 4)
                 if type(parallelism) is not int or parallelism not in (1, 2, 4, 8):
                     raise ValueError("Invalid download parallelism")
-                return library.start_download("ios", parallelism=parallelism)
+                return library.start_download(self._platform, parallelism=parallelism)
             if action == "resources_cancel":
                 identifier = value.get("job_id")
                 if not isinstance(identifier, str) or not 1 <= len(identifier) <= 64:
@@ -1296,13 +1317,16 @@ class _Host:
                     candidate = getattr(error, "code", None)
                     code = candidate if isinstance(candidate, str) and candidate in safe else str(error) if type(error) is ValueError and str(error) in safe else "operation_failed"
                 message = ("게임을 완전히 종료하고 다시 연 뒤 게임 시작 전에 계정을 복원해 주세요."
-                    if code == "account_restart_required" else "공식 계정 작업을 마치지 못했습니다. 상태를 확인해 주세요."
+                    if code == "account_restart_required" else "이 계정이 가질 수 있는 수를 넘거나 보낼 수 없는 아이템입니다."
+                    if code == "account_items_refused" else "공식 계정 작업을 마치지 못했습니다. 상태를 확인해 주세요."
                     if str(value.get("action", "")).startswith("official_") else "계정 작업을 마치지 못했습니다. 목록을 새로 불러와 확인해 주세요.")
             if isinstance(value, dict) and value.get("action") in ("events_status", "events_save"):
                 from .event_settings import ERROR_CODES
                 candidate = getattr(error, "code", None)
                 code = candidate if type(candidate) is str and candidate in ERROR_CODES else "operation_failed"
                 message = "이벤트 설정을 저장하지 못했습니다. 저장 상태와 지원 목록을 확인해 주세요."
+            if isinstance(value, dict) and value.get("action") == "save_remote" and str(error) == "remote_address_invalid":
+                code, message = "remote_address_invalid", "주소를 확인해 주세요. 예: 192.168.0.10:8090"
             return _json({"id": identifier, "ok": False, "error": {"code": code, "message": message}})
 
 
@@ -1335,6 +1359,11 @@ def shared_resources_configuration():
 
 def mp4_configuration():
     return _HOST.mp4_configuration()
+
+
+def mp4_join(raw_json):
+    from . import mp4_join as joining
+    return joining.command(raw_json)
 
 
 def close():

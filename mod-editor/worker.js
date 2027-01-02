@@ -6,12 +6,15 @@ import {compareBodies} from "./body.js";
 import {apply, goneIn} from "./cut.js";
 import {resize} from "./bones.js";
 import {askOf, even} from "./even.js";
+import {blushed} from "./face.js";
 import {graft} from "./graft.js";
+import {band, bandsOf, grow, larger} from "./grow.js";
 import {encodePng} from "./png.js";
 import {putMeshes, sceneOf} from "./exchange.js";
 import {readFbx, writeFbx} from "./fbx.js";
 import {readGlb, writeGlb} from "./glb.js";
-import {Model, colorRule, outlines, paint, pictures, recolor, reshade, sameCut, shape, swaysOf, takePictures} from "./model.js";
+import {writeLine} from "./line.js";
+import {Model, colorRule, outlines, paint, pictures, recolor, reshade, sameCut, shape, smaller, swaysOf, takePictures} from "./model.js";
 
 const PLATFORM = {android: 13, ios: 9};
 const thumbOf = bundle => { const assets = bundle.assets[0], t = assets.read(assets.objects.find(row => row.type === "Texture2D")); return {width: t.m_Width, height: t.m_Height, block: t.m_TextureFormat === 50 ? 6 : t.m_TextureFormat === 48 ? 4 : 0, raw: t.m_StreamData.size ? bundle.stream(t.m_StreamData) : t["image data"]}; };
@@ -25,7 +28,7 @@ const FIGURE = {figure: "", figureAtlas: ".atlas", figureBones: ".skl"};
 /** The files that a recipe needs, by the name under which ``build`` expects them. */
 export function neededFiles(recipe) {
   const model = asset => `mdl_chr_${asset}_${recipe.kind}`, picture = asset => `img_${recipe.kind === "body" ? "cos" : "hair"}_thumb_${asset}`, other = recipe.paint ?? recipe.donor;
-  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), thumb: picture(recipe.asset), ...recipe.beside && recipe.kind === "body" && Object.fromEntries(Object.entries(FIGURE).map(([key, end]) => [key, `spi_sd_chr_cos_${recipe.asset}${end}`])), ...other && {otherThumb: picture(other)}};
+  return {original: model(recipe.asset), ...recipe.donor && {donor: model(recipe.donor)}, ...recipe.paint && {paint: model(recipe.paint)}, ...recipe.feel && {feel: model(recipe.feel)}, ...Object.fromEntries((recipe.grafts ?? []).map(({id, asset}) => ["graft" + id, model(asset)])), ...recipe.kind !== "face" && {thumb: picture(recipe.asset)}, ...recipe.beside && recipe.kind === "body" && Object.fromEntries(Object.entries(FIGURE).map(([key, end]) => [key, `spi_sd_chr_cos_${recipe.asset}${end}`])), ...other && {otherThumb: picture(other)}};
 }
 
 /** Another idol's outfit and colours in the place of the own ones, still without any other edit. */
@@ -43,13 +46,14 @@ export function assemble({recipe, files, body, bodies = {}}) {
 }
 
 export function build({recipe, files, images, platform, body, bodies, icon}, progress) {
-  const parts = recipe.grafts?.length > 0, start = parts ? {bundle: assemble({recipe, files, body, bodies})} : dressed({recipe, files}), {bundle} = start, model = start.model ?? new Model(bundle), rules = (recipe.colors ?? []).map(colorRule);
+  const parts = recipe.grafts?.length > 0, start = parts ? {bundle: assemble({recipe, files, body, bodies})} : dressed({recipe, files}), {bundle} = start, model = enlarged(bundle, start.model, recipe.size, files.grown) ?? start.model ?? new Model(bundle), rules = (recipe.colors ?? []).map(colorRule);
   shape(model, recipe, files.donor && !parts ? new Model(new Bundle(files.original)) : null, body); resize(model, recipe.bone); if (files.feel) model.feel = new Model(new Bundle(files.feel)); model.swing(swaysOf(recipe)); model.commit();
   if (recipe.hidden?.length || recipe.cut) model.meshes.forEach((mesh, i) => { if (apply(mesh, goneIn(recipe, model, i))) mesh.cut(mesh.parts); });
   if (rules.length || files.paint && !parts || Object.keys(images).length) for (const mesh of model.meshes) { const lines = outlines(mesh, {rules, images}); if (lines) mesh.paint(lines); }
   const wish = askOf(model, recipe), evened = wish ? evenOut(wish, images) : new Map();
+  for (const [texture, rows] of redden(model, recipe, images)) evened.set(texture, rows);
   if (rules.length || Object.keys(images).length || evened.size) paint(model, {rules, images, evened}, progress);
-  const out = [], names = neededFiles(recipe), give = (name, file) => { if (recipe.beside) file.rename(fileName(recipe, name), freshCab()); out.push([fileName(recipe, name), file.save(PLATFORM[platform])]); };
+  writeLine(model, recipe); const out = [], names = neededFiles(recipe), give = (name, file) => { if (recipe.beside) file.rename(fileName(recipe, name), freshCab()); out.push([fileName(recipe, name), file.save(PLATFORM[platform])]); };
   give(names.original, bundle);
   if (files.thumb && icon) { const picture = new Bundle(files.thumb), to = thumbOf(picture); if (to.block) { const {width, height, block} = to, pixels = new Uint8ClampedArray(width * height * 4); // A new picture, from the bottom as Unity keeps it.
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const from = (Math.floor((height - 1 - y) * icon.size / height) * icon.size + Math.floor(x * icon.size / width)) * 4; for (let k = 0; k < 4; k++) pixels[(y * width + x) * 4 + k] = icon.pixels[from + k]; }
@@ -79,6 +83,13 @@ export function importModel({raw, file}) {
   const {parts, pictures} = (file[0] === 0x67 && file[1] === 0x6c ? readGlb : readFbx)(file), bundle = new Bundle(raw), model = new Model(bundle); model.reset(); const unknown = putMeshes(model, parts), textures = new Map(model.materials.map(material => [material.name, material.slots._BaseMap]));
   return {raw: bundle.save(), unknown, points: parts.reduce((sum, part) => sum + part.points.length / 3, 0), triangles: parts.reduce((sum, part) => sum + part.triangles.length / 3, 0), pictures: [...pictures].filter(([name]) => textures.get(name)?.block).map(([name, picture]) => ({texture: textures.get(name).name, ...picture}))};
 }
+/** The model again with larger pictures, or nothing when none are wanted. ``size``: {name of a lit side: how many times}; its shade goes along. ``grown`` has what the page made already. */
+function enlarged(bundle, model, size, grown = {}) {
+  if (!Object.keys(size ?? {}).length) return null; const found = {}; for (const {base, shade} of pictures(model ?? new Model(bundle))) if (size[base.name] > 1) for (const texture of [base, shade]) if (texture) { const by = size[base.name], bands = grown[texture.name] ? [grown[texture.name]] : bandsOf(texture, by).map(band), raw = new Uint8Array(bands.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of bands) { raw.set(part, at); at += part.length; } found[texture.name] = {by, raw}; }
+  grow(bundle, found); return new Model(bundle);
+}
+/** The pictures of a face with the blush of the recipe: [before, after] by texture. */
+function redden(model, {blush}, images) { return new Map(blush ? blushed(model, blush, texture => images[texture.name] ?? decodeImage(texture.levels[0].raw, texture.width, texture.height, texture.block, texture.block)).map(({texture, before, after}) => [texture, [before, after]]) : []); }
 /** Takes the painted shade out of the pictures that ``askOf`` names; ``images`` holds those that were replaced. Gives [before, after] by texture. */
 function evenOut({nets, by, how, pictures}, images) {
   const read = texture => texture && {width: texture.width, height: texture.height, pixels: images[texture.name] ?? decodeImage(texture.levels[0].raw, texture.width, texture.height, texture.block, texture.block)}, used = new Set(nets.flatMap(net => net.parts.map(part => part.picture))), sets = pictures.map((row, i) => used.has(i) ? {base: read(row.base), shade: read(row.shade), form: read(row.form)} : null), out = new Map();
@@ -92,6 +103,8 @@ const JOBS = {
   compare: data => { const found = compare(data); return [found, found ? [found.moves.buffer] : []]; },
   exportModel: async data => { const file = await exportModel(data); return [file, [file.buffer]]; },
   even: ({wish, images}) => { const found = [...evenOut(wish, images)].map(([texture, [, pixels]]) => ({name: texture.name, pixels})); return [found, found.map(row => row.pixels.buffer)]; },
+  band: data => { const raw = band(data); return [raw, [raw.buffer]]; },
+  scale: ({pixels, width, height, by}) => { let out = by > 1 ? larger(pixels, width, height, by) : pixels; for (let w = width, h = height, left = by; left < 1; left *= 2, w >>= 1, h >>= 1) out = smaller(out, w, h); return [out, [out.buffer]]; },
   reshade: data => { const pixels = reshade(data); return [pixels, [pixels.buffer]]; },
   importModel: data => { const found = importModel(data); return [found, [found.raw.buffer, ...found.pictures.map(row => row.data.buffer)]]; },
   touched: data => [touched(data), []],

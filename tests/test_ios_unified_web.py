@@ -75,7 +75,7 @@ function status() {
     effective_options: {schema: 1, media_mode: true, download_missing_resources: true, language: 'ko'},
     runtime: {
       presentation: {settings: {schema: 1, revision: 1700000000001, custom_graphics: false, quality: 0, target_fps: 0, render_scale: 1.234, max_buffer_pixel: 2222, anti_aliasing: -1, shadow_resolution: 0, expand_photography: false}, client: {status: 'waiting'}},
-      playback: {settings: {schema: 1, revision: 1700000000002, wait_for_orientation: true, mute_audience: false}, client: {supported: true, applied: false}},
+      playback: {settings: {schema: 1, revision: 1700000000002, wait_for_orientation: true, mute_audience: false, live_view: 100}, client: {supported: true, applied: false}},
       media_options: {settings: {schema: 1, revision: 1700000000003, hide_video_mv: false, mv_sort: 'recent', outfit_sort: 'original'}},
       resource_library: {catalogs: {ios: {object_count: 5, total_bytes: 10240}}, job: null},
       client_diagnostics: {summary: '게임 진단 대기 중'}, logs: []
@@ -125,9 +125,11 @@ for (const [action, payload] of [
   ['save_interface_language', {interface_language: true}],
   ['save_interface_language', {interface_language: 'en', language: 'ja'}],
   ['save_interface_language', {interface_language: 'en', media_mode: false}],
-  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: 'false', mute_audience: false}}],
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: 'false', mute_audience: false, live_view: 100}}],
   ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true}}],
-  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: 0}}]
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: 0, live_view: 100}}],
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: false, live_view: 9}}],
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: false, live_view: 120.5}}]
 ]) await assert.rejects(bridge.request(action, payload));
 assert.equal(env.posted.length, 0);
 const importRequest = bridge.request('resources_import');
@@ -337,8 +339,8 @@ def test_native_action_list_passes_exactly_what_the_page_sends_and_the_server_ac
     host = (root / "src/idoly_local/ios_host.py").read_text().split("def _dispatch(self, value):", 1)[1]
     accepted = set(re.findall(r'"(\w+)": (?:set\(\)|\{)', host.split("if action not in fields", 1)[0]))
     assert {"live_engine_check", "status", "save_options", "accounts_create", "resources_export"} <= native & sent & accepted
-    # These three are answered natively before the list is read.
-    assert sent - native == {"launch_settings_barrier", "diagnostics_copy", "mods_open"} and native <= sent
+    # These four are answered natively before the list is read.
+    assert sent - native == {"launch_settings_barrier", "diagnostics_copy", "mods_open", "text_size"} and native <= sent
     assert accepted <= native and all(name.startswith("mp4_") for name in native - accepted)
 
 
@@ -1124,6 +1126,7 @@ for(const [name,key,value,action] of [
   ['presentation','quality','40','save_presentation'],
   ['playback','wait_for_orientation',false,'save_playback'],
   ['playback','mute_audience',true,'save_playback'],
+  ['playback','live_view','130','save_playback'],
   ['media','hide_video_mv',true,'save_media']
 ]) {
   const input=env.elements.get(key); if(input.type==='checkbox') input.checked=value; else input.value=value;
@@ -1416,3 +1419,39 @@ def test_long_help_is_closed_and_action_consequences_remain_visible():
     assert len(parser.help_ids)>=6 and parser.long and all(parser.long)
     assert len(parser.important)==2 and all(not hidden for _,hidden in parser.important)
     assert all(len(text)<=50 for text,_ in parser.important)
+
+
+def test_letter_size_applies_at_once_is_kept_by_the_app_and_goes_back_when_refused():
+    run_js(r"""
+const env=environment(),sizes=[];env.scope.idolyTextSize=130;
+env.document.documentElement.style={setProperty:(name,value)=>{assert.equal(name,'--text-size');sizes.push(value);}};
+const app=api.createSettingsApp(env.scope,env.document,env.timers),select=env.elements.get('text-size');
+assert.equal(select.value,'130');assert.deepEqual(sizes,['1.3']);
+const sent=()=>env.posted.filter(row=>row.action==='text_size');
+select.value='150';select.fire('change');assert.deepEqual(sizes,['1.3','1.5']);
+assert.equal(sent().length,1);assert.equal(sent()[0].percent,150);
+env.respond(sent()[0],{percent:150});await flush();assert.equal(select.value,'150');
+select.value='85';select.fire('change');const refused=sent()[1];
+env.scope.idolyServerReply(refused.id,{id:refused.id,ok:false,error:'x'});await flush();
+assert.equal(select.value,'150');assert.equal(sizes.at(-1),'1.5');
+select.value='500';select.fire('change');assert.equal(sent().length,2);assert.equal(select.value,'150');app.dispose();
+""")
+
+
+def test_the_server_of_another_device_is_saved_shown_and_typed_text_is_kept():
+    run_js(r"""
+const env=environment(),app=api.createSettingsApp(env.scope,env.document,env.timers),field=id=>env.elements.get(id);
+const sent=action=>env.posted.filter(row=>row.action===action),first=status();first.remote_address='';env.respond(env.posted[0],first);await flush();
+assert.match(field('remote-state').textContent,/이 기기의 서버/);
+field('remote-address').value=' nas.local:9000 ';field('remote-key').value='secret';field('remote-save').fire('click');
+assert.equal(sent('save_remote')[0].address,'nas.local:9000');assert.equal(sent('save_remote')[0].key,'secret');
+const saved=status();saved.remote_address='nas.local:9000';saved.restart_required=true;field('remote-address').value='nas.local:9000';
+env.respond(sent('save_remote')[0],saved);await flush();
+assert.equal(field('remote-key').value,'');assert.match(field('remote-state').textContent,/다음에/);assert.equal(field('restart-notice').hidden,false);
+// What the host says while the game plays there: it has no settings, no library and no account.
+const there=saved=>({...saved,restart_required:false,runtime:{running:true,profile:'',last_error:null,logs:[],grpc_address:'127.0.0.1:1',asset_url:'http://127.0.0.1:2',use:{requests:0,polls:0},remote:{address:'nas.local:9000',state:'connected'}}});
+field('refresh').fire('click');env.respond(sent('status').at(-1),there(saved));await flush();
+assert.match(field('server-summary').textContent,/다른 기기의 서버에 연결/);assert.match(field('remote-state').textContent,/^nas\.local:9000 · /);
+field('remote-address').value='other';field('refresh').fire('click');env.respond(sent('status').at(-1),there(saved));await flush();
+assert.equal(field('remote-address').value,'other');app.dispose();
+""")

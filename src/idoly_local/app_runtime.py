@@ -19,6 +19,10 @@ _HTTP_COUNTER_LIMIT = 2**53 - 1
 SAME_IDOL_PICK = True
 
 
+# What this project added to the client asks by itself, also while nobody plays. The rest is the game.
+_POLLS = "/client/"
+
+
 class _StartupSettings:
     def __init__(self, value):
         self._value = dict(value)
@@ -77,6 +81,7 @@ class Runtime:
                                  "completed_requests": 0, "failed_requests": 0,
                                  "session_bytes_sent": 0}
         self._http_lock = threading.Lock()
+        self._use = {"requests": 0, "polls": 0}  # Of this run, so that a launcher can tell when nobody plays.
         self._http_status = {"total_requests": 0, "active_requests": 0,
                              "completed_requests": 0, "failed_requests": 0,
                              "last_request": None, "last_failed_request": None}
@@ -127,6 +132,7 @@ class Runtime:
         with self._transfer_lock:
             result["asset_transfer"] = dict(self._transfer_status)
         with self._http_lock:
+            result["use"] = dict(self._use)
             result["http_requests"] = {**self._http_status,
                 "last_request": None if self._http_status["last_request"] is None else dict(self._http_status["last_request"]),
                 "last_failed_request": (None if self._http_status["last_failed_request"] is None
@@ -227,6 +233,7 @@ class Runtime:
                "http_status": status, "phase": phase, "elapsed_ms": elapsed}
         with self._http_lock:
             if phase == "received":
+                self._use["polls" if row["path"].startswith(_POLLS) else "requests"] += 1
                 for key in ("total_requests", "active_requests"):
                     self._http_status[key] = min(_HTTP_COUNTER_LIMIT, self._http_status[key] + 1)
             elif phase in ("completed", "failed"):
@@ -242,6 +249,11 @@ class Runtime:
                 self._history.http_failure(row)
             except Exception:
                 pass
+
+    def _observe_rpc(self, line):
+        with self._http_lock:
+            self._use["requests"] += 1
+        self._log(line)
 
     def _observe_transfer(self, event):
         with self._transfer_lock:
@@ -735,7 +747,7 @@ def start(data_dir, profile="sandbox", log_callback=None, *,
             more = "" if media_mode else ", 데일리·하이스코어 라이브, VENUS 타워·배틀, 매니저 연수, 이미지 트레이닝"
             runtime._log("라이브 실험 기능 사용: 메인 영역 1~125" + more + " · 로컬 계산 규칙")
         stage = "grpc"
-        runtime._grpc = create_server(application, host=grpc_host, port=grpc_port, log_callback=runtime._log)
+        runtime._grpc = create_server(application, host=grpc_host, port=grpc_port, log_callback=runtime._observe_rpc)
         runtime._grpc_address = f"{runtime._grpc.address[0]}:{runtime._grpc.address[1]}"
         runtime._asset_thread = threading.Thread(target=runtime._asset.serve_forever,
                                                   name=f"idoly-assets-{bound_asset_port}", daemon=True)

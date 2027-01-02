@@ -205,6 +205,8 @@
     <string name="playback_wait_notice">When enabled, waits for screen rotation when entering or leaving an MV. On by default; applies from the next MV transition.</string>
     <string name="playback_mute_audience">Mute the audience while watching an MV</string>
     <string name="playback_mute_audience_notice">Mutes only the cheers and claps, not the song, also in the MV that is playing. An MP4 follows the setting in MV export.</string>
+    <string name="playback_live_view">What a 3D live or MV shows</string>
+    <string name="playback_live_view_notice">A larger number shows more of the stage, a smaller one brings it closer. The camera moves as before. It applies at once to lives, MVs, live photography and 360 LIVE. An MP4 keeps the value it was started with. MVs that are videos do not change.</string>
     <string name="playback_waiting">Playback settings · Waiting for server and game responses</string>
     <string name="playback_saved_waiting">Playback settings saved · Waiting for client confirmation</string>
     <string name="playback_client_waiting">Waiting for a supported client to report the playback settings · Update the client.</string>
@@ -249,6 +251,25 @@
         <item>60 fps</item>
         <item>90 fps</item>
         <item>120 fps</item>
+    </string-array>
+    <string-array name="playback_live_view_options">
+        <item>30%</item>
+        <item>40%</item>
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>100% · default</item>
+        <item>110%</item>
+        <item>120%</item>
+        <item>130%</item>
+        <item>140%</item>
+        <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
+        <item>250%</item>
+        <item>300%</item>
     </string-array>
     <string-array name="presentation_render_scale_options">
         <item>0.25×</item>
@@ -397,6 +418,32 @@
     <string name="accounts_export">Back up selected account as ZIP</string>
     <string name="accounts_import">Import account ZIP</string>
     <string name="accounts_restore_notice">A restore point is created before replacing an account. Choose a restore point for the same account you want to restore.</string>
+    <string name="accounts_give">Send items</string>
+    <string name="accounts_give_notice">Sends the item you choose to the gift box of this account. The game may stay open.</string>
+    <string name="accounts_give_search">Find an item</string>
+    <string name="accounts_give_amount">Amount</string>
+    <string name="accounts_give_send">Send to the gift box</string>
+    <string name="accounts_give_sent">Sent to the gift box. It appears when you return to the home screen of the game.</string>
+    <string name="accounts_give_refused">This account cannot hold that many, or the item cannot be sent.</string>
+    <string name="accounts_give_choose">Choose the item to send and type the amount.</string>
+    <string name="accounts_give_owned">%1$s · owned %2$s</string>
+    <string name="accounts_give_days">Usable for %1$d days after claiming.</string>
+    <string name="accounts_item_diamond">Free diamonds</string>
+    <string name="accounts_item_coin">Coins</string>
+    <string name="accounts_item_manager">Manager EXP</string>
+    <string name="accounts_normal_only">Only for accounts of the normal mode.</string>
+    <string name="accounts_restart">Restart parts</string>
+    <string name="accounts_restart_go">Restart these parts</string>
+    <string name="accounts_restart_notice">Only the parts you choose start again as in a new account. Cards and items stay. The state before is kept as a restore point.</string>
+    <string name="accounts_restart_choose">Choose what starts again.</string>
+    <string name="accounts_restart_done">These parts start again. The state before is among the restore points.</string>
+    <string name="accounts_part_stories">Read marks of stories</string>
+    <string name="accounts_part_messages">Messages and calls</string>
+    <string name="accounts_part_love">Moshikoi progress</string>
+    <string name="accounts_part_lives">Clears and scores of lives</string>
+    <string name="accounts_part_tower">VENUS Tower progress</string>
+    <string name="accounts_part_missions">Mission progress</string>
+    <string name="accounts_part_shops">Purchase counts of the shops</string>
     <string name="accounts_restore_next">Next restore points · Wraps to the beginning</string>
     <string name="accounts_restore">Restore from selected point</string>
     <string name="accounts_restore_empty">No saved restore points</string>
@@ -424,7 +471,7 @@
     <string name="accounts_archive_summary">Backup: %1$d bytes\nLive records %2$d · Settings records %3$d\nResource files are not included.</string>
     <string name="accounts_replace_confirm">Replace saved data in %1$s account “%2$s”. The current save is kept in an automatic restore point. Other accounts are unchanged.</string>
     <string name="accounts_restore_choose_target">First select the account that matches this restore point in the account list above.</string>
-    <string name="accounts_stop_to_restore">This account is currently in use. Fully close the game and stop the server before restoring it.</string>
+    <string name="accounts_stop_to_restore">This account is currently in use. Fully close the game and stop the server, then try again.</string>
     <string name="accounts_failed">Could not complete the account operation. Check the existing save and try again. (%1$s)</string>
     <string name="accounts_transfer">%1$s · %2$s</string>
     <string name="accounts_transfer_total">%1$s · %2$s / %3$s</string>
@@ -462,4 +509,40 @@
     <string name="accounts_confirm">Confirm</string>
     <string name="accounts_cancel">Cancel</string>
     <string name="accounts_date_unknown">Time unavailable</string>
+    <string name="comfort_title">Comfort</string>
+    <string name="text_size">Size of the letters</string>
+    <string name="text_size_notice">For the server menu and the outfit editor, on top of the letter size of the device. The game does not change.</string>
+    <string name="auto_stop">Stop the server when unused</string>
+    <string name="auto_stop_notice">When neither the game nor this menu is on the screen and the game asks nothing for this long, the server stops to save the battery. It goes on while an MP4 is made or resources are loaded. Going back to the game starts it again; if a connection error shows in the first seconds, choose to try again.</string>
+    <string-array name="text_size_options">
+        <item>Small (85%)</item>
+        <item>Normal</item>
+        <item>A little larger (115%)</item>
+        <item>Large (130%)</item>
+        <item>Very large (150%)</item>
+    </string-array>
+    <string-array name="auto_stop_options">
+        <item>Off</item>
+        <item>After 5 minutes</item>
+        <item>After 10 minutes</item>
+        <item>After 15 minutes</item>
+        <item>After 30 minutes</item>
+        <item>After 1 hour</item>
+        <item>After 2 hours</item>
+        <item>After 6 hours</item>
+        <item>After 12 hours</item>
+    </string-array>
+    <string name="remote_title">Use the server of another device (NAS)</string>
+    <string name="remote_here">The server of this device is used.</string>
+    <string name="remote_later">%1$s · It connects when the server starts the next time.</string>
+    <string name="remote_notice">The game plays on a server of the same version that runs on another device. Accounts, mods and loaded resources are there, and its own page changes the settings. MP4 export is not available meanwhile. Save an empty address to return to the server of this device.</string>
+    <string name="remote_address">Server address (for example 192.168.0.10:8090)</string>
+    <string name="remote_password">Server password</string>
+    <string name="remote_save">Save</string>
+    <string name="remote_invalid">Please check the address. For example 192.168.0.10:8090</string>
+    <string name="remote_restart">It applies after the server was stopped and started again.</string>
+    <string name="remote_connected">Connected.</string>
+    <string name="remote_refused">The password is wrong, or this server cannot be used with this app.</string>
+    <string name="remote_unreachable">The server cannot be reached. Please check the address and that the server of that device is on.</string>
+    <string name="remote_checking">Connecting.</string>
 </resources>

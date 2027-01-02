@@ -1,0 +1,17 @@
+# The server of the apps on a NAS. Put the unified APK or IPA of the same version into ./idoly first.
+# The guide is docs/nas-server.md.
+services:
+  idoly:
+    container_name: idoly-pride
+    build:
+      # The part after # is the version, the same as that of the app, for example v2027.01.02.3.
+      context: https://github.com/tagundo/IdolyPride_client.git#main
+      dockerfile: docker/Dockerfile
+    environment:
+      # For the browser and for the apps. Left empty, one is made and kept in ./idoly/password.txt.
+      IDOLY_PASSWORD: ""
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./idoly:/data
+    restart: unless-stopped

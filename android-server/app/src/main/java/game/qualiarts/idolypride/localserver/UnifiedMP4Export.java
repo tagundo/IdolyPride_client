@@ -1223,6 +1223,45 @@ public final class UnifiedMP4Export {
         }
         return result;
     }
+    /** A joined video that is being written, and how it will be called. */
+    static final class JoinedOutput {
+        final SaveTarget target;
+        private final String title;
+        private final int width, height, fps;
+        JoinedOutput(SaveTarget target, String title, int width, int height, int fps) {
+            this.target = target; this.title = title; this.width = width; this.height = height; this.fps = fps;
+        }
+    }
+    /** A place among the one-shot exports, where a video is found again after a restart. Null when there is none. */
+    static JoinedOutput newJoinedOutput(Context context, java.util.List<SaveTarget> parts) {
+        restoreCompleted(context);
+        Mp4CompletedExports registry = completedExports; Mp4OutputNames names = outputNames;
+        if (registry == null || names == null || parts.isEmpty()) return null;
+        try {
+            File broker = new File(context.getFilesDir().getCanonicalFile(), JOINED), root = new File(broker, "exports");
+            for (File folder : new File[] {broker, root}) {
+                if (!folder.isDirectory() && !folder.mkdir()) return null;
+                java.nio.file.Files.setPosixFilePermissions(folder.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            }
+            if (!registry.rememberDirectory(root)) return null;
+            File[] left = root.listFiles((folder, name) -> name.endsWith(".partial")); // The app closed while it was joining.
+            if (left != null) for (File file : left) file.delete();
+            String first = outputTitle(parts.get(0)), last = outputTitle(parts.get(parts.size() - 1));
+            if (first.isEmpty()) first = "IDOLY PRIDE MV";
+            String title = parts.size() > 2 || last.isEmpty() ? context.getString(R.string.mp4_join_title, first, parts.size() - 1) : first + " + " + last;
+            Mp4OutputNames.Row like = names.row(parts.get(0).outputId); int fps = like == null ? 0 : like.fps;
+            for (SaveTarget part : parts) { Mp4OutputNames.Row row = names.row(part.outputId); if (row == null || row.fps != fps) fps = 0; }
+            return new JoinedOutput(new SaveTarget(root, java.util.UUID.randomUUID().toString().replace("-", ""), null), title,
+                    like == null ? 0 : like.width, like == null ? 0 : like.height, fps);
+        } catch (IOException | RuntimeException unavailable) { return null; }
+    }
+    static void joinedOutputReady(JoinedOutput output) {
+        Mp4OutputNames names = outputNames; Context context = application;
+        if (names != null && context != null) names.note(output.target.outputId, output.title, output.width, output.height, output.fps, gallerySaveEnabled(context));
+        wake();
+    }
+    // Shaped like the folders of single exports, which every version of the app looks for.
+    private static final String JOINED = ".idoly-mp4-audio-6a6f696e65642d766964656f732d2d2d";
     private static void addCompleted(ArrayList<SaveTarget> outputs, SaveTarget target) {
         for (SaveTarget known : outputs) if (known.identity().equals(target.identity())) return;
         outputs.add(target);

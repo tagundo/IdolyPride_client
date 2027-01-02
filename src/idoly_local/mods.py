@@ -26,11 +26,11 @@ import time
 from .octo_manifest import Database, OctoObject
 
 DIRECTORY = "mods"
-MAX_OBJECT, MAX_OBJECTS, MAX_MODS, MAX_NOTE = 64 * 1024 * 1024, 16, 200, 256 * 1024
+MAX_OBJECT, MAX_OBJECTS, MAX_MODS, MAX_NOTE = 64 * 1024 * 1024, 16, 200, 1024 * 1024
 # Only characters and the pictures of their outfits. Nothing here is a program or a rule of the game.
 NAME = re.compile(r"(?:mdl_chr_[a-z0-9-]{1,60}_(?:body|hair|face)|img_(?:cos|hair)_thumb_[a-z0-9-]{1,60}"
                   r"|spi_sd_chr_(?:cos|hair)_[a-z0-9-]{1,60}(?:\.atlas|\.skl)?)\Z")
-_ADDED = re.compile(r"((?:mdl_chr|img_(?:cos|hair)_thumb|spi_sd_chr_cos)_[a-z0-9-]+)-m[0-9a-f]{8}((?:_body|_hair|\.atlas|\.skl)?)\Z")
+_ADDED = re.compile(r"((?:mdl_chr|img_(?:cos|hair)_thumb|spi_sd_chr_cos)_[a-z0-9-]+)-m[0-9a-f]{8}((?:_body|_hair|_face|\.atlas|\.skl)?)\Z")
 _ID, _HEX32, _HEX64 = re.compile(r"[0-9a-f]{16}\Z"), re.compile(r"[0-9a-f]{32}\Z"), re.compile(r"[0-9a-f]{64}\Z")
 _SDK_NAME = re.compile(r"[A-Za-z0-9]{6}\Z")
 _FIELDS = {"schema", "id", "name", "created", "enabled", "platform", "objects", "note"}

@@ -5,7 +5,7 @@
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
   /* PlayCover may expose its configured game pixels as the WebView viewport.
      Scale logical controls with that viewport, independent of the 3D buffer. */
-  font-size: clamp(16px, 1.05vmax, 64px);
+  font-size: calc(clamp(16px, 1.05vmax, 64px) * var(--text-size, 1));
 }
 * { box-sizing: border-box; }
 html { min-width: 0; }

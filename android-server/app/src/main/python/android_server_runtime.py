@@ -328,8 +328,11 @@ def _fetch_resource(url, *, timeout):
 
 def start(files_dir, assets, callback, native_library_dir=None, experimental_main_live=False,
           download_missing_resources=True, media_mode=False, resource_cache_dir=None,
-          shared_resource_dir=None):
-    """Start the embedded loopback runtime; called on the service worker."""
+          shared_resource_dir=None, remote_address="", remote_password=""):
+    """Start the embedded loopback runtime; called on the service worker.
+
+    With ``remote_address`` the game plays on the server of that machine instead.
+    """
     global _RUNTIME, _LAST_STATUS, _TRANSLATION_STATUS
     if type(download_missing_resources) is not bool:
         raise ValueError("Resource downloads must be an explicit boolean")
@@ -384,6 +387,11 @@ def start(files_dir, assets, callback, native_library_dir=None, experimental_mai
                 live_options = {"experimental_main_live": True,
                                 "live_engine_library": Path(str(native_library_dir)) / "libidoly_live.so"}
             runtime_entered = True
+            if remote_address:
+                from idoly_local.relay import Remote
+                _RUNTIME = Remote(data, str(remote_address), str(remote_password), log)
+                _LAST_STATUS = _RUNTIME.status()
+                return json.dumps(_LAST_STATUS, ensure_ascii=False)
             _RUNTIME = start_runtime(data, profile="sandbox", log_callback=log, aes_cbc=aes_cbc,
                                      download_missing_resources=download_missing_resources,
                                      media_mode=media_mode,
@@ -484,6 +492,7 @@ def cancel_resource_job(identifier):
 _MANAGEMENT_ACTIONS = frozenset({
     "accounts_status", "accounts_create", "accounts_clone", "accounts_select",
     "accounts_export", "accounts_preview", "accounts_import", "accounts_restore",
+    "accounts_items", "accounts_give", "accounts_restart",
     "server_settings_status", "server_history_clear", "events_status", "events_save",
 })
 
@@ -614,13 +623,15 @@ def management_command_json(files_dir, action, payload_json="{}", assets=None):
             else:
                 if action == "accounts_preview":
                     payload = dict(payload, path=_approved_account_input(root, payload.get("path")))
-                replaces = action == "accounts_restore" or (
+                replaces = action in ("accounts_restore", "accounts_restart") or (
                     action == "accounts_import" and payload.get("replace") is True)
                 if (replaces and active_account["running"]
                         and payload.get("mode") == active_account["mode"]
                         and payload.get("profile") == active_account["profile"]):
                     raise ValueError("account_active_restart_required")
                 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
+                if action == "accounts_items":
+                    _configure_official_codec()  # The names of the items are in an encrypted table.
                 from idoly_local.account_manager import account_command
                 result = account_command(root, action, payload)
                 if type(result) is not dict or result.get("ok") is not True:

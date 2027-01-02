@@ -156,19 +156,19 @@ def install_payload(source: Path, data_dir: Path, log=None, *, expected_sha256=N
     return {"copied": copied, "preserved": preserved}
 
 
-def install_bundled_translations(server_data: Path, cache_root: Path, log=None, *, data_dir=None) -> dict:
-    """Install an optional, separately pinned prepared iOS language package."""
+def install_bundled_translations(server_data: Path, cache_root: Path, log=None, *, data_dir=None, platform="ios") -> dict:
+    """Install an optional, separately pinned prepared language package."""
     from .bundled_translations import install_translation_bundle, read_translation_metadata
 
     directory = Path(server_data).parent
     archive, metadata = directory / "bundledTranslations.zip", directory / "bundledTranslations.json"
     if not os.path.lexists(archive) and not os.path.lexists(metadata):
         return {"state": "absent"}
-    pin = read_translation_metadata(metadata, platform="ios")
+    pin = read_translation_metadata(metadata, platform=platform)
     if data_dir is None:
         raise ValueError("Installed core data directory is required for language preparation")
     from .resource_translation_runtime import validate_prepared_translations
 
     return install_translation_bundle(archive, cache_root, expected_sha256=pin["sha256"],
-        expected_bytes=pin["bytes"], platform="ios", log=log,
-        validate_prepared=lambda prepared: validate_prepared_translations(prepared, data_dir, platform="ios"))
+        expected_bytes=pin["bytes"], platform=platform, log=log,
+        validate_prepared=lambda prepared: validate_prepared_translations(prepared, data_dir, platform=platform))

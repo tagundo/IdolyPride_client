@@ -15,9 +15,11 @@ export function around(steps, step, size, most) {
 export class Draft {
   #make; #timer; #work = Promise.resolve(); #closed = false;
   /** ``ask``: the page's way to the server. ``told``: gets the list of drafts after each change. ``names``: files that the server has already. */
-  constructor(ask, told, {id = mark(), names = new Map()} = {}) { Object.assign(this, {ask, told, id, names, kept: false}); }
+  constructor(ask, told, {id = mark(), names = new Map()} = {}) { Object.assign(this, {ask, told, id, names, kept: false, turns: new WeakMap()}); }
+  /** A picture was painted on, in place: what the server has of it is old. */
+  touched(raw) { this.names.delete(raw); this.turns.set(raw, (this.turns.get(raw) ?? 0) + 1); }
   /** A change was made. ``make`` tells what to keep when it is time: {kind, asset, mod, steps, step}, or null for nothing. */
-  later(make) { this.#make = make; clearTimeout(this.#timer); this.#timer = setTimeout(() => this.now(), LATER); }
+  later(make, wait = LATER) { this.#make = make; clearTimeout(this.#timer); this.#timer = setTimeout(() => this.now(), wait); }
   /** Keeps it at once. Resolves to whether the device has the latest state. */
   now() {
     clearTimeout(this.#timer); const make = this.#make; this.#make = null;
@@ -26,7 +28,7 @@ export class Draft {
   }
   async #write(row, again = false) {
     if (this.#closed) return; if (!row) { if (this.kept) await this.#remove(); this.kept = false; return; }
-    const name = async raw => { if (!raw) return null; if (!this.names.has(raw)) this.names.set(raw, (await (await this.ask(`draft/${this.id}/file`, post(raw, "application/octet-stream"))).json()).file); return this.names.get(raw); };
+    const name = async raw => { if (!raw) return null; if (this.names.has(raw)) return this.names.get(raw); const turn = this.turns.get(raw), {file} = await (await this.ask(`draft/${this.id}/file`, post(raw, "application/octet-stream"))).json(); if (this.turns.get(raw) === turn) this.names.set(raw, file); return file; }; // Painting may go on meanwhile.
     const {steps, step} = around(row.steps, row.step, ({recipe}) => recipe.length * 2, TEXT), rows = []; for (const {recipe, images, base} of steps) { const own = {}; for (const [key, raw] of Object.entries(images)) own[key] = await name(raw); rows.push({recipe, images: own, base: await name(base)}); }
     const send = () => this.ask("draft", post(JSON.stringify({id: this.id, kind: row.kind, asset: row.asset, mod: row.mod ?? null, steps: rows, step})));
     let reply; try { reply = await send(); } catch (error) { if (error.message !== "mod_unknown" || again) throw error; this.names.clear(); return this.#write(row, true); } // Another page took the draft away, with its files.

@@ -28,7 +28,7 @@ _ASSET, _HEAD = re.compile(r"[a-z0-9-]{1,60}\Z"), ("id", "changed", "kind", "ass
 def _checked(row):
     need(type(row) is dict and set(row) == {*_HEAD, "steps", "step"}, "mod_invalid")
     need(type(row["id"]) is str and _ID.match(row["id"]) and type(row["changed"]) is int and 0 <= row["changed"] < 2**53, "mod_invalid")
-    need(row["kind"] in ("body", "hair") and type(row["asset"]) is str and _ASSET.match(row["asset"])
+    need(row["kind"] in ("body", "hair", "face") and type(row["asset"]) is str and _ASSET.match(row["asset"])
          and (row["mod"] is None or type(row["mod"]) is str and _ID.match(row["mod"])), "mod_invalid")
     steps = row["steps"]
     need(type(steps) is list and 1 <= len(steps) <= MAX_STEPS and type(row["step"]) is int and 0 <= row["step"] < len(steps), "mod_invalid")

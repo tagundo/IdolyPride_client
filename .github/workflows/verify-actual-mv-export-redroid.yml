@@ -68,7 +68,8 @@ on:
         description: >-
           Performers of the song: its original singers, or the same singers dressed as three guests
           (with pictures of the playback, before the export or instead of it); film for a video song; mods for changed outfits, on and then off; beside for an outfit added to the list;
-          no-audience: the original singers without the crowd's sound, watched and exported
+          no-audience: the original singers without the crowd's sound, watched and exported;
+          wide-view: the original singers while 1.5 times as much of the stage is shown, watched and exported
         required: true
         default: original
         type: choice
@@ -76,7 +77,7 @@ on:
                   panorama-same-look-only, film-look-only, mods-look-only, beside-look-only, panorama, panorama-dolly, panorama-stage,
                   panorama-start, panorama-dolly-start, panorama-stage-start,
                   panorama-drone-start, panorama-oshi-start, panorama-cancel, panorama-queue,
-                  guests-export-start, no-audience, no-audience-start]
+                  guests-export-start, no-audience, no-audience-start, wide-view]
       bench:
         description: >-
           keep: after its own case the guest stays on and plays the requests of later runs (tools/redroid_bench.py);
@@ -730,6 +731,7 @@ jobs:
             original) ;;
             no-audience) SETUP+=(--no-audience) ;;
             no-audience-start) SETUP+=(--no-audience --start-only) ;;
+            wide-view) SETUP+=(--live-view 150) ;;
             guests) SETUP+=(--guest-cast own --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;
             guests-export-start) SETUP+=(--guest-cast own --start-only
               --descriptor-set "$FIXTURE_DIR/protocol/idolypride-6.1.1.pb") ;;

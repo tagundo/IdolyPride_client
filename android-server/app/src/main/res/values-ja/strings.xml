@@ -204,6 +204,8 @@
     <string name="playback_wait_notice">有効にするとMVの開始・終了時に画面の回転を待ちます。初期設定は有効で、次回のMV開始・終了から適用します。</string>
     <string name="playback_mute_audience">MVを見るときに観客の音を消す</string>
     <string name="playback_mute_audience_notice">観客の歓声と拍手だけを消し、曲はそのままです。再生中のMVにもすぐ反映されます。MP4はMVの書き出しの設定に従います。</string>
+    <string name="playback_live_view">3Dライブ・MVで見える範囲</string>
+    <string name="playback_live_view_notice">100%より大きいとステージが広く、小さいと近くに見えます。カメラの動きはそのままです。ライブ・MV・ライブ撮影・360 LIVEにすぐ反映され、MP4は書き出しを始めたときの値で最後まで作ります。動画のMVには適用されません。</string>
     <string name="playback_waiting">再生設定 · サーバーとゲームの応答待ち</string>
     <string name="playback_saved_waiting">再生設定を保存済み · クライアントの受信確認待ち</string>
     <string name="playback_client_waiting">再生設定に対応したクライアントの応答待ち · 対応クライアントへの更新が必要です。</string>
@@ -248,6 +250,25 @@
         <item>60 fps</item>
         <item>90 fps</item>
         <item>120 fps</item>
+    </string-array>
+    <string-array name="playback_live_view_options">
+        <item>30%</item>
+        <item>40%</item>
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>100%（標準）</item>
+        <item>110%</item>
+        <item>120%</item>
+        <item>130%</item>
+        <item>140%</item>
+        <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
+        <item>250%</item>
+        <item>300%</item>
     </string-array>
     <string-array name="presentation_render_scale_options">
         <item>0.25倍</item>
@@ -396,6 +417,32 @@
     <string name="accounts_export">選択したアカウントをZIPにバックアップ</string>
     <string name="accounts_import">アカウントZIPを取り込む</string>
     <string name="accounts_restore_notice">アカウントを置き換える前に復元ポイントを自動作成します。復元するアカウントと同じアカウントの復元ポイントを選択してください。</string>
+    <string name="accounts_give">アイテムを送る</string>
+    <string name="accounts_give_notice">選んだアイテムを、このアカウントのゲームのプレゼントボックスに送ります。ゲームを閉じる必要はありません。</string>
+    <string name="accounts_give_search">アイテムを探す</string>
+    <string name="accounts_give_amount">個数</string>
+    <string name="accounts_give_send">プレゼントボックスに送る</string>
+    <string name="accounts_give_sent">プレゼントボックスに送りました。ゲームのホーム画面に戻ると表示されます。</string>
+    <string name="accounts_give_refused">このアカウントが持てる数を超えるか、送れないアイテムです。</string>
+    <string name="accounts_give_choose">送るアイテムを選び、個数を入力してください。</string>
+    <string name="accounts_give_owned">%1$s · 所持 %2$s</string>
+    <string name="accounts_give_days">受け取り後%1$d日間使えます。</string>
+    <string name="accounts_item_diamond">無償ダイヤ</string>
+    <string name="accounts_item_coin">コイン</string>
+    <string name="accounts_item_manager">マネージャーEXP</string>
+    <string name="accounts_normal_only">通常モードのアカウントでだけ使えます。</string>
+    <string name="accounts_restart">一部だけ初期化</string>
+    <string name="accounts_restart_go">選んだ部分を初期化</string>
+    <string name="accounts_restart_notice">選んだ部分だけが新しいアカウントの状態に戻ります。カードとアイテムはそのままです。実行前の状態は復元ポイントに残します。</string>
+    <string name="accounts_restart_choose">初期化する部分を選んでください。</string>
+    <string name="accounts_restart_done">選んだ部分を初期化しました。以前の状態は復元ポイントにあります。</string>
+    <string name="accounts_part_stories">ストーリーの既読</string>
+    <string name="accounts_part_messages">メッセージ・電話</string>
+    <string name="accounts_part_love">もし恋の進行</string>
+    <string name="accounts_part_lives">ライブのクリアとスコア</string>
+    <string name="accounts_part_tower">VENUSタワーの進行</string>
+    <string name="accounts_part_missions">ミッションの進行</string>
+    <string name="accounts_part_shops">ショップの購入回数</string>
     <string name="accounts_restore_next">次の復元ポイント一覧 · 最後の次は先頭</string>
     <string name="accounts_restore">選択した復元ポイントから復元</string>
     <string name="accounts_restore_empty">保存済みの復元ポイントなし</string>
@@ -423,7 +470,7 @@
     <string name="accounts_archive_summary">バックアップ %1$dバイト\nライブ処理履歴 %2$d件 · 設定処理履歴 %3$d件\nリソースファイルは含まれません。</string>
     <string name="accounts_replace_confirm">%1$sアカウント「%2$s」の保存データを置き換えます。現在のデータは自動復元ポイントに保存します。他のアカウントは変更しません。</string>
     <string name="accounts_restore_choose_target">先に上の一覧で復元ポイントと同じアカウントを選択してください。</string>
-    <string name="accounts_stop_to_restore">現在実行中のアカウントです。ゲームを完全に終了し、サーバーを停止してから復元してください。</string>
+    <string name="accounts_stop_to_restore">現在実行中のアカウントです。ゲームを完全に終了し、サーバーを停止してからもう一度お試しください。</string>
     <string name="accounts_failed">アカウント作業を完了できませんでした。既存の保存データを確認し、再試行してください。(%1$s)</string>
     <string name="accounts_transfer">%1$s · %2$s</string>
     <string name="accounts_transfer_total">%1$s · %2$s / %3$s</string>
@@ -461,4 +508,40 @@
     <string name="accounts_confirm">確認</string>
     <string name="accounts_cancel">キャンセル</string>
     <string name="accounts_date_unknown">日時を確認できません</string>
+    <string name="comfort_title">使いやすさ</string>
+    <string name="text_size">文字の大きさ</string>
+    <string name="text_size_notice">サーバーメニューと衣装MODエディターの文字の大きさです。端末の文字サイズ設定に掛け合わせます。ゲーム画面は変わりません。</string>
+    <string name="auto_stop">使わないときにサーバーを自動停止</string>
+    <string name="auto_stop_notice">ゲームもこのメニューも画面になく、ゲームからの通信もないままこの時間が過ぎると、バッテリー節約のためサーバーを止めます。MP4の作成中やリソースの受信中は止まりません。ゲームに戻るとサーバーが再び起動します。最初の数秒に通信エラーが出たら、再試行を選んでください。</string>
+    <string-array name="text_size_options">
+        <item>小さめ (85%)</item>
+        <item>標準</item>
+        <item>少し大きめ (115%)</item>
+        <item>大きめ (130%)</item>
+        <item>特大 (150%)</item>
+    </string-array>
+    <string-array name="auto_stop_options">
+        <item>オフ</item>
+        <item>5分後</item>
+        <item>10分後</item>
+        <item>15分後</item>
+        <item>30分後</item>
+        <item>1時間後</item>
+        <item>2時間後</item>
+        <item>6時間後</item>
+        <item>12時間後</item>
+    </string-array>
+    <string name="remote_title">別の機器（NAS）のサーバーを使う</string>
+    <string name="remote_here">この端末のサーバーを使います。</string>
+    <string name="remote_later">%1$s · 次にサーバーを起動するときに接続します。</string>
+    <string name="remote_notice">別の機器で動いている同じバージョンのサーバーでゲームをします。アカウントとMOD、受信したリソースはその機器にあり、設定もその機器の管理画面で変えます。使っている間はMP4の書き出しはできません。アドレスを空にして保存すると、この端末のサーバーに戻ります。</string>
+    <string name="remote_address">サーバーのアドレス（例: 192.168.0.10:8090）</string>
+    <string name="remote_password">サーバーのパスワード</string>
+    <string name="remote_save">保存</string>
+    <string name="remote_invalid">アドレスを確認してください。例: 192.168.0.10:8090</string>
+    <string name="remote_restart">サーバーを停止してもう一度起動すると適用されます。</string>
+    <string name="remote_connected">接続しました。</string>
+    <string name="remote_refused">パスワードが違うか、このアプリでは使えないサーバーです。</string>
+    <string name="remote_unreachable">サーバーに接続できません。アドレスと、その機器のサーバーが起動しているかを確認してください。</string>
+    <string name="remote_checking">接続しています。</string>
 </resources>

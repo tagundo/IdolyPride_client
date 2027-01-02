@@ -50,6 +50,7 @@ def test_names_of_files_beside_an_original():
     assert original_name(NEW) == BODY and original_name(BODY) is None
     assert [original_name(beside(name)) for name in PICTURES] == PICTURES
     assert original_name("mdl_chr_ktn-hair-21-m00000000_hair") == "mdl_chr_ktn-hair-21_hair"
+    assert original_name("mdl_chr_ktn-base-00-m00000000_face") == "mdl_chr_ktn-base-00_face"
     assert not any(map(original_name, ("mdl_chr_ktn-idol-02-m1a2b3c4_body", "mdl_chr_ktn-idol-02-M1A2B3C4D_body", "mst_x-m1a2b3c4d")))
 
 
@@ -177,6 +178,34 @@ def test_rows_that_do_not_fit_leave_the_guests(opened, tmp_path, schema, monkeyp
     served = guests.open_guests(schema, opened[1], tmp_path, opened[0], "ko", mods=(tmp_path, "android"))
     names = rows_of(tmp_path, served, "Costume", schema)
     assert COSTUME not in names and guests.costume_id("char-guest-stm", "stm-casl-00") in names
+
+
+def hair(name, asset, face, character="char-ktn", order=1):
+    return {"id": name, "hairAssetId": asset, "faceAssetId": face, "characterId": character, "order": order, "name": asset,
+            "wearableCostumeIds": ["cos-x"], "notWearableCostumeIds": ["cos-y"]}
+
+
+def test_a_new_face_comes_as_a_hair_with_it(tmp_path):
+    """The game knows a face by its hair only, so the hair that the mod names is there once more, with the new face."""
+    store, face = ModStore(tmp_path), "ktn-base-00-m1a2b3c4d"
+    hairs = [hair("hair-ktn-base-00", "ktn-base-00", "ktn-base-00", order=5), hair("hair-ktn-hair-21", "ktn-hair-21", "ktn-base-00"),
+             hair("hair-other", "ai-base-00", "ktn-base-00", "char-ai", 0)]
+    rows = lambda: added_rows(tmp_path, "android", [], hairs).hairs
+    add = lambda name, note, asset=face: store.add(name, "android", files(f"mdl_chr_{asset}_face"), note)
+    first = add("홍조", {"hair": "ktn-hair-21"})
+    assert rows() == [{**hairs[1], "id": "hair-ktn-guest-" + face, "faceAssetId": face, "name": "홍조", "wearableCostumeIds": [], "notWearableCostumeIds": []}]
+    store.remove(first["id"])
+    for note in ({}, {"hair": "nobody-has-it"}, {"hair": 3}, {"hair": "ai-base-00"}):  # The hair of the same name, and never that of another idol.
+        row = add("얼굴", note)
+        assert [(new["hairAssetId"], new["faceAssetId"], new["characterId"]) for new in rows()] == [("ktn-base-00", face, "char-ktn")]
+        store.remove(row["id"])
+    # It can go with a new hair; the order of the mods does not matter.
+    add("얼굴", {"hair": "ktn-hair-21-m0000000a"})
+    store.add("짧은 머리", "android", files("mdl_chr_ktn-hair-21-m0000000a_hair"))
+    made = {row["name"]: (row["hairAssetId"], row["faceAssetId"]) for row in rows()}
+    assert made == {"짧은 머리": ("ktn-hair-21-m0000000a", "ktn-base-00"), "얼굴": ("ktn-hair-21-m0000000a", face)}
+    assert added_rows(tmp_path, "android", [], [hairs[2]]).hairs == [{**hairs[2], "id": "hair-ai-guest-" + face, "faceAssetId": face, "name": "얼굴",
+                                                                       "wearableCostumeIds": [], "notWearableCostumeIds": []}]
 
 
 @needs_data

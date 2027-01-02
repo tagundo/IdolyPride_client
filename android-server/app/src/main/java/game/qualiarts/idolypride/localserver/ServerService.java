@@ -47,6 +47,13 @@ public final class ServerService extends Service {
     private static final int NOTIFICATION_ID = 50051;
     private static final int LOG_LIMIT = 400;
     private static final Object PYTHON_LOCK = new Object();
+    /** A module of the embedded Python, which starts with the first one. Not for the main thread. */
+    static PyObject pythonModule(Context application, String name) {
+        synchronized (PYTHON_LOCK) {
+            if (!Python.isStarted()) Python.start(new AndroidPlatform(application));
+            return Python.getInstance().getModule(name);
+        }
+    }
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CopyOnWriteArrayList<Observer> OBSERVERS = new CopyOnWriteArrayList<>();
     private static final ArrayDeque<String> LOGS = new ArrayDeque<>();
@@ -409,9 +416,12 @@ public final class ServerService extends Service {
                 .getBoolean(MainActivity.DOWNLOAD_MISSING_RESOURCES, true);
         final boolean mediaMode = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE)
                 .getBoolean(MainActivity.MEDIA_MODE, false);
+        final String remoteAddress = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE).getString(MainActivity.REMOTE_ADDRESS, "");
+        final String remotePassword = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE).getString(MainActivity.REMOTE_PASSWORD, "");
         final boolean publicDownloads = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE)
                 .getBoolean(MainActivity.RESOURCE_PUBLIC_DOWNLOADS, true);
         foreground();
+        watch(this); sleeping = false;
         if (!startQueued.compareAndSet(false, true)) return START_NOT_STICKY;
         runtimeDetails = "{}";
         state(R.string.status_starting, false, true);
@@ -435,7 +445,7 @@ public final class ServerService extends Service {
                 runtime = Python.getInstance().getModule("android_server_runtime");
                 runtime.callAttr("start", getFilesDir().getAbsolutePath(), getAssets(), new LogCallback(),
                         getApplicationInfo().nativeLibraryDir, experimentalMainLive, downloadMissingResources, mediaMode, resourceCacheDirectory,
-                        UnifiedRuntime.isEnabled(this) ? getFilesDir().getAbsolutePath() : null);
+                        UnifiedRuntime.isEnabled(this) ? getFilesDir().getAbsolutePath() : null, remoteAddress, remotePassword);
                 if (UnifiedRuntime.isEnabled(this)) {
                     boolean shared = UnifiedSharedResources.prepare(getApplicationContext(),
                             runtime.callAttr("shared_resources_json").toString());
@@ -465,6 +475,59 @@ public final class ServerService extends Service {
             }
         });
         return START_NOT_STICKY;
+    }
+
+    // ---- A server that nobody uses stops by itself, and comes back with the game. ----
+    private final AutoStop autoStop = new AutoStop(SystemClock.elapsedRealtime());
+    private static boolean sleeping, watching; // Main thread only.
+
+    /** Wakes a server that had stopped by itself as soon as a screen of this app opens. */
+    private static void watch(Context context) {
+        if (watching || !(context.getApplicationContext() instanceof android.app.Application)) return;
+        watching = true;
+        ((android.app.Application) context.getApplicationContext()).registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityStarted(android.app.Activity activity) { if (sleeping) { sleeping = false; wake(activity, 40); } }
+            @Override public void onActivityStopped(android.app.Activity activity) {}
+            @Override public void onActivityCreated(android.app.Activity activity, android.os.Bundle saved) {}
+            @Override public void onActivityResumed(android.app.Activity activity) {}
+            @Override public void onActivityPaused(android.app.Activity activity) {}
+            @Override public void onActivitySaveInstanceState(android.app.Activity activity, android.os.Bundle state) {}
+            @Override public void onActivityDestroyed(android.app.Activity activity) {}
+        });
+    }
+
+    /** A service that is still cleaning up cannot start again, so this waits for it to go. */
+    private static void wake(android.app.Activity activity, int tries) {
+        if (activeService != null) {
+            if (tries > 0) MAIN.postDelayed(() -> wake(activity, tries - 1), 250);
+            return;
+        }
+        try { activity.startForegroundService(new Intent(activity, ServerService.class).setAction(ACTION_START)); }
+        catch (RuntimeException refused) { // The screen was left again in the meantime.
+            sleeping = true; Log.w("IdolyLocalServer", "The server could not come back: " + refused.getClass().getSimpleName());
+        }
+    }
+
+    /** Whether the app is in front, or still has work that needs the server. */
+    private static boolean used(JSONObject details) {
+        android.app.ActivityManager.RunningAppProcessInfo process = new android.app.ActivityManager.RunningAppProcessInfo();
+        android.app.ActivityManager.getMyMemoryState(process);
+        JSONObject library = details.optJSONObject("resource_library"), job = library == null ? null : library.optJSONObject("job");
+        String state = job == null ? "" : job.optString("state");
+        return process.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                || UnifiedMP4Export.busy() || UnifiedMP4Export.saveInProgress() || ResourceTransfers.busy()
+                || ACCOUNT_BUSY.get() || OFFICIAL_BUSY.get() || EVENTS_BUSY.get() || EXPORT_BUSY.get()
+                || "preparing".equals(state) || "running".equals(state) || "export_ready".equals(state);
+    }
+
+    private void stopWhenUnused(JSONObject details) {
+        int minutes = getSharedPreferences(MainActivity.SERVER_PREFS, MODE_PRIVATE).getInt(AutoStop.MINUTES, 0);
+        JSONObject use = details.optJSONObject("use");
+        // In the unified app the game asks by itself as long as its process lives, so there only its real requests count.
+        long total = use == null ? 0 : use.optLong("requests", 0) + (UnifiedRuntime.isEnabled(this) ? 0 : use.optLong("polls", 0));
+        if (!autoStop.due(minutes, SystemClock.elapsedRealtime(), used(details), total) || stopQueued.get()) return;
+        appendLog("쓰지 않은 지 " + minutes + "분이 지나 서버를 중지합니다. 게임으로 돌아가면 다시 시작합니다.");
+        MAIN.post(() -> { if (!stopQueued.get()) { sleeping = UnifiedRuntime.isEnabled(this); queueStop(true); } });
     }
 
     private void queueStop(boolean finishService) { queueStop(finishService, false); }
@@ -528,6 +591,7 @@ public final class ServerService extends Service {
                             value = details.toString();
                         }
                         runtimeDetailsReceivedAt = SystemClock.elapsedRealtime();
+                        stopWhenUnused(details);
                         if (!value.equals(runtimeDetails)) {
                             runtimeDetails = value;
                             dispatch();
