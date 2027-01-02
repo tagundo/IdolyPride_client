@@ -7,6 +7,7 @@ import {grow, held} from "./figure.js";
 import {AT} from "./bundle.js";
 import {decodeBlock, decodeImage, encodeChanges} from "./astc.js";
 import {widen} from "./room.js";
+import {reseat, seats} from "./seat.js";
 
 const ASTC = {48: 4, 49: 5, 50: 6, 51: 8, 66: 4, 67: 5, 68: 6, 69: 8}; // Unity's texture formats and the block size.
 const fail = code => { throw new Error(code); };
@@ -412,6 +413,7 @@ export function relight(mesh) {
 export const ownerOf = ({asset, donor}, body) => donor && !body ? donor : asset;
 export function shape(model, recipe, wearer, body) {
   model.reset(); if (recipe.donor && wearer) { model.fit(wearer); if (body) model.follow(body); }
+  const seated = recipe.seat && recipe.kind === "body" && [...Object.values(recipe.measure ?? {}), ...Object.keys(swaysOf(recipe))].some(Boolean) ? model.seated ??= seats(model) : null; // Where the ornaments lie before anything changes its size.
   const {measure = {}} = recipe, asset = ownerOf(recipe, body); if (recipe.kind === "body") grow(model, {...Object.fromEntries(["chest", "waist", "hip", "thigh"].map(key => [key, held(key, measure[key])])), chestLeft: measure.chestLeft, chestRight: measure.chestRight, chestRibs: measure.chestRibs, chestFit: measure.chestFit}, asset, recipe.donor ?? recipe.asset);
-  const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways; widen(model, recipe.room); model.meshes.forEach(relight);
+  const sways = swaysOf(recipe); model.hang(sways); if (recipe.kind === "body") model.measure(recipe.measure ?? {}); model.tuned = sways; if (seated) reseat(model, seated); widen(model, recipe.room); model.meshes.forEach(relight);
 }
