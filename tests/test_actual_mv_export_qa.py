@@ -2082,6 +2082,13 @@ def test_orientation_wait_is_unchecked_through_the_graphics_tab_before_start(tmp
     touches.clear()
     run.disable_orientation_wait()
     assert touches == ["idoly.nav.graphics"] and state["checked"] == "false"
+    # The wide-view case: one of the app's own choices, before the MV is opened.
+    chosen = []
+    run.device.spinner, run.args.live_view = lambda name, value: chosen.append((name, value)), 150
+    run.disable_orientation_wait()
+    assert chosen == [("playback_live_view", "150%")] and [row["phase"] for row in run.journal[-2:]] == ["live_view_chosen", "orientation_wait_disabled"]
+    options = ET.parse(ROOT / "android-server/app/src/main/res/values/strings.xml").getroot().find("string-array[@name='playback_live_view_options']")
+    assert {"50%", "70%", "150%", "200%"} <= {item.text for item in options} and qa.labels("playback_live_view")
 
 
 def test_android_control_pages_the_scroll_view_not_a_spinner(tmp_path):

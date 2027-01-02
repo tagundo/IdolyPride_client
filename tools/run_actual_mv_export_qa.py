@@ -1962,6 +1962,10 @@ class ActualRun:
             return self.record("orientation_wait_enabled_before_export")
         if getattr(self.args, "no_audience", False):
             self.tick("playback_mute_audience")
+        if getattr(self.args, "live_view", None):
+            # For the MV on screen and for the export that is started from it.
+            self.device.spinner("playback_live_view", f"{self.args.live_view}%")
+            self.record("live_view_chosen", {"control": "playback_live_view", "percent": self.args.live_view, "qa_only": True})
         self.device.screenshot("orientation-wait-disabled")
         self.record("orientation_wait_disabled", {"control": "playback_wait_for_orientation", "qa_only": True})
 
@@ -2982,6 +2986,8 @@ def main():
     parser.add_argument("--queue-first", action="store_true", help="add the MV to the list and run that, instead of the immediate export")
     parser.add_argument("--no-audience", action="store_true",
                         help="check the app's own options that mute the crowd while watching and leave it out of the MP4")
+    parser.add_argument("--live-view", type=int, choices=(50, 70, 150, 200),
+                        help="choose the app's own option for how much of the stage a 3D live shows, in percent")
     parser.add_argument("--cancel-started", action="store_true", help="with --start-only: then cancel, and wait for the MV that was open before")
     parser.add_argument("--look-only", action="store_true", help="stop after the pictures of --guest-cast")
     parser.add_argument("--descriptor-set", type=Path, help="server protocol descriptor set for the fixture")
