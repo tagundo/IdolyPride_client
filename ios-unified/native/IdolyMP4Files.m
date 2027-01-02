@@ -5,7 +5,9 @@
 #include <unistd.h>
 
 static NSString *const IDMP4NamesKey=@"IdolyMP4Names.v1",*const IDMP4KeepKey=@"IdolyMP4FilesCopy.v1";
+static NSString *const IDMP4FolderKey=@"IdolyMP4Folder.v1",*const IDMP4PhotosKey=@"IdolyMP4Photos.v1";
 static NSString *const IDMP4CopyWanted=@"?";
+void (^IDMP4PhotosSave)(NSURL *,NSString *,void (^)(BOOL));
 static const NSUInteger IDMP4NamesLimit=256,IDMP4TitleBytes=160;
 
 NSString *IDMP4FileTitle(NSString *title) {
@@ -47,7 +49,8 @@ static NSMutableArray<NSDictionary *> *IDMP4Rows(void) {
         if([row isKindOfClass:NSDictionary.class]&&[row[@"export_id"]isKindOfClass:NSString.class]&&[row[@"copy"]isKindOfClass:NSString.class]
                 &&rows.count<IDMP4NamesLimit)
             [rows addObject:@{@"export_id":row[@"export_id"],@"titles":IDMP4Titles(row[@"titles"]),@"width":IDMP4Count(row[@"width"]),
-                @"height":IDMP4Count(row[@"height"]),@"fps_num":IDMP4Count(row[@"fps_num"]),@"copy":row[@"copy"]}];
+                @"height":IDMP4Count(row[@"height"]),@"fps_num":IDMP4Count(row[@"fps_num"]),@"copy":row[@"copy"],
+                @"photos":[row[@"photos"]isKindOfClass:NSString.class]?row[@"photos"]:@""}];
     return rows;
 }
 static NSUInteger IDMP4Find(NSArray *rows,NSString *exportID) {
@@ -64,13 +67,18 @@ static void IDMP4SaveRow(NSDictionary *row) {
 }
 void IDMP4FilesNote(NSString *exportID,NSDictionary *video,BOOL wantsCopy) {
     if(![exportID isKindOfClass:NSString.class]||exportID.length!=32)return;
+    @synchronized(IDMP4NamesKey) { // A copy to a chosen folder ends on another thread.
     NSDictionary *old=IDMP4Row(exportID),*titles=IDMP4Titles(video[@"title_localizations"]);
     NSMutableDictionary *row=[@{@"export_id":exportID,@"titles":titles.count||!old?titles:old[@"titles"]}mutableCopy];
     for(NSString *key in @[@"width",@"height",@"fps_num"]) {
         NSNumber *value=IDMP4Count(video[key]);row[key]=value.unsignedIntValue||!old?value:old[key];
     }
-    row[@"copy"]=[old[@"copy"]length]?old[@"copy"]:wantsCopy?IDMP4CopyWanted:@"";
+    row[@"copy"]=[old[@"copy"]length]?old[@"copy"]:wantsCopy?IDMP4CopyWanted:@"";row[@"photos"]=old[@"photos"]?:@"";
     IDMP4SaveRow(row);
+    }
+}
+static void IDMP4Set(NSString *exportID,NSString *key,NSString *value) {
+    @synchronized(IDMP4NamesKey){NSMutableDictionary *row=[IDMP4Row(exportID)mutableCopy];if(row){row[key]=value;IDMP4SaveRow(row);}}
 }
 NSDictionary *IDMP4FilesShown(NSString *exportID) {
     NSDictionary *row=IDMP4Row(exportID);NSMutableDictionary *shown=[NSMutableDictionary new];if(!row)return shown;
@@ -93,6 +101,64 @@ static NSString *IDMP4FileName(NSString *exportID,NSString *language) {
     if([row[@"fps_num"]unsignedIntValue])[name appendFormat:@" %@fps",row[@"fps_num"]];
     return [name stringByAppendingString:@".mp4"];
 }
+NSString *IDMP4FilesName(NSString *exportID,NSString *language) { return IDMP4FileName(exportID,language)?:[exportID stringByAppendingString:@".mp4"]; }
+
+BOOL IDMP4PhotosWanted(void) { id saved=[NSUserDefaults.standardUserDefaults objectForKey:IDMP4PhotosKey];return [saved isKindOfClass:NSNumber.class]&&[saved boolValue]; }
+void IDMP4PhotosSetWanted(BOOL wanted) { [NSUserDefaults.standardUserDefaults setBool:wanted forKey:IDMP4PhotosKey]; }
+void IDMP4PhotosNote(NSString *exportID) { if(![IDMP4Row(exportID)[@"photos"]length])IDMP4Set(exportID,@"photos",IDMP4CopyWanted); }
+void IDMP4PhotosDone(NSString *exportID) { IDMP4Set(exportID,@"photos",@"saved"); }
+NSArray<NSString *> *IDMP4PhotosAwaited(void) {
+    NSMutableArray *awaited=[NSMutableArray new];
+    for(NSDictionary *row in IDMP4Rows())if([row[@"photos"]isEqual:IDMP4CopyWanted])[awaited addObject:row[@"export_id"]];
+    return awaited;
+}
+
+static NSDictionary *IDMP4Folder(void) {
+    id saved=[NSUserDefaults.standardUserDefaults objectForKey:IDMP4FolderKey];
+    return [saved isKindOfClass:NSDictionary.class]&&[saved[@"bookmark"]isKindOfClass:NSData.class]&&[saved[@"name"]isKindOfClass:NSString.class]?saved:nil;
+}
+BOOL IDMP4FolderChosen(void) { return IDMP4Folder()!=nil; }
+// On a Mac a mark keeps the right to the folder only when it is asked for, with
+// options that the iPhone's SDK does not name; on an iPhone every mark does.
+static BOOL IDMP4OnMac(void) { if(@available(iOS 13.0,macOS 10.15,*))return NSProcessInfo.processInfo.isMacCatalystApp;return NO; }
+static const NSUInteger IDMP4MarkWithRight=1<<11,IDMP4ResolveWithRight=1<<10;
+BOOL IDMP4FolderChoose(NSURL *folder) {
+    IDMP4PlaceProblem(@"folder",nil);
+    if(!folder){[NSUserDefaults.standardUserDefaults removeObjectForKey:IDMP4FolderKey];return YES;}
+    BOOL entered=[folder startAccessingSecurityScopedResource];NSString *name=nil;
+    NSData *bookmark=IDMP4OnMac()?[folder bookmarkDataWithOptions:IDMP4MarkWithRight includingResourceValuesForKeys:nil relativeToURL:nil error:NULL]:nil;
+    BOOL right=bookmark!=nil;
+    if(!bookmark)bookmark=[folder bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
+    [folder getResourceValue:&name forKey:NSURLLocalizedNameKey error:NULL];
+    if(entered)[folder stopAccessingSecurityScopedResource];
+    if(!bookmark)return NO;
+    [NSUserDefaults.standardUserDefaults setObject:@{@"bookmark":bookmark,@"right":@(right),@"name":name.length?name:folder.lastPathComponent?:@"/"} forKey:IDMP4FolderKey];
+    return YES;
+}
+void IDMP4InFolder(NSURL *own,void (NS_NOESCAPE ^work)(NSURL *)) {
+    NSDictionary *chosen=IDMP4Folder();if(!chosen){work(own);return;}
+    BOOL stale=NO;NSURL *folder=[NSURL URLByResolvingBookmarkData:chosen[@"bookmark"] options:[chosen[@"right"]isEqual:@YES]?IDMP4ResolveWithRight:0 relativeToURL:nil bookmarkDataIsStale:&stale error:NULL];
+    if(!folder){work(nil);return;}
+    BOOL entered=[folder startAccessingSecurityScopedResource];
+    if(stale)(void)IDMP4FolderChoose(folder); // It was moved or renamed; the old mark may stop working.
+    __block BOOL ran=NO;
+    [[[NSFileCoordinator alloc]initWithFilePresenter:nil] coordinateWritingItemAtURL:folder options:0 error:NULL byAccessor:^(NSURL *place) {
+        ran=YES;NSNumber *directory=nil;[place getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL];
+        work(directory.boolValue?place:nil);
+    }];
+    if(!ran)work(nil);
+    if(entered)[folder stopAccessingSecurityScopedResource];
+}
+static NSMutableDictionary<NSString *,NSString *> *IDMP4Problems;
+void IDMP4PlaceProblem(NSString *kind,NSString *problem) {
+    @synchronized(IDMP4FolderKey){if(!IDMP4Problems)IDMP4Problems=[NSMutableDictionary new];IDMP4Problems[kind]=problem;}
+}
+NSDictionary *IDMP4FilesState(void) {
+    NSMutableDictionary *state=[@{@"enabled":@((BOOL)IDMP4FilesWanted()),@"folder":IDMP4Folder()[@"name"]?:(id)NSNull.null,
+        @"photos":@((BOOL)(IDMP4PhotosWanted()&&IDMP4PhotosSave)),@"photos_available":@((BOOL)(IDMP4PhotosSave!=nil))}mutableCopy];
+    @synchronized(IDMP4FolderKey){state[@"problem"]=IDMP4Problems[@"folder"]?:IDMP4Problems[@"photos"];}
+    return state;
+}
 // Never replaces a file. Cocoa would write Hangul letter by letter, which other
 // systems then show that way, so the name goes to the file system as it is.
 static BOOL IDMP4Rename(NSURL *from,NSURL *folder,NSString *name) {
@@ -103,8 +169,10 @@ static BOOL IDMP4Rename(NSURL *from,NSURL *folder,NSString *name) {
 NSString *IDMP4FilesCopy(NSString *exportID,NSURL *source,NSURL *folder,NSString *language) {
     NSString *name=IDMP4FileName(exportID,language)?:[exportID stringByAppendingString:@".mp4"];
     NSFileManager *files=NSFileManager.defaultManager;
-    if(![files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL])return nil;
-    [folder setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+    if(![files fileExistsAtPath:folder.path]) { // A chosen one exists and keeps its own settings.
+        if(![files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL])return nil;
+        [folder setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+    }
     // On APFS the copy shares the blocks of the source, so it takes no time and no room.
     NSURL *partial=[folder URLByAppendingPathComponent:[NSString stringWithFormat:@".%@.partial",exportID]];
     [files removeItemAtURL:partial error:NULL];
@@ -114,9 +182,7 @@ NSString *IDMP4FilesCopy(NSString *exportID,NSURL *source,NSURL *folder,NSString
     for(NSUInteger number=1;good&&number<100;++number) {
         NSString *shown=number==1?name:[NSString stringWithFormat:@"%@ (%lu).mp4",name.stringByDeletingPathExtension,(unsigned long)number];
         if(!IDMP4Rename(partial,folder,shown))continue;
-        NSMutableDictionary *row=[IDMP4Row(exportID)mutableCopy];
-        if(row){row[@"copy"]=shown;IDMP4SaveRow(row);}
-        return shown;
+        IDMP4Set(exportID,@"copy",shown);return shown;
     }
     [files removeItemAtURL:partial error:NULL];return nil;
 }

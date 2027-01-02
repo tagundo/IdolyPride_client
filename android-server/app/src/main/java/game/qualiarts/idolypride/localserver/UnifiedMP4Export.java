@@ -457,12 +457,20 @@ public final class UnifiedMP4Export {
         catch (Exception ignored) { return new JSONObject(); }
     }
     static boolean gallerySaveEnabled(Context context) {
-        return UnifiedMP4Gallery.available()
-                && context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).getBoolean("gallery_save", true);
+        return UnifiedMP4Gallery.hasPlace(context) && gallerySaveWanted(context);
+    }
+    /** What the checkbox shows, also while there is no place yet. */
+    static boolean gallerySaveWanted(Context context) {
+        return context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).getBoolean("gallery_save", true);
     }
     static void setGallerySaveEnabled(Context context, boolean enabled) {
         context.getSharedPreferences("mp4_export", Context.MODE_PRIVATE).edit().putBoolean("gallery_save", enabled).apply();
         wake();
+    }
+    /** ``null``: the gallery. Videos that the former place refused are tried once more. */
+    static boolean setSaveFolder(Context context, Uri tree) {
+        if (!UnifiedMP4Gallery.setFolder(context, tree)) return false;
+        galleryRefused.clear(); wake(); return true;
     }
     static JSONObject backgroundSnapshot() { return UnifiedMP4Background.snapshot(); }
     static boolean backgroundQueueHasWork() {
@@ -1185,7 +1193,7 @@ public final class UnifiedMP4Export {
                     galleryCopying = null;
                     // Tried again the next time the app starts, not all the time.
                     if (name == null) galleryRefused.add(target.outputId); else names.copied(target.outputId, name);
-                    Toast.makeText(context, name == null ? context.getString(R.string.mp4_gallery_failed)
+                    Toast.makeText(context, name == null ? context.getString(UnifiedMP4Gallery.folder(context) == null ? R.string.mp4_gallery_failed : R.string.mp4_folder_failed)
                             : context.getString(R.string.mp4_gallery_saved, name), Toast.LENGTH_LONG).show();
                     wake();
                 });

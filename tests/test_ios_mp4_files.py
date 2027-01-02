@@ -13,10 +13,11 @@ NATIVE = ROOT / "ios-unified/native"
 HARNESS = r'''
 #import "IdolyMP4Files.h"
 #include <assert.h>
+static NSString *at(NSURL *folder,NSString *name){return [folder.path stringByAppendingPathComponent:name];}
 static void title(NSString *given,NSString *expected){NSString *made=IDMP4FileTitle(given);if(![made isEqual:expected]){NSLog(@"%@ -> %@",given,made);assert(0);}}
 int main(int argc,char **argv){@autoreleasepool{
  assert(argc==2);NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;NSFileManager *files=NSFileManager.defaultManager;
- for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1"])[defaults removeObjectForKey:key];
+ for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1",@"IdolyMP4Folder.v1",@"IdolyMP4Photos.v1"])[defaults removeObjectForKey:key];
  title(@"이별에서 시작되는 이야기",@"이별에서 시작되는 이야기");title(@"Do you believe in music?",@"Do you believe in music");
  title(@"a/b\\c:d  e",@"a b c d e");title(@"..hidden. ",@"hidden");title(@"shiny\nshiny",@"shiny shiny");title(@"??",@"IDOLY PRIDE MV");title(@"",@"IDOLY PRIDE MV");
  title([@"" stringByPaddingToLength:100 withString:@"가" startingAtIndex:0],[@"" stringByPaddingToLength:53 withString:@"가" startingAtIndex:0]);
@@ -47,8 +48,29 @@ int main(int argc,char **argv){@autoreleasepool{
  IDMP4FilesSetWanted(NO);assert(!IDMP4FilesWanted());IDMP4FilesSetWanted(YES);assert(IDMP4FilesWanted());
  for(unsigned at=0;at<300;++at)IDMP4FilesNote([NSString stringWithFormat:@"%032x",at+16],video,NO);
  assert(IDMP4FilesShown(one).count==0&&IDMP4FilesShown([NSString stringWithFormat:@"%032x",315]).count==4);
+ // A chosen folder takes the place of the app's own, also after it was renamed, until the owner goes back.
+ NSDictionary *state=IDMP4FilesState();assert([state[@"folder"]isEqual:NSNull.null]&&[state[@"enabled"]isEqual:@YES]&&[state[@"photos_available"]isEqual:@NO]&&!state[@"problem"]&&!IDMP4FolderChosen());
+ __block NSURL *given=nil;IDMP4InFolder(folder,^(NSURL *place){given=place;});assert([given isEqual:folder]);
+ NSURL *chosen=[root URLByAppendingPathComponent:@"영상 모음" isDirectory:YES],*moved=[root URLByAppendingPathComponent:@"새 이름" isDirectory:YES];
+ assert([files createDirectoryAtURL:chosen withIntermediateDirectories:NO attributes:nil error:NULL]&&IDMP4FolderChoose(chosen)&&IDMP4FolderChosen());
+ assert([[IDMP4FilesState()[@"folder"]precomposedStringWithCanonicalMapping]isEqual:@"영상 모음"]);
+ NSString *three=@"55555555555555555555555555555555";IDMP4FilesNote(three,video,YES);__block NSString *copy=nil;
+ IDMP4InFolder(folder,^(NSURL *place){assert(place);copy=IDMP4FilesCopy(three,source,place,@"ko");});
+ assert([copy isEqual:@"노래 1920x1080 60fps.mp4"]&&[files fileExistsAtPath:at(chosen,copy)]&&[files contentsOfDirectoryAtPath:folder.path error:NULL].count==3);
+ NSNumber *excluded=nil;[[NSURL fileURLWithPath:chosen.path]getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:NULL];assert(!excluded.boolValue); // Theirs to decide.
+ assert([files moveItemAtURL:chosen toURL:moved error:NULL]);given=nil;IDMP4InFolder(folder,^(NSURL *place){given=place;});assert([files fileExistsAtPath:at(given,copy)]);
+ assert([files removeItemAtURL:moved error:NULL]);given=folder;IDMP4InFolder(folder,^(NSURL *place){given=place;});assert(given==nil);
+ IDMP4PlaceProblem(@"folder",@"folder_unavailable");assert([IDMP4FilesState()[@"problem"]isEqual:@"folder_unavailable"]);
+ assert(IDMP4FolderChoose(nil)&&!IDMP4FolderChosen()&&!IDMP4FilesState()[@"problem"]);
+ // Photos: only videos made while it is on, each once.
+ assert(!IDMP4PhotosWanted()&&IDMP4PhotosAwaited().count==0);IDMP4PhotosSetWanted(YES);assert(IDMP4PhotosWanted()&&[IDMP4FilesState()[@"photos"]isEqual:@NO]);
+ IDMP4PhotosSave=^(NSURL *file,NSString *name,void (^done)(BOOL)){(void)file;(void)name;done(YES);};
+ assert([IDMP4FilesState()[@"photos"]isEqual:@YES]&&[IDMP4FilesState()[@"photos_available"]isEqual:@YES]);IDMP4PhotosSave=nil;
+ IDMP4PhotosNote(three);IDMP4PhotosNote(@"66666666666666666666666666666666");assert([IDMP4PhotosAwaited()isEqual:@[three]]&&[IDMP4FilesName(three,@"ko")isEqual:copy]);
+ IDMP4FilesNote(three,video,NO);assert([IDMP4PhotosAwaited()isEqual:@[three]]);IDMP4PhotosDone(three);IDMP4PhotosNote(three);assert(IDMP4PhotosAwaited().count==0);
+ IDMP4PhotosSetWanted(NO);
  [defaults setObject:@[@"broken",@{@"export_id":one}]forKey:@"IdolyMP4Names.v1"];assert(IDMP4FilesAwaited().count==0);
- for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1"])[defaults removeObjectForKey:key];
+ for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1",@"IdolyMP4Folder.v1",@"IdolyMP4Photos.v1"])[defaults removeObjectForKey:key];
  puts("PASS");
 }return 0;}
 '''

@@ -21,7 +21,7 @@ def junit(tmp_path, *, count=None, missing=None, outcome=None):
 
 
 def test_all_required_real_apple_test_cases_must_have_no_skips(tmp_path):
-    assert check.junit_summary(junit(tmp_path))=={"tests":52,"skipped":0,"errors":0,"failures":0}
+    assert check.junit_summary(junit(tmp_path))=={"tests":53,"skipped":0,"errors":0,"failures":0}
 
 
 def test_the_expected_number_is_that_of_the_test_files():

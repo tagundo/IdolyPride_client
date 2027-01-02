@@ -225,7 +225,7 @@ int main(int argc,char**argv){@autoreleasepool{
    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"IdolyMP4ExportOptions.v1"];puts("PASS persistent MP4 preferences relaunch");return 0;
  }
  worker=[TestWorker new];atomic_store(&pythonReady,true);
- for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1"])[NSUserDefaults.standardUserDefaults removeObjectForKey:key];
+ for(NSString *key in @[@"IdolyMP4Names.v1",@"IdolyMP4FilesCopy.v1",@"IdolyMP4Folder.v1",@"IdolyMP4Photos.v1"])[NSUserDefaults.standardUserDefaults removeObjectForKey:key];
  assert([mp4DiagnosticSnapshot()[@"diagnostics_available"]isEqual:@NO]);
  NSString *session=[rootDirectory stringByAppendingPathComponent:@".idoly-mp4-audio-0123456789abcdef0123456789abcdef"];
  NSString *exports=[session stringByAppendingPathComponent:@"exports"],*library=[rootDirectory stringByAppendingPathComponent:@".idoly-mp4-library"];
@@ -330,6 +330,23 @@ int main(int argc,char**argv){@autoreleasepool{
  assert([shared()isEqual:@[@"한국어 노래 1280x720 30fps.mp4"]]&&[r[@"file_copy"]isEqual:shared()[0]]);
  assert([[NSString stringWithContentsOfURL:[folder URLByAppendingPathComponent:shared()[0]]encoding:NSUTF8StringEncoding error:NULL]isEqual:@"one shot"]&&[NSFileManager.defaultManager fileExistsAtPath:made]);
  assert(mp4NoteOutputs()==NO);nativeExport=nil;nativeSessionPhase=@"rendering";assert(mp4NoteOutputs()==YES);
+ assert([NSFileManager.defaultManager removeItemAtPath:made error:NULL]);
+ // The next one goes to a chosen folder and to Photos, both outside the worker, and only when it is finished.
+ NSURL *chosenFolder=[NSURL fileURLWithPath:[rootDirectory stringByAppendingPathComponent:@"chosen"]isDirectory:YES];
+ assert([NSFileManager.defaultManager createDirectoryAtURL:chosenFolder withIntermediateDirectories:YES attributes:nil error:NULL]&&IDMP4FolderChoose(chosenFolder));
+ __block unsigned pictures=0;__block NSString *pictured=nil;__block BOOL works=NO;IDMP4PhotosSetWanted(YES);
+ IDMP4PhotosSave=^(NSURL *taken,NSString *name,void (^done)(BOOL)){assert([NSFileManager.defaultManager fileExistsAtPath:taken.path]);++pictures;pictured=name;done(works);};
+ nativeExport=@"abababababababababababababababab";made=[exports stringByAppendingPathComponent:[nativeExport stringByAppendingString:@".mp4"]];
+ assert([@"third"writeToFile:made atomically:NO encoding:NSUTF8StringEncoding error:NULL]&&chmod(made.fileSystemRepresentation,0600)==0);
+ request(@{@"id":@51,@"action":@"mp4_status"});assert(pictures==0&&!mp4FolderBusy);
+ nativeSessionPhase=@"completed";NSArray *(^there)(void)=^NSArray*{return [NSFileManager.defaultManager contentsOfDirectoryAtPath:chosenFolder.path error:NULL]?:@[];};
+ for(unsigned i=0;i<100&&(mp4FolderBusy||!there().count);++i){request(@{@"id":@51,@"action":@"mp4_status"});[NSThread sleepForTimeInterval:0.05];}
+ assert([there()isEqual:@[@"한국어 노래 1280x720 30fps.mp4"]]&&shared().count==1);
+ for(unsigned i=0;i<5;++i)request(@{@"id":@51,@"action":@"mp4_status"});
+ assert(pictures==3&&[pictured isEqual:there()[0]]&&[request(@{@"id":@51,@"action":@"mp4_files"})[@"result"][@"problem"]isEqual:@"photos_failed"]); // Three tries, then not before the next start
+ works=YES;IdolyEmbeddedServerMP4PlaceChanged();for(unsigned i=0;i<3;++i)request(@{@"id":@51,@"action":@"mp4_status"});
+ assert(pictures==4&&!request(@{@"id":@51,@"action":@"mp4_files"})[@"result"][@"problem"]); // or a change of place, and once is enough.
+ assert(IDMP4FolderChoose(nil));IDMP4PhotosSetWanted(NO);IDMP4PhotosSave=nil;nativeExport=nil;nativeSessionPhase=@"rendering";
  assert([NSFileManager.defaultManager removeItemAtPath:made error:NULL]);
  // History and explicit Save remain available while Python/server is stopped.
  atomic_store(&pythonReady,false);

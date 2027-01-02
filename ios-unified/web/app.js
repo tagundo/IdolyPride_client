@@ -666,6 +666,14 @@
   });
   Object.assign(UI_TRANSLATIONS.en, {
     "완성된 영상을 파일 앱에 자동 저장":"Save finished videos in the Files app",
+    "저장 폴더 고르기":"Choose a folder",
+    "고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.":"Could not save in the chosen folder. Check the free space and the drive, then choose the folder again. The app still has the video.",
+    "사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.":"Could not save in Photos. Check the free space and the permission to add photos. The app still has the video.",
+    "기본 폴더로 되돌리기":"Back to the default folder",
+    "완성된 영상을 사진 앱에도 저장":"Also save finished videos in Photos",
+    "저장 폴더: {0}":"Save in: {0}",
+    "고른 폴더를 쓸 수 없습니다. 다른 폴더를 골라 주세요.":"That folder cannot be used. Please choose another one.",
+    "사진 앱에 저장할 권한이 없습니다. 기기의 설정에서 이 앱에 사진 추가를 허용해 주세요.":"This app may not add to Photos. Allow it in the settings of the device.",
     "MP4에 관객 소리 넣지 않기":"Leave the audience out of the MP4","관객 소리 없음":"No audience",
     "관객의 환호와 박수를 빼고 노래만 넣습니다.":"Leaves out the cheers and claps and keeps the song.",
     "관객 소리와 화질 설정은 목록에 추가할 때 고른 값으로 내보냅니다.":"A queued video uses the audience and quality settings chosen when it was added.",
@@ -677,6 +685,14 @@
   });
   Object.assign(UI_TRANSLATIONS.ja, {
     "완성된 영상을 파일 앱에 자동 저장":"完成した動画を「ファイル」アプリに自動保存",
+    "저장 폴더 고르기":"保存先フォルダーを選ぶ",
+    "고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.":"選んだフォルダーに保存できませんでした。空き容量と外部ストレージを確認して、フォルダーを選び直してください。動画はアプリに残っています。",
+    "사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.":"「写真」アプリに保存できませんでした。空き容量と写真の追加の許可を確認してください。動画はアプリに残っています。",
+    "기본 폴더로 되돌리기":"標準のフォルダーに戻す",
+    "완성된 영상을 사진 앱에도 저장":"完成した動画を「写真」アプリにも保存",
+    "저장 폴더: {0}":"保存先フォルダー：{0}",
+    "고른 폴더를 쓸 수 없습니다. 다른 폴더를 골라 주세요.":"このフォルダーは使えません。別のフォルダーを選んでください。",
+    "사진 앱에 저장할 권한이 없습니다. 기기의 설정에서 이 앱에 사진 추가를 허용해 주세요.":"「写真」に追加する権限がありません。端末の設定でこのアプリに写真の追加を許可してください。",
     "MP4에 관객 소리 넣지 않기":"MP4に観客の音を入れない","관객 소리 없음":"観客の音なし",
     "관객의 환호와 박수를 빼고 노래만 넣습니다.":"観客の歓声と拍手を除き、曲だけを入れます。",
     "관객 소리와 화질 설정은 목록에 추가할 때 고른 값으로 내보냅니다.":"観客の音と画質は、リストに追加したときの設定で書き出します。",
@@ -710,7 +726,8 @@
       || (exact(payload,["export_id"]) && mp4ID(payload.export_id));
     if (["mp4_status","mp4_pause","mp4_resume","mp4_cancel","mp4_save"].includes(action)) return exact(payload, []);
     if (action === "mp4_options") return exact(payload,[]);
-    if (action === "mp4_files") return exact(payload,[]) || exact(payload,["enabled"]) && typeof payload.enabled === "boolean";
+    if (action === "mp4_files") return exact(payload,[]) || ["enabled","photos"].some(key => exact(payload,[key]) && typeof payload[key] === "boolean")
+      || exact(payload,["folder"]) && choice(payload.folder,["choose","default"]);
     if (action === "mp4_options_save") return exact(payload,["options"]) && validMP4ExportOptions(payload.options);
     if ((action === "mp4_start" || action === "mp4_enqueue") && object(payload) && typeof payload.exclude_audience === "boolean") {
       const {exclude_audience,...rest} = payload;return validRequest(action,rest);
@@ -843,7 +860,8 @@
         if (pending.size >= MAX_PENDING || nextID > MAX_ID) return Promise.reject(new Error("진행 중인 요청을 마친 후 다시 시도해 주세요."));
         const id = nextID++;
         return new Promise((resolve, reject) => {
-          const timeout = (["resources_import", "resources_export"].includes(action) || (action.startsWith("accounts_") || action.startsWith("official_"))) ? 120000 : 20000;
+          // Choosing a folder or answering the permission question may take the person a while.
+          const timeout = action === "mp4_files" && (payload.folder === "choose" || payload.photos === true) ? 1800000 : (["resources_import", "resources_export"].includes(action) || (action.startsWith("accounts_") || action.startsWith("official_"))) ? 120000 : 20000;
           const item = {resolve, reject, timer: null, timeout, action, importStage: null, importCopied: -1};
           pending.set(id, item); armTimeout(id, item);
           try { handler.postMessage({id, action, ...payload}); }
@@ -922,7 +940,7 @@
       renderAccountPreview(); accountFeedback(accountFeedbackSource,accountFeedbackDetail);
       if (snapshot) { renderServerChecks(snapshot.runtime); renderLiveEngine(snapshot.live_engine); }
       renderOfficial(); renderEvents(false);
-      renderMP4();
+      renderMP4(); renderMP4Files();
     }
     const categoryNames = ["console","server","users","content","graphics"];
     const panelDefaults = {diagnostics:false,options:true,accounts:false,official:false,events:false,graphics:true,playback:true,media:true,resources:false,mp4:true};
@@ -945,7 +963,7 @@
       }
       if (focus && typeof el("category-"+key).focus === "function") el("category-"+key).focus();
       saveLayout();
-      if (key === "graphics") Promise.resolve().then(() => { loadMP4Options();mp4("status");mp4Queue("status");loadMP4Completed(); });
+      if (key === "graphics") Promise.resolve().then(() => { mp4FilesRead = false;loadMP4Options();mp4("status");mp4Queue("status");loadMP4Completed(); });
     }
     function initializeLayout() {
       let stored = null;
@@ -990,7 +1008,7 @@
     let mp4Completed = {available:false,records:[],offset:0,total:0,has_more:false}, mp4CompletedLoaded = false;
     let mp4CompletedLoading = false, mp4CompletedSaving = false, mp4CompletedFeedback = "", mp4CompletedRowsKey = "";
     let mp4OptionBase = {...MP4_OPTION_DEFAULTS}, mp4OptionsLoaded = false, mp4OptionsLoading = false, mp4OptionsVersion = 0, mp4OptionsError = "";
-    let mp4Files = null, mp4FilesPending = false;
+    let mp4Files = null, mp4FilesRead = false, mp4FilesPending = false, mp4PlaceProblem = "";
     const mp4EditedOptions = new Set(), mp4SavingOptions = new Set();
     const mp4OptionFields = {"mp4-fps":"fps","mp4-codec":"video_codec","mp4-bitrate-mode":"bitrate_mode","mp4-bitrate":"video_bitrate","mp4-resolution-mode":"resolution_mode","mp4-width":"width","mp4-height":"height","mp4-no-audience":"exclude_audience"};
     let visible = document.visibilityState !== "hidden";
@@ -1089,20 +1107,30 @@
       return {fps:options.fps,video_codec:options.video_codec,video_bitrate:options.bitrate_mode === "recommended" ? 0 : options.video_bitrate,
         width:options.resolution_mode === "current" ? 0 : options.width,height:options.resolution_mode === "current" ? 0 : options.height,exclude_audience:options.exclude_audience};
     }
-    // On unless the user turned it off; read once per visit like the options.
-    async function mp4KeepFiles(enabled) {
-      if (!visible || disposed || mp4FilesPending || enabled === undefined && mp4Files !== null) return;
-      const payload = enabled === undefined ? {} : {enabled};if (!validRequest("mp4_files",payload)) return;
-      mp4FilesPending = true;renderMP4Files();
+    // On unless the user turned it off; read at each visit, since a copy can fail in between.
+    async function mp4KeepFiles(payload = {}) {
+      if (!visible || disposed || mp4FilesPending || !Object.keys(payload).length && mp4FilesRead) return;
+      if (!validRequest("mp4_files",payload)) return;
+      let lost = false;mp4FilesPending = true;mp4PlaceProblem = "";renderMP4Files();
       try {
         const result = await bridge.request("mp4_files",payload);
-        if (object(result) && typeof result.enabled === "boolean") mp4Files = result.enabled;
-      } catch (_) { /* The switch shows what is stored. */ }
+        if (object(result) && typeof result.enabled === "boolean") mp4Files = {enabled:result.enabled,folder:plain(result.folder,192),
+          photos:result.photos === true,photosAvailable:result.photos_available === true};
+        mp4PlaceProblem = object(result) && plain(result.problem,64) || "";mp4FilesRead = true;
+      } catch (_) { lost = Object.keys(payload).length > 0; }
       finally { mp4FilesPending = false;if (!disposed) renderMP4Files(); }
+      if (lost) { mp4FilesRead = false;await mp4KeepFiles(); } // Shows what is stored.
     }
     function renderMP4Files() {
-      el("mp4-files").checked = mp4Files === true;
-      el("mp4-files").disabled = mp4FilesPending || mp4Files === null;
+      const place = mp4Files || {}, locked = mp4FilesPending || mp4Files === null;
+      el("mp4-files").checked = place.enabled === true;el("mp4-photos").checked = place.photos === true;
+      for (const id of ["mp4-files","mp4-photos","mp4-folder","mp4-folder-reset"]) el(id).disabled = locked;
+      el("mp4-folder-reset").hidden = !place.folder;el("mp4-photos-row").hidden = place.photosAvailable !== true;
+      el("mp4-place").textContent = mp4PlaceProblem === "folder_refused" ? t("고른 폴더를 쓸 수 없습니다. 다른 폴더를 골라 주세요.")
+        : mp4PlaceProblem === "folder_unavailable" ? t("고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.")
+        : mp4PlaceProblem === "photos_failed" ? t("사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.")
+        : mp4PlaceProblem === "photos_refused" ? t("사진 앱에 저장할 권한이 없습니다. 기기의 설정에서 이 앱에 사진 추가를 허용해 주세요.")
+        : place.folder ? t("저장 폴더: {0}").replace("{0}",() => place.folder) : t("파일 앱의 이 앱 폴더 안 MP4에 곡 제목으로 저장합니다.");
     }
     function mp4Song(row) {
       const titles = object(row.title_localizations) ? row.title_localizations : {};
@@ -2327,7 +2355,7 @@
       mutationVersion++;
       visibilityVersion++;
       stopPolling();
-      if (visible) { bridge.resume(); Promise.resolve().then(() => {refresh();if (selectedCategory === "graphics") loadMP4Options();}); }
+      if (visible) { bridge.resume(); mp4FilesRead = false; Promise.resolve().then(() => {refresh();if (selectedCategory === "graphics") loadMP4Options();}); }
       else {
         if (launchFlushing) releaseSettingsFlush(flushNonce);
         for (const [name, form] of Object.entries(forms)) {
@@ -2397,9 +2425,12 @@
     for (const action of ["run","pause","resume"]) el("mp4-queue-"+action).addEventListener("click",() => mp4Queue(action));
     el("mp4-enqueue").addEventListener("click",() => mp4Queue("enqueue"));
     el("mp4-completed-previous").addEventListener("click",() => loadMP4Completed(Math.max(0,mp4Completed.offset-32)));
-    el("mp4-files").addEventListener("change",() => mp4KeepFiles(el("mp4-files").checked));
+    el("mp4-files").addEventListener("change",() => mp4KeepFiles({enabled:el("mp4-files").checked}));
+    el("mp4-photos").addEventListener("change",() => mp4KeepFiles({photos:el("mp4-photos").checked}));
+    el("mp4-folder").addEventListener("click",() => mp4KeepFiles({folder:"choose"}));
+    el("mp4-folder-reset").addEventListener("click",() => mp4KeepFiles({folder:"default"}));
     el("mp4-completed-next").addEventListener("click",() => loadMP4Completed(mp4Completed.offset+32));
-    el("panel-mp4").addEventListener("toggle",() => { if (selectedCategory === "graphics" && el("panel-mp4").open) loadMP4Options();mp4("status");mp4Queue("status");loadMP4Completed(); });
+    el("panel-mp4").addEventListener("toggle",() => { if (selectedCategory === "graphics" && el("panel-mp4").open) { mp4FilesRead = false;loadMP4Options(); } mp4("status");mp4Queue("status");loadMP4Completed(); });
     updateCopyButton();
     el("diagnostics-copy").addEventListener("click", copyDiagnostics);
     el("diagnostics-clear").addEventListener("click", clearDiagnostics);

@@ -27,6 +27,8 @@ FOUNDATION_EXPORT void IdolyEmbeddedServerMP4ExportRecord(NSString *exportID,
 FOUNDATION_EXPORT void IdolyEmbeddedServerMP4BeginSave(NSString * _Nullable jobID,NSString * _Nullable exportID,
     void (^completion)(NSURL * _Nullable file,NSString * _Nullable error,uint64_t lease));
 FOUNDATION_EXPORT void IdolyEmbeddedServerMP4EndSave(uint64_t lease);
+// Another place for finished videos was chosen: those that the last one refused get another try.
+FOUNDATION_EXPORT void IdolyEmbeddedServerMP4PlaceChanged(void);
 // Synchronous native-only pause request before Unity's original lifecycle runs.
 // Returning to the foreground never overrides an explicit user pause.
 FOUNDATION_EXPORT void IdolyEmbeddedServerMP4SetLifecycleActive(BOOL active);
