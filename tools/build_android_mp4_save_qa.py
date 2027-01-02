@@ -360,6 +360,9 @@ def run_device(directory, sdk, serial, timeout, *, root=ROOT, require_committed=
         tree("cancel" + str(number)); proof["observations"]["cancel" + str(number)] = value
     try:
         proof["selinux_enforcement"]["before"] = command("shell", "getenforce").decode().strip(); need(proof["selinux_enforcement"]["before"] == "Enforcing", "Enforcing SELinux required")
+        # The emulator's launcher can hang again and again and take the taps with its dialog. Without dialogs Android ends an
+        # app that hangs; if that is the fixture, its report stops and the run fails all the same.
+        command("shell", "settings", "put", "global", "hide_error_dialogs", "1")
         command("install", "-r", apk, limit=90); command("shell", "am", "force-stop", PACKAGE)
         need(command("shell", "pm", "clear", PACKAGE).strip() == b"Success", "Fresh QA app data required")
         identity = command("shell", "cmd", "package", "list", "packages", "-U", PACKAGE).decode().strip(); match = re.fullmatch(r"package:" + re.escape(PACKAGE) + r" uid:([0-9]+)", identity); need(match, "Package UID required"); proof["package_uid"] = int(match[1])
