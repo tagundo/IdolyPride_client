@@ -620,7 +620,7 @@ FIXTURE_CHECK_PREFIX = "Tutorial continuation QA: "
 # The four guests, with Satomi in casual clothes; one idol several times; the guests in 360 LIVE.
 SCREEN_RECORDING = "/data/local/tmp/game-screen.mp4"
 GUEST_CASTS = {"own": {}, "picked": {}, "panorama": {}, "panorama-same": {}, "film": {},
-               # The three original singers of the default song, in the outfits that tools/qa_mods.json changes.
+               # The three original singers of the default song, in the outfits that tools/qa_mods.json changes; one of them blushes.
                "mods": {"char-" + idol: (f"cos-{idol}-idol-02", f"hair-{idol}-idol-02") for idol in ("kor", "kan", "mhk")},
                # One singer in the outfit that tools/qa_mods_beside.json adds beside the original.
                "beside": {"char-kor": ("cos-kor-guest-kor-idol-02-m1a2b3c4d", "hair-kor-idol-02")}}
@@ -2158,7 +2158,7 @@ class ActualRun:
         need(state["beside"] is True and state["restart"] is False and len(state["active"]) == 5 and not state["skipped"],
              "mods_not_beside_the_originals")
 
-    def install_mods(self, recipes="qa_mods.json", count=3, restart=False):
+    def install_mods(self, recipes="qa_mods.json", count=4, restart=False):
         """QA ONLY: make the mods of tools/``recipes`` with the editor's own code, from the originals of this app."""
         for row in self.mods_request("")["mods"]:  # A guest that stayed on still has those of the last pass.
             self.mods_request("/remove", {"id": row["id"]})

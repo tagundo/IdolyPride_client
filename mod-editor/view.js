@@ -67,12 +67,12 @@ export class View {
   setLook(look) { this.look = look; this.order = null; this.draw(); }
 
   /** Pixels of a texture of the model, once they are decoded. */
-  setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height, key.srgb !== false)); this.#repaint(); this.draw(); }
+  setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height, key.srgb !== false)); this.stale = true; this.draw(); }
 
   /** A part of a picture that was painted on: ``box`` is [left, low, right, high] in texels. */
   patch(key, pixels, [left, low, right, high]) {
     const gl = this.gl, texture = this.textures.get(key); if (!texture) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); for (const [name, value] of [[gl.UNPACK_ROW_LENGTH, key.width], [gl.UNPACK_SKIP_PIXELS, left], [gl.UNPACK_SKIP_ROWS, low]]) gl.pixelStorei(name, value);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, left, low, right - left + 1, high - low + 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length)); for (const name of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS]) gl.pixelStorei(name, 0); gl.generateMipmap(gl.TEXTURE_2D); this.#repaint(); this.draw();
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, left, low, right - left + 1, high - low + 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length)); for (const name of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS]) gl.pixelStorei(name, 0); gl.generateMipmap(gl.TEXTURE_2D); this.stale = true; this.draw();
   }
 
   /** Gives back the room of pictures that no layer uses any more. */
@@ -87,7 +87,7 @@ export class View {
       const [array, buffers] = fill([[positions, 3], [normals ?? new Float32Array(count * 3), 3], [uv ?? new Float32Array(count * 2), 2], [uv1 ?? new Float32Array(count * 2), 2], [colors ?? new Float32Array(count * 4).fill(1), 4], [along, 4]], i => i < 2 || i > 4 ? gl.DYNAMIC_COPY : gl.STATIC_DRAW);
       const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0)), ranges = []; let at = 0; parts.forEach((part, i) => { all.set(part, at); if (materials[i]) ranges.push({at, count: part.length, material: materials[i]}); at += part.length; });
       const index = gl.createBuffer(); buffers.push(index); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.parts.push({layer, count, index: all, array, buffers, input, source, matrices: gl.createTexture(), ranges, tint}); }
-    this.order = null; this.#repaint(); this.draw();
+    this.order = null; this.stale = true; this.draw();
   }
 
   /** New points for a layer whose triangles stay the same, and where they face. ``meshes``: {positions, normals, tangents} each; what is missing stays. */
@@ -132,16 +132,16 @@ export class View {
   /** Where the head looks and where its top is: the game lets the eyebrows show through the hair from the front. */
   setHead(forward, up) { this.head = {_HeadDirection: [...forward, 1], _HeadUpDirection: [...up, 1]}; }
 
-  setRules(colors) { this.rules = colors.slice(0, MOST).map(colorRule); this.#repaint(); this.draw(); }
+  setRules(colors) { this.rules = colors.slice(0, MOST).map(colorRule); this.stale = true; this.draw(); }
 
   /** Makes the changed pictures on the graphics chip, so that a colour can be dragged. */
   #repaint() {
-    const gl = this.gl; for (const texture of this.painted.values()) gl.deleteTexture(texture); this.painted.clear(); if (!this.rules.length) return;
-    const {program, at} = this.paint, frame = this.frame ??= gl.createFramebuffer(), done = new Set(); gl.useProgram(program); gl.bindVertexArray(this.nothing); gl.disable(gl.DEPTH_TEST); gl.uniform1i(at("count"), this.rules.length);
+    const gl = this.gl, done = new Set(), clean = () => { for (const [key, texture] of this.painted) if (!done.has(key)) { gl.deleteTexture(texture); this.painted.delete(key); } }; this.stale = false; if (!this.rules.length) return clean();
+    const {program, at} = this.paint, frame = this.frame ??= gl.createFramebuffer(); gl.useProgram(program); gl.bindVertexArray(this.nothing); for (const state of [gl.DEPTH_TEST, gl.BLEND, gl.STENCIL_TEST, gl.CULL_FACE, gl.SCISSOR_TEST]) gl.disable(state); gl.colorMask(true, true, true, true); gl.uniform1i(at("count"), this.rules.length);
     gl.uniform4fv(at("from"), this.rules.flatMap(r => [...r.from, r.range])); gl.uniform4fv(at("turn"), this.rules.flatMap(r => [r.re, r.im, r.addA, r.addB])); gl.uniform4fv(at("tone"), this.rules.flatMap(r => [r.dark ? 1 : 0, r.scale, r.light, r.keepSkin ? 1 : 0])); gl.uniform4fv(at("skin"), SKIN_LINE);
     for (const {tint, ranges} of this.parts) if (tint) for (const {material: {slots}} of ranges) [slots._BaseMap, slots._ShadeMap].forEach((key, i) => { const base = this.textures.get(slots._BaseMap), own = this.textures.get(key); if (!base || !own || done.has(key)) return; done.add(key);
-      const target = this.#texture(null, key.width, key.height, true); gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0); gl.viewport(0, 0, key.width, key.height); gl.uniform1f(at("part"), i);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, i ? own : base); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, base); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, target); gl.generateMipmap(gl.TEXTURE_2D); this.painted.set(key, target); });
+      const target = this.painted.get(key) ?? this.#texture(null, key.width, key.height, true); gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0); gl.viewport(0, 0, key.width, key.height); gl.uniform1f(at("part"), i);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, i ? own : base); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, base); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, target); gl.generateMipmap(gl.TEXTURE_2D); this.painted.set(key, target); }); clean();
   }
 
   #camera(width, height) {
@@ -176,6 +176,7 @@ export class View {
 
   /** Draws everything into a texture of its own. */
   #scene(width, height) {
+    if (this.stale) this.#repaint();
     const gl = this.gl, stage = this.#targets(width, height), camera = this.#camera(width, height); gl.bindFramebuffer(gl.FRAMEBUFFER, stage.frame); gl.viewport(0, 0, width, height); gl.clearColor(...this.back.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4), 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     const textureOf = (material, name, part) => { const key = material.slots[name]; return key && ((part.tint && this.painted.get(key)) || this.textures.get(key)); };
     if (this.look) try { this.order ??= this.look.plan(this.parts); this.look.draw(this.order, camera, textureOf, this.head); } catch (error) { console.error(error); this.look = null; this.onplain?.(error); return this.#scene(width, height); } // A graphics chip that refuses a shader still gets a picture.

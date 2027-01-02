@@ -25,8 +25,9 @@ assert.deepEqual(blushed(model, {kind: "cheeks", by: 0}, read), []); assert.deep
 { const [lit] = blushed(model, {kind: "wide", by: .5, color: [0, 0, 0]}, read); close(at(lit.after, 1, 5), [176, 161, 146, 255], 3); close(at(blushed(model, {kind: "wide", by: 2}, read)[0].after, 1, 5), [255, 194, 192, 255]); }
 // Two sheets over each other add up, as the game draws both.
 close(at(blushed(model, {kind: "all", by: .5, color: [0, 0, 0]}, read)[0].after, 2, 5), [129, 118, 106, 255], 3);
-// The mouth has the same picture and is not painted: without a head there is nothing better, so then it is.
-{ const low = {...SPREAD}; SPREAD[12] = [quad(0, 0, 1, .2, 1)]; const alone = blushed({...model, meshes: [mouth, sheets]}, {kind: "cheeks", by: 1}, read)[0].after; close(at(alone, 2, 1), [255, 194, 192, 255]); head.positions.fill(0); assert.deepEqual(at(blushed(model, {kind: "cheeks", by: 1}, read)[0].after, 2, 1), [240, 220, 200, 255]); Object.assign(SPREAD, low); }
+// The skin is made of several meshes, and the inside of the mouth has the same picture: only what is in front is painted, each in its own place of the picture.
+{ const before = SPREAD[12]; SPREAD[12] = [quad(0, 0, 1, .2, 1)]; mouth.uv.set(uvs(0, .8, 1, 1)); const own = blushed(model, {kind: "cheeks", by: 1}, read)[0].after; close(at(own, 2, 1), [255, 194, 192, 255]); assert.deepEqual(at(own, 2, 14), [240, 220, 200, 255]); // Hidden by the head.
+  const apart = {...head, positions: Float32Array.from(quad(0, .3, 1, 1, 0))}, open = blushed({...model, meshes: [mouth, apart, sheets]}, {kind: "cheeks", by: 1}, read)[0].after; close(at(open, 2, 14), [255, 194, 192, 255]); assert.deepEqual(at(open, 2, 6), [240, 220, 200, 255]); SPREAD[12] = before; }
 
 // Expressions are names of shapes; a face has them under hashes, in several meshes.
 assert.deepEqual([...shapesOf(model, MOODS.laugh)].sort((a, b) => a[0] - b[0]), [[21, 100], [31, 100]]); assert.equal(shapesOf(model, []).size, 0);
