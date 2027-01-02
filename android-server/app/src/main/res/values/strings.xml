@@ -87,6 +87,8 @@
     <string name="playback_wait_notice">켜면 MV를 시작하거나 나갈 때 화면이 돌아갈 때까지 기다립니다. 기본값은 켜짐이며, 다음 MV 진입·종료부터 적용됩니다.</string>
     <string name="playback_mute_audience">MV를 볼 때 관객 소리 끄기</string>
     <string name="playback_mute_audience_notice">관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 MV 내보내기의 설정을 따릅니다.</string>
+    <string name="playback_live_view">3D 라이브·MV에서 보이는 범위</string>
+    <string name="playback_live_view_notice">100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.</string>
     <string name="playback_waiting">재생 설정 · 서버와 게임 응답 대기</string>
     <string name="playback_saved_waiting">재생 설정 저장됨 · 클라이언트 수신 확인 대기</string>
     <string name="playback_client_waiting">재생 설정 지원 클라이언트 응답 대기 · 지원 클라이언트 업데이트가 필요합니다.</string>
@@ -131,6 +133,25 @@
         <item>60 fps</item>
         <item>90 fps</item>
         <item>120 fps</item>
+    </string-array>
+    <string-array name="playback_live_view_options">
+        <item>30%</item>
+        <item>40%</item>
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>100% (기본)</item>
+        <item>110%</item>
+        <item>120%</item>
+        <item>130%</item>
+        <item>140%</item>
+        <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
+        <item>250%</item>
+        <item>300%</item>
     </string-array>
     <string-array name="presentation_render_scale_options">
         <item>0.25배</item>

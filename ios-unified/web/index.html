@@ -323,6 +323,7 @@
         <fieldset id="playback-fields" disabled>
           <label class="switch"><span>화면 회전 후 재생 시작</span><input id="wait_for_orientation" type="checkbox" checked></label>
           <label class="switch"><span>MV를 볼 때 관객 소리 끄기</span><input id="mute_audience" type="checkbox"></label>
+          <label class="row"><span>3D 라이브·MV에서 보이는 범위</span><select id="live_view"><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100" selected>100% · 기본</option><option value="110">110%</option><option value="120">120%</option><option value="130">130%</option><option value="140">140%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option><option value="250">250%</option><option value="300">300%</option></select></label>
 
           <p id="playback-save-feedback" class="hint save-feedback" role="status" aria-live="polite">변경하면 자동으로 저장됩니다.</p>
           <button id="playback-save-retry" type="button" class="secondary" hidden>다시 시도</button>
@@ -331,6 +332,7 @@
             <details id="help-playback" class="help-details"><summary>도움말</summary>
           <p class="hint">기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.</p>
           <p class="hint">관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.</p>
+          <p class="hint">100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.</p>
         </details>
         </div>
       </details>

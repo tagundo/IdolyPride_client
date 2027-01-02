@@ -18,12 +18,15 @@ def report(revision=0, wait=True, **changes):
 def test_platform_defaults_and_invalid_file_preserve_last_valid_setting(tmp_path, default_wait):
     path = tmp_path / "client-playback.json"
     state = PlaybackState(path, default_wait=default_wait)
-    assert state.settings() == {"schema": 1, "revision": 0, "wait_for_orientation": default_wait, "mute_audience": False}
+    assert state.settings() == {"schema": 1, "revision": 0, "wait_for_orientation": default_wait, "mute_audience": False, "live_view": 100}
     # A file from before the crowd could be muted, and of everybody who never chose it.
     older = {"schema": 1, "revision": 2, "wait_for_orientation": not default_wait}
     path.write_text(json.dumps(older))
-    assert state.settings() == {**older, "mute_audience": False} and saved(state.settings()) == older
-    setting = {"schema": 1, "revision": 3, "wait_for_orientation": not default_wait, "mute_audience": True}
+    assert state.settings() == {**older, "mute_audience": False, "live_view": 100} and saved(state.settings()) == older
+    for choice, other in (({"mute_audience": True}, {"live_view": 100}), ({"live_view": 130}, {"mute_audience": False})):
+        path.write_text(json.dumps({**older, **choice}))
+        assert state.settings() == {**older, **choice, **other} and saved(state.settings()) == {**older, **choice}
+    setting = {"schema": 1, "revision": 3, "wait_for_orientation": not default_wait, "mute_audience": True, "live_view": 60}
     path.write_text(json.dumps(setting))
     assert state.settings() == saved(setting) == setting
     for raw in ('{"schema":1,"schema":1,"revision":4,"wait_for_orientation":true}',
@@ -35,7 +38,8 @@ def test_platform_defaults_and_invalid_file_preserve_last_valid_setting(tmp_path
 
 @pytest.mark.parametrize("changes", [{"schema": True}, {"revision": -1}, {"revision": 2**63},
     {"wait_for_orientation": 0}, {"wait_for_orientation": "false"}, {"quality": 0},
-    {"mute_audience": 1}, {"mute_audience": None}])
+    {"mute_audience": 1}, {"mute_audience": None}, {"live_view": 9}, {"live_view": 1001}, {"live_view": 120.0},
+    {"live_view": True}, {"live_view": "120"}])
 def test_strict_settings_identity(changes):
     with pytest.raises(ValueError):
         validate_settings({"schema": 1, "revision": 0, "wait_for_orientation": True, **changes})

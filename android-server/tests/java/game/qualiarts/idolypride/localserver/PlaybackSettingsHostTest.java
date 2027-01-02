@@ -78,12 +78,22 @@ public final class PlaybackSettingsHostTest {
         check(!PlaybackSettings.fresh(99, 100));
         // The crowd: heard by default and in a file from before the choice existed; each choice has its own revision.
         check(!initial.muteAudience && !PlaybackSettings.parse("{\"schema\":1,\"revision\":4,\"wait_for_orientation\":false}").muteAudience);
-        PlaybackSettings quiet = off.changed(false, true);
-        check(quiet.revision == 2 && quiet.muteAudience && !quiet.waitForOrientation && quiet.changed(false, true) == quiet);
+        PlaybackSettings quiet = off.changed(false, true, 100);
+        check(quiet.revision == 2 && quiet.muteAudience && !quiet.waitForOrientation && quiet.changed(false, true, 100) == quiet);
         check(quiet.json().contains("\"mute_audience\":true") && !off.json().contains("mute_audience"));
         check(quiet.changed(true).muteAudience && quiet.changed(true).revision == 3);
         parsed = PlaybackSettings.parse(quiet.json());
         check(parsed.revision == 2 && parsed.muteAudience && !parsed.waitForOrientation);
+        // The view: the game's own by default, named only when another one was chosen, and next to the other choices.
+        check(initial.liveView == 100 && !initial.json().contains("live_view") && quiet.changed(false, true, 100).liveView == 100);
+        PlaybackSettings wide = quiet.changed(false, true, 130);
+        check(wide.revision == 3 && wide.liveView == 130 && wide.muteAudience && wide.changed(true).liveView == 130);
+        parsed = PlaybackSettings.parse(wide.json());
+        check(parsed.revision == 3 && parsed.liveView == 130 && parsed.muteAudience && !parsed.waitForOrientation);
+        check(PlaybackSettings.parse("{\"live_view\":60,\"schema\":1,\"wait_for_orientation\":true,\"revision\":5}").liveView == 60);
+        for (String bad : new String[]{"9", "1001", "-60", "60.5", "true", "\"60\"", "99999999999"})
+            reject("{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"live_view\":" + bad + "}");
+        reject("{\"schema\":1,\"revision\":0,\"wait_for_orientation\":true,\"live_view\":60,\"live_view\":60}");
         check(PlaybackSettings.parse("{\"mute_audience\":true,\"schema\":1,\"wait_for_orientation\":true,\"revision\":5}").muteAudience);
         for (String bad : new String[]{
                 "{\"schema\":1,\"revision\":0,\"mute_audience\":true}",

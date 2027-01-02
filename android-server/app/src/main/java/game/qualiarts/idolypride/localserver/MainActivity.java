@@ -171,6 +171,10 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private boolean presentationObserved;
     private PlaybackSettings playbackSettings;
     private CheckBox waitForOrientation, muteAudience;
+    /** In the order of playback_live_view_options. */
+    private static final int[] LIVE_VIEWS = {30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 175, 200, 250, 300};
+    private Spinner liveView;
+    private int liveViewShown;
     private TextView playbackStatus;
     private boolean playbackLoading, playbackInvalid, playbackSaveFailed, playbackRuntimeRunning;
     private JSONObject playbackRuntime;
@@ -2113,15 +2117,30 @@ public final class MainActivity extends Activity implements ServerService.Observ
         muteAudience.setTextSize(14);
         muteAudience.setChecked(playbackSettings.muteAudience);
         body.addView(muteAudience);
+        liveView = presentationSpinner(body, R.string.playback_live_view, R.array.playback_live_view_options);
+        showLiveView();
         playbackStatus = text(R.string.playback_waiting, 12, TEXT_MUTED);
         playbackStatus.setTextIsSelectable(true);
         playbackStatus.setPadding(0, 0, 0, dp(8));
         body.addView(playbackStatus);
         addHelp(body, R.string.playback_section_title, R.string.playback_wait_notice,
-                R.string.playback_mute_audience_notice);
+                R.string.playback_mute_audience_notice, R.string.playback_live_view_notice);
         waitForOrientation.setOnCheckedChangeListener((button, checked) -> savePlaybackControls());
         muteAudience.setOnCheckedChangeListener((button, checked) -> savePlaybackControls());
+        liveView.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { savePlaybackControls(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
         updatePlaybackStatus();
+    }
+
+    /** The choice that comes closest to what is saved; only another choice changes it. */
+    private void showLiveView() {
+        liveViewShown = 0;
+        for (int i = 1; i < LIVE_VIEWS.length; i++) {
+            if (Math.abs(LIVE_VIEWS[i] - playbackSettings.liveView) < Math.abs(LIVE_VIEWS[liveViewShown] - playbackSettings.liveView)) liveViewShown = i;
+        }
+        liveView.setSelection(liveViewShown);
     }
 
     private void addRenderingExperiment(LinearLayout body) {
@@ -2207,16 +2226,20 @@ public final class MainActivity extends Activity implements ServerService.Observ
     private void savePlaybackControls() {
         if (playbackLoading) return;
         try {
-            PlaybackSettings requested = playbackSettings.changed(waitForOrientation.isChecked(), muteAudience.isChecked());
+            int view = liveView.getSelectedItemPosition();
+            PlaybackSettings requested = playbackSettings.changed(waitForOrientation.isChecked(), muteAudience.isChecked(),
+                    view == liveViewShown || view < 0 ? playbackSettings.liveView : LIVE_VIEWS[view]);
             if (requested == playbackSettings) return;
             PlaybackStorage.save(getFilesDir(), requested);
             playbackSettings = requested;
+            if (view >= 0) liveViewShown = view;
             playbackSaveFailed = playbackInvalid = false;
         } catch (IOException | IllegalStateException error) {
             playbackSaveFailed = true;
             playbackLoading = true;
             waitForOrientation.setChecked(playbackSettings.waitForOrientation);
             muteAudience.setChecked(playbackSettings.muteAudience);
+            showLiveView();
             playbackLoading = false;
             Toast.makeText(this, R.string.playback_save_failed, Toast.LENGTH_LONG).show();
         }

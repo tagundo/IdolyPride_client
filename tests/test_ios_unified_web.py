@@ -75,7 +75,7 @@ function status() {
     effective_options: {schema: 1, media_mode: true, download_missing_resources: true, language: 'ko'},
     runtime: {
       presentation: {settings: {schema: 1, revision: 1700000000001, custom_graphics: false, quality: 0, target_fps: 0, render_scale: 1.234, max_buffer_pixel: 2222, anti_aliasing: -1, shadow_resolution: 0, expand_photography: false}, client: {status: 'waiting'}},
-      playback: {settings: {schema: 1, revision: 1700000000002, wait_for_orientation: true, mute_audience: false}, client: {supported: true, applied: false}},
+      playback: {settings: {schema: 1, revision: 1700000000002, wait_for_orientation: true, mute_audience: false, live_view: 100}, client: {supported: true, applied: false}},
       media_options: {settings: {schema: 1, revision: 1700000000003, hide_video_mv: false, mv_sort: 'recent', outfit_sort: 'original'}},
       resource_library: {catalogs: {ios: {object_count: 5, total_bytes: 10240}}, job: null},
       client_diagnostics: {summary: '게임 진단 대기 중'}, logs: []
@@ -125,9 +125,11 @@ for (const [action, payload] of [
   ['save_interface_language', {interface_language: true}],
   ['save_interface_language', {interface_language: 'en', language: 'ja'}],
   ['save_interface_language', {interface_language: 'en', media_mode: false}],
-  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: 'false', mute_audience: false}}],
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: 'false', mute_audience: false, live_view: 100}}],
   ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true}}],
-  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: 0}}]
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: 0, live_view: 100}}],
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: false, live_view: 9}}],
+  ['save_playback', {settings: {schema: 1, revision: 0, wait_for_orientation: true, mute_audience: false, live_view: 120.5}}]
 ]) await assert.rejects(bridge.request(action, payload));
 assert.equal(env.posted.length, 0);
 const importRequest = bridge.request('resources_import');
@@ -1124,6 +1126,7 @@ for(const [name,key,value,action] of [
   ['presentation','quality','40','save_presentation'],
   ['playback','wait_for_orientation',false,'save_playback'],
   ['playback','mute_audience',true,'save_playback'],
+  ['playback','live_view','130','save_playback'],
   ['media','hide_video_mv',true,'save_media']
 ]) {
   const input=env.elements.get(key); if(input.type==='checkbox') input.checked=value; else input.value=value;

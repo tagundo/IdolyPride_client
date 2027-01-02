@@ -26,6 +26,7 @@ EXPECTED = {
 
 HOST_HARNESS = r'''
 #include "mp4_engine_clock.hpp"
+#include "presentation_scope.hpp"
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -34,6 +35,7 @@ HOST_HARNESS = r'''
 #include <vector>
 using Method=const void;
 using VoidMethod=void(*)(void*,Method*);
+using idoly::presentation::ScopedValue;bool lens_of_camera_work=false; // The camera gets its picture inside the original call.
 std::atomic<bool> ready{true};
 std::atomic<bool> mp4_native_clock_source_ready{true},mp4_native_clock_armed{false};
 std::atomic<const char*> mp4_native_clock_error{"none"};
@@ -64,6 +66,7 @@ void native_original(void* manager,double wall){
 }
 void alternate_original(void*,double){assert(false&&"rejected installation replaced the original");}
 void brain_original(void* value,Method* method){
+    assert(lens_of_camera_work);
     assert(value==brain&&method==brain_method);++brain_calls;order.push_back(1);
 }
 void seed(Manager& manager){
@@ -99,6 +102,7 @@ int main(int argc,char** argv){
         if(mode=="brain_owned_update_blocked")brain_permitted=false;
         mp4_brain_update_hook(brain,brain_method);
         if(!brain_permitted){assert(!brain_calls&&!original_calls&&order.empty());return 0;}
+        assert(!lens_of_camera_work);
         const bool observed=mode=="brain_ready"||mode=="brain_observer_false";
         assert(brain_calls==1&&original_calls==0);
         assert(order==(observed?std::vector<int>{1,2}:std::vector<int>{1}));return 0;

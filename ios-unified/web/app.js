@@ -66,6 +66,9 @@
     "MV 재생": "MV playback",
     "화면 회전 후 재생 시작": "Wait for rotation before playback",
     "MV를 볼 때 관객 소리 끄기": "Mute the audience while watching an MV",
+    "3D 라이브·MV에서 보이는 범위": "What a 3D live or MV shows",
+    "100% · 기본": "100% · default",
+    "100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.": "A larger number shows more of the stage, a smaller one brings it closer. The camera moves as before. It applies at once to lives, MVs, live photography and 360 LIVE. An MP4 keeps the value it was started with. MVs that are videos do not change.",
     "관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.": "Mutes only the cheers and claps, not the song, also in the MV that is playing. An MP4 follows the export setting above.",
     "기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.": "Enabled by default. Waits until the screen turns to landscape.",
     "재생 설정 저장": "Save playback settings",
@@ -287,6 +290,9 @@
     "MV 재생": "MV再生",
     "화면 회전 후 재생 시작": "画面の回転後に再生開始",
     "MV를 볼 때 관객 소리 끄기": "MVを見るときに観客の音を消す",
+    "3D 라이브·MV에서 보이는 범위": "3Dライブ・MVで見える範囲",
+    "100% · 기본": "100% · 標準",
+    "100%보다 크면 무대가 더 넓게, 작으면 더 가깝게 보입니다. 카메라의 움직임은 그대로입니다. 라이브·MV·라이브 촬영·360 LIVE에 바로 적용되고, MP4는 내보내기를 시작할 때의 값으로 끝까지 만듭니다. 영상으로 된 MV에는 적용되지 않습니다.": "100%より大きいとステージが広く、小さいと近くに見えます。カメラの動きはそのままです。ライブ・MV・ライブ撮影・360 LIVEにすぐ反映され、MP4は書き出しを始めたときの値で最後まで作ります。動画のMVには適用されません。",
     "관객의 환호와 박수만 끄고 노래는 그대로 둡니다. 보고 있는 MV에도 바로 적용됩니다. MP4에는 위의 내보내기 설정을 따릅니다.": "観客の歓声と拍手だけを消し、曲はそのままです。再生中のMVにもすぐ反映されます。MP4は上の書き出し設定に従います。",
     "기본값은 켜짐입니다. 화면이 가로 방향으로 바뀔 때까지 기다립니다.": "初期設定はオンです。画面が横向きになるまで待機します。",
     "재생 설정 저장": "再生設定を保存",
@@ -551,7 +557,8 @@
   const identity = value => object(value) && value.schema === 1 && integer(value.revision);
   const validOptions = value => object(value) && typeof value.media_mode === "boolean" && typeof value.download_missing_resources === "boolean" && (value.experimental_main_live === undefined || typeof value.experimental_main_live === "boolean") && choice(value.language, ["ko", "ja", "en"]) && (value.interface_language === undefined || choice(value.interface_language, INTERFACE_LANGUAGES));
   const validPresentation = value => exact(value, ["schema", "revision", "custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"]) && identity(value) && typeof value.custom_graphics === "boolean" && typeof value.expand_photography === "boolean" && choice(value.quality, [0, 10, 20, 30, 40, 100]) && choice(value.target_fps, [0, 30, 60, 90, 120]) && typeof value.render_scale === "number" && Number.isFinite(value.render_scale) && value.render_scale >= 0.25 && value.render_scale <= 2 && integer(value.max_buffer_pixel) && value.max_buffer_pixel >= 256 && value.max_buffer_pixel <= 4096 && value.max_buffer_pixel % 2 === 0 && choice(value.anti_aliasing, [-1, 0, 1, 2]) && choice(value.shadow_resolution, [0, 512, 1024, 2048, 4096]);
-  const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation", "mute_audience"]) && identity(value) && typeof value.wait_for_orientation === "boolean" && typeof value.mute_audience === "boolean";
+  const validPlayback = value => exact(value, ["schema", "revision", "wait_for_orientation", "mute_audience", "live_view"]) && identity(value) && typeof value.wait_for_orientation === "boolean" && typeof value.mute_audience === "boolean"
+    && Number.isInteger(value.live_view) && value.live_view >= 10 && value.live_view <= 1000;
   const validMedia = value => exact(value, ["schema", "revision", "hide_video_mv", "mv_sort", "outfit_sort"]) && identity(value) && typeof value.hide_video_mv === "boolean" && choice(value.mv_sort, ["recent", "old", "title", "id"]) && choice(value.outfit_sort, ["original", "recent", "old", "title", "id"]);
   const EVENT_WINDOW_LIMIT = 366 * 86400000;
   const validEvents = (value, media = false) => exact(value, ["schema", "revision", "love_events"]) && identity(value)
@@ -1034,7 +1041,7 @@
     const forms = {
       options: {fields: ["media_mode", "download_missing_resources", "experimental_main_live", "language"], valid: validOptions},
       presentation: {fields: ["custom_graphics", "quality", "target_fps", "render_scale", "max_buffer_pixel", "anti_aliasing", "shadow_resolution", "expand_photography"], valid: validPresentation},
-      playback: {fields: ["wait_for_orientation", "mute_audience"], valid: validPlayback},
+      playback: {fields: ["wait_for_orientation", "mute_audience", "live_view"], valid: validPlayback},
       media: {fields: ["hide_video_mv", "mv_sort", "outfit_sort"], valid: validMedia},
       events: {fields: [], valid: value => validEvents(value, eventMode === "media"), available: false, draft: null, intents: new Map(), intentVersions: new Map(), intentSequence: 0, rebaseAttempts: 0, rebaseNeeded: false}
     };
@@ -1675,7 +1682,7 @@
       const value = name === "options" ? {interface_language: interfaceChoice} : {...form.value};
       for (const key of form.fields) {
         const input = el(key);
-        value[key] = input.type === "checkbox" ? input.checked : typeof form.value[key] === "number" ? (input.value.trim() === "" ? NaN : Number(input.value)) : input.value;
+        value[key] = input.type === "checkbox" ? input.checked : typeof form.value[key] === "number" ? (input.value.trim() === "" ? (input.tagName === "SELECT" ? form.value[key] : NaN) : Number(input.value)) : input.value;
       }
       if (!form.valid(value)) throw new Error("설정 값의 범위를 확인해 주세요.");
       return value;

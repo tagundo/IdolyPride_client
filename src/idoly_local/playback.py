@@ -3,6 +3,9 @@
 The client's /client/playback message keeps its three fields: the Android app
 packages a fixed Java client, which refuses a message with any other field. What
 was added later is read by the native library from a route of its own.
+
+``live_view`` is how much of the stage the camera of a 3D live sees, in percent
+of what the game shows.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ import time
 MAX_BYTES = 8192
 AUDIENCE_ROUTE = "/client/mv-audience"
 _WIRE = ("schema", "revision", "wait_for_orientation")
+_LATER = {"mute_audience": False, "live_view": 100}
+LIVE_VIEWS = range(10, 1001)
 
 
 def _object(pairs):
@@ -39,18 +44,21 @@ def _identity(value):
 
 
 def validate_settings(value):
-    """The saved file. It names mute_audience once that has been chosen; without it the crowd is heard."""
-    if not isinstance(value, dict) or value.keys() - {"mute_audience"} != set(_WIRE):
+    """The saved file. It names a later choice once that has been made; without it an MV is as the game made it."""
+    if not isinstance(value, dict) or value.keys() - _LATER.keys() != set(_WIRE):
         raise ValueError("Invalid playback settings fields")
     _identity(value)
-    if type(value.get("mute_audience", False)) is not bool:
+    value = {**_LATER, **value}
+    if type(value["mute_audience"]) is not bool:
         raise ValueError("Invalid playback audience choice")
-    return {"mute_audience": False, **value}
+    if type(value["live_view"]) is not int or value["live_view"] not in LIVE_VIEWS:
+        raise ValueError("Invalid playback live view")
+    return value
 
 
 def saved(settings):
     """What is written: a file that apps from before the choice can read, as long as nothing was chosen."""
-    return {key: value for key, value in settings.items() if key != "mute_audience" or value}
+    return {key: value for key, value in settings.items() if key not in _LATER or value != _LATER[key]}
 
 
 def validate_report(value):
@@ -72,8 +80,7 @@ class PlaybackState:
         if type(default_wait) is not bool:
             raise ValueError("Playback default must be a boolean")
         self.path, self.clock = Path(path), clock
-        self._default = {"schema": 1, "revision": 0, "wait_for_orientation": default_wait,
-                         "mute_audience": False}
+        self._default = {"schema": 1, "revision": 0, "wait_for_orientation": default_wait, **_LATER}
         self._settings = dict(self._default)
         self._lock = threading.Lock()
         self._invalid_file = False
@@ -99,7 +106,12 @@ class PlaybackState:
         return {key: settings[key] for key in _WIRE}
 
     def audience_reply(self):
-        return b'{"muted":true}' if self.settings()["mute_audience"] is True else b'{"muted":false}'
+        """What the native library compares. It names the view only when the game's own is not wanted."""
+        settings = self.settings()
+        reply = {"muted": settings["mute_audience"], "view": settings["live_view"]}
+        if reply["view"] == _LATER["live_view"]:
+            del reply["view"]
+        return json.dumps(reply, separators=(",", ":")).encode()
 
     def receive(self, raw):
         report = validate_report(_decode(raw))

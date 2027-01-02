@@ -205,6 +205,8 @@
     <string name="playback_wait_notice">When enabled, waits for screen rotation when entering or leaving an MV. On by default; applies from the next MV transition.</string>
     <string name="playback_mute_audience">Mute the audience while watching an MV</string>
     <string name="playback_mute_audience_notice">Mutes only the cheers and claps, not the song, also in the MV that is playing. An MP4 follows the setting in MV export.</string>
+    <string name="playback_live_view">What a 3D live or MV shows</string>
+    <string name="playback_live_view_notice">A larger number shows more of the stage, a smaller one brings it closer. The camera moves as before. It applies at once to lives, MVs, live photography and 360 LIVE. An MP4 keeps the value it was started with. MVs that are videos do not change.</string>
     <string name="playback_waiting">Playback settings · Waiting for server and game responses</string>
     <string name="playback_saved_waiting">Playback settings saved · Waiting for client confirmation</string>
     <string name="playback_client_waiting">Waiting for a supported client to report the playback settings · Update the client.</string>
@@ -249,6 +251,25 @@
         <item>60 fps</item>
         <item>90 fps</item>
         <item>120 fps</item>
+    </string-array>
+    <string-array name="playback_live_view_options">
+        <item>30%</item>
+        <item>40%</item>
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>100% · default</item>
+        <item>110%</item>
+        <item>120%</item>
+        <item>130%</item>
+        <item>140%</item>
+        <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
+        <item>250%</item>
+        <item>300%</item>
     </string-array>
     <string-array name="presentation_render_scale_options">
         <item>0.25×</item>

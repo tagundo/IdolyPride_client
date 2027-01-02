@@ -26,6 +26,7 @@ def _function(source, name):
 PRELUDE = r'''
 #include "presentation_math.hpp"
 #include "presentation_scope.hpp"
+#include "live_view.hpp"
 #include <atomic>
 #include <array>
 #include <cassert>
@@ -46,7 +47,8 @@ struct Weak {void* value=nullptr;void* get(bool=false)const{return value&&static
 namespace idoly_mp4_runtime {struct Game {bool active=true,owned=true;
     bool manual()const{return active;}bool owned_scene_current()const{return active&&owned;}
     bool owned_primary_scene_current()const{return active&&owned;}} game;
-    inline void diagnostic_event(const char*,const char*,uint64_t=0,uint64_t=0,bool=false){}}
+    bool exporting=false;inline bool export_owns_scene(){return exporting;}
+    inline void diagnostic_event(const char*,const char*,uint64_t=0,uint64_t=0,bool=false,bool=true){}}
 std::atomic<bool> ready{true};bool unity=true,internal_camera=false,resize_ok=true;
 unsigned aspect_writes=0,aspect_resets=0,lens_writes=0;bool owner_switch_on_resize=false;std::vector<std::array<int32_t,2>> calls;
 bool game_call(bool=false){return unity;}
@@ -90,6 +92,7 @@ void (*projection_get)(void*,ProjectionMatrix*,Method*)=get_projection;
 bool (*physical_get)(void*,Method*)=get_physical,(*orthographic)(void*,Method*)=get_ortho;
 bool full_rect(Rect r){return std::fabs(r.x)<.001f&&std::fabs(r.y)<.001f&&std::fabs(r.width-1)<.001f&&std::fabs(r.height-1)<.001f;}
 struct Photo {Weak controller,camera;bool expanded=false,base_known=false;CameraState original{};Frustum original_frustum{};float original_focal=50;} photo;
+uintptr_t image_base=0;std::atomic<int> live_view_percent{100};void mp4_bootstrap_note(const char*,const char* code,bool failed){assert(!failed&&!std::strcmp(code,"ready"));}
 bool remember_original_lens(void*){assert(false);return false;}bool set_expanded_camera(void*){assert(false);return false;}void reject_current_projection(){assert(false);}
 '''
 
@@ -100,8 +103,46 @@ void verify(Frustum required,int width,int height){
     assert(mp4_verify_output_projection(&a)&&!ca.manual_aspect);
     assert(frustum_contains(frustum(&ca,get_aspect(&ca,nullptr)),required));
 }
+Frustum times(Frustum f,float by){return {f.left*by,f.right*by,f.bottom*by,f.top*by};}
+bool same(Frustum f,Frustum g){return std::fabs(f.left/g.left-1)<.0005f&&std::fabs(f.right/g.right-1)<.0005f&&std::fabs(f.bottom/g.bottom-1)<.0005f&&std::fabs(f.top/g.top-1)<.0005f;}
+// A whole export while the viewer wants to see more, or less, of the stage.
+int chosen_view(const std::string& mode){
+    auto* image=static_cast<unsigned char*>(calloc(1,idoly_live_view::outline.rva+4096));assert(image);image_base=reinterpret_cast<uintptr_t>(image);
+    for(const auto* pin:{&idoly_live_view::live_play,&idoly_live_view::outline})std::memcpy(image+pin->rva,pin->bytes,sizeof pin->bytes);
+    prepare_live_view();a.camera=&ca;ca.controller=&a;ca.is_camera=true;a.bytes[0x30]=1;ca.physical=mode!="view_ordinary";ca.horizontal_gate=mode=="view_film";
+    const auto camera_work=[&](float value){ScopedValue<bool> brain(lens_of_camera_work,true);if(ca.physical)focal_set_hook(&ca,value,nullptr);else fov_set_hook(&ca,value,nullptr);};
+    const auto asked=[&]{return ca.physical?focal_get_hook(&ca,nullptr):fov_get_hook(&ca,nullptr);};
+    const auto original=[&](float value,float aspect){Obj other=ca;if(ca.physical)other.focal=value;else other.raw_fov=value;return frustum(&other,aspect);};
+    live_view_percent=150;live_view_frame();camera_work(40);assert(ca.focal==(ca.physical?40:50)&&(ca.physical||ca.raw_fov==40)); // No live yet.
+    live_director_played(&a,image_base+idoly_live_view::live_play.rva-4);live_view_frame();camera_work(41);assert(asked()==41&&same(frustum(&ca,16.f/9),original(41,16.f/9))); // Somebody else's.
+    live_director_played(&a,image_base+idoly_live_view::live_play.rva+8);
+    for(const int percent:{100,150,60,300}){
+        idoly_mp4_runtime::exporting=false;live_view_percent=percent;live_view_frame();const float by=percent/100.f;camera_work(38);
+        assert(asked()==38&&same(frustum(&ca,16.f/9),times(original(38,16.f/9),by)));
+        const float told=fov_told(&ca,nullptr);assert(live_outline_fov(&ca,told,image_base+4)==told);
+        assert(std::fabs(live_outline_fov(&ca,told,image_base+idoly_live_view::outline.rva+8)-get_fov(&ca,nullptr))<.001f);
+        for(const auto& size:std::vector<std::array<int32_t,2>>{{3840,2160},{1000,1500},{4000,1000}}){
+            idoly_mp4_runtime::exporting=true;live_view_frame();live_view_percent=77; // Changed while it runs: for the next one.
+            assert(mp4_set_output_geometry(&a,size[0],size[1]));
+            const float aspect=static_cast<float>(size[0])/size[1];
+            for(unsigned frame=0;frame<90;++frame){
+                live_view_frame();const float value=30.f+(frame*7%40);camera_work(value);assert(mp4_output_projection(&a,true)&&mp4_output_projection(&a,false));
+                // The picture of the export without a choice, made larger or smaller as a whole.
+                const Frustum base=original(value,mp4_projection.reference_aspect);float raw=0;Frustum fitted=original(value,aspect);
+                const float own=ca.physical?static_cast<float>(2*std::atan(ca.sensor_y/(2*value))*180/3.141592653589793):value;
+                assert(expanded_raw_fov(base,fitted,own,&raw));const float wider=std::tan(raw*3.1415927f/360)/std::tan(own*3.1415927f/360);
+                assert(asked()==value&&same(mp4_projection.required,times(base,by))&&same(frustum(&ca,aspect),times(fitted,wider*by)));
+            }
+            assert(mp4_set_output_geometry(&a,0,0)&&a.width==1920&&same(frustum(&ca,16.f/9),times(original(38,16.f/9),by)));
+            live_view_percent=percent;idoly_mp4_runtime::exporting=false;camera_work(38);
+        }
+    }
+    a.live=false;live_view_frame();assert(asked()==38&&same(frustum(&ca,16.f/9),original(38,16.f/9))); // The live is gone, the camera stays.
+    free(image);return 0;
+}
 int main(int argc,char** argv){
     assert(argc==2);std::string mode=argv[1];
+    if(mode.rfind("view_",0)==0)return chosen_view(mode);
     a.camera=&ca;b.camera=&cb;ca.controller=&a;cb.controller=&b;ca.is_camera=cb.is_camera=true;a.bytes[0x30]=b.bytes[0x30]=1;
     if(mode=="physical_vertical"||mode=="physical_horizontal"||mode=="physical_shift")ca.physical=true;
     if(mode=="physical_horizontal")ca.horizontal_gate=true;
@@ -219,12 +260,13 @@ def projection_executable(tmp_path_factory):
     source = (ROOT / "client-presentation/native/bridge.cpp").read_text()
     globals_ = source[source.index("Weak mp4_geometry_controller;"):source.index("idoly_mp4_replay_factories::Factory mp4_replay_factory;")]
     projection = source.split("// BEGIN_MP4_OUTPUT_PROJECTION\n", 1)[1].split("// END_MP4_OUTPUT_PROJECTION", 1)[0]
-    hooks = "\n".join(_function(source, name) for name in ("fov_get_hook", "fov_set_hook", "focal_get_hook", "focal_set_hook"))
+    live = source.split("// BEGIN_LIVE_VIEW\n", 1)[1].split("// END_LIVE_VIEW", 1)[0]
+    hooks = "\n".join(_function(source, name) for name in ("fov_told", "fov_get_hook", "fov_set_hook", "focal_get_hook", "focal_set_hook"))
     directory = tmp_path_factory.mktemp("mp4-output-projection")
     path, binary = directory / "projection.cpp", directory / "projection"
     rt_start = source.index("void rt_hook(void *self,")
     owned_rt_hook = source[rt_start:source.index("    // A selected MV can create",rt_start)] + "}\n"
-    path.write_text(PRELUDE + globals_ + projection + hooks + owned_rt_hook + DRIVER)
+    path.write_text(PRELUDE + globals_ + live + projection + hooks + owned_rt_hook + DRIVER)
     built = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I",
         str(ROOT / "client-presentation/native"), str(path), "-o", str(binary)], capture_output=True, text=True, timeout=30)
     assert built.returncode == 0, built.stderr
@@ -233,7 +275,8 @@ def projection_executable(tmp_path_factory):
 
 @pytest.mark.parametrize("mode", ["landscape", "portrait", "ultrawide", "dynamic_lens", "physical_vertical",
     "physical_horizontal", "physical_shift", "manual_fail", "manual_equal", "ortho", "custom_projection",
-    "partial_rect", "owner", "photo_expanded", "projection_lost", "restore_failure", "scene_reused", "destroyed", "reentrant_apply", "reentrant_restore", "reentrant_rt_hook"])
+    "partial_rect", "owner", "photo_expanded", "projection_lost", "restore_failure", "scene_reused", "destroyed", "reentrant_apply", "reentrant_restore", "reentrant_rt_hook",
+    "view_ordinary", "view_physical", "view_film"])
 def test_original_rt_and_full_projection_without_padding(projection_executable, mode):
     result = subprocess.run([str(projection_executable), mode], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr

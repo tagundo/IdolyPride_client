@@ -4,45 +4,52 @@ package game.qualiarts.idolypride.localserver;
 final class PlaybackSettings {
     static final int MAX_BYTES = 8192;
     static final int WAIT_SERVER = 0, WAIT_CLIENT = 1, PENDING = 2, APPLIED = 3, UNSUPPORTED = 4;
+    /** How much of the stage the camera of a 3D live sees, in percent of what the game shows. */
+    static final int LIVE_VIEW = 100, LEAST_VIEW = 10, MOST_VIEW = 1000;
     final long revision;
     final boolean waitForOrientation, muteAudience;
+    final int liveView;
 
-    PlaybackSettings(long revision, boolean waitForOrientation) { this(revision, waitForOrientation, false); }
+    PlaybackSettings(long revision, boolean waitForOrientation) { this(revision, waitForOrientation, false, LIVE_VIEW); }
 
-    PlaybackSettings(long revision, boolean waitForOrientation, boolean muteAudience) {
+    PlaybackSettings(long revision, boolean waitForOrientation, boolean muteAudience, int liveView) {
         if (revision < 0) throw new IllegalArgumentException("Negative playback revision");
+        if (liveView < LEAST_VIEW || liveView > MOST_VIEW) throw new IllegalArgumentException("Playback view");
         this.revision = revision;
         this.waitForOrientation = waitForOrientation;
         this.muteAudience = muteAudience;
+        this.liveView = liveView;
     }
 
     static PlaybackSettings defaults() { return new PlaybackSettings(0, true); }
 
-    PlaybackSettings changed(boolean wait) { return changed(wait, muteAudience); }
+    PlaybackSettings changed(boolean wait) { return changed(wait, muteAudience, liveView); }
 
-    PlaybackSettings changed(boolean wait, boolean mute) {
-        if (wait == waitForOrientation && mute == muteAudience) return this;
+    PlaybackSettings changed(boolean wait, boolean mute, int view) {
+        if (wait == waitForOrientation && mute == muteAudience && view == liveView) return this;
         if (revision == Long.MAX_VALUE) throw new IllegalStateException("Playback revision exhausted");
-        return new PlaybackSettings(revision + 1, wait, mute);
+        return new PlaybackSettings(revision + 1, wait, mute, view);
     }
 
     String json() {
         return "{\"schema\":1,\"revision\":" + revision
                 + ",\"wait_for_orientation\":" + waitForOrientation
-                + (muteAudience ? ",\"mute_audience\":true}" : "}");
+                + (muteAudience ? ",\"mute_audience\":true" : "")
+                + (liveView != LIVE_VIEW ? ",\"live_view\":" + liveView : "") + "}";
     }
 
-    /** Parse exactly the typed keys, rejecting duplicates and trailing input. The fourth, mute_audience, is
-        written only when it is on, so apps from before it can read the file of everybody else. */
+    /** Parse exactly the typed keys, rejecting duplicates and trailing input. mute_audience and live_view are
+        written only when they were chosen, so apps from before them can read the file of everybody else. */
     static PlaybackSettings parse(String raw) {
         if (raw == null || raw.length() > MAX_BYTES) throw new IllegalArgumentException("Playback size");
         Reader reader = new Reader(raw);
         reader.expect('{');
-        boolean schema = false, revision = false, wait = false, audience = false;
+        boolean schema = false, revision = false, wait = false, audience = false, view = false;
         long number = 0;
         boolean enabled = true, muted = false;
-        for (int count = 0; count < 4; count++) {
-            if (count == 3 && !reader.at(',')) break;
+        long seen = LIVE_VIEW;
+        for (int count = 0; count < 5; count++) {
+            if (count >= 3 && !reader.at(',')) break;
             if (count != 0) reader.expect(',');
             String key = reader.string();
             reader.expect(':');
@@ -55,6 +62,9 @@ final class PlaybackSettings {
                 wait = true; enabled = reader.bool();
             } else if ("mute_audience".equals(key) && !audience) {
                 audience = true; muted = reader.bool();
+            } else if ("live_view".equals(key) && !view) {
+                view = true; seen = reader.integer();
+                if (seen < LEAST_VIEW || seen > MOST_VIEW) throw new IllegalArgumentException("Playback view");
             } else throw new IllegalArgumentException("Unknown or duplicate playback key");
         }
         reader.expect('}');
@@ -62,7 +72,7 @@ final class PlaybackSettings {
         if (!schema || !revision || !wait || reader.at != raw.length()) {
             throw new IllegalArgumentException("Playback fields");
         }
-        return new PlaybackSettings(number, enabled, muted);
+        return new PlaybackSettings(number, enabled, muted, (int) seen);
     }
 
     static int feedback(boolean observed, boolean running, boolean fresh, PlaybackSettings saved,
