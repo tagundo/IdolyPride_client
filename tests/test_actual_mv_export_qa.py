@@ -1901,6 +1901,26 @@ def test_song_is_found_by_scrolling_the_observed_list(monkeypatch):
     assert run.report["photography_song_labels_seen"] == ["Song A", "Song B", "Song C"]
 
 
+def test_a_swipe_that_a_dialog_took_does_not_count_as_the_end_of_the_list(monkeypatch):
+    pages = [["Song A", "Song B", "Song C"], ["Song C", "Song D", "Bittersweet Echo"]]
+    state = {"page": 0, "dialog": False}
+    run = route_run(lambda: song_list(pages[state["page"]]), monkeypatch)
+    swipes, look = [], run.route_snapshot
+
+    def swipe(_snap, _cells, direction):
+        swipes.append(direction)
+        state.update({"page": 1} if len(swipes) > 1 else {"dialog": True})
+
+    def snapshot():
+        if state.pop("dialog", False):
+            return None  # The dialog is answered instead.
+        return look()
+
+    run.unity_list_swipe, run.route_snapshot = swipe, snapshot
+    run.select_song()
+    assert swipes == [1, 1] and run.taps == [("qa_mv_song", "Bittersweet Echo")]
+
+
 def test_missing_song_reverses_once_at_the_list_end_then_fails(monkeypatch):
     run = route_run(lambda: song_list(["Song A", "Song B"]), monkeypatch)
     swipes = []

@@ -1545,6 +1545,7 @@ class ActualRun:
         def attempt():
             snap = self.route_snapshot()
             if snap is None:
+                state["last"] = None  # A dialog may have taken the last swipe, so an unmoved list says nothing yet.
                 return None
             candidates = [b for b in self.ui.buttons(snap) if "PhotographyTopScreen" not in b["path"]]
             found = [b for b in candidates if re.search(pattern, b["label"], re.I)]
