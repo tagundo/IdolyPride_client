@@ -261,7 +261,7 @@ def test_other_sites_and_wrong_files_are_refused(server):
     assert server("/share", b"text", OWN)[0] == 400
     picture = b"\x89PNG\r\n\x1a\n123"
     assert server("/" + server("/share", picture, OWN)[1]["path"])[1] == picture and server("/share/0")[0] == 404
-    for model, kind in ((b"glTF\x02\0\0\0" + b"123", "model/gltf-binary"), (b"Kaydara FBX Binary  \0\x1a\0" + b"123", "application/octet-stream")):
+    for model, kind in ((b"PK\x03\x04" + b"123", "application/zip"), (b"glTF\x02\0\0\0" + b"123", "model/gltf-binary"), (b"Kaydara FBX Binary  \0\x1a\0" + b"123", "application/octet-stream")):
         _, body, reply = server("/" + server("/share", model, OWN)[1]["path"])
         assert body == model and reply.getheader("Content-Type") == kind
 

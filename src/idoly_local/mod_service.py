@@ -40,8 +40,8 @@ _POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src '
 # The dances of a song, one for each place on the stage, belong to no character.
 DANCE = re.compile(r"mot_live_chr_cmn_([a-z0-9]+(?:-[a-z0-9]+)*)_([0-9]{2})_in\Z")
 MOTION = re.compile(r"mot_(?:all_chr_[a-z0-9]+_idle-001_pose|dress_chr_cmn_(?:action-00[12]|change-001|changefinish-001)-[a-e]_in)\Z")
-# What the page may hand to the app to be saved: a picture, or the model for a 3D program.
-SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
+# What the page may hand to the app to be saved: a picture, several of them, or the model for a 3D program.
+SHARED = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"PK\x03\x04", "application/zip"), (b"glTF\x02\0\0\0", "model/gltf-binary"), (b"Kaydara FBX Binary  \0", "application/octet-stream"))
 LOOK = frozenset(("actor-shader", "t_evm_chr-all_cub_spclit_general-00", "t_evm_chr-eye_cub_spclit_general-00"))
 _SHADERS = OctoObject("assetbundle", 202050, "tygZ4K", 1753149703396852, 4203983, "5d332eb1bfa9b87ddd158ba2a82c2ec3", "actor-shader")
 PRESENT, STARTING = 10, 60  # Seconds: a game that has asked within the first is running, and after the second it has started.

@@ -331,7 +331,8 @@ export function outlines(mesh, {rules = [], images = {}} = {}) {
 }
 
 const LEVEL = level => decodeImage(level.raw, level.width, level.height, level.block, level.block);
-const smaller = (pixels, width, height) => { const w = Math.max(1, width >> 1), h = Math.max(1, height >> 1), out = new Uint8ClampedArray(w * h * 4);
+/** A picture half as large. */
+export const smaller = (pixels, width, height) => { const w = Math.max(1, width >> 1), h = Math.max(1, height >> 1), out = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) { const at = (a, b) => pixels[(Math.min(b, height - 1) * width + Math.min(a, width - 1)) * 4 + c]; out[(y * w + x) * 4 + c] = (at(x * 2, y * 2) + at(x * 2 + 1, y * 2) + at(x * 2, y * 2 + 1) + at(x * 2 + 1, y * 2 + 1) + 2) >> 2; } return out; };
 
 /** The colour pictures of a model: each with its shade picture. */

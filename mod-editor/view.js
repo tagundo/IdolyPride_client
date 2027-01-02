@@ -69,6 +69,12 @@ export class View {
   /** Pixels of a texture of the model, once they are decoded. */
   setTexture(key, pixels, width, height) { const old = this.textures.get(key); if (old) this.gl.deleteTexture(old); this.textures.set(key, this.#texture(pixels, width, height, key.srgb !== false)); this.#repaint(); this.draw(); }
 
+  /** A part of a picture that was painted on: ``box`` is [left, low, right, high] in texels. */
+  patch(key, pixels, [left, low, right, high]) {
+    const gl = this.gl, texture = this.textures.get(key); if (!texture) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); for (const [name, value] of [[gl.UNPACK_ROW_LENGTH, key.width], [gl.UNPACK_SKIP_PIXELS, left], [gl.UNPACK_SKIP_ROWS, low]]) gl.pixelStorei(name, value);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, left, low, right - left + 1, high - low + 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length)); for (const name of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS]) gl.pixelStorei(name, 0); gl.generateMipmap(gl.TEXTURE_2D); this.#repaint(); this.draw();
+  }
+
   /** Gives back the room of pictures that no layer uses any more. */
   forget() { const used = new Set(this.parts.flatMap(part => part.ranges.flatMap(({material}) => Object.values(material.slots)))); for (const [key, texture] of this.textures) if (!used.has(key)) { this.gl.deleteTexture(texture); this.textures.delete(key); } }
 

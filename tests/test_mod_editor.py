@@ -21,13 +21,13 @@ def test_editor_rules_and_its_files_read_by_python(tmp_path):
         assert archive.testzip() is None and archive.namelist() == ["mod.json", "한글.bundle"]
 
 
-@pytest.mark.parametrize("name", ["motion", "body", "exchange", "pieces", "figure", "graft", "even", "pierce", "line", "seat", "face"])
+@pytest.mark.parametrize("name", ["motion", "body", "exchange", "pieces", "figure", "graft", "even", "pierce", "line", "seat", "face", "brush"])
 def test_moving_parts_other_bodies_3d_files_and_pieces(name):
     done = subprocess.run(["node", ROOT / f"tests/{name}_test.mjs"], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr[-4000:]
 
 
-@pytest.mark.parametrize("name", ["body.js", "cut.js", "draft.js", "editor.js", "even.js", "exchange.js", "face.js", "fbx.js", "figure.js", "glb.js", "graft.js", "icon.js", "line.js", "look.js", "motion.js", "old.js", "pieces.js", "pierce.js", "png.js", "seat.js", "room.js", "view.js", "worker.js"])
+@pytest.mark.parametrize("name", ["body.js", "brush.js", "cut.js", "draft.js", "editor.js", "even.js", "exchange.js", "face.js", "fbx.js", "figure.js", "glb.js", "graft.js", "grow.js", "icon.js", "line.js", "look.js", "motion.js", "old.js", "pieces.js", "pierce.js", "png.js", "seat.js", "room.js", "view.js", "worker.js"])
 def test_page_scripts_parse(name):
     assert shutil.which("node"), "node is part of the test setup"
     assert subprocess.run(["node", "--check", ROOT / "mod-editor" / name]).returncode == 0
