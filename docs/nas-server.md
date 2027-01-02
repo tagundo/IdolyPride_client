@@ -11,7 +11,7 @@ amd64와 arm64 NAS에서 돌아갑니다. 메모리는 1GB 정도, 저장 공간
 
 1. NAS에 폴더를 만들고 [docker-compose.yml](../docker/docker-compose.yml)을 넣습니다.
 2. 그 옆에 `idoly` 폴더를 만들고, 기기에 설치한 것과 **같은 버전**의 통합 APK 또는 통합 IPA를 넣습니다. 서버 데이터를 이 파일에서 꺼냅니다.
-3. `docker-compose.yml`의 `#main`을 앱의 버전으로 바꿉니다. 예: `#v2027.01.02.2`. 이 기능이 처음 들어간 버전부터 쓸 수 있습니다.
+3. `docker-compose.yml`의 `#main`을 앱의 버전으로 바꿉니다. 예: `#v2027.01.02.3`. 이 기능은 2027.01.02.3부터 있습니다.
 4. `docker compose up -d --build`를 실행합니다. Synology는 Container Manager의 **프로젝트**에서 이 폴더를 고르면 됩니다.
 5. 기록에 비밀번호가 나옵니다. `IDOLY_PASSWORD`에 직접 정할 수도 있습니다. 정하지 않으면 한 번 만들어 `idoly/password.txt`에 보관합니다.
 

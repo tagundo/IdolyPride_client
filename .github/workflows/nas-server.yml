@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       tag:
-        description: 'Version of the apps it belongs to, for example v2027.01.02.2'
+        description: 'Version of the apps it belongs to, for example v2027.01.02.3'
         default: ''
   push:
     paths:

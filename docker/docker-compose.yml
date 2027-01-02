@@ -4,7 +4,7 @@ services:
   idoly:
     container_name: idoly-pride
     build:
-      # The part after # is the version, the same as that of the app, for example v2027.01.02.2.
+      # The part after # is the version, the same as that of the app, for example v2027.01.02.3.
       context: https://github.com/tagundo/IdolyPride_client.git#main
       dockerfile: docker/Dockerfile
     environment:
