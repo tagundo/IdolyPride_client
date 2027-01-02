@@ -87,6 +87,23 @@ NSDictionary *IDMP4FilesShown(NSString *exportID) {
     if([row[@"copy"]length]&&![row[@"copy"]isEqual:IDMP4CopyWanted])shown[@"file_copy"]=row[@"copy"];
     return shown;
 }
+NSDictionary *IDMP4FilesJoined(NSArray<NSString *> *exportIDs) {
+    NSMutableDictionary *joined=[NSMutableDictionary new],*titles=[NSMutableDictionary new];NSMutableArray *shown=[NSMutableArray new];
+    for(NSString *exportID in exportIDs)[shown addObject:IDMP4FilesShown(exportID)];
+    for(NSString *language in @[@"ko",@"ja",@"en"]) {
+        NSString *(^title)(NSDictionary *)=^NSString *(NSDictionary *row){NSDictionary *names=row[@"title_localizations"];return names[language]?:names[@"ja"]?:@"";};
+        NSString *first=title(shown.firstObject),*last=title(shown.lastObject),*more=[language isEqual:@"ko"]?@"%@ 외 %lu곡":[language isEqual:@"ja"]?@"%@ ほか%lu曲":@"%@ and %lu more";
+        if(!first.length)first=@"IDOLY PRIDE MV";
+        NSString *whole=shown.count>2||!last.length?[NSString stringWithFormat:more,first,(unsigned long)shown.count-1]:[NSString stringWithFormat:@"%@ + %@",first,last];
+        titles[language]=whole.length>192?[whole substringToIndex:192]:whole;
+    }
+    joined[@"title_localizations"]=titles;
+    for(NSString *key in @[@"width",@"height",@"fps_num"]) {
+        NSNumber *value=shown.firstObject[key];for(NSDictionary *row in shown)if(![row[key]isEqual:value]){value=nil;break;}
+        if(value)joined[key]=value;
+    }
+    return joined;
+}
 NSArray<NSString *> *IDMP4FilesAwaited(void) {
     NSMutableArray *awaited=[NSMutableArray new];
     for(NSDictionary *row in IDMP4Rows())if([row[@"copy"]isEqual:IDMP4CopyWanted])[awaited addObject:row[@"export_id"]];

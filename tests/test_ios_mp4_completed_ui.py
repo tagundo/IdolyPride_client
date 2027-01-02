@@ -49,7 +49,7 @@ app.dispose();
 def test_saved_exports_show_their_song_and_their_copy():
     run_js(OPEN+r'''
 e.respond(latest('mp4_completed_status'),catalog([{...record,title_localizations:{ko:'노래',ja:'歌'},width:1920,height:1080,fps_num:60,file_copy:'노래 1920x1080 60fps.mp4'}]));await flush();
-const row=e.elements.get('mp4-completed-rows').children[0].children;assert.equal(row.length,4);
+const row=e.elements.get('mp4-completed-rows').children[0].children;assert.equal(row.length,5);
 assert.equal(row[0].textContent,'노래');assert.match(row[2].textContent,/노래 1920x1080 60fps\.mp4/);
 row[3].fire('click');await flush();assert.equal(latest('mp4_save').export_id,id);
 e.respond(latest('mp4_files'),{enabled:true});await flush();
@@ -84,6 +84,52 @@ e.respond(again,{...own,photos:true});await flush();assert.equal(at('mp4-photos'
 e.elements.get('panel-mp4').fire('toggle');await flush();const look=latest('mp4_files');assert.notEqual(look.id,again.id);
 e.respond(look,{...own,folder:'USB',problem:'folder_unavailable'});await flush();assert.match(at('mp4-place').textContent,/USB|외장/);assert.equal(at('mp4-folder').disabled,false);
 app.dispose();
+''')
+
+
+JOIN = OPEN+r'''
+const at=name=>e.elements.get(name),ids=['a','b','c'].map(x=>x.repeat(32)),three=()=>catalog(ids.map(x=>({...record,export_id:x})));
+const rows=()=>at('mp4-completed-rows').children,more=i=>rows()[i].children.at(-1);
+e.respond(latest('mp4_completed_status'),three());await flush();
+'''
+
+
+def test_videos_are_joined_in_the_order_in_which_they_are_chosen():
+    run_js(JOIN+r'''
+assert.equal(at('mp4-join').hidden,false);assert.equal(at('mp4-join-start').hidden,true);
+at('mp4-join').fire('click');await flush();assert.equal(at('mp4-join-start').hidden,false);assert.equal(at('mp4-join-start').disabled,true);
+more(2).fire('click');await flush();more(0).fire('click');await flush();more(1).fire('click');await flush();more(0).fire('click');await flush();
+assert.match(more(2).textContent,/1/);assert.match(more(1).textContent,/2/);assert.doesNotMatch(more(0).textContent,/[0-9]/);assert.equal(at('mp4-join-start').disabled,false);
+at('mp4-join-start').fire('click');await flush();let ask=latest('mp4_join');assert.deepEqual(ask,{id:ask.id,action:'mp4_join',export_ids:[ids[2],ids[1]],mixed:false});assert.equal(at('mp4-join-start').disabled,true);
+// Other settings are joined only after the person has read what that means.
+e.respond(ask,{phase:'idle',mixed:true});await flush();assert.match(at('mp4-join-told').textContent,/한 번 더/);at('mp4-join-start').fire('click');await flush();ask=latest('mp4_join');assert.equal(ask.mixed,true);
+e.respond(ask,{phase:'joining',share:0.25});await flush();assert.match(at('mp4-join-told').textContent,/25%/);assert.equal(at('mp4-join-start').hidden,true);
+'''+r'''
+const before=latest('mp4_join_status');at('panel-mp4').fire('toggle');await flush();const follow=latest('mp4_join_status');assert.notEqual(follow,before);
+e.respond(follow,{phase:'done',share:1});await flush();assert.match(at('mp4-join-told').textContent,/목록/);
+e.respond(latest('mp4_completed_status'),three());await flush();app.dispose();
+''')
+
+
+def test_why_videos_cannot_be_joined_and_how_to_stop():
+    run_js(JOIN+r'''
+at('mp4-join').fire('click');await flush();more(0).fire('click');await flush();more(1).fire('click');await flush();at('mp4-join-start').fire('click');await flush();
+let ask=latest('mp4_join');e.scope.idolyServerReply(ask.id,{id:ask.id,ok:false,error:{code:'mp4_join_size_differs',message:'x'}});await flush();
+assert.match(at('mp4-join-told').textContent,/크기나 코덱/);assert.equal(at('mp4-join-start').disabled,false);
+at('mp4-join-start').fire('click');await flush();ask=latest('mp4_join');e.respond(ask,{phase:'joining',share:0});await flush();
+at('mp4-join').fire('click');await flush();const stop=latest('mp4_join_cancel');assert.deepEqual(stop,{id:stop.id,action:'mp4_join_cancel'});e.respond(stop,{phase:'joining',share:0.1});await flush();
+e.respond(latest('mp4_join_status'),{phase:'cancelled'});await flush();assert.equal(at('mp4-join-told').textContent,'');assert.equal(at('mp4-join-start').hidden,true);
+const b=api.createBridge(e.scope,e.timers);for(const bad of [{export_ids:[ids[0]],mixed:false},{export_ids:[ids[0],ids[0]],mixed:false},{export_ids:ids},{export_ids:['../x',ids[1]],mixed:true},{export_ids:ids,mixed:1}])await assert.rejects(b.request('mp4_join',bad));
+app.dispose();
+''')
+
+
+def test_a_kept_video_is_deleted_after_a_second_tap():
+    run_js(JOIN+r'''
+const asked=()=>e.posted.filter(row=>row.action==='mp4_completed_delete').length;more(1).fire('click');await flush();assert.equal(asked(),0);assert.match(at('mp4-completed-feedback').textContent,/남습니다/);
+more(1).fire('click');await flush();const gone=latest('mp4_completed_delete');assert.deepEqual(gone,{id:gone.id,action:'mp4_completed_delete',export_id:ids[1]});e.respond(gone,{});await flush();
+e.respond(latest('mp4_completed_status'),catalog([{...record,export_id:ids[0]},{...record,export_id:ids[2],job_id:'d'.repeat(32)}]));await flush();
+assert.equal(rows().length,2);assert.equal(rows()[1].children.length,rows()[0].children.length-1);app.dispose();
 ''')
 
 

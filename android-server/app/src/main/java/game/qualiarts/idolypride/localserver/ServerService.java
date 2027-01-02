@@ -47,6 +47,13 @@ public final class ServerService extends Service {
     private static final int NOTIFICATION_ID = 50051;
     private static final int LOG_LIMIT = 400;
     private static final Object PYTHON_LOCK = new Object();
+    /** A module of the embedded Python, which starts with the first one. Not for the main thread. */
+    static PyObject pythonModule(Context application, String name) {
+        synchronized (PYTHON_LOCK) {
+            if (!Python.isStarted()) Python.start(new AndroidPlatform(application));
+            return Python.getInstance().getModule(name);
+        }
+    }
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CopyOnWriteArrayList<Observer> OBSERVERS = new CopyOnWriteArrayList<>();
     private static final ArrayDeque<String> LOGS = new ArrayDeque<>();

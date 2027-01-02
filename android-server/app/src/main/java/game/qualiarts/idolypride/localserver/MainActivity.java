@@ -2571,6 +2571,7 @@ public final class MainActivity extends Activity implements ServerService.Observ
         for (UnifiedMP4Export.SaveTarget output : outputs) identity.append('\n').append(output.identity())
                 .append(':').append(UnifiedMP4Export.outputTitle(output)).append(':').append(UnifiedMP4Export.galleryName(output));
         for (UnifiedMP4Export.SaveTarget output : outputs) identity.append(':').append(UnifiedMP4Export.canDeleteCompleted(output));
+        identity.append('\n').append(VideoJoin.state().optString("phase")).append(Math.round(VideoJoin.state().optDouble("share", 0) * 100)).append(VideoJoin.state().optString("error"));
         String rendered = identity.toString();
         if (rendered.equals(mp4CompletedRendered)) return;
         mp4CompletedRendered = rendered; mp4CompletedRows.removeAllViews();
@@ -2599,6 +2600,62 @@ public final class MainActivity extends Activity implements ServerService.Observ
                     }).setNegativeButton(android.R.string.cancel, null).show());
             actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
         }
+        if (outputs.size() > 1 || VideoJoin.busy()) addMp4Join(outputs);
+    }
+
+    private void addMp4Join(ArrayList<UnifiedMP4Export.SaveTarget> outputs) {
+        JSONObject state = VideoJoin.state(); boolean busy = VideoJoin.busy();
+        Button join = button(busy ? R.string.mp4_join_cancel : R.string.mp4_join);
+        join.setOnClickListener(view -> { if (VideoJoin.busy()) VideoJoin.cancel(this); else chooseMp4Join(outputs); });
+        mp4CompletedRows.addView(join, new LinearLayout.LayoutParams(-1, -2));
+        String told = busy ? getString(R.string.mp4_join_progress, Math.round(state.optDouble("share", 0) * 100))
+                : state.optString("phase").equals("done") ? getString(R.string.mp4_join_done) : state.optString("phase").equals("failed") ? mp4JoinProblem(state.optString("error")) : "";
+        if (!told.isEmpty()) mp4CompletedRows.addView(mp4Text(told, 13, TEXT_PRIMARY));
+    }
+
+    private String mp4JoinProblem(String code) {
+        switch (code) {
+            case "mp4_join_size_differs": return getString(R.string.mp4_join_size_differs);
+            case "mp4_join_sound_differs": return getString(R.string.mp4_join_sound_differs);
+            case "mp4_join_no_space": return getString(R.string.mp4_join_no_space);
+            case "mp4_join_unsupported": return getString(R.string.mp4_join_unsupported);
+            default: return getString(R.string.mp4_join_failed, mp4SafeCode(code));
+        }
+    }
+
+    /** The videos play in the order in which they are ticked. */
+    private void chooseMp4Join(ArrayList<UnifiedMP4Export.SaveTarget> outputs) {
+        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setPadding(dp(16), dp(8), dp(16), 0);
+        list.addView(mp4Text(getString(R.string.mp4_join_hint), 13, TEXT_MUTED));
+        ArrayList<UnifiedMP4Export.SaveTarget> chosen = new ArrayList<>(); ArrayList<CheckBox> boxes = new ArrayList<>();
+        ScrollView scroll = new ScrollView(this); scroll.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.mp4_join).setView(scroll)
+                .setPositiveButton(R.string.mp4_join_start, null).setNegativeButton(android.R.string.cancel, null).create();
+        Runnable number = () -> {
+            for (int i = 0; i < boxes.size(); i++) {
+                UnifiedMP4Export.SaveTarget output = outputs.get(i); int at = chosen.indexOf(output); String song = UnifiedMP4Export.outputTitle(output);
+                boxes.get(i).setText((at < 0 ? "" : (at + 1) + ". ") + (song.isEmpty() ? getString(R.string.mp4_completed_video, i + 1) : song)
+                        + " · " + formatBytes(new File(output.root, output.outputId + ".mp4").length()));
+            }
+            Button start = dialog.getButton(AlertDialog.BUTTON_POSITIVE); if (start != null) start.setEnabled(chosen.size() > 1);
+        };
+        for (UnifiedMP4Export.SaveTarget output : outputs) {
+            CheckBox box = new CheckBox(this); box.setMinHeight(dp(48)); boxes.add(box); list.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            box.setOnCheckedChangeListener((control, on) -> { chosen.remove(output); if (on) chosen.add(output); number.run(); });
+        }
+        dialog.show(); number.run();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            view.setEnabled(false);
+            VideoJoin.look(this, chosen, answer -> {
+                if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                if (!answer.optBoolean("ok")) { view.setEnabled(true); Toast.makeText(this, mp4JoinProblem(answer.optString("error")), Toast.LENGTH_LONG).show(); return; }
+                Runnable begin = () -> { dialog.dismiss(); VideoJoin.start(this, new ArrayList<>(chosen)); mp4CompletedRendered = ""; refreshMp4Completed(); };
+                if (answer.optBoolean("same")) { begin.run(); return; }
+                new AlertDialog.Builder(this).setTitle(R.string.mp4_join).setMessage(R.string.mp4_join_mixed)
+                        .setPositiveButton(R.string.mp4_join_start, (inner, which) -> begin.run())
+                        .setNegativeButton(android.R.string.cancel, (inner, which) -> view.setEnabled(true)).setOnCancelListener(inner -> view.setEnabled(true)).show();
+            });
+        });
     }
 
     private static String mp4SafeCode(String value) {

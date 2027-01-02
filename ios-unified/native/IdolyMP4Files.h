@@ -27,6 +27,8 @@ FOUNDATION_EXPORT void IDMP4PhotosSetWanted(BOOL wanted);
 FOUNDATION_EXPORT void IDMP4PhotosNote(NSString *exportID);
 FOUNDATION_EXPORT NSArray<NSString *> *IDMP4PhotosAwaited(void);
 FOUNDATION_EXPORT void IDMP4PhotosDone(NSString *exportID);
+// The songs of several videos as the name of one: "A + B", or "A and 2 more". With their size and rate when all are alike.
+FOUNDATION_EXPORT NSDictionary *IDMP4FilesJoined(NSArray<NSString *> *exportIDs);
 // Set by the part of the app that knows the Photos app; nil where there is none.
 FOUNDATION_EXPORT void (^ _Nullable IDMP4PhotosSave)(NSURL *file,NSString *name,void (^done)(BOOL saved));
 FOUNDATION_EXPORT NSString *IDMP4FilesName(NSString *exportID,NSString *language);

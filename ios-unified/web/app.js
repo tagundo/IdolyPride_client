@@ -667,6 +667,22 @@
   Object.assign(UI_TRANSLATIONS.en, {
     "완성된 영상을 파일 앱에 자동 저장":"Save finished videos in the Files app",
     "저장 폴더 고르기":"Choose a folder",
+    "영상 이어 붙이기":"Join videos",
+    "잇기":"Join",
+    "선택":"Choose",
+    "이어 붙이기 그만두기":"Stop joining",
+    "영상 삭제":"Delete video",
+    "앱에 보관한 영상을 지웁니다. 파일 앱이나 사진 앱에 저장한 영상은 남습니다.":"Deletes the video that the app keeps. Copies in Files or Photos stay.",
+    "영상을 지우지 못했습니다. 저장 창을 닫고 다시 시도해 주세요.":"Could not delete the video. Close the save window and try again.",
+    "영상을 두 개 이상 순서대로 선택하세요. 화질은 그대로이고 원본도 남습니다.":"Choose two or more videos in the order in which they should play. The quality stays the same, and so do the originals.",
+    "이어 붙이는 중… {0}%":"Joining… {0}%",
+    "이어 붙인 영상이 목록에 생겼습니다.":"The joined video is in the list.",
+    "인코더 설정이 조금 다른 영상이 섞여 있습니다. 일부 재생 앱에서는 설정이 바뀌는 영상부터 화면이 깨질 수 있습니다. 그래도 이으려면 한 번 더 누르세요.":"Some of these were encoded with slightly other settings, and some players may show a broken picture from where they change. Press again to join them anyway.",
+    "화면 크기나 코덱이 다른 영상은 이을 수 없습니다. 같은 설정으로 내보낸 영상을 골라 주세요.":"Videos of another size or codec cannot be joined. Choose videos that were exported with the same settings.",
+    "소리의 형식이 다른 영상은 이을 수 없습니다.":"Videos with another kind of sound cannot be joined.",
+    "저장 공간이 모자랍니다. 고른 영상을 모두 합친 만큼 비어 있어야 합니다.":"Not enough free space. The joined video is as large as all of them together.",
+    "이 영상은 이을 수 없습니다. 앱이 내보낸 원본을 골라 주세요.":"This video cannot be joined. Choose the originals that the app exported.",
+    "이어 붙이지 못했습니다. 원본은 그대로 있습니다.":"Could not join them. The originals are unchanged.",
     "고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.":"Could not save in the chosen folder. Check the free space and the drive, then choose the folder again. The app still has the video.",
     "사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.":"Could not save in Photos. Check the free space and the permission to add photos. The app still has the video.",
     "기본 폴더로 되돌리기":"Back to the default folder",
@@ -686,6 +702,22 @@
   Object.assign(UI_TRANSLATIONS.ja, {
     "완성된 영상을 파일 앱에 자동 저장":"完成した動画を「ファイル」アプリに自動保存",
     "저장 폴더 고르기":"保存先フォルダーを選ぶ",
+    "영상 이어 붙이기":"動画をつなげる",
+    "잇기":"つなげる",
+    "선택":"選ぶ",
+    "이어 붙이기 그만두기":"つなげるのをやめる",
+    "영상 삭제":"動画を削除",
+    "앱에 보관한 영상을 지웁니다. 파일 앱이나 사진 앱에 저장한 영상은 남습니다.":"アプリ内の動画を削除します。「ファイル」や「写真」に保存した動画は残ります。",
+    "영상을 지우지 못했습니다. 저장 창을 닫고 다시 시도해 주세요.":"動画を削除できませんでした。保存画面を閉じてもう一度お試しください。",
+    "영상을 두 개 이상 순서대로 선택하세요. 화질은 그대로이고 원본도 남습니다.":"つなげる順に2本以上選んでください。画質はそのままで、元の動画も残ります。",
+    "이어 붙이는 중… {0}%":"つなげています… {0}%",
+    "이어 붙인 영상이 목록에 생겼습니다.":"つなげた動画が一覧に追加されました。",
+    "인코더 설정이 조금 다른 영상이 섞여 있습니다. 일부 재생 앱에서는 설정이 바뀌는 영상부터 화면이 깨질 수 있습니다. 그래도 이으려면 한 번 더 누르세요.":"エンコード設定が少し違う動画が混ざっています。再生アプリによっては設定が変わる所から画面が乱れることがあります。それでもつなげる場合は、もう一度押してください。",
+    "화면 크기나 코덱이 다른 영상은 이을 수 없습니다. 같은 설정으로 내보낸 영상을 골라 주세요.":"画面サイズやコーデックが違う動画はつなげられません。同じ設定で書き出した動画を選んでください。",
+    "소리의 형식이 다른 영상은 이을 수 없습니다.":"音声の形式が違う動画はつなげられません。",
+    "저장 공간이 모자랍니다. 고른 영상을 모두 합친 만큼 비어 있어야 합니다.":"空き容量が足りません。選んだ動画をすべて合わせた分の空きが必要です。",
+    "이 영상은 이을 수 없습니다. 앱이 내보낸 원본을 골라 주세요.":"この動画はつなげられません。アプリが書き出した元の動画を選んでください。",
+    "이어 붙이지 못했습니다. 원본은 그대로 있습니다.":"つなげられませんでした。元の動画はそのままです。",
     "고른 폴더에 저장하지 못했습니다. 저장 공간과 외장 장치를 확인하고 폴더를 다시 골라 주세요. 영상은 앱에 그대로 있습니다.":"選んだフォルダーに保存できませんでした。空き容量と外部ストレージを確認して、フォルダーを選び直してください。動画はアプリに残っています。",
     "사진 앱에 저장하지 못했습니다. 저장 공간과 사진 추가 권한을 확인해 주세요. 영상은 앱에 그대로 있습니다.":"「写真」アプリに保存できませんでした。空き容量と写真の追加の許可を確認してください。動画はアプリに残っています。",
     "기본 폴더로 되돌리기":"標準のフォルダーに戻す",
@@ -719,6 +751,10 @@
     const mp4ID = value => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
     if (["mp4_queue_status","mp4_queue_run","mp4_queue_pause","mp4_queue_resume"].includes(action)) return exact(payload, []);
     if (action === "mp4_completed_status") return exact(payload,[]) || (exact(payload,["offset"]) && integer(payload.offset) && payload.offset <= 65536 && payload.offset % 32 === 0);
+    if (action === "mp4_completed_delete") return exact(payload,["export_id"]) && mp4ID(payload.export_id);
+    if (["mp4_join_status","mp4_join_cancel"].includes(action)) return exact(payload,[]);
+    if (action === "mp4_join") return exact(payload,["export_ids","mixed"]) && typeof payload.mixed === "boolean" && Array.isArray(payload.export_ids)
+      && payload.export_ids.length >= 2 && payload.export_ids.length <= 100 && payload.export_ids.every(mp4ID) && new Set(payload.export_ids).size === payload.export_ids.length;
     if (["mp4_queue_cancel","mp4_queue_retry"].includes(action)) return exact(payload,["job_id"]) && mp4ID(payload.job_id);
     if (action === "mp4_queue_remove") return mp4ID(payload.job_id) && (exact(payload,["job_id"]) || (exact(payload,["job_id","delete_output"]) && payload.delete_output === true));
     if (action === "mp4_queue_move") return exact(payload,["job_id","position"]) && mp4ID(payload.job_id) && integer(payload.position) && payload.position < MP4_QUEUE_CAPACITY;
@@ -1009,6 +1045,7 @@
     let mp4CompletedLoading = false, mp4CompletedSaving = false, mp4CompletedFeedback = "", mp4CompletedRowsKey = "";
     let mp4OptionBase = {...MP4_OPTION_DEFAULTS}, mp4OptionsLoaded = false, mp4OptionsLoading = false, mp4OptionsVersion = 0, mp4OptionsError = "";
     let mp4Files = null, mp4FilesRead = false, mp4FilesPending = false, mp4PlaceProblem = "";
+    let mp4Join = {phase:"idle",share:0}, mp4JoinIDs = null, mp4JoinMixed = false, mp4JoinTold = "", mp4JoinAsking = false, mp4JoinTimer = null;
     const mp4EditedOptions = new Set(), mp4SavingOptions = new Set();
     const mp4OptionFields = {"mp4-fps":"fps","mp4-codec":"video_codec","mp4-bitrate-mode":"bitrate_mode","mp4-bitrate":"video_bitrate","mp4-resolution-mode":"resolution_mode","mp4-width":"width","mp4-height":"height","mp4-no-audience":"exclude_audience"};
     let visible = document.visibilityState !== "hidden";
@@ -1085,7 +1122,7 @@
       }).finally(() => {mp4SavingOptions.delete(version);if (!disposed) renderMP4();});
     }
     async function loadMP4Options() {
-      mp4KeepFiles();
+      mp4KeepFiles();if (!mp4FilesRead) followMP4Join();
       if (mp4OptionsLoaded || mp4OptionsLoading || disposed || !visible) return;
       mp4OptionsLoading = true;
       try {
@@ -1214,7 +1251,8 @@
       text("mp4-completed-feedback",t(mp4CompletedFeedback || (!mp4CompletedLoaded ? "보관된 영상을 불러오는 중…" : !mp4Completed.records.length ? "보관된 영상이 없습니다." : "")),false);
       el("mp4-completed-previous").disabled = mp4CompletedLoading || mp4CompletedSaving || mp4Completed.offset === 0;
       el("mp4-completed-next").disabled = mp4CompletedLoading || mp4CompletedSaving || !mp4Completed.has_more;
-      const key = JSON.stringify([mp4Completed.records,interfaceChoice,mp4CompletedSaving]);
+      renderMP4Join();
+      const key = JSON.stringify([mp4Completed.records,interfaceChoice,mp4CompletedSaving,mp4JoinIDs]);
       if (key === mp4CompletedRowsKey) return;
       mp4CompletedRowsKey = key;
       const rows = mp4Completed.records.map(row => {
@@ -1224,9 +1262,61 @@
         save.type = "button";save.className = "secondary";save.textContent = t("영상 저장");save.disabled = mp4CompletedSaving;
         const line = (tag,name,value) => {if (!value) return null;const node = document.createElement(tag);node.className = name;node.textContent = value;return node;};
         const title = line("h3","mp4-job-title",mp4Song(row)), copy = line("p","hint",row.file_copy ? t("파일 앱에 저장됨")+" · "+plain(row.file_copy,300) : "");
-        const id = row.export_id;save.addEventListener("click",() => saveMP4Completed(id));item.replaceChildren(...[title,label,copy,save].filter(Boolean));return item;
+        const id = row.export_id;save.addEventListener("click",() => saveMP4Completed(id));
+        let more = null;const extra = (name,act) => {const node = document.createElement("button");node.type = "button";node.className = name;node.disabled = mp4CompletedSaving;node.addEventListener("click",() => act(node));return node;};
+        if (mp4JoinIDs) { // The videos play in the order in which they are chosen.
+          const at = mp4JoinIDs.indexOf(id), choose = extra(at < 0 ? "secondary" : "",() => {mp4JoinIDs = at < 0 ? [...mp4JoinIDs,id] : mp4JoinIDs.filter(other => other !== id);mp4JoinMixed = false;mp4JoinTold = "";renderMP4Completed();});
+          choose.textContent = at < 0 ? t("선택") : t("선택")+" "+(at+1);setAttribute(choose,"aria-pressed",at >= 0);more = choose;
+        } else if (!row.job_id) { // One of the list goes with its job.
+          let confirmUntil = 0;const remove = extra("secondary danger",node => {
+            if (Date.now() < confirmUntil) return deleteMP4Completed(id);
+            confirmUntil = Date.now()+5000;node.textContent = t("삭제 확인");mp4CompletedFeedback = "앱에 보관한 영상을 지웁니다. 파일 앱이나 사진 앱에 저장한 영상은 남습니다.";text("mp4-completed-feedback",t(mp4CompletedFeedback),false);
+          });remove.textContent = t("영상 삭제");more = remove;
+        }
+        item.replaceChildren(...[title,label,copy,save,more].filter(Boolean));return item;
       });
       el("mp4-completed-rows").replaceChildren(...rows);
+    }
+    const MP4_JOIN_PROBLEMS = {mp4_join_size_differs:"화면 크기나 코덱이 다른 영상은 이을 수 없습니다. 같은 설정으로 내보낸 영상을 골라 주세요.",mp4_join_sound_differs:"소리의 형식이 다른 영상은 이을 수 없습니다.",
+      mp4_join_no_space:"저장 공간이 모자랍니다. 고른 영상을 모두 합친 만큼 비어 있어야 합니다.",mp4_join_unsupported:"이 영상은 이을 수 없습니다. 앱이 내보낸 원본을 골라 주세요."};
+    const mp4JoinProblem = code => MP4_JOIN_PROBLEMS[code] || "이어 붙이지 못했습니다. 원본은 그대로 있습니다.";
+    function renderMP4Join() {
+      const running = mp4Join.phase === "joining";
+      el("mp4-join").hidden = !running && !mp4JoinIDs && mp4Completed.total < 2;el("mp4-join").textContent = t(running || mp4JoinIDs ? "이어 붙이기 그만두기" : "영상 이어 붙이기");
+      el("mp4-join-start").hidden = running || !mp4JoinIDs;el("mp4-join-start").disabled = mp4JoinAsking || !mp4JoinIDs || mp4JoinIDs.length < 2;
+      el("mp4-join-told").textContent = running ? t("이어 붙이는 중… {0}%").replace("{0}",String(Math.round((mp4Join.share || 0)*100)))
+        : mp4JoinTold ? t(mp4JoinTold) : mp4JoinIDs ? t("영상을 두 개 이상 순서대로 선택하세요. 화질은 그대로이고 원본도 남습니다.") : "";
+    }
+    function takeMP4Join(result) {
+      if (!object(result) || !choice(result.phase,["idle","joining","done","failed","cancelled"])) throw new Error("mp4_join_failed");
+      const before = mp4Join.phase;mp4Join = {phase:result.phase,share:Number.isFinite(result.share) ? result.share : 0};
+      if (result.phase === "joining") { timers.clearTimeout(mp4JoinTimer);mp4JoinTimer = timers.setTimeout(followMP4Join,700); }
+      else if (before === "joining") { mp4JoinTold = result.phase === "done" ? "이어 붙인 영상이 목록에 생겼습니다." : result.phase === "failed" ? mp4JoinProblem(result.error) : "";loadMP4Completed(0); }
+    }
+    async function followMP4Join() {
+      if (!visible || disposed) return;
+      try { takeMP4Join(await bridge.request("mp4_join_status",{})); } catch (_) { /* The next look at the page asks again. */ }
+      if (!disposed) renderMP4Join();
+    }
+    async function joinMP4() {
+      const payload = {export_ids:[...mp4JoinIDs || []],mixed:mp4JoinMixed};if (mp4JoinAsking || !validRequest("mp4_join",payload)) return;
+      mp4JoinAsking = true;mp4JoinTold = "";renderMP4Join();
+      try {
+        const result = await bridge.request("mp4_join",payload);if (disposed) return;
+        if (object(result) && result.mixed === true) { mp4JoinMixed = true;mp4JoinTold = "인코더 설정이 조금 다른 영상이 섞여 있습니다. 일부 재생 앱에서는 설정이 바뀌는 영상부터 화면이 깨질 수 있습니다. 그래도 이으려면 한 번 더 누르세요."; }
+        else { mp4Join.phase = "joining";mp4JoinIDs = null;mp4JoinMixed = false;takeMP4Join(result); }
+      } catch (error) { mp4JoinTold = mp4JoinProblem(error && error.code); }
+      finally { mp4JoinAsking = false;if (!disposed) renderMP4Completed(); }
+    }
+    async function toggleMP4Join() {
+      if (mp4Join.phase === "joining") { try { await bridge.request("mp4_join_cancel",{}); } catch (_) { /* It goes on and says so. */ } return followMP4Join(); }
+      mp4JoinIDs = mp4JoinIDs ? null : [];mp4JoinMixed = false;mp4JoinTold = "";renderMP4Completed();
+    }
+    async function deleteMP4Completed(id) {
+      const payload = {export_id:id};if (!visible || disposed || mp4CompletedSaving || !validRequest("mp4_completed_delete",payload)) return;
+      mp4CompletedSaving = true;let gone = false;renderMP4Completed();
+      try { await bridge.request("mp4_completed_delete",payload);gone = true;mp4CompletedFeedback = ""; } catch (_) { mp4CompletedFeedback = "영상을 지우지 못했습니다. 저장 창을 닫고 다시 시도해 주세요."; }
+      finally { mp4CompletedSaving = false;if (!disposed) { renderMP4Completed();if (gone) loadMP4Completed(); } }
     }
     async function loadMP4Completed(offset = mp4Completed.offset) {
       if (!visible || disposed || mp4CompletedLoading || mp4CompletedSaving || selectedCategory !== "graphics" || !el("panel-mp4").open) return;
@@ -2429,6 +2519,7 @@
     el("mp4-photos").addEventListener("change",() => mp4KeepFiles({photos:el("mp4-photos").checked}));
     el("mp4-folder").addEventListener("click",() => mp4KeepFiles({folder:"choose"}));
     el("mp4-folder-reset").addEventListener("click",() => mp4KeepFiles({folder:"default"}));
+    el("mp4-join").addEventListener("click",toggleMP4Join);el("mp4-join-start").addEventListener("click",joinMP4);
     el("mp4-completed-next").addEventListener("click",() => loadMP4Completed(mp4Completed.offset+32));
     el("panel-mp4").addEventListener("toggle",() => { if (selectedCategory === "graphics" && el("panel-mp4").open) { mp4FilesRead = false;loadMP4Options(); } mp4("status");mp4Queue("status");loadMP4Completed(); });
     updateCopyButton();
