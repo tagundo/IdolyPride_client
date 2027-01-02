@@ -3,7 +3,9 @@
 FROM docker.io/library/golang:1.27.3-bookworm AS live
 RUN apt-get update && apt-get install -y --no-install-recommends python3-minimal
 COPY native-live-engine /live
-RUN python3 /live/scripts/build.py --target linux --go /usr/local/go/bin/go --output /out --cache /tmp/go
+# Built for the machine at hand: the script of the apps makes a Linux library for amd64 only.
+RUN python3 /live/scripts/build.py --verify-only
+RUN cd /live && CGO_ENABLED=1 go build -mod=readonly -buildvcs=false -trimpath -buildmode=c-shared -ldflags="-s -w" -o /out/libidoly_live.so ./cmd/livebridge
 
 FROM docker.io/library/python:3.13-slim-bookworm
 # The versions of uv.lock.
