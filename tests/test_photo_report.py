@@ -206,6 +206,8 @@ def test_lost_and_won_lives_count_and_repeated_replies_do_not(game):
 def test_every_idol_of_the_unit_can_be_in_the_photo(game):
     game.rows["Stage"][0]["name"] = "ホール"
     rewrite(game, "Stage")
+    # Forty real draws leave one of the five out about once in 1,500 runs.
+    game.kit.context.feature(PhotoReports).rng = random.Random(5)
     seen = set()
     for number in range(1, 41):
         call(game, str(number))
