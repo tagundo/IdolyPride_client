@@ -1,6 +1,6 @@
 # IDOLY PRIDE 로컬 서버와 통합 클라이언트
 
-**[최신 릴리스 2027.01.01.1](https://github.com/tagundo/IdolyPride_client/releases/tag/v2027.01.01.1)** · 다른 아이돌의 옷을 입힐 때의 체형 맞춤 개선
+**[최신 릴리스 2027.01.02.1](https://github.com/tagundo/IdolyPride_client/releases/tag/v2027.01.02.1)** · 60fps보다 빠르게 볼 때의 흔들림 수정
 
 **일본 공식 계정 가져오기는 현재 작동하지 않습니다.** 로컬 계정 ZIP 가져오기는 별도 기능입니다.
 
@@ -18,10 +18,10 @@
 
 | 파일 | 용도 |
 | --- | --- |
-| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2027.01.01.1/IdolyPride-Unified-2027.01.01.1-prototype.apk) | Android 11 이상, ARM64 |
-| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2027.01.01.1/IdolyPride-Unified-2027.01.01.1-prototype-89556bd25f4d-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
+| [통합 APK](https://github.com/tagundo/IdolyPride_client/releases/download/v2027.01.02.1/IdolyPride-Unified-2027.01.02.1-prototype.apk) | Android 11 이상, ARM64 |
+| [통합 IPA](https://github.com/tagundo/IdolyPride_client/releases/download/v2027.01.02.1/IdolyPride-Unified-2027.01.02.1-prototype-a3a67f248a08-iOS.ipa) | iPhone·iPad와 Mac/PlayCover 공용 |
 
-두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2027.01.01.1 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2027.01.01.1)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
+두 앱 모두 서버와 게임이 함께 들어 있습니다. 바뀐 점과 업데이트하기 전에 할 일은 [2027.01.02.1 릴리스](https://github.com/tagundo/IdolyPride_client/releases/tag/v2027.01.02.1)에 있습니다. 서버 APK와 게임 APK를 따로 쓰던 계정을 옮기는 방법은 [3차 복원 안내](docs/restoration-round-3.md)에 있습니다.
 
 이전 버전의 Android는 서버 APK와 원하는 언어의 게임 APK **하나**를 설치합니다. KO/JA/EN 게임은 같은 앱 ID·서명을 사용하는 교체 업데이트입니다. 게임을 완전히 종료하고 원하는 언어판으로 교체한 뒤 서버의 게임 언어도 맞춰 **서버 시작 → 아이프라 실행**을 누릅니다.
 
