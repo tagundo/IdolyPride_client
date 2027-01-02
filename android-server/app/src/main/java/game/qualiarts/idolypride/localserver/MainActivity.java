@@ -539,6 +539,8 @@ public final class MainActivity extends Activity implements ServerService.Observ
         LinearLayout libraryCard = panel(categoryParent("content"), R.string.library_settings_title, "library", true);
         addLibraryControls(libraryCard);
 
+        addComfortControls(panel(categoryParent("server"), R.string.comfort_title, "comfort", false));
+
         LinearLayout experimentCard = panel(categoryParent("server"), R.string.experiment_section_title, "experimental", false);
         experimentalMainLive = new CheckBox(this);
         experimentalMainLive.setText(R.string.experimental_main_live);
@@ -690,6 +692,29 @@ public final class MainActivity extends Activity implements ServerService.Observ
         control.setOnClickListener(listener); accountButtons.add(control);
         body.addView(control, new LinearLayout.LayoutParams(-1, -2)); return control;
     }
+
+    /** Keeps what a spinner was set to. Setting it up does not count as a choice. */
+    private void keepChoice(Spinner spinner, String name, int[] values, int fallback, Runnable then) {
+        android.content.SharedPreferences preferences = getSharedPreferences(SERVER_PREFS, MODE_PRIVATE);
+        spinner.setSelection(TextSize.place(values, preferences.getInt(name, fallback)), false);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position < 0 || position == TextSize.place(values, preferences.getInt(name, fallback))) return;
+                preferences.edit().putInt(name, values[position]).apply(); then.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+    }
+
+    private void addComfortControls(LinearLayout body) {
+        Spinner letters = presentationSpinner(body, R.string.text_size, R.array.text_size_options);
+        letters.setContentDescription("idoly.options.text-size"); keepChoice(letters, TextSize.PERCENT, TextSize.CHOICES, 100, this::recreate);
+        Spinner minutes = presentationSpinner(body, R.string.auto_stop, R.array.auto_stop_options);
+        minutes.setContentDescription("idoly.options.auto-stop"); keepChoice(minutes, AutoStop.MINUTES, AutoStop.CHOICES, 0, () -> {});
+        addHelp(body, R.string.comfort_title, R.string.text_size_notice, R.string.auto_stop_notice);
+    }
+
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(TextSize.apply(base)); }
 
     private void addAccountControls(LinearLayout body) {
         accountOverview = text(R.string.accounts_waiting, 16, TEXT_PRIMARY); accountOverview.setTextIsSelectable(true); body.addView(accountOverview);

@@ -256,6 +256,8 @@ static __weak IDSettingsController *launcherController;
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
     configuration.websiteDataStore = IDSettingsWebsiteDataStore();
     [configuration.userContentController addScriptMessageHandler:self name:@"idolyServer"];
+    [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[NSString stringWithFormat:@"window.idolyTextSize=%ld;", (long)IDTextSize()]
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     _web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:configuration];
     _web.translatesAutoresizingMaskIntoConstraints = NO;
     _web.navigationDelegate = self; [self.view addSubview:_web];
@@ -770,6 +772,10 @@ static __weak IDSettingsController *launcherController;
     // gating; escaped text can exceed the ordinary host-envelope byte budget.
     if ([action isEqual:@"diagnostics_copy"]) { [self dispatchRequest:request]; return; }
     if (!encode(request)) { [self localFailure:identifier message:@"요청이 너무 큽니다."]; return; }
+    if ([action isEqual:@"text_size"]) { // Kept by the app: the page has no storage that outlives it.
+        if (request.count != 3 || !IDTextSizeSave(request[@"percent"])) { [self localFailure:identifier message:@"글자 크기를 저장하지 못했습니다."]; return; }
+        [self sendReply:identifier json:encode(@{@"id":identifier, @"ok":@YES, @"result":@{@"percent":@(IDTextSize())}})]; return;
+    }
     if ([action isEqual:@"mods_open"]) {
         if (request.count != 2 || self.presentedViewController) { [self localFailure:identifier message:@"진행 중인 파일 작업을 마친 후 다시 시도해 주세요."]; return; }
         if (!serverReady && !serverBusy) [self startServer]; // The editor is a page of the server and waits for it.

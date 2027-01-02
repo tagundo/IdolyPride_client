@@ -24,6 +24,7 @@ import {fileName, neededFiles} from "./worker.js";
 import {readZip, writeZip} from "./zip.js";
 
 const page = document.getElementById("page"), notice = document.getElementById("notice"), params = new URLSearchParams(location.search);
+document.documentElement.style.setProperty("--size", Math.max(50, Math.min(200, Number(params.get("size")) || 100)) / 100); // The size of the letters, where the app cannot set it from outside.
 let language = params.get("lang"), state, catalog, screen = 0;
 const t = (ko, ja, en) => language === "ja" ? ja : language === "en" ? en : ko;
 

@@ -508,4 +508,27 @@
     <string name="accounts_confirm">確認</string>
     <string name="accounts_cancel">キャンセル</string>
     <string name="accounts_date_unknown">日時を確認できません</string>
+    <string name="comfort_title">使いやすさ</string>
+    <string name="text_size">文字の大きさ</string>
+    <string name="text_size_notice">サーバーメニューと衣装MODエディターの文字の大きさです。端末の文字サイズ設定に掛け合わせます。ゲーム画面は変わりません。</string>
+    <string name="auto_stop">使わないときにサーバーを自動停止</string>
+    <string name="auto_stop_notice">ゲームもこのメニューも画面になく、ゲームからの通信もないままこの時間が過ぎると、バッテリー節約のためサーバーを止めます。MP4の作成中やリソースの受信中は止まりません。ゲームに戻るとサーバーが再び起動します。最初の数秒に通信エラーが出たら、再試行を選んでください。</string>
+    <string-array name="text_size_options">
+        <item>小さめ (85%)</item>
+        <item>標準</item>
+        <item>少し大きめ (115%)</item>
+        <item>大きめ (130%)</item>
+        <item>特大 (150%)</item>
+    </string-array>
+    <string-array name="auto_stop_options">
+        <item>オフ</item>
+        <item>5分後</item>
+        <item>10分後</item>
+        <item>15分後</item>
+        <item>30分後</item>
+        <item>1時間後</item>
+        <item>2時間後</item>
+        <item>6時間後</item>
+        <item>12時間後</item>
+    </string-array>
 </resources>

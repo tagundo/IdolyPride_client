@@ -482,4 +482,27 @@
     <string name="resource_storage_public_short">리소스: 다운로드 폴더</string>
     <string name="resource_storage_private_short">리소스: 앱 전용 저장소</string>
     <string name="library_settings_short">언어 변경 후 같은 언어의 APK로 교체하고 재시작하세요.</string>
+    <string name="comfort_title">편의</string>
+    <string name="text_size">글자 크기</string>
+    <string name="text_size_notice">서버 메뉴와 의상 모드 편집기의 글자 크기입니다. 기기의 글자 크기 설정에 곱해집니다. 게임 화면은 바뀌지 않습니다.</string>
+    <string name="auto_stop">쓰지 않을 때 서버 자동 종료</string>
+    <string name="auto_stop_notice">게임과 서버 메뉴가 화면에 없고 게임의 요청도 없는 채로 이 시간이 지나면 서버를 멈춰 배터리를 아낍니다. MP4를 만들거나 리소스를 받는 동안에는 멈추지 않습니다. 게임으로 돌아가면 서버가 다시 시작되며, 몇 초 동안 통신 오류가 나오면 다시 시도를 누르면 됩니다.</string>
+    <string-array name="text_size_options">
+        <item>작게 (85%)</item>
+        <item>보통</item>
+        <item>조금 크게 (115%)</item>
+        <item>크게 (130%)</item>
+        <item>아주 크게 (150%)</item>
+    </string-array>
+    <string-array name="auto_stop_options">
+        <item>끄기</item>
+        <item>5분 뒤</item>
+        <item>10분 뒤</item>
+        <item>15분 뒤</item>
+        <item>30분 뒤</item>
+        <item>1시간 뒤</item>
+        <item>2시간 뒤</item>
+        <item>6시간 뒤</item>
+        <item>12시간 뒤</item>
+    </string-array>
 </resources>

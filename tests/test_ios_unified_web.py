@@ -339,8 +339,8 @@ def test_native_action_list_passes_exactly_what_the_page_sends_and_the_server_ac
     host = (root / "src/idoly_local/ios_host.py").read_text().split("def _dispatch(self, value):", 1)[1]
     accepted = set(re.findall(r'"(\w+)": (?:set\(\)|\{)', host.split("if action not in fields", 1)[0]))
     assert {"live_engine_check", "status", "save_options", "accounts_create", "resources_export"} <= native & sent & accepted
-    # These three are answered natively before the list is read.
-    assert sent - native == {"launch_settings_barrier", "diagnostics_copy", "mods_open"} and native <= sent
+    # These four are answered natively before the list is read.
+    assert sent - native == {"launch_settings_barrier", "diagnostics_copy", "mods_open", "text_size"} and native <= sent
     assert accepted <= native and all(name.startswith("mp4_") for name in native - accepted)
 
 
@@ -1419,3 +1419,20 @@ def test_long_help_is_closed_and_action_consequences_remain_visible():
     assert len(parser.help_ids)>=6 and parser.long and all(parser.long)
     assert len(parser.important)==2 and all(not hidden for _,hidden in parser.important)
     assert all(len(text)<=50 for text,_ in parser.important)
+
+
+def test_letter_size_applies_at_once_is_kept_by_the_app_and_goes_back_when_refused():
+    run_js(r"""
+const env=environment(),sizes=[];env.scope.idolyTextSize=130;
+env.document.documentElement.style={setProperty:(name,value)=>{assert.equal(name,'--text-size');sizes.push(value);}};
+const app=api.createSettingsApp(env.scope,env.document,env.timers),select=env.elements.get('text-size');
+assert.equal(select.value,'130');assert.deepEqual(sizes,['1.3']);
+const sent=()=>env.posted.filter(row=>row.action==='text_size');
+select.value='150';select.fire('change');assert.deepEqual(sizes,['1.3','1.5']);
+assert.equal(sent().length,1);assert.equal(sent()[0].percent,150);
+env.respond(sent()[0],{percent:150});await flush();assert.equal(select.value,'150');
+select.value='85';select.fire('change');const refused=sent()[1];
+env.scope.idolyServerReply(refused.id,{id:refused.id,ok:false,error:'x'});await flush();
+assert.equal(select.value,'150');assert.equal(sizes.at(-1),'1.5');
+select.value='500';select.fire('change');assert.equal(sent().length,2);assert.equal(select.value,'150');app.dispose();
+""")
